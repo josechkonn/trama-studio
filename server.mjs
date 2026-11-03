@@ -36,6 +36,24 @@ function resolveExternalPath(...segments) {
   return candidates[2];
 }
 
+function resolveVideoRuntime() {
+  const candidates = [
+    ...(process.resourcesPath ? [join(process.resourcesPath, 'video-runtime'), join(process.resourcesPath, 'resources', 'video-runtime')] : []),
+    join(FOCAL_APP_SUPPORT, 'video-runtime'),
+    join(FOCAL_APP_SUPPORT, 'resources', 'video-runtime'),
+    '/Volumes/Externo/Proyectos/focal-studio/resources/video-runtime',
+    join(__dirname, 'resources', 'video-runtime'),
+    join(__dirname, '..', 'resources', 'video-runtime'),
+    resolve('resources/video-runtime')
+  ];
+  for (const candidate of candidates) {
+    if (!candidate.includes('.asar/') && existsSync(join(candidate, 'node_modules', 'remotion', 'package.json'))) {
+      return candidate;
+    }
+  }
+  return candidates[0];
+}
+
 const FOCAL_SKILLS_DIR = resolveExternalPath('resources', 'skills');
 const FOCAL_PYTHON_DIR = resolveExternalPath('resources', 'python');
 const FOCAL_PYTHON_BIN = join(FOCAL_APP_SUPPORT, 'python', 'venv', 'bin', 'python3');
@@ -93,7 +111,7 @@ app.use(express.json({ limit: '100mb' }));
 registrarMotor(app, FOCAL_MOTOR_DIR);
 registrarProduccion(app, {
   workspaceRoot: () => workspaceConfig.rootPath || join(os.homedir(), 'Movies', 'FOCAL Studio'),
-  runtimeRoot: () => resolveExternalPath('resources', 'video-runtime'),
+  runtimeRoot: () => resolveVideoRuntime(),
   motorDir: FOCAL_MOTOR_DIR
 });
 app.use(express.urlencoded({ limit: '100mb', extended: true }));

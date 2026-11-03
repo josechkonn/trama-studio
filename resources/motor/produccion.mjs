@@ -70,6 +70,18 @@ export function registrarProduccion(app,{workspaceRoot,runtimeRoot,motorDir}) {
  const resolvedMotorDir = motorDir ? resolve(motorDir) : resolve('resources/motor');
  const procesosDir = resolve(resolvedMotorDir, '..', 'python', 'procesos');
  const templateFile = join(resolvedMotorDir, 'plantilla-video.tsx');
+ const resolveValidRuntime = () => {
+  const candidates = [
+   resolve(typeof runtimeRoot === 'function' ? runtimeRoot() : runtimeRoot),
+   '/Volumes/Externo/Proyectos/focal-studio/resources/video-runtime',
+   join(os.homedir(), 'Library', 'Application Support', 'FOCAL Studio', 'video-runtime'),
+   resolve('resources/video-runtime')
+  ];
+  for (const c of candidates) {
+   if (existsSync(join(c, 'node_modules', 'remotion', 'package.json'))) return c;
+  }
+  return candidates[0];
+ };
  const getCompositionSource = async () => {
   try {
    if (existsSync(templateFile)) return await fs.readFile(templateFile, 'utf8');
@@ -128,7 +140,7 @@ export function registrarProduccion(app,{workspaceRoot,runtimeRoot,motorDir}) {
   const body=req.body || {};const dir=dirFor(body.projectId,body.workspace||body.customWorkspacePath);
   await locked(dir,async()=>{
    if(typeof body.audioPath!=='string'||!isAbsolute(body.audioPath))throw failure('Se requiere la ruta absoluta de la locución aprobada.');
-   const runtime=resolve(runtimeRoot());for(const pkg of ['remotion','@remotion/renderer','@remotion/bundler','react'])if(!existsSync(join(runtime,'node_modules',pkg,'package.json')))throw failure('El runtime de video no está instalado completamente.',503);
+   const runtime=resolveValidRuntime();for(const pkg of ['remotion','@remotion/renderer','@remotion/bundler','react'])if(!existsSync(join(runtime,'node_modules',pkg,'package.json')))throw failure('El runtime de video no está instalado completamente.',503);
    const audio=await probeMedia(body.audioPath);if(!audio.data.streams?.some(s=>s.codec_type==='audio'))throw failure('La locución no contiene audio.');
    const sourceSignature=createHash('sha256').update(JSON.stringify({audio:await digestFile(body.audioPath),guionEscenas:body.guionEscenas??null,guionMd:body.guionMd??null,format:body.format,style:body.style,title:body.title})).digest('hex');
    let prior=null;
@@ -142,7 +154,7 @@ export function registrarProduccion(app,{workspaceRoot,runtimeRoot,motorDir}) {
    const weight=input.map(s=>Math.max(1,String(s.locucion||s.text||'').split(/\s+/).filter(Boolean).length));const total=weight.reduce((a,b)=>a+b,0);
    await fs.mkdir(join(dir,'public','assets'),{recursive:true});await fs.mkdir(join(dir,'src'),{recursive:true});
    const audioName=`voz-${sourceSignature.slice(0,20)}${extname(body.audioPath).toLowerCase() || '.wav'}`;await fs.copyFile(body.audioPath,join(dir,'public',audioName));
-   const deps=join(resolve(runtimeRoot()),'node_modules');if(!existsSync(join(dir,'node_modules')))await fs.symlink(deps,join(dir,'node_modules'),'dir');
+   const deps=join(runtime,'node_modules');if(!existsSync(join(dir,'node_modules')))await fs.symlink(deps,join(dir,'node_modules'),'dir');
    await fs.writeFile(join(dir,'package.json'),JSON.stringify({name:'focal-video-project',private:true,type:'module'}));
    const format=body.format==='vertical'?'vertical':'horizontal';
    const accents={'el-diff':'#F59E0B','explicativo-3d':'#38BDF8','reel-collage':'#F472B6','documental-ev1':'#EF4444'};
@@ -215,7 +227,8 @@ export function registrarProduccion(app,{workspaceRoot,runtimeRoot,motorDir}) {
   res.on('close',()=>{if(!res.writableEnded&&!job.committing){job.cancelled=true;job.cancel?.();}});
   try {
    const manifest=await read(dir);
-   const require=createRequire(join(resolve(runtimeRoot()),'package.json'));
+   const runtime=resolveValidRuntime();
+   const require=createRequire(join(runtime,'package.json'));
    const {bundle}=require('@remotion/bundler');const {renderMedia,selectComposition,makeCancelSignal,renderStill}=require('@remotion/renderer');
    const {cancel,cancelSignal}=makeCancelSignal();job.cancel=cancel;
    const browserExecutable=['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome','/Volumes/Externo/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'].find(existsSync);
