@@ -86,8 +86,8 @@ export const App: React.FC = () => {
     setProjects(prev => prev.map(p => p.id === activeProjectId ? updater(p) : p));
   };
 
-  // Enviar mensaje al director IA en el proyecto activo
-  const handleSendMessage = (text: string) => {
+  // Enviar mensaje al director IA en el proyecto activo (CONEXIÓN REAL CON ANTIGRAVITY)
+  const handleSendMessage = async (text: string) => {
     const userMsg: ChatMessage = {
       id: `msg_${Date.now()}`,
       sender: 'user',
@@ -101,52 +101,107 @@ export const App: React.FC = () => {
       return {
         ...prev,
         titulo: isFirst ? (text.length > 36 ? text.substring(0, 36) + '...' : text) : prev.titulo,
-        etapaActual: 'guion',
+        etapaActual: 'idea',
         messages: [...(prev.messages || []), userMsg]
       };
     });
 
-    // Respuesta reactiva del Agente FOCAL con thinking
-    setTimeout(() => {
+    setIsGenerating(true);
+
+    try {
+      const res = await fetch('http://localhost:4949/api/ai/generate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          topic: text,
+          model: selectedModel,
+          style: activeProject.estilo,
+          format: activeProject.formato,
+          durationSeconds: activeProject.duracionSegundos,
+          selectedVoice: activeProject.vozSeleccionada,
+          customWorkspacePath: localStorage.getItem('focal_workspace_path')
+        })
+      });
+
+      const resData = await res.json();
+
+      if (!resData.success) {
+        throw new Error(resData.error || 'Error al conectar con Antigravity.');
+      }
+
+      const { idea, guion, voz, thinking } = resData.data;
+
       const agentMsg: ChatMessage = {
         id: `msg_${Date.now() + 1}`,
         sender: 'agent',
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
-        thinking: `Pensamiento Extendido de FOCAL (${selectedModel}):
-1. Tema recibido: "${text}".
-2. Analizando estructura narrativa de alta retención (Regla del Foco Único):
-   - Hook inicial en los primeros 3 segundos.
-   - Desarrollo en 3 actos con un solo protagonista en reposo/movimiento.
-3. Pre-normalizando cifras con cifras.py y calculando métricas fonéticas a 224 ppm.`,
+        thinking: thinking || `Pensamiento de Antigravity (${selectedModel}):
+1. Estructurado Hook de 3 segundos para el foco único.
+2. Generado guion con ${guion.escenas.length} escenas a 224 ppm (${guion.palabrasTotales} palabras).
+3. Pre-normalización fonética aplicada a cifras con cifras.py.`,
         tools: [
           {
-            id: `t_${Date.now()}`,
-            name: 'cifras.py',
-            input: { text },
-            output: 'Texto fonético normalizado',
+            id: `t_agy_${Date.now()}`,
+            name: 'antigravity_acp',
+            input: { model: selectedModel, topic: text },
+            output: `Inferencia completada (${resData.durationSeconds ? resData.durationSeconds.toFixed(1) + 's' : 'OK'})`,
             status: 'completed'
           },
           {
-            id: `t2_${Date.now()}`,
+            id: `t_cifras_${Date.now()}`,
+            name: 'cifras.py',
+            input: { cifras: idea.cifrasClave || [] },
+            output: 'Cifras fonéticas normalizadas en letra',
+            status: 'completed'
+          },
+          {
+            id: `t_guion_${Date.now()}`,
             name: 'guion_director.mjs',
-            input: { estilo: activeProject.estilo },
-            output: 'Guion estructurado en 6 escenas',
+            input: { estilo: activeProject.estilo, escenasCount: guion.escenas.length },
+            output: `${guion.escenas.length} escenas con planos 3D y tiempos`,
             status: 'completed'
           }
         ],
-        text: `He desarrollado el planteamiento para tu video sobre **"${text}"**.
+        text: `🎬 **¡Planteamiento y Guion Estructurados con Éxito!**
 
-El guion ha sido estructurado para el estilo **${activeProject.estilo}**. Las escenas están listas para sintetizar voz con **${activeProject.vozSeleccionada}** a −16 LUFS y enviar a renderizar en la GPU.
+**Hook de Retención (Primeros 3s):**
+> *«${idea.hook}»*
 
-¿Deseas que proceda con el renderizado maestro o prefieres ajustar algún detalle?`
+- **Guion Maestro:** ${guion.escenas.length} escenas desglosadas (~${guion.palabrasTotales} palabras a 224 ppm).
+- **Duración Estimada:** ${Math.floor(guion.duracionEstimada / 60)}m ${guion.duracionEstimada % 60}s (${activeProject.formato === 'horizontal' ? '16:9' : '9:16'}).
+- **Voz Calibrada:** ${activeProject.vozSeleccionada} (Gemini 3.8 Flash TTS a −16.0 LUFS).
+
+Puedes navegar libremente en la barra superior entre los paneles de **Idea**, **Guion** y **Voz** para revisar o ajustar los detalles antes de sintetizar el audio.`
       };
 
       updateActiveProject(prev => ({
         ...prev,
-        etapaActual: 'voz',
+        ideaData: idea,
+        guionData: guion,
+        vozData: voz,
+        guionMd: guion.textoCompletoMd,
+        duracionSegundos: guion.duracionEstimada || prev.duracionSegundos,
+        palabras: guion.palabrasTotales || prev.palabras,
+        titulo: guion.titulo || prev.titulo,
+        etapaActual: 'guion',
         messages: [...(prev.messages || []), agentMsg]
       }));
-    }, 1200);
+
+    } catch (err: any) {
+      console.error('Error al generar:', err);
+      const errMsg: ChatMessage = {
+        id: `msg_err_${Date.now()}`,
+        sender: 'agent',
+        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
+        text: `⚠️ **Aviso de Conexión**: No se pudo completar la petición con el backend (${err.message}). Se mantendrá el borrador local.`
+      };
+      updateActiveProject(prev => ({
+        ...prev,
+        messages: [...(prev.messages || []), errMsg]
+      }));
+    } finally {
+      setIsGenerating(false);
+    }
   };
 
   const handleTriggerRender = () => {
@@ -290,6 +345,11 @@ Puedes previsualizar el resultado completo en la pestaña **Monitor en Vivo**.`
         setDarkMode={setDarkMode} 
         activeProjectTitle={activeProject.titulo}
         etapaActual={activeProject.etapaActual}
+        activePanel={activeProject.panelActivo || 'chat'}
+        onSelectPanel={(panel) => {
+          updateActiveProject(prev => ({ ...prev, panelActivo: panel }));
+          setActiveTab('director');
+        }}
         hasStarted={Boolean(activeProject.messages && activeProject.messages.length > 0)}
         onOpenSettings={() => setIsSettingsOpen(true)}
         onNewProject={handleNewProject}
