@@ -8,7 +8,7 @@ import { exec, execFile, spawn } from 'node:child_process';
 import readline from 'node:readline';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { dirname, join, extname, basename } from 'node:path';
+import { dirname, join, extname, basename, resolve } from 'node:path';
 import { crearMotorVozAIStudio, textoParaVoz } from './voz-aistudio.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
