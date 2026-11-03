@@ -335,6 +335,8 @@ Puedes previsualizar el resultado completo en la pestaña **Monitor en Vivo**.`
               setSelectedModel={setSelectedModel}
               isMonitorOpen={isDirectorMonitorOpen}
               setIsMonitorOpen={setIsDirectorMonitorOpen}
+              onAdd3DModel={(newModel) => setModels3D(prev => [newModel, ...prev])}
+              onNavigateTo3D={() => setActiveTab('models3d')}
             />
           )}
 

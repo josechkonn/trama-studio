@@ -34,6 +34,9 @@ export interface VideoProject {
   messages: ChatMessage[];
   aiModel?: string;
   aiSpeed?: AISpeed;
+  tripo3dActive?: boolean;
+  tripo3dPrompt?: string;
+  tripoModelVersion?: string;
 }
 
 export interface RenderedVideo {
@@ -64,7 +67,7 @@ export interface GalleryImage {
 export interface Model3DItem {
   id: string;
   nombre: string;
-  categoria: 'Shaders Metal' | 'Nodos & Redes' | 'Hardware' | 'Logos & Procedural';
+  categoria: 'Shaders Metal' | 'Nodos & Redes' | 'Hardware' | 'Logos & Procedural' | 'Tripo AI 3D';
   formato: 'GLTF / GLB' | 'React Three Fiber' | 'Shader Metal';
   vertices: number;
   caras: number;
@@ -72,7 +75,32 @@ export interface Model3DItem {
   descripcion: string;
   codigoSnippet?: string;
   colorPrimario: string;
-  geometria: 'torus-knot' | 'sphere-cluster' | 'cube-quantum' | 'cylinder-server' | 'neural-network';
+  geometria: 'torus-knot' | 'sphere-cluster' | 'cube-quantum' | 'cylinder-server' | 'neural-network' | 'glb-model';
+  glbPath?: string;
+  thumbnailUrl?: string;
+  source?: 'tripo' | 'procedural' | 'import';
+}
+
+export interface TripoConfig {
+  enabled: boolean;
+  apiKey: string;
+  modelVersion: 'v3.1-20260211' | 'v3.0-20250812' | 'tripo-p2';
+  format: 'glb' | 'fbx' | 'obj' | 'usdz';
+  pbr: boolean;
+  textureResolution: 1024 | 2048 | 4096;
+  faceLimit?: number;
+}
+
+export interface TripoTaskData {
+  taskId: string;
+  prompt: string;
+  status: 'queued' | 'running' | 'success' | 'failed';
+  progress?: number;
+  modelUrl?: string;
+  localPath?: string;
+  thumbnailUrl?: string;
+  renderedVertices?: number;
+  renderedFaces?: number;
 }
 
 export interface ToolCall {
@@ -92,6 +120,7 @@ export interface ChatMessage {
   isThinkingExpanded?: boolean;
   tools?: ToolCall[];
   opciones?: string[]; // Interactive quick answers (<opciones>)
+  tripoTask?: TripoTaskData;
 }
 
 export interface VoiceOption {
