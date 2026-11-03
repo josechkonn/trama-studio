@@ -627,7 +627,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
       {/* ======================================================== */}
       {/* BARRA DE CONVERSACIÓN INTEGRADA AL FONDO (FULL WIDTH)    */}
       {/* ======================================================== */}
-      <div className="w-full p-4 border-t border-slate-800/80 bg-slate-950/40 backdrop-blur-2xl">
+      <div className="w-full p-4 border-t border-slate-800 bg-[#07090E] shadow-[0_-10px_30px_rgba(0,0,0,0.6)] z-20">
         <div className="w-full max-w-5xl mx-auto">
           {/* Vista previa de imágenes adjuntas */}
           {project.imagenesAdjuntas && project.imagenesAdjuntas.length > 0 && (
@@ -646,10 +646,10 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
             </div>
           )}
 
-          {/* Cápsula Unificada de Entrada */}
+          {/* Cápsula Unificada de Entrada (100% sólida para máxima legibilidad) */}
           <div className={`w-full rounded-2xl border transition-all shadow-2xl p-3 flex flex-col space-y-2.5 ${
             darkMode 
-              ? 'bg-[#0B0F19]/90 border-slate-700/80 focus-within:border-amber-400/90 focus-within:ring-1 focus-within:ring-amber-400/40' 
+              ? 'bg-[#0B0F19] border-slate-700 focus-within:border-amber-400 focus-within:ring-1 focus-within:ring-amber-400/40' 
               : 'bg-white border-slate-300 focus-within:border-amber-400'
           }`}>
             {/* Fila Superior: Adjuntar + Input Texto + Botón Enviar */}
@@ -712,7 +712,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                   className={`px-3 py-1.5 rounded-xl border flex items-center space-x-2 transition-all text-xs font-bold ${
                     aiDropdownOpen
                       ? 'bg-amber-500 text-slate-950 border-amber-400 shadow-md ring-2 ring-amber-400/40'
-                      : 'bg-slate-900/90 border-slate-700 text-slate-200 hover:border-amber-400/80 hover:bg-slate-800'
+                      : 'bg-[#111625] border-slate-700 text-slate-200 hover:border-amber-400/80 hover:bg-slate-800'
                   }`}
                   title="Cambiar Motor de IA y Capacidad de Razonamiento"
                 >
@@ -733,18 +733,18 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                   <ChevronDown className={`w-3.5 h-3.5 transition-transform ${aiDropdownOpen ? 'rotate-180' : 'text-slate-400'}`} />
                 </button>
 
-                {/* Popover de Modelo con Submenú / Sub-select en hover para Capacidad */}
+                {/* Popover de Modelo 100% opaco y con alto contraste para no confundirse con el fondo */}
                 {aiDropdownOpen && (
                   <div 
                     onMouseLeave={() => setHoveredModelId(null)}
-                    className="absolute bottom-full left-0 mb-2 w-64 rounded-2xl bg-[#0B0F19]/98 border border-slate-700/80 shadow-2xl backdrop-blur-2xl p-2 z-50 animate-fadeIn space-y-1.5 select-none"
+                    className="absolute bottom-full left-0 mb-2 w-64 rounded-2xl bg-[#0D121F] border border-slate-600/90 shadow-[0_25px_60px_-15px_rgba(0,0,0,0.95)] ring-1 ring-white/10 p-2 z-50 animate-fadeIn space-y-1.5 select-none"
                   >
-                    <div className="flex items-center justify-between pb-1.5 border-b border-slate-800 px-2 pt-1">
-                      <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider flex items-center space-x-1.5">
+                    <div className="flex items-center justify-between pb-1.5 border-b border-slate-700/80 px-2 pt-1">
+                      <span className="text-[10px] font-bold text-slate-300 uppercase tracking-wider flex items-center space-x-1.5">
                         <Cpu className="w-3.5 h-3.5 text-amber-400" />
                         <span>Motor de IA</span>
                       </span>
-                      <span className="text-[9px] text-amber-400 font-mono">Antigravity ACP</span>
+                      <span className="text-[9px] text-amber-400 font-mono font-bold">Antigravity</span>
                     </div>
 
                     <div className="space-y-1">
@@ -763,15 +763,15 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                             }}
                             className={`relative flex items-center justify-between px-2.5 py-2 rounded-xl border cursor-pointer transition-all ${
                               isSelected
-                                ? 'bg-amber-500/15 border-amber-400/80 text-amber-400 shadow-sm'
+                                ? 'bg-amber-500/20 border-amber-400 text-amber-300 shadow-sm font-semibold'
                                 : isHovered
-                                  ? 'bg-slate-800/80 border-slate-700 text-white'
-                                  : 'bg-slate-900/40 border-slate-800/60 text-slate-300 hover:border-slate-700'
+                                  ? 'bg-[#1A2236] border-slate-600 text-white shadow-sm'
+                                  : 'bg-[#111726] border-slate-800 text-slate-200 hover:border-slate-700'
                             }`}
                           >
                             <div className="flex items-center space-x-2 min-w-0">
                               <span className="text-xs font-bold truncate">{m.name}</span>
-                              <span className="text-[9px] px-1.5 py-0.5 rounded bg-slate-800/90 text-slate-400 font-mono flex-shrink-0">
+                              <span className="text-[9px] px-1.5 py-0.5 rounded bg-slate-900 border border-slate-700 text-slate-400 font-mono flex-shrink-0">
                                 {m.provider.split('·')[0].trim()}
                               </span>
                             </div>
@@ -780,17 +780,17 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                               isHovered ? 'text-amber-400 translate-x-0.5' : 'text-slate-500'
                             }`} />
 
-                            {/* Sub-select de capacidad que aparece en hover como un segundo select */}
+                            {/* Sub-select de capacidad en hover: 100% sólido, opaco, con relieve y sin transparencias confusas */}
                             {isHovered && (
                               <div
-                                className="absolute left-full top-0 ml-1.5 w-52 rounded-2xl bg-[#0B0F19]/98 border border-slate-700/90 shadow-2xl backdrop-blur-2xl p-2 z-50 animate-fadeIn space-y-1 before:absolute before:-left-3 before:top-0 before:bottom-0 before:w-3 before:content-['']"
+                                className="absolute left-full top-0 ml-2 w-52 rounded-2xl bg-[#0D121F] border border-slate-600/90 shadow-[0_25px_60px_-15px_rgba(0,0,0,0.95)] ring-1 ring-white/10 p-2 z-50 animate-fadeIn space-y-1 before:absolute before:-left-3 before:top-0 before:bottom-0 before:w-3 before:content-['']"
                                 onMouseEnter={() => setHoveredModelId(m.id)}
                               >
-                                <div className="flex items-center justify-between pb-1 mb-1 border-b border-slate-800 px-2 pt-0.5">
-                                  <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
+                                <div className="flex items-center justify-between pb-1 mb-1 border-b border-slate-700/80 px-2 pt-0.5">
+                                  <span className="text-[10px] font-bold text-slate-300 uppercase tracking-wider">
                                     Capacidad
                                   </span>
-                                  <span className="text-[9px] text-amber-400 font-mono">
+                                  <span className="text-[9px] text-amber-400 font-mono font-bold">
                                     {m.shortName}
                                   </span>
                                 </div>
@@ -808,24 +808,24 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                                         setAiDropdownOpen(false);
                                         setHoveredModelId(null);
                                       }}
-                                      className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+                                      className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-xl text-xs font-semibold transition-all border ${
                                         isCapActive
-                                          ? 'bg-amber-500 text-slate-950 font-bold shadow-md'
-                                          : 'text-slate-300 hover:text-white hover:bg-slate-800/80'
+                                          ? 'bg-amber-500 text-slate-950 font-bold border-amber-400 shadow-md'
+                                          : 'bg-[#111726] border-slate-800 text-slate-200 hover:bg-[#1A2236] hover:border-slate-600 hover:text-white'
                                       }`}
                                     >
                                       <span className="flex items-center space-x-1.5">
-                                        <span className={`w-1.5 h-1.5 rounded-full ${
+                                        <span className={`w-2 h-2 rounded-full ${
                                           cap.id === 'high' 
-                                            ? 'bg-rose-400' 
+                                            ? 'bg-rose-400 shadow-sm shadow-rose-400/50' 
                                             : cap.id === 'medium' 
-                                              ? 'bg-amber-400' 
-                                              : 'bg-emerald-400'
+                                              ? 'bg-amber-400 shadow-sm shadow-amber-400/50' 
+                                              : 'bg-emerald-400 shadow-sm shadow-emerald-400/50'
                                         }`} />
                                         <span>{cap.label}</span>
                                       </span>
                                       <span className={`text-[10px] font-mono uppercase tracking-wider ${
-                                        isCapActive ? 'text-slate-950 font-black' : 'text-slate-500'
+                                        isCapActive ? 'text-slate-950 font-black' : 'text-slate-400'
                                       }`}>
                                         {cap.id}
                                       </span>
@@ -843,7 +843,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
               </div>
 
               {/* Select 1: Formato */}
-              <div className="flex items-center space-x-1.5 bg-slate-900/80 border border-slate-800 rounded-xl px-2.5 py-1 text-slate-300">
+              <div className="flex items-center space-x-1.5 bg-[#111625] border border-slate-700 rounded-xl px-2.5 py-1 text-slate-300">
                 {project.formato === 'horizontal' ? (
                   <Monitor className="w-3.5 h-3.5 text-amber-400 flex-shrink-0" />
                 ) : (
@@ -855,13 +855,13 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                   onChange={(e) => setProject(prev => ({ ...prev, formato: e.target.value as any }))}
                   className="bg-transparent text-xs font-bold text-slate-200 outline-none cursor-pointer pr-1"
                 >
-                  <option value="horizontal" className="bg-slate-900 text-slate-200">16:9 YouTube (Horizontal)</option>
-                  <option value="vertical" className="bg-slate-900 text-slate-200">9:16 Shorts / Reels (Vertical)</option>
+                  <option value="horizontal" className="bg-[#0D121F] text-slate-200">16:9 YouTube (Horizontal)</option>
+                  <option value="vertical" className="bg-[#0D121F] text-slate-200">9:16 Shorts / Reels (Vertical)</option>
                 </select>
               </div>
 
               {/* Select 2: Duración */}
-              <div className="flex items-center space-x-1.5 bg-slate-900/80 border border-slate-800 rounded-xl px-2.5 py-1 text-slate-300">
+              <div className="flex items-center space-x-1.5 bg-[#111625] border border-slate-700 rounded-xl px-2.5 py-1 text-slate-300">
                 <Clock className="w-3.5 h-3.5 text-amber-400 flex-shrink-0" />
                 <span className="text-[11px] font-semibold text-slate-400">Duración:</span>
                 <select
@@ -872,17 +872,17 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                   }}
                   className="bg-transparent text-xs font-bold text-slate-200 outline-none cursor-pointer pr-1"
                 >
-                  <option value={30} className="bg-slate-900 text-slate-200">30 seg (~110 pal)</option>
-                  <option value={60} className="bg-slate-900 text-slate-200">60 seg (~220 pal)</option>
-                  <option value={90} className="bg-slate-900 text-slate-200">90 seg (~330 pal)</option>
-                  <option value={120} className="bg-slate-900 text-slate-200">2 min (~440 pal)</option>
-                  <option value={180} className="bg-slate-900 text-slate-200">3 min (~660 pal)</option>
-                  <option value={300} className="bg-slate-900 text-slate-200">5 min (~1100 pal)</option>
+                  <option value={30} className="bg-[#0D121F] text-slate-200">30 seg (~110 pal)</option>
+                  <option value={60} className="bg-[#0D121F] text-slate-200">60 seg (~220 pal)</option>
+                  <option value={90} className="bg-[#0D121F] text-slate-200">90 seg (~330 pal)</option>
+                  <option value={120} className="bg-[#0D121F] text-slate-200">2 min (~440 pal)</option>
+                  <option value={180} className="bg-[#0D121F] text-slate-200">3 min (~660 pal)</option>
+                  <option value={300} className="bg-[#0D121F] text-slate-200">5 min (~1100 pal)</option>
                 </select>
               </div>
 
               {/* Select 3: Voz (Estrictamente 2 opciones: Generar con IA o Subir Propia) */}
-              <div className="flex items-center space-x-1.5 bg-slate-900/80 border border-slate-800 rounded-xl px-2.5 py-1 text-slate-300">
+              <div className="flex items-center space-x-1.5 bg-[#111625] border border-slate-700 rounded-xl px-2.5 py-1 text-slate-300">
                 <Mic className="w-3.5 h-3.5 text-amber-400 flex-shrink-0" />
                 <span className="text-[11px] font-semibold text-slate-400">Voz:</span>
                 <select
@@ -890,8 +890,8 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                   onChange={(e) => setProject(prev => ({ ...prev, vozModo: e.target.value as VoiceMode }))}
                   className="bg-transparent text-xs font-bold text-slate-200 outline-none cursor-pointer pr-1"
                 >
-                  <option value="ai-studio" className="bg-slate-900 text-slate-200">✨ Generar con IA</option>
-                  <option value="custom-upload" className="bg-slate-900 text-slate-200">📁 Subir propia</option>
+                  <option value="ai-studio" className="bg-[#0D121F] text-slate-200">✨ Generar con IA</option>
+                  <option value="custom-upload" className="bg-[#0D121F] text-slate-200">📁 Subir propia</option>
                 </select>
               </div>
             </div>
