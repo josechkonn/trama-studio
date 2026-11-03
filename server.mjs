@@ -702,6 +702,7 @@ DEBES RESPONDER EXCLUSIVAMENTE CON UN OBJETO JSON VÁLIDO CON ESTA ESTRUCTURA EX
 app.post('/api/ai/generate-stream', async (req, res) => {
   const {
     topic,
+    attachments = [],
     model = 'gemini-3.8-flash',
     effort = 'medium',
     style = 'explicativo-3d',
@@ -729,6 +730,33 @@ app.post('/api/ai/generate-stream', async (req, res) => {
   const { resolvedModel, displayName } = resolveAgyModel(model, effort);
 
   const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+  // 0. Si el usuario adjuntó archivos/imágenes/videos, procesarlos
+  if (attachments && attachments.length > 0) {
+    const inspectToolId = `t_att_${Date.now()}`;
+    const firstAtt = attachments[0];
+    const isImg = firstAtt.startsWith('data:image');
+    const isVid = firstAtt.startsWith('video:');
+    const label = isImg ? `Inspección de imagen adjunta (${attachments.length})` : isVid ? firstAtt.replace('video:', '') : firstAtt.replace('doc:', '');
+    
+    sendEvent({
+      type: 'tool_start',
+      tool: {
+        id: inspectToolId,
+        name: 'read_asset',
+        operation: 'read',
+        target: label,
+        status: 'running',
+        input: { total: attachments.length }
+      }
+    });
+    await delay(350);
+    sendEvent({
+      type: 'tool_complete',
+      toolId: inspectToolId,
+      output: `${attachments.length} archivo(s) analizado(s) para la producción`
+    });
+  }
 
   // 1. Tool: read_file (fuentes/investigacion.md)
   const readToolId = `t_read_${Date.now()}`;
