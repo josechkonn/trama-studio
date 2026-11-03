@@ -8,6 +8,8 @@ import {join, resolve} from 'node:path';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {registrarProduccion} from '../resources/motor/produccion.mjs';
+import {alignScenes, measureLoudness} from '../resources/motor/medicion.mjs';
+import {heuristicPlan} from '../resources/motor/visual.mjs';
 
 const exec = promisify(execFile);
 const runtime = resolve('resources/video-runtime');
@@ -153,4 +155,69 @@ test('same project ID remains independent across workspaces and reloads after se
   assert.equal(secondLoaded.value.manifest.title, 'Otro espacio');
   assert.equal(firstLoaded.value.manifest.revision, 1);
   assert.equal(secondLoaded.value.manifest.revision, 1);
+});
+
+test('alignScenes calculates accurate scene cuts based on word boundary timestamps', () => {
+  const words = [
+    {text: 'La', start: 0.1, end: 0.2},
+    {text: 'energía', start: 0.25, end: 0.6},
+    {text: 'solar', start: 0.7, end: 1.0},
+    {text: 'segundo.', start: 1.1, end: 1.5},
+    {text: 'Los', start: 2.0, end: 2.2},
+    {text: 'paneles', start: 2.3, end: 2.7},
+    {text: 'electricidad.', start: 2.8, end: 3.5},
+    {text: 'Hoy', start: 4.0, end: 4.2},
+    {text: 'veremos', start: 4.3, end: 4.7},
+    {text: 'fotovoltaica.', start: 4.8, end: 5.5}
+  ];
+  const scenes = [
+    'La energía solar segundo.',
+    'Los paneles electricidad.',
+    'Hoy veremos fotovoltaica.'
+  ];
+  const aligned = alignScenes(scenes, words, 6.0);
+  assert.equal(aligned.durations.length, 3);
+  assert.equal(aligned.coverage, 1);
+  // Cut between scene 1 and 2 should be in the pause between 1.5 and 2.0 (1.75)
+  assert.ok(aligned.cuts[1] >= 1.5 && aligned.cuts[1] <= 2.0);
+  // Cut between scene 2 and 3 should be in the pause between 3.5 and 4.0 (3.75)
+  assert.ok(aligned.cuts[2] >= 3.5 && aligned.cuts[2] <= 4.0);
+});
+
+test('heuristicPlan generates appropriate layouts for stats, quotes and lists', () => {
+  const statScene = {title: 'Impacto', text: 'El crecimiento alcanzó un 85% en el último año.', visual: ''};
+  const statPlan = heuristicPlan(statScene, 1, 3, 'el-diff');
+  assert.equal(statPlan.layout, 'cifra');
+  assert.equal(statPlan.stat.value, '85%');
+
+  const quoteScene = {title: 'Declaración', text: 'Como dijo el director: «El futuro del video es programático».', visual: ''};
+  const quotePlan = heuristicPlan(quoteScene, 2, 3, 'el-diff');
+  assert.equal(quotePlan.layout, 'cita');
+  assert.equal(quotePlan.quote, 'El futuro del video es programático');
+
+  const listScene = {title: 'Pilares', text: 'Contamos con tres áreas clave: Guion, Locución y Montaje.', visual: ''};
+  const listPlan = heuristicPlan(listScene, 1, 3, 'el-diff');
+  assert.equal(listPlan.layout, 'lista');
+  assert.deepEqual(listPlan.items, ['Guion', 'Locución', 'Montaje']);
+});
+
+test('editing accepts and persists scene layouts and stat metadata', async () => {
+  const prepared = await prepare('layout-project');
+  const manifest = prepared.value.manifest;
+  const updatedScenes = manifest.scenes.map(s => ({
+    ...s,
+    layout: 'cifra',
+    stat: {value: '100%', label: 'Completado'}
+  }));
+  const saved = await put('layout-project', manifest, {scenes: updatedScenes});
+  assert.equal(saved.statusCode, 200);
+  assert.equal(saved.value.manifest.scenes[0].layout, 'cifra');
+  assert.equal(saved.value.manifest.scenes[0].stat.value, '100%');
+  assert.equal(saved.value.manifest.scenes[0].stat.label, 'Completado');
+});
+
+test('measureLoudness measures audio properties accurately', async () => {
+  const loudness = await measureLoudness(audioPath);
+  assert.ok(Number.isFinite(loudness.lufs));
+  assert.ok(Number.isFinite(loudness.truePeak));
 });

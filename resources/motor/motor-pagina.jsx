@@ -407,6 +407,8 @@ function Motor({ c }) {
   const ref = useRef(null)
   const [velocidad, setVelocidad] = useState(1)
   const [bucle, setBucle] = useState(null)
+  const [props, setProps] = useState(c.props)
+  const [duracion, setDuracion] = useState(c.duracion)
   const elegir = useRef(null)
   const ultimo = useRef('')
 
@@ -431,6 +433,15 @@ function Motor({ c }) {
       else if (m.vivo === 'silencio') m.si ? p.mute() : p.unmute()
       else if (m.vivo === 'bucle') setBucle(m.si ? { desde: m.desde, hasta: m.hasta } : null)
       else if (m.vivo === 'soltar') e.soltar()
+      else if (m.vivo === 'props' && m.props) {
+        setProps(prev => ({...prev, ...m.props}))
+        if (Array.isArray(m.props.scenes)) {
+          const fps = c.fps || 30
+          const frames = m.props.scenes.reduce((sum, s) => sum + Math.max(1, Math.round((Number(s.duration) || 1) * fps)), 0)
+          setDuracion(frames)
+          avisar({ vivo: 'listo', duracion: frames / fps, fps, ancho: c.ancho, alto: c.alto })
+        }
+      }
       else if (m.vivo === 'inspeccionar') { parar(); parar = sondear(c, p); }
     }
     // Con el foco en el video, las teclas del monitor siguen sirviendo: se le pasan.
@@ -466,8 +477,8 @@ function Motor({ c }) {
     <Player
       ref={ref}
       component={c.component}
-      inputProps={c.props}
-      durationInFrames={c.duracion}
+      inputProps={props}
+      durationInFrames={duracion}
       fps={c.fps}
       compositionWidth={c.ancho}
       compositionHeight={c.alto}
@@ -475,7 +486,7 @@ function Motor({ c }) {
       playbackRate={velocidad}
       loop={!!bucle}
       inFrame={rango ? Math.round(bucle.desde * c.fps) : null}
-      outFrame={rango ? Math.min(c.duracion - 1, Math.round(bucle.hasta * c.fps)) : null}
+      outFrame={rango ? Math.min(duracion - 1, Math.round(bucle.hasta * c.fps)) : null}
       clickToPlay={false}
       spaceKeyToPlayOrPause={false}
       doubleClickToFullscreen={false}
