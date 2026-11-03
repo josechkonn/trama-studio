@@ -1,45 +1,27 @@
 import { app, BrowserWindow, shell } from 'electron';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
-import { spawn } from 'node:child_process';
-import http from 'node:http';
+
+// Asegurar instancia única para evitar bucles de apertura
+const gotTheLock = app.requestSingleInstanceLock();
+if (!gotTheLock) {
+  app.quit();
+  process.exit(0);
+}
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 
 let mainWindow = null;
-let serverProcess = null;
-
 const PORT = process.env.PORT || 4949;
 
-function checkServerReady(callback, retries = 30) {
-  const req = http.get(`http://localhost:${PORT}/api/state`, (res) => {
-    if (res.statusCode === 200) {
-      callback();
-    } else {
-      setTimeout(() => checkServerReady(callback, retries - 1), 200);
-    }
-  });
-  req.on('error', () => {
-    if (retries > 0) {
-      setTimeout(() => checkServerReady(callback, retries - 1), 200);
-    } else {
-      console.error('Server timed out, launching window anyway');
-      callback();
-    }
-  });
-}
-
-function startBackend() {
-  const serverScript = join(__dirname, '..', 'server.mjs');
-  serverProcess = spawn(process.execPath, [serverScript], {
-    env: { ...process.env, PORT: `${PORT}` },
-    stdio: 'inherit'
-  });
-
-  serverProcess.on('error', (err) => {
-    console.error('Failed to spawn backend:', err);
-  });
+// Iniciar el backend Express directamente en el proceso principal de Node
+// (Sin spawn de child_process externo para eliminar cualquier riesgo de bucle)
+try {
+  await import('../server.mjs');
+  console.log('FOCAL backend initialized inside Electron main process.');
+} catch (err) {
+  console.error('Error importing server.mjs:', err);
 }
 
 function createWindow() {
@@ -62,14 +44,23 @@ function createWindow() {
     show: false
   });
 
-  // Load backend (which serves Vite dist) or dev server
   const startUrl = process.env.VITE_DEV_SERVER_URL || `http://localhost:${PORT}`;
 
-  checkServerReady(() => {
-    mainWindow.loadURL(startUrl);
-    mainWindow.once('ready-to-show', () => {
-      mainWindow.show();
-    });
+  mainWindow.loadURL(startUrl).catch((err) => {
+    console.error('Initial loadURL failed, retrying in 500ms...', err);
+    setTimeout(() => {
+      mainWindow?.loadURL(startUrl);
+    }, 500);
+  });
+
+  mainWindow.webContents.on('did-fail-load', () => {
+    setTimeout(() => {
+      mainWindow?.loadURL(startUrl);
+    }, 500);
+  });
+
+  mainWindow.once('ready-to-show', () => {
+    mainWindow?.show();
   });
 
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
@@ -84,8 +75,14 @@ function createWindow() {
   });
 }
 
+app.on('second-instance', () => {
+  if (mainWindow) {
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.focus();
+  }
+});
+
 app.whenReady().then(() => {
-  startBackend();
   createWindow();
 
   app.on('activate', () => {
@@ -97,15 +94,6 @@ app.whenReady().then(() => {
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') {
-    if (serverProcess) serverProcess.kill();
     app.quit();
-  }
-});
-
-app.on('before-quit', () => {
-  if (serverProcess) {
-    try {
-      serverProcess.kill();
-    } catch {}
   }
 });
