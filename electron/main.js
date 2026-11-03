@@ -44,20 +44,13 @@ function createWindow() {
     show: false
   });
 
-  const startUrl = process.env.VITE_DEV_SERVER_URL || `http://localhost:${PORT}`;
-
-  mainWindow.loadURL(startUrl).catch((err) => {
-    console.error('Initial loadURL failed, retrying in 500ms...', err);
-    setTimeout(() => {
-      mainWindow?.loadURL(startUrl);
-    }, 500);
-  });
-
-  mainWindow.webContents.on('did-fail-load', () => {
-    setTimeout(() => {
-      mainWindow?.loadURL(startUrl);
-    }, 500);
-  });
+  const isDev = process.env.NODE_ENV === 'development' && !!process.env.VITE_DEV_SERVER_URL;
+  if (isDev && process.env.VITE_DEV_SERVER_URL) {
+    mainWindow.loadURL(process.env.VITE_DEV_SERVER_URL);
+  } else {
+    const indexPath = join(__dirname, '..', 'dist', 'index.html');
+    mainWindow.loadFile(indexPath);
+  }
 
   mainWindow.once('ready-to-show', () => {
     mainWindow?.show();
