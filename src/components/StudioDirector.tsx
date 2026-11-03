@@ -24,9 +24,11 @@ import {
   Upload,
   Play,
   Sliders,
-  Check
+  Check,
+  MonitorPlay
 } from 'lucide-react';
 import { ChatMessage, VideoProject, VideoStyleId, VoiceMode, AISpeed } from '../types';
+import { LiveMonitor } from './LiveMonitor';
 
 interface StudioDirectorProps {
   darkMode: boolean;
@@ -37,6 +39,8 @@ interface StudioDirectorProps {
   isGenerating: boolean;
   selectedModel?: string;
   setSelectedModel?: (m: string) => void;
+  isMonitorOpen?: boolean;
+  setIsMonitorOpen?: (open: boolean) => void;
 }
 
 export const StudioDirector: React.FC<StudioDirectorProps> = ({
@@ -47,8 +51,17 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
   onTriggerRender,
   isGenerating,
   selectedModel = 'gemini-3.8-flash',
-  setSelectedModel
+  setSelectedModel,
+  isMonitorOpen,
+  setIsMonitorOpen
 }) => {
+  const [internalMonitorOpen, setInternalMonitorOpen] = useState(false);
+  const monitorActive = isMonitorOpen !== undefined ? isMonitorOpen : internalMonitorOpen;
+  const toggleMonitor = (val?: boolean) => {
+    const next = val !== undefined ? val : !monitorActive;
+    if (setIsMonitorOpen) setIsMonitorOpen(next);
+    setInternalMonitorOpen(next);
+  };
   const [copilotOpen, setCopilotOpen] = useState(false);
   const [inputText, setInputText] = useState('');
   const [expandedThinking, setExpandedThinking] = useState<Record<string, boolean>>({});
@@ -285,41 +298,83 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
   return (
     <div className="flex-1 flex flex-col h-full overflow-hidden select-none relative bg-transparent">
       {/* ======================================================== */}
-      {/* SUB-BARRA SUPERIOR: Solo visible tras iniciar el chat    */}
+      {/* SUB-BARRA SUPERIOR: Visible siempre con acceso al Monitor */}
       {/* ======================================================== */}
-      {hasMessages && (
-        <div className={`px-8 py-3 border-b flex items-center justify-between select-none ${
-          darkMode ? 'bg-dark-surface/40 border-slate-800' : 'bg-light-surface/60 border-slate-200'
-        } backdrop-blur-xl animate-fadeIn z-20`}>
-          <div className="flex items-center space-x-3">
-            <span className={`w-2.5 h-2.5 rounded-full ${
-              isGenerating ? 'bg-amber-400 animate-ping' : 'bg-emerald-400'
-            }`} />
-            <span className="text-xs font-bold tracking-tight text-slate-200">
-              {isGenerating ? 'Generando Contenido Audiovisual...' : `Etapa Activa: ${project.etapaActual.toUpperCase()}`}
-            </span>
-          </div>
-
-          <button
-            onClick={() => setCopilotOpen(!copilotOpen)}
-            className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center space-x-2 border transition-all ${
-              copilotOpen
-                ? 'bg-amber-500 text-slate-950 border-amber-400 shadow-md'
-                : darkMode
-                  ? 'bg-slate-800/80 border-slate-700 text-slate-200 hover:text-white hover:bg-slate-700'
-                  : 'bg-white border-slate-300 text-slate-700 hover:text-black hover:bg-slate-100'
-            }`}
-          >
-            <MessageSquare className="w-3.5 h-3.5 text-amber-400" />
-            <span>Detalles Técnicos</span>
-          </button>
+      <div className={`px-8 py-2.5 border-b flex items-center justify-between select-none ${
+        darkMode ? 'bg-dark-surface/40 border-slate-800' : 'bg-light-surface/60 border-slate-200'
+      } backdrop-blur-xl animate-fadeIn z-20`}>
+        <div className="flex items-center space-x-3">
+          <span className={`w-2.5 h-2.5 rounded-full ${
+            isGenerating ? 'bg-amber-400 animate-ping' : 'bg-emerald-400'
+          }`} />
+          <span className="text-xs font-bold tracking-tight text-slate-200">
+            {isGenerating 
+              ? 'Generando Contenido Audiovisual...' 
+              : hasMessages 
+                ? `Etapa Activa: ${project.etapaActual.toUpperCase()}`
+                : 'Studio Director · Listo para comenzar'}
+          </span>
         </div>
-      )}
+
+        <div className="flex items-center space-x-2">
+          {/* Botón Integrado de Monitor de Video en Vivo */}
+          <button
+            onClick={() => toggleMonitor(!monitorActive)}
+            className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center space-x-2 border transition-all ${
+              monitorActive
+                ? 'bg-amber-500 text-slate-950 border-amber-400 shadow-md ring-1 ring-amber-400/40'
+                : 'bg-[#0D121F] border-slate-700/80 text-slate-200 hover:text-white hover:border-amber-400/60'
+            }`}
+            title="Abrir Lienzo de Monitor en Vivo (GPU Metal 60 FPS)"
+          >
+            <MonitorPlay className={`w-3.5 h-3.5 ${monitorActive ? 'text-slate-950' : 'text-amber-400'}`} />
+            <span>Monitor en Vivo</span>
+            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+          </button>
+
+          {hasMessages && (
+            <button
+              onClick={() => setCopilotOpen(!copilotOpen)}
+              className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center space-x-2 border transition-all ${
+                copilotOpen
+                  ? 'bg-amber-500 text-slate-950 border-amber-400 shadow-md'
+                  : 'bg-[#0D121F] border-slate-700/80 text-slate-200 hover:text-white hover:bg-slate-800'
+              }`}
+            >
+              <MessageSquare className="w-3.5 h-3.5 text-amber-400" />
+              <span>Detalles Técnicos</span>
+            </button>
+          )}
+        </div>
+      </div>
 
       {/* ======================================================== */}
-      {/* ÁREA CENTRAL: Mensajes o Estado Hero Minimalista         */}
+      {/* VISTA DEL MONITOR INTEGRADO DENTRO DE STUDIO DIRECTOR    */}
       {/* ======================================================== */}
-      <div className="flex-1 flex flex-col overflow-y-auto relative">
+      {monitorActive ? (
+        <div className="flex-1 flex flex-col h-full overflow-hidden relative animate-fadeIn z-30">
+          <div className="px-6 py-2.5 bg-[#0B0F19] border-b border-slate-800 flex items-center justify-between">
+            <div className="flex items-center space-x-2">
+              <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse" />
+              <span className="text-xs font-bold text-slate-200">
+                Monitor Integrado de Estudio · Lienzo GPU Metal ({project.formato === 'horizontal' ? '16:9 YouTube' : '9:16 Shorts'})
+              </span>
+            </div>
+            <button
+              onClick={() => toggleMonitor(false)}
+              className="px-3.5 py-1.5 rounded-xl text-xs font-bold bg-amber-500 hover:bg-amber-400 text-slate-950 flex items-center space-x-1.5 shadow-md shadow-amber-500/20 active:scale-95 transition-all"
+            >
+              <span>Volver a la Dirección</span>
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+          <div className="flex-1 overflow-hidden">
+            <LiveMonitor darkMode={darkMode} project={project} setProject={setProject} />
+          </div>
+        </div>
+      ) : (
+        /* ÁREA CENTRAL: Mensajes o Estado Hero Minimalista */
+        <div className="flex-1 flex flex-col overflow-y-auto relative">
         {/* PARO DE CONTROL EN ETAPA DE VOZ */}
         {isVoiceCheckpoint ? (
           <div className="flex-1 flex flex-col items-center justify-center p-8 max-w-2xl mx-auto w-full animate-fadeIn">
@@ -504,6 +559,21 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                     {msg.text}
                   </div>
 
+                  {msg.text.includes('masterizado con éxito') && (
+                    <div className="mt-3.5 pt-3 border-t border-slate-800/80 flex items-center justify-between">
+                      <button
+                        onClick={() => toggleMonitor(true)}
+                        className="px-4 py-2 rounded-xl text-xs font-bold bg-amber-500 hover:bg-amber-400 text-slate-950 flex items-center space-x-2 shadow-md shadow-amber-500/20 active:scale-95 transition-all"
+                      >
+                        <Play className="w-3.5 h-3.5 fill-current" />
+                        <span>Abrir en Monitor de Estudio</span>
+                      </button>
+                      <span className="text-[11px] font-mono text-emerald-400 font-bold">
+                        1080p @ 60fps · Metal
+                      </span>
+                    </div>
+                  )}
+
                   {msg.tools && msg.tools.length > 0 && (
                     <div className="mt-3 pt-2.5 border-t border-slate-800/80 space-y-1.5">
                       {msg.tools.map((t) => (
@@ -585,6 +655,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
           </div>
         )}
       </div>
+      )}
 
       {/* ======================================================== */}
       {/* SUGERENCIAS MINIMALISTAS: ARRASTRAR Y SOLTAR (SIN SCROLLBAR) */}

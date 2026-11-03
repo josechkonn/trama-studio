@@ -50,6 +50,31 @@ export interface RenderedVideo {
   tamanoMb: number;
 }
 
+export interface GalleryImage {
+  id: string;
+  titulo: string;
+  tipo: 'portada' | 'recorte' | 'referencia' | 'fotograma';
+  url: string;
+  fecha: string;
+  resolucion: string;
+  tamanoKb: number;
+  asociadoA?: string;
+}
+
+export interface Model3DItem {
+  id: string;
+  nombre: string;
+  categoria: 'Shaders Metal' | 'Nodos & Redes' | 'Hardware' | 'Logos & Procedural';
+  formato: 'GLTF / GLB' | 'React Three Fiber' | 'Shader Metal';
+  vertices: number;
+  caras: number;
+  fecha: string;
+  descripcion: string;
+  codigoSnippet?: string;
+  colorPrimario: string;
+  geometria: 'torus-knot' | 'sphere-cluster' | 'cube-quantum' | 'cylinder-server' | 'neural-network';
+}
+
 export interface ToolCall {
   id: string;
   name: string;
