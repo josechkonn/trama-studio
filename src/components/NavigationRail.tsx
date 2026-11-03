@@ -82,7 +82,7 @@ export const NavigationRail: React.FC<NavigationRailProps> = ({
             <div>
               <h1 className="text-sm font-extrabold tracking-wider flex items-center space-x-1.5">
                 <span>FOCAL</span>
-                <span className="text-[10px] uppercase px-1.5 py-0.5 bg-amber-500/20 text-amber-400 rounded-md font-bold border border-amber-500/30">STUDIO</span>
+                <span className="font-normal text-slate-400">Studio</span>
               </h1>
               <p className="text-xs text-slate-400 font-medium">Suite Audiovisual</p>
             </div>
