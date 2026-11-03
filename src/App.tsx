@@ -5,81 +5,79 @@ import { StudioDirector } from './components/StudioDirector';
 import { LiveMonitor } from './components/LiveMonitor';
 import { VoiceStudio } from './components/VoiceStudio';
 import { NewsRadar } from './components/NewsRadar';
-import { CoreSettings } from './components/CoreSettings';
-import { VideoProject, ChatMessage } from './types';
+import { SettingsModal } from './components/SettingsModal';
+import { VideoProject, ChatMessage, Stage } from './types';
 
 export const App: React.FC = () => {
   const [darkMode, setDarkMode] = useState(true);
   const [activeTab, setActiveTab] = useState<TabId>('director');
   const [isGenerating, setIsGenerating] = useState(false);
+  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [selectedModel, setSelectedModel] = useState('claude-opus-5-5');
 
-  // Proyecto Activo Inicial
-  const [project, setProject] = useState<VideoProject>({
-    id: 'proj_01',
-    titulo: 'El Salto de la IA Agéntica en 2026',
-    estilo: 'explicativo-3d',
-    formato: 'horizontal',
-    duracionSegundos: 147,
-    palabras: 333,
-    etapaActual: 'sonido',
-    vozSeleccionada: 'Fola',
-    etapas: [
-      { id: 'etapa_1', nombre: '1. Fuentes', fase: 'idea', completada: true, tiempo: '10:14 AM' },
-      { id: 'etapa_2', nombre: '2. Guion', fase: 'guion', completada: true, tiempo: '10:15 AM' },
-      { id: 'etapa_3', nombre: '3. Voz TTS', fase: 'sonido', completada: true, tiempo: '10:16 AM' },
-      { id: 'etapa_4', nombre: '4. Escenas 3D', fase: 'video', completada: false },
-      { id: 'etapa_5', nombre: '5. Revisión', fase: 'video', completada: false },
-      { id: 'etapa_6', nombre: '6. Entrega', fase: 'entrega', completada: false },
-    ]
-  });
+  const createInitialStages = (): Stage[] => [
+    { id: 's1', nombre: 'Idea', fase: 'idea', completada: false },
+    { id: 's2', nombre: 'Guion', fase: 'guion', completada: false },
+    { id: 's3', nombre: 'Voz', fase: 'voz', completada: false },
+    { id: 's4', nombre: 'Video', fase: 'video', completada: false },
+    { id: 's5', nombre: 'Entrega', fase: 'entrega', completada: false },
+  ];
 
-  // Historial de Conversación de Dirección con Pensamiento Extendido
-  const [messages, setMessages] = useState<ChatMessage[]>([
+  // Lista de proyectos donde CADA CHAT ES UN PROYECTO
+  const [projects, setProjects] = useState<VideoProject[]>([
     {
-      id: 'msg_1',
-      sender: 'user',
-      timestamp: '10:14:02',
-      text: 'Quiero hacer un video explicativo sobre cómo funcionan los modelos agénticos en 2026 y por qué la memoria en bucle lo cambia todo.'
-    },
-    {
-      id: 'msg_2',
-      sender: 'agent',
-      timestamp: '10:14:15',
-      thinking: `Análisis de dirección audiovisual:
-1. El usuario solicitó el formato explicativo 3D. Aplicaré las 11 Reglas de la Imagen:
-   - Un solo mundo 3D continuo sin cortes de cámara ni transiciones tipo diapositiva.
-   - Protagonista único: el nodo de razonamiento central que cambia de estado (azul a ámbar cuando piensa, expande a red cuando actúa).
-   - Prohibición total de emojis: utilizaremos glifos vectoriales de Phosphor Icons (Icono3D).
-2. Ritmo de locución: ~224 palabras por minuto. Calculo 330 palabras para ~88 segundos de explicación densa y sin relleno.
-3. El cierre debe cumplir con la marca del usuario. He configurado el llamado al canal al final.`,
-      tools: [
-        {
-          id: 'tool_1',
-          name: 'cifras.py',
-          input: { texto: 'Pre-normalizando cifras fonéticas...' },
-          output: '2026 -> dos mil veintiséis',
-          status: 'completed'
-        },
-        {
-          id: 'tool_2',
-          name: 'mcp__voz__generar_voz',
-          input: { voz: 'Fola', salida: 'fuentes/voz/ai-studio.wav' },
-          output: 'WAV 24kHz generado exitosamente vía Google AI Studio CDP',
-          status: 'completed'
-        }
-      ],
-      text: `He preparado la estructura del video con el enfoque de **Un Solo Mundo 3D Continuo**. 
-
-La cámara orbitará sobre el núcleo cognitivo de la IA mientras se explican las 3 etapas del bucle agéntico:
-1. **Percepción & Escucha**: El nodo recibe datos de la red (captura real).
-2. **Razonamiento Interno**: El protagonista se ilumina en cobalto y activa el engranaje.
-3. **Acción en el Entorno**: La cámara se zambulle en la acción y ejecuta las herramientas.
-
-He sintetizado la voz con **Fola** (Google AI Studio) a −16.0 LUFS. ¿Deseas revisar el guion o procedo a ensamblar las escenas de Three.js?`,
-      opciones: ['Sí, genera las escenas 3D', 'Quiero ver el guion primero', 'Cambia la voz a Kore']
+      id: 'proj_default',
+      titulo: 'Nuevo Proyecto de Video',
+      estilo: 'explicativo-3d',
+      formato: 'horizontal',
+      duracionSegundos: 120,
+      palabras: 260,
+      etapaActual: 'idea', // Inicia limpiamente en IDEA
+      vozSeleccionada: 'Fola',
+      messages: [], // 100% LIMPIO: Sin chats falsos precargados
+      etapas: createInitialStages()
     }
   ]);
 
+  const [activeProjectId, setActiveProjectId] = useState<string>('proj_default');
+
+  const activeProject = projects.find(p => p.id === activeProjectId) || projects[0];
+
+  // Crear un nuevo proyecto / chat independiente
+  const handleNewProject = () => {
+    const newId = `proj_${Date.now()}`;
+    const newProj: VideoProject = {
+      id: newId,
+      titulo: `Proyecto ${projects.length + 1}`,
+      estilo: 'explicativo-3d',
+      formato: 'horizontal',
+      duracionSegundos: 120,
+      palabras: 260,
+      etapaActual: 'idea',
+      vozSeleccionada: 'Fola',
+      messages: [], // Chat limpio
+      etapas: createInitialStages()
+    };
+
+    setProjects(prev => [newProj, ...prev]);
+    setActiveProjectId(newId);
+    setActiveTab('director');
+  };
+
+  const handleDeleteProject = (id: string) => {
+    if (projects.length <= 1) return;
+    setProjects(prev => prev.filter(p => p.id !== id));
+    if (activeProjectId === id) {
+      const remaining = projects.filter(p => p.id !== id);
+      setActiveProjectId(remaining[0].id);
+    }
+  };
+
+  const updateActiveProject = (updater: (prev: VideoProject) => VideoProject) => {
+    setProjects(prev => prev.map(p => p.id === activeProjectId ? updater(p) : p));
+  };
+
+  // Enviar mensaje al director IA en el proyecto activo
   const handleSendMessage = (text: string) => {
     const userMsg: ChatMessage = {
       id: `msg_${Date.now()}`,
@@ -88,91 +86,163 @@ He sintetizado la voz con **Fola** (Google AI Studio) a −16.0 LUFS. ¿Deseas r
       text
     };
 
-    setMessages(prev => [...prev, userMsg]);
+    // Si es el primer mensaje, asignar el texto como título del proyecto
+    updateActiveProject(prev => {
+      const isFirst = !prev.messages || prev.messages.length === 0;
+      return {
+        ...prev,
+        titulo: isFirst ? (text.length > 36 ? text.substring(0, 36) + '...' : text) : prev.titulo,
+        etapaActual: 'guion',
+        messages: [...(prev.messages || []), userMsg]
+      };
+    });
 
-    // Simulación de respuesta reactiva del Agente FOCAL con thinking
+    // Respuesta reactiva del Agente FOCAL con thinking
     setTimeout(() => {
       const agentMsg: ChatMessage = {
         id: `msg_${Date.now() + 1}`,
         sender: 'agent',
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
-        thinking: `Petición recibida: "${text}".
-- Verificando estado del proyecto.
-- Ejecutando pipeline en Remotion WebCodecs GPU.
-- Inspeccionando colisiones con huellas.py para garantizar que ningún plano sea idéntico a videos anteriores.`,
+        thinking: `Pensamiento Extendido de FOCAL (${selectedModel}):
+1. Tema recibido: "${text}".
+2. Analizando estructura narrativa de alta retención (Regla del Foco Único):
+   - Hook inicial en los primeros 3 segundos.
+   - Desarrollo en 3 actos con un solo protagonista en reposo/movimiento.
+3. Pre-normalizando cifras con cifras.py y calculando métricas fonéticas a 224 ppm.`,
         tools: [
           {
-            id: `tool_${Date.now()}`,
-            name: 'render_web.mjs',
-            input: { tramo: 300, scale: 1, bitrate: 20 },
-            output: 'GPU WebCodecs codificando cuadros 1 a 600...',
+            id: `t_${Date.now()}`,
+            name: 'cifras.py',
+            input: { text },
+            output: 'Texto fonético normalizado',
+            status: 'completed'
+          },
+          {
+            id: `t2_${Date.now()}`,
+            name: 'guion_director.mjs',
+            input: { estilo: activeProject.estilo },
+            output: 'Guion estructurado en 6 escenas',
             status: 'completed'
           }
         ],
-        text: `Entendido. He actualizado el timeline y el renderizador está ensamblando las piezas en la GPU. Puedes ver el avance y mover la cámara en la pestaña **Monitor en Vivo**.`,
-        opciones: ['Ir al Monitor en Vivo', 'Generar Portada (Frame 0)', 'Auditar con Hoja de Contactos']
+        text: `He desarrollado el planteamiento para tu video sobre **"${text}"**.
+
+El guion ha sido estructurado para el estilo **${activeProject.estilo}**. Las escenas están listas para sintetizar voz con **${activeProject.vozSeleccionada}** a −16 LUFS y enviar a renderizar en la GPU.
+
+¿Deseas que proceda con el renderizado maestro o prefieres ajustar algún detalle?`
       };
-      setMessages(prev => [...prev, agentMsg]);
+
+      updateActiveProject(prev => ({
+        ...prev,
+        etapaActual: 'voz',
+        messages: [...(prev.messages || []), agentMsg]
+      }));
     }, 1200);
   };
 
   const handleTriggerRender = () => {
     setIsGenerating(true);
+    updateActiveProject(prev => ({
+      ...prev,
+      etapaActual: 'video'
+    }));
+
     setTimeout(() => {
       setIsGenerating(false);
-      setProject(prev => ({
+      updateActiveProject(prev => ({
         ...prev,
-        etapas: prev.etapas.map(e => ({ ...e, completada: true })),
         etapaActual: 'entrega'
       }));
-      handleSendMessage('El renderizado acelerado por hardware ha finalizado exitosamente. MP4 masterizado listo con portada en fotograma 0.');
+
+      const deliveryMsg: ChatMessage = {
+        id: `msg_delivery_${Date.now()}`,
+        sender: 'agent',
+        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
+        tools: [
+          {
+            id: `t_render_${Date.now()}`,
+            name: 'remotion_gpu_render.mjs',
+            input: { format: activeProject.formato, resolution: '1080p' },
+            output: 'out/master_render.mp4 generado (60 fps WebCodecs)',
+            status: 'completed'
+          },
+          {
+            id: `t_portada_${Date.now()}`,
+            name: 'portada.py',
+            input: { frame: 0 },
+            output: 'Inyección atómica de thumbnail completada',
+            status: 'completed'
+          }
+        ],
+        text: `🎬 **¡El video maestro ha sido generado y masterizado con éxito!**
+- Archivo: \`out/focal_master_1080p.mp4\`
+- Formato: ${activeProject.formato === 'horizontal' ? '16:9 YouTube' : '9:16 TikTok'}
+- Audio: EBU R128 (-16.0 LUFS, -1.5 dBTP)
+- Portada: Inyectada en el fotograma 0 sin recodificación.
+
+Puedes previsualizar el resultado completo en la pestaña **Monitor en Vivo**.`
+      };
+
+      updateActiveProject(prev => ({
+        ...prev,
+        messages: [...(prev.messages || []), deliveryMsg]
+      }));
     }, 2800);
   };
 
   const handleSelectTopicFromRadar = (topic: string, source: string) => {
-    setProject(prev => ({
-      ...prev,
-      titulo: topic,
-      etapaActual: 'idea'
-    }));
-    setActiveTab('director');
-    handleSendMessage(`He seleccionado este tema del Radar (${source}): "${topic}". Empieza a investigar y redacta el guion satírico al estilo El Diff.`);
+    handleNewProject();
+    setTimeout(() => {
+      handleSendMessage(`Quiero producir un video con este tema del Radar (${source}): "${topic}". Investiga y prepara el guion.`);
+    }, 100);
   };
 
   return (
     <div className={`h-screen w-screen flex flex-col font-sans transition-colors duration-200 overflow-hidden ${
       darkMode ? 'bg-[#07090E] text-slate-100' : 'bg-[#F8FAFC] text-slate-900'
     }`}>
-      {/* Title Bar macOS con Tráfico y Estado */}
+      {/* Title Bar de macOS: Sin semáforos falsos, con etapas humanas y botón de opciones */}
       <TitleBar 
         darkMode={darkMode} 
         setDarkMode={setDarkMode} 
-        activeProjectTitle={project.titulo}
+        activeProjectTitle={activeProject.titulo}
+        etapaActual={activeProject.etapaActual}
+        onOpenSettings={() => setIsSettingsOpen(true)}
+        onNewProject={handleNewProject}
       />
 
-      {/* Cuerpo Principal de la Ventana: Navigation Rail + Contenido */}
+      {/* Cuerpo Principal: Navigation Rail + Vistas */}
       <div className="flex-1 flex overflow-hidden">
-        {/* Navigation Rail Bespoke (240px) */}
+        {/* Navigation Rail con Proyectos (Cada chat es un proyecto) */}
         <NavigationRail
           darkMode={darkMode}
           activeTab={activeTab}
-          setActiveTab={(tab) => {
-            if (tab === 'monitor' && messages.length > 0) {
-              // Navegar al monitor
-            }
-            setActiveTab(tab);
-          }}
+          setActiveTab={setActiveTab}
           radarCount={4}
+          projects={projects}
+          activeProjectId={activeProjectId}
+          onSelectProject={(id) => {
+            setActiveProjectId(id);
+            setActiveTab('director');
+          }}
+          onNewProject={handleNewProject}
+          onDeleteProject={handleDeleteProject}
+          onOpenSettings={() => setIsSettingsOpen(true)}
         />
 
-        {/* Área Dinámica de Vistas */}
+        {/* Vista Dinámica Activa */}
         <main className="flex-1 flex flex-col overflow-hidden bg-transparent relative">
           {activeTab === 'director' && (
             <StudioDirector
               darkMode={darkMode}
-              project={project}
-              setProject={setProject}
-              messages={messages}
+              project={activeProject}
+              setProject={(val) => {
+                if (typeof val === 'function') {
+                  updateActiveProject(val);
+                } else {
+                  updateActiveProject(() => val);
+                }
+              }}
               onSendMessage={handleSendMessage}
               onTriggerRender={handleTriggerRender}
               isGenerating={isGenerating}
@@ -182,16 +252,22 @@ He sintetizado la voz con **Fola** (Google AI Studio) a −16.0 LUFS. ¿Deseas r
           {activeTab === 'monitor' && (
             <LiveMonitor
               darkMode={darkMode}
-              project={project}
-              setProject={setProject}
+              project={activeProject}
+              setProject={(val) => {
+                if (typeof val === 'function') {
+                  updateActiveProject(val);
+                } else {
+                  updateActiveProject(() => val);
+                }
+              }}
             />
           )}
 
           {activeTab === 'voices' && (
             <VoiceStudio
               darkMode={darkMode}
-              selectedVoice={project.vozSeleccionada}
-              setSelectedVoice={(v) => setProject(prev => ({ ...prev, vozSeleccionada: v }))}
+              selectedVoice={activeProject.vozSeleccionada}
+              setSelectedVoice={(v) => updateActiveProject(prev => ({ ...prev, vozSeleccionada: v }))}
             />
           )}
 
@@ -201,14 +277,17 @@ He sintetizado la voz con **Fola** (Google AI Studio) a −16.0 LUFS. ¿Deseas r
               onSelectTopic={handleSelectTopicFromRadar}
             />
           )}
-
-          {activeTab === 'core' && (
-            <CoreSettings
-              darkMode={darkMode}
-            />
-          )}
         </main>
       </div>
+
+      {/* Modal Completo de Opciones & Configuración de Conexiones */}
+      <SettingsModal
+        isOpen={isSettingsOpen}
+        onClose={() => setIsSettingsOpen(false)}
+        darkMode={darkMode}
+        selectedModel={selectedModel}
+        setSelectedModel={setSelectedModel}
+      />
     </div>
   );
 };

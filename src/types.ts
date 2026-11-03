@@ -1,6 +1,6 @@
 export type VideoStyleId = 'el-diff' | 'explicativo-3d' | 'reel-collage' | 'documental-ev1';
 
-export type StageFase = 'idea' | 'guion' | 'sonido' | 'video' | 'entrega';
+export type StageFase = 'idea' | 'guion' | 'voz' | 'video' | 'entrega';
 
 export interface Stage {
   id: string;
@@ -24,6 +24,7 @@ export interface VideoProject {
   vozSeleccionada: string;
   renderPath?: string;
   portadaPath?: string;
+  messages: ChatMessage[];
 }
 
 export interface ToolCall {
