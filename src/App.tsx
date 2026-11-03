@@ -2,16 +2,15 @@ import React, { useState } from 'react';
 import { TitleBar } from './components/TitleBar';
 import { NavigationRail, TabId } from './components/NavigationRail';
 import { StudioDirector } from './components/StudioDirector';
-import { LiveMonitor } from './components/LiveMonitor';
-import { VoiceStudio } from './components/VoiceStudio';
-import { NewsRadar } from './components/NewsRadar';
 import { GalleryView } from './components/GalleryView';
+import { Models3DView } from './components/Models3DView';
 import { SettingsModal } from './components/SettingsModal';
 import { VideoProject, ChatMessage, Stage, RenderedVideo } from './types';
 
 export const App: React.FC = () => {
   const [darkMode, setDarkMode] = useState(true);
   const [activeTab, setActiveTab] = useState<TabId>('director');
+  const [isDirectorMonitorOpen, setIsDirectorMonitorOpen] = useState(false);
   const [isGenerating, setIsGenerating] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [selectedModel, setSelectedModel] = useState('claude-opus-5-5');
@@ -246,13 +245,12 @@ Puedes previsualizar el resultado completo en la pestaña **Monitor en Vivo**.`
 
       {/* Cuerpo Principal: Navigation Rail + Vistas */}
       <div className="flex-1 flex overflow-hidden">
-        {/* Navigation Rail con Proyectos y Galería de Videos */}
+        {/* Navigation Rail con Proyectos, Galería y Modelos 3D */}
         <NavigationRail
           darkMode={darkMode}
           activeTab={activeTab}
           setActiveTab={setActiveTab}
-          radarCount={4}
-          galleryCount={3}
+          galleryCount={9}
           projects={projects}
           activeProjectId={activeProjectId}
           onSelectProject={(id) => {
@@ -282,6 +280,8 @@ Puedes previsualizar el resultado completo en la pestaña **Monitor en Vivo**.`
               isGenerating={isGenerating}
               selectedModel={selectedModel}
               setSelectedModel={setSelectedModel}
+              isMonitorOpen={isDirectorMonitorOpen}
+              setIsMonitorOpen={setIsDirectorMonitorOpen}
             />
           )}
 
@@ -295,37 +295,19 @@ Puedes previsualizar el resultado completo en la pestaña **Monitor en Vivo**.`
                   duracionSegundos: v.duracionSegundos,
                   formato: v.formato === '16:9' ? 'horizontal' : 'vertical'
                 }));
-                setActiveTab('monitor');
+                setActiveTab('director');
+                setIsDirectorMonitorOpen(true);
               }}
             />
           )}
 
-          {activeTab === 'monitor' && (
-            <LiveMonitor
+          {activeTab === 'models3d' && (
+            <Models3DView
               darkMode={darkMode}
-              project={activeProject}
-              setProject={(val) => {
-                if (typeof val === 'function') {
-                  updateActiveProject(val);
-                } else {
-                  updateActiveProject(() => val);
-                }
+              onUseModelInProject={(modelName: string) => {
+                setActiveTab('director');
+                handleSendMessage(`Quiero usar el modelo 3D "${modelName}" con cámara orbital continua.`);
               }}
-            />
-          )}
-
-          {activeTab === 'voices' && (
-            <VoiceStudio
-              darkMode={darkMode}
-              selectedVoice={activeProject.vozSeleccionada}
-              setSelectedVoice={(v) => updateActiveProject(prev => ({ ...prev, vozSeleccionada: v }))}
-            />
-          )}
-
-          {activeTab === 'radar' && (
-            <NewsRadar
-              darkMode={darkMode}
-              onSelectTopic={handleSelectTopicFromRadar}
             />
           )}
         </main>

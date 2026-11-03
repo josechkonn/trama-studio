@@ -1,26 +1,25 @@
 import React from 'react';
 import { 
   Sparkles, 
-  MonitorPlay, 
-  Mic2, 
-  Radar, 
   Settings2, 
   Plus, 
   Camera, 
   FolderGit2,
   Trash2,
   MessageSquare,
-  Film
+  Film,
+  Layers,
+  Box
 } from 'lucide-react';
 import { VideoProject } from '../types';
 
-export type TabId = 'director' | 'monitor' | 'voices' | 'radar' | 'gallery';
+export type TabId = 'director' | 'gallery' | 'models3d';
 
 interface NavigationRailProps {
   darkMode: boolean;
   activeTab: TabId;
   setActiveTab: (tab: TabId) => void;
-  radarCount: number;
+  radarCount?: number;
   galleryCount?: number;
   projects: VideoProject[];
   activeProjectId: string;
@@ -34,8 +33,7 @@ export const NavigationRail: React.FC<NavigationRailProps> = ({
   darkMode, 
   activeTab, 
   setActiveTab,
-  radarCount,
-  galleryCount = 3,
+  galleryCount = 8,
   projects,
   activeProjectId,
   onSelectProject,
@@ -47,35 +45,22 @@ export const NavigationRail: React.FC<NavigationRailProps> = ({
     {
       id: 'director' as TabId,
       label: 'Studio Director',
-      subtext: 'Dirección & Guion IA',
+      subtext: 'Dirección, Voces & Monitor',
       icon: Sparkles
     },
     {
       id: 'gallery' as TabId,
-      label: 'Mis Videos',
-      subtext: 'Galería de Renders',
-      icon: Film,
+      label: 'Galería',
+      subtext: 'Videos & Imágenes',
+      icon: Layers,
       badge: galleryCount > 0 ? `${galleryCount}` : null
     },
     {
-      id: 'monitor' as TabId,
-      label: 'Monitor en Vivo',
-      subtext: 'Lienzo GPU 16:9 / 9:16',
-      icon: MonitorPlay,
-      badge: '60 fps'
-    },
-    {
-      id: 'voices' as TabId,
-      label: 'Estación de Voces',
-      subtext: 'Gemini 3.8 Flash TTS',
-      icon: Mic2
-    },
-    {
-      id: 'radar' as TabId,
-      label: 'Radar de Noticias',
-      subtext: 'Tendencias & FTS5',
-      icon: Radar,
-      badge: radarCount > 0 ? `${radarCount}` : null
+      id: 'models3d' as TabId,
+      label: 'Modelos 3D',
+      subtext: 'Vitrina & Shaders Metal',
+      icon: Box,
+      badge: '5'
     }
   ];
 
