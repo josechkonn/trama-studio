@@ -2,6 +2,8 @@ export type VideoStyleId = 'el-diff' | 'explicativo-3d' | 'reel-collage' | 'docu
 
 export type StageFase = 'idea' | 'guion' | 'voz' | 'video' | 'entrega';
 
+export type VoiceMode = 'ai-studio' | 'custom-upload';
+
 export interface Stage {
   id: string;
   nombre: string;
@@ -21,7 +23,10 @@ export interface VideoProject {
   etapaActual: StageFase;
   etapas: Stage[];
   guionMd?: string;
+  vozModo: VoiceMode; // 'ai-studio' | 'custom-upload'
   vozSeleccionada: string;
+  archivoVozPropio?: string;
+  imagenesAdjuntas: string[];
   renderPath?: string;
   portadaPath?: string;
   messages: ChatMessage[];
