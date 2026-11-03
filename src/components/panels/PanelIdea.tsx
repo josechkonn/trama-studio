@@ -29,6 +29,9 @@ export const PanelIdea: React.FC<PanelIdeaProps> = ({
   onNavigateToChat
 }) => {
   const idea = project.ideaData;
+  const liveIdeaDraft = project.drafts
+    ? Object.values(project.drafts).find((d) => d.path.includes('investigacion') || d.path.startsWith('fuentes/'))
+    : undefined;
 
   return (
     <div className="flex-1 flex flex-col h-full overflow-y-auto p-4 sm:p-6 md:p-8 select-none animate-fadeIn min-w-0">
@@ -55,6 +58,24 @@ export const PanelIdea: React.FC<PanelIdeaProps> = ({
             </button>
           </div>
         </div>
+
+        {liveIdeaDraft && (
+          <div className={`p-5 rounded-2xl border border-amber-500/40 bg-slate-950/90 shadow-lg shadow-amber-500/5 space-y-2.5 animate-fadeIn`}>
+            <div className="flex items-center justify-between border-b border-slate-800/80 pb-2">
+              <div className="flex items-center space-x-2 text-xs font-mono text-amber-400">
+                <span className="w-2 h-2 rounded-full bg-amber-400 animate-ping" />
+                <span>✎ Escribiendo en vivo: {liveIdeaDraft.path}</span>
+              </div>
+              <span className="text-[10px] font-mono text-slate-400">
+                {liveIdeaDraft.text.length} caracteres
+              </span>
+            </div>
+            <pre className="text-xs font-mono text-slate-200 whitespace-pre-wrap leading-relaxed max-h-64 overflow-y-auto">
+              {liveIdeaDraft.text}
+              <span className="inline-block w-2 h-4 ml-1 align-middle bg-amber-400 animate-pulse" />
+            </pre>
+          </div>
+        )}
 
         {!idea || !idea.hook ? (
           <div className={`p-10 rounded-3xl border text-center space-y-4 ${
@@ -157,7 +178,7 @@ export const PanelIdea: React.FC<PanelIdeaProps> = ({
               </div>
             )}
 
-            {/* Cifras Verificadas y Pruebas Empíricas (Estándar Sloth / REA) */}
+            {/* Cifras Verificadas y Pruebas Empíricas (Estándar FOCAL) */}
             {idea.cifrasClave && idea.cifrasClave.length > 0 && (
               <div className={`p-5 rounded-2xl border ${
                 darkMode ? 'bg-slate-900/60 border-slate-800' : 'bg-white border-slate-200'
@@ -168,7 +189,7 @@ export const PanelIdea: React.FC<PanelIdeaProps> = ({
                     <span>Cifras Clave & Evidencia Verificada</span>
                   </div>
                   <span className="text-[11px] font-mono text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded border border-emerald-500/20">
-                    Estándar Sloth (Letra Fonética)
+                    Estándar FOCAL (Letra Fonética)
                   </span>
                 </div>
                 <div className="overflow-x-auto">

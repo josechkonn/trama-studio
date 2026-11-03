@@ -1,3 +1,4 @@
+import { animateCanvas } from '../canvasAnimation';
 import React, { useState, useEffect, useRef } from 'react';
 import { 
   Box, 
@@ -34,7 +35,6 @@ const Model3DCardCanvas: React.FC<{
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    let animId: number;
     let angleY = 0;
     let angleX = 0.25;
 
@@ -172,14 +172,9 @@ const Model3DCardCanvas: React.FC<{
       });
 
       ctx.globalAlpha = 1.0;
-      animId = requestAnimationFrame(render);
     };
 
-    render();
-
-    return () => {
-      cancelAnimationFrame(animId);
-    };
+    return animateCanvas(canvas, render, isHovered, true);
   }, [geometria, color, isHovered]);
 
   return (

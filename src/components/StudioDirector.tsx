@@ -1,3 +1,4 @@
+import { animateCanvas } from '../canvasAnimation';
 import React, { useState, useRef, useEffect } from 'react';
 import { 
   Sparkles, 
@@ -32,15 +33,16 @@ import {
   Paperclip,
   Activity,
   FileCode,
-  Compass
+  Compass,
+  AlertCircle
 } from 'lucide-react';
 import { ChatMessage, VideoProject, VideoStyleId, VoiceMode, AISpeed, TripoConfig, TripoTaskData, Model3DItem, StageFase, ToolCall } from '../types';
-import { LiveMonitor } from './LiveMonitor';
+import { CompositionMonitor } from './CompositionMonitor';
 import { PanelIdea } from './panels/PanelIdea';
 import { PanelGuion } from './panels/PanelGuion';
 import { PanelVoz } from './panels/PanelVoz';
 import { PanelEntrega } from './panels/PanelEntrega';
-import { FormattedChatMessage } from './FormattedChatMessage';
+import { FormattedChatMessage, parseSlothOpciones } from './FormattedChatMessage';
 
 // Canvas 3D Interactivo para la previsualización directa de Tripo 3D en el chat
 const ChatMessage3DCanvas: React.FC<{
@@ -56,7 +58,6 @@ const ChatMessage3DCanvas: React.FC<{
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    let animId: number;
     let angleY = 0;
     let angleX = 0.3;
 
@@ -134,11 +135,9 @@ const ChatMessage3DCanvas: React.FC<{
       }
 
       ctx.globalAlpha = 1.0;
-      animId = requestAnimationFrame(render);
     };
 
-    render();
-    return () => cancelAnimationFrame(animId);
+    return animateCanvas(canvas, render, !isSuccess);
   }, [progress, isSuccess, color]);
 
   return (
@@ -157,94 +156,206 @@ interface OperationsLogProps {
   defaultExpanded?: boolean;
 }
 
+/**
+ * Réplica exacta de Du / Eu / an / Ut de Sloth (`index-CkfFto7Z.js`):
+ * - Iconos y verbos en español exactos (›_ Comando, ◔ Lee, ✎ Escribe, ✎ Edita, ⌕ Busca, ✦ Skill, ◈ Subagente)
+ * - Punto de estado (.dot.running / .dot.ok / .dot.error)
+ * - Clic en cada herramienta para expandir input JSON y output (truncado a 6000 chars con "Ver todo")
+ * - Soporte de tarjetas de subagente con temporizador en vivo
+ */
 export const OperationsLog: React.FC<OperationsLogProps> = ({
   tools,
   isRunning = false,
   defaultExpanded = false
 }) => {
   const [isExpanded, setIsExpanded] = useState(defaultExpanded);
+  const [expandedToolIds, setExpandedToolIds] = useState<Record<string, boolean>>({});
+  const [showFullOutputIds, setShowFullOutputIds] = useState<Record<string, boolean>>({});
+  const [elapsedSecs, setElapsedSecs] = useState(0);
+
+  useEffect(() => {
+    if (!isRunning) return;
+    const t0 = Date.now();
+    const timer = setInterval(() => {
+      setElapsedSecs(Math.floor((Date.now() - t0) / 1000));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [isRunning]);
 
   const activeTool = [...tools].reverse().find(t => t.status === 'running') || tools[tools.length - 1];
 
-  const getToolActionLabel = (t?: ToolCall) => {
-    if (!t) return 'Iniciando operaciones con Antigravity';
-    if (t.progressText) return t.progressText;
-    if (t.name.includes('read') || t.operation === 'read') return `Lee ${t.target || t.input?.path || 'archivo'}`;
-    if (t.name.includes('antigravity') || t.operation === 'ai') return `Consulta Antigravity`;
-    if (t.name.includes('cifras') || t.name.includes('python') || t.operation === 'exec') return `Comando ${t.target || t.name}`;
-    if (t.name.includes('write') || t.operation === 'write') return `Escribe ${t.target || t.input?.path || 'archivo'}`;
-    return t.target || t.name;
-  };
-
-  const getToolIcon = (t: ToolCall) => {
-    const isRead = t.operation === 'read' || t.name.includes('read');
-    const isWrite = t.operation === 'write' || t.name.includes('write');
-    const isExec = t.operation === 'exec' || t.name.includes('python') || t.name.includes('command');
-    const isSearch = t.operation === 'search' || t.name.includes('search');
-
-    if (isRead) return '◔ Lee';
-    if (isWrite) return '✏ Escribe';
-    if (isSearch) return '⌕ Busca';
-    if (isExec) return '›_ Comando';
-    return '⚡';
+  const getSlothToolMeta = (t: ToolCall): { icon: string; verb: string; detail: string } => {
+    const rawName = t.name || '';
+    const inp = t.input || {};
+    if (rawName === 'Bash' || t.operation === 'exec' || rawName.includes('python')) {
+      const cmd = inp.command || t.target || rawName;
+      const desc = inp.description ? `${inp.description} · ${cmd}` : cmd;
+      return { icon: '›_', verb: 'Comando', detail: String(desc) };
+    }
+    if (rawName === 'Read' || rawName === 'read_file' || rawName === 'read_asset' || t.operation === 'read') {
+      return { icon: '◔', verb: 'Lee', detail: String(inp.file_path || inp.path || t.target || 'archivo') };
+    }
+    if (rawName === 'Write' || rawName === 'write_file' || t.operation === 'write') {
+      return { icon: '✎', verb: 'Escribe', detail: String(inp.file_path || inp.path || t.target || 'archivo') };
+    }
+    if (rawName === 'Edit') {
+      return { icon: '✎', verb: 'Edita', detail: String(inp.file_path || inp.path || t.target || 'archivo') };
+    }
+    if (rawName === 'Grep' || t.operation === 'search') {
+      const pat = inp.pattern || t.target || '';
+      const where = inp.path ? `${pat} en ${inp.path}` : pat;
+      return { icon: '⌕', verb: 'Busca', detail: String(where) };
+    }
+    if (rawName === 'Glob') {
+      return { icon: '⌕', verb: 'Archivos', detail: String(inp.pattern || t.target || '') };
+    }
+    if (rawName === 'WebSearch') {
+      return { icon: '◍', verb: 'Busca en la web', detail: String(inp.query || t.target || '') };
+    }
+    if (rawName === 'WebFetch') {
+      return { icon: '◍', verb: 'Lee la web', detail: String(inp.url || t.target || '') };
+    }
+    if (rawName === 'Skill') {
+      return { icon: '✦', verb: 'Skill', detail: String(inp.skill || t.target || '') };
+    }
+    if (rawName === 'Agent' || rawName === 'Task' || rawName === 'antigravity' || t.operation === 'ai' || t.subagent) {
+      return { icon: '◈', verb: 'Subagente', detail: String(inp.description || t.subagent?.titulo || t.target || 'Agente') };
+    }
+    if (rawName === 'Monitor') {
+      return { icon: '◉', verb: 'Vigila', detail: String(inp.description || inp.command || t.target || '') };
+    }
+    if (rawName === 'ScheduleWakeup') {
+      return { icon: '◷', verb: 'Vuelve en', detail: `${Math.round((inp.delaySeconds || 0) / 60)}m · ${inp.reason || ''}` };
+    }
+    return { icon: '⚙', verb: rawName.replace(/^mcp__/, '').replace(/__/g, ' · '), detail: String(t.target || '') };
   };
 
   if (!tools || tools.length === 0) {
     if (!isRunning) return null;
     return (
       <div className="flex items-center space-x-2 text-xs font-mono text-slate-400 py-1 select-none">
-        <span className="text-slate-500 font-bold">›</span>
-        <span className="truncate">Iniciando sesión con Antigravity...</span>
+        <span className="w-2 h-2 rounded-full bg-amber-400 animate-ping" />
+        <span className="truncate">Trabajando{elapsedSecs > 0 ? ` · ${elapsedSecs}s` : ''}...</span>
       </div>
     );
   }
 
+  const activeMeta = activeTool ? getSlothToolMeta(activeTool) : null;
+
   return (
     <div className="py-1 select-none font-mono text-xs">
-      {/* Cabecera estilo Sloth: › Trabajó · N pasos */}
-      <div 
+      {/* Cabecera colapsable estilo Sloth: › N pasos (en curso) / › Trabajó · N pasos (finalizado) */}
+      <div
         onClick={() => setIsExpanded(!isExpanded)}
-        className="flex items-center space-x-2 cursor-pointer text-slate-400 hover:text-slate-200 transition-colors py-0.5 group"
+        className="flex items-center justify-between cursor-pointer text-slate-400 hover:text-slate-200 transition-colors py-0.5 group"
       >
-        <span className="text-slate-400 group-hover:text-slate-200 font-bold transition-transform">
-          {isExpanded ? '▾' : '›'}
-        </span>
-
-        {isRunning ? (
-          <span className="text-slate-200 truncate font-mono">
-            Trabajando · {getToolActionLabel(activeTool)}...
+        <div className="flex items-center space-x-2 min-w-0">
+          <span className="text-slate-400 group-hover:text-slate-200 font-bold transition-transform">
+            {isExpanded ? '▾' : '›'}
           </span>
-        ) : (
-          <span className="text-slate-400 truncate font-mono">
-            Trabajó · {tools.length} {tools.length === 1 ? 'paso' : 'pasos'}
+
+          {isRunning ? (
+            <span className="text-slate-200 truncate font-mono">
+              {tools.length} {tools.length === 1 ? 'paso' : 'pasos'} · {activeMeta ? `${activeMeta.verb} ${activeMeta.detail}` : 'Trabajando'}
+            </span>
+          ) : (
+            <span className="text-slate-400 truncate font-mono">
+              Trabajó · {tools.length} {tools.length === 1 ? 'paso' : 'pasos'}
+            </span>
+          )}
+        </div>
+
+        {isRunning && (
+          <span className="text-[10px] font-mono text-amber-400 flex items-center space-x-1.5 flex-shrink-0 ml-2">
+            <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-ping" />
+            <span>Trabajando{elapsedSecs > 0 ? ` · ${elapsedSecs}s` : ''}</span>
           </span>
         )}
       </div>
 
-      {/* Detalle extendido: líneas de texto limpias sin cuadros, sin fondos y sin colores */}
+      {/* Lista desplegable de herramientas y subagentes estilo Sloth (Du / Gu) */}
       {isExpanded && (
-        <div className="mt-1 pl-4 space-y-1 text-[11px] font-mono text-slate-400 animate-fadeIn border-l border-slate-800/80">
+        <div className="mt-1 pl-3.5 space-y-1 text-[11px] font-mono text-slate-400 animate-fadeIn border-l border-slate-800/80">
           {tools.map((t) => {
             const isRun = t.status === 'running';
-            const iconText = getToolIcon(t);
+            const isErr = t.status === 'failed';
+            const meta = getSlothToolMeta(t);
+            const isToolOpen = Boolean(expandedToolIds[t.id]);
+            const showFullOut = Boolean(showFullOutputIds[t.id]);
+            const rawOut = t.output || '';
+            const truncatedOut = rawOut.length > 6000 && !showFullOut ? `${rawOut.slice(0, 6000)}\n…` : rawOut;
 
             return (
-              <div key={t.id} className="flex items-baseline space-x-2 truncate py-0.5">
-                <span className="text-slate-500 flex-shrink-0 font-medium">
-                  {iconText}
-                </span>
-                <span className={`truncate ${isRun ? 'text-slate-200 font-semibold' : 'text-slate-400'}`}>
-                  {t.target || t.name}
-                </span>
-                {isRun && t.progressText && (
-                  <span className="text-slate-400 text-[10px] truncate">
-                    · {t.progressText}
+              <div key={t.id} className="space-y-1">
+                <div
+                  onClick={() => setExpandedToolIds(prev => ({ ...prev, [t.id]: !prev[t.id] }))}
+                  className="flex items-center space-x-2 py-0.5 px-1.5 rounded-lg hover:bg-slate-900/80 cursor-pointer transition-colors"
+                >
+                  {/* Punto de estado (.dot.running / .dot.ok / .dot.error) */}
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${
+                      isRun
+                        ? 'bg-amber-400 animate-ping'
+                        : isErr
+                          ? 'bg-red-400'
+                          : 'bg-emerald-400/80'
+                    }`}
+                  />
+                  {/* Icono y verbo en español */}
+                  <span className="text-slate-300 flex-shrink-0 font-semibold">
+                    {meta.icon} {meta.verb}
                   </span>
-                )}
-                {t.output && !isRun && (
-                  <span className="text-slate-600 truncate text-[10px]">
-                    · {t.output}
+                  {/* Detalle principal (comando, ruta, patrón) */}
+                  <span className={`truncate flex-1 ${isRun ? 'text-slate-100 font-semibold' : 'text-slate-400'}`}>
+                    {meta.detail}
                   </span>
+                  {/* Si es subagente, mostrar chip de estado */}
+                  {t.subagent && (
+                    <span className={`text-[10px] px-1.5 py-0.2 rounded border ${
+                      isRun
+                        ? 'text-amber-300 border-amber-500/30 bg-amber-500/10'
+                        : 'text-emerald-300 border-emerald-500/30 bg-emerald-500/10'
+                    }`}>
+                      {isRun ? 'Trabajando' : 'Listo'}
+                    </span>
+                  )}
+                  <span className="text-[10px] text-slate-600 flex-shrink-0">
+                    {isToolOpen ? '▾' : '▸'}
+                  </span>
+                </div>
+
+                {/* Cuerpo expandido de la herramienta (JSON input + output truncado a 6000 chars) */}
+                {isToolOpen && (
+                  <div className="ml-4 p-2 rounded-xl bg-slate-950/90 border border-slate-800/90 space-y-1.5 text-[10px] text-slate-300 overflow-x-auto">
+                    {t.input && Object.keys(t.input).length > 0 && (
+                      <div>
+                        <span className="text-slate-500 block mb-0.5 uppercase tracking-wider text-[9px]">Entrada</span>
+                        <pre className="whitespace-pre-wrap break-all text-slate-300 max-h-40 overflow-y-auto">
+                          {JSON.stringify(t.input, null, 2)}
+                        </pre>
+                      </div>
+                    )}
+                    {rawOut && (
+                      <div>
+                        <span className="text-slate-500 block mb-0.5 uppercase tracking-wider text-[9px]">Salida</span>
+                        <pre className="whitespace-pre-wrap break-all text-emerald-300/90 max-h-48 overflow-y-auto">
+                          {truncatedOut}
+                        </pre>
+                        {rawOut.length > 6000 && !showFullOut && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setShowFullOutputIds(prev => ({ ...prev, [t.id]: true }));
+                            }}
+                            className="mt-1 text-[10px] text-amber-400 hover:underline"
+                          >
+                            Ver todo ({rawOut.length} caracteres)
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
                 )}
               </div>
             );
@@ -260,10 +371,14 @@ interface StudioDirectorProps {
   project: VideoProject;
   setProject: React.Dispatch<React.SetStateAction<VideoProject>>;
   onSendMessage: (text: string, options?: { model?: string; capacity?: 'low' | 'medium' | 'high'; attachments?: string[] }) => void;
+  onSteerMessage?: (text: string) => void;
+  onStopGeneration?: () => void;
   onTriggerRender: () => void;
   onStartPipeline?: (voice?: string) => void;
+  onSynthesizeVoice?: (voice?: string, fromOptionClick?: boolean, styleInstructions?: string, speed?: number) => Promise<void> | void;
   isGenerating: boolean;
   liveTools?: ToolCall[];
+  liveThinking?: string;
   selectedModel?: string;
   setSelectedModel?: (m: string) => void;
   isMonitorOpen?: boolean;
@@ -277,10 +392,14 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
   project,
   setProject,
   onSendMessage,
+  onSteerMessage,
+  onStopGeneration,
   onTriggerRender,
   onStartPipeline,
+  onSynthesizeVoice,
   isGenerating,
   liveTools = [],
+  liveThinking = '',
   selectedModel = 'gemini-3.8-flash',
   setSelectedModel,
   onAdd3DModel,
@@ -290,7 +409,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
   const [inputText, setInputText] = useState('');
   const [expandedThinking, setExpandedThinking] = useState<Record<string, boolean>>({});
   const [aiSpeed, setAiSpeed] = useState<AISpeed>('fast');
-  const [aiDropdownOpen, setAiDropdownOpen] = useState(false);
+  const [activeAiMenu, setActiveAiMenu] = useState<'input' | 'chat-header' | 'stage-header' | null>(null);
   const [hoveredModelId, setHoveredModelId] = useState<string | null>(null);
   const [aiCapacity, setAiCapacity] = useState<'low' | 'medium' | 'high'>('medium');
   const aiDropdownRef = useRef<HTMLDivElement>(null);
@@ -375,8 +494,9 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
   // Cierra los dropdowns al hacer clic fuera
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
-      if (aiDropdownRef.current && !aiDropdownRef.current.contains(e.target as Node)) {
-        setAiDropdownOpen(false);
+      const target = e.target as HTMLElement | null;
+      if (!target?.closest('[data-ai-selector="true"]')) {
+        setActiveAiMenu(null);
         setHoveredModelId(null);
       }
       if (tripoDropdownRef.current && !tripoDropdownRef.current.contains(e.target as Node)) {
@@ -423,6 +543,13 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
     const currentAttachments = [...(project.imagenesAdjuntas || [])];
     if (!text.trim() && currentAttachments.length === 0) return;
 
+    // Si hay un turno activo en curso, enviar en mitad del turno (Steer estilo Sloth)
+    if (isGenerating && onSteerMessage && text.trim()) {
+      onSteerMessage(text.trim());
+      setInputText('');
+      return;
+    }
+
     if (tripoModeActive && tripoConfig.enabled) {
       handleGenerateTripo3D(text);
       setInputText('');
@@ -437,6 +564,48 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
     });
     setInputText('');
     setProject(prev => ({ ...prev, imagenesAdjuntas: [] }));
+  };
+
+  const handleRetry = (failedMsg?: ChatMessage) => {
+    if (isGenerating) return;
+
+    // 1. Si el fallo ocurrió en la etapa de voz o el mensaje es de voz:
+    if (
+      (failedMsg?.id && failedMsg.id.includes('voz')) ||
+      (failedMsg?.text && /voz|locuci[oó]n|sinteti/i.test(failedMsg.text)) ||
+      project.etapaActual === 'voz' ||
+      project.seccionActiva === 'voz'
+    ) {
+      if (onSynthesizeVoice) {
+        onSynthesizeVoice(project.vozSeleccionada, false, project.vozEstilo, project.vozVelocidad);
+        return;
+      }
+    }
+
+    // 2. Si el fallo fue en video / montaje:
+    if (
+      (failedMsg?.id && failedMsg.id.includes('pipeline')) ||
+      (failedMsg?.text && /video|montaje|render/i.test(failedMsg.text)) ||
+      project.etapaActual === 'video' ||
+      project.seccionActiva === 'video'
+    ) {
+      if (onStartPipeline) {
+        onStartPipeline(project.vozSeleccionada);
+        return;
+      }
+    }
+
+    // 3. Fallo general de chat o IA, buscar el último prompt del usuario:
+    const lastUserMsg = [...(project.messages || [])].reverse().find(m => m.sender === 'user' && !/reintentar/i.test(m.text));
+    if (lastUserMsg && lastUserMsg.text) {
+      onSendMessage(lastUserMsg.text, { 
+        model: selectedModel, 
+        capacity: aiCapacity,
+        attachments: lastUserMsg.attachments 
+      });
+    } else {
+      onSendMessage('Reintentar generación');
+    }
   };
 
   const handleGenerateTripo3D = async (customPrompt?: string) => {
@@ -704,123 +873,137 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
 
   const hasMessages = Boolean(project.messages && project.messages.length > 0);
 
-  // Renderizador del Selector de Motor de IA con Capacidad
-  const renderAiSelector = (inHeader: boolean = false) => (
-    <div className="relative flex-shrink-0" ref={aiDropdownRef}>
-      <button
-        type="button"
-        onClick={() => setAiDropdownOpen(!aiDropdownOpen)}
-        className={`rounded-xl border flex items-center space-x-1.5 transition-all font-bold ${
-          inHeader 
-            ? 'px-2 py-1 text-xs' 
-            : 'px-2.5 py-1.5 text-xs'
-        } ${
-          aiDropdownOpen
-            ? 'bg-amber-500 text-slate-950 border-amber-400 shadow-md ring-2 ring-amber-400/40'
-            : 'bg-[#111625] border-slate-700 text-slate-200 hover:border-amber-400/80 hover:bg-slate-800'
-        }`}
-        title="Cambiar Motor de IA y Capacidad de Razonamiento"
-      >
-        <Cpu className={`w-3.5 h-3.5 ${aiDropdownOpen ? 'text-slate-950' : 'text-amber-400'}`} />
-        <span className="font-extrabold text-[11px]">{currentModelObj.shortName}</span>
-        <span className="text-slate-600">·</span>
-        <span className={`px-1.5 py-0.2 rounded text-[10px] font-semibold ${
-          aiDropdownOpen ? 'bg-slate-950 text-amber-400' : 'bg-amber-500/20 text-amber-300'
-        }`}>
-          {aiCapacity === 'low' ? 'Baja' : aiCapacity === 'high' ? 'Alta' : 'Media'}
-        </span>
-        <ChevronDown className={`w-3 h-3 ${aiDropdownOpen ? 'rotate-180 text-slate-950' : 'text-slate-400'}`} />
-      </button>
+  // Renderizador del Selector de Motor de IA con Capacidad (Independiente por ubicación: input, chat-header, stage-header)
+  const renderAiSelector = (placement: 'input' | 'chat-header' | 'stage-header' = 'input') => {
+    const isOpen = activeAiMenu === placement;
+    const isCompact = placement !== 'input';
+    const menuPositionClass =
+      placement === 'input'
+        ? 'bottom-full left-0 mb-2'
+        : placement === 'chat-header'
+          ? 'top-full left-0 mt-2'
+          : 'top-full right-0 mt-2';
+    const subMenuPositionClass =
+      placement === 'stage-header'
+        ? 'right-full top-0 mr-1.5'
+        : 'left-full top-0 ml-1.5';
 
-      {/* Popover de Modelos */}
-      {aiDropdownOpen && (
-        <div 
-          onMouseLeave={() => setHoveredModelId(null)}
-          className={`absolute ${
-            inHeader ? 'top-full right-0 mt-2' : 'bottom-full left-0 mb-2'
-          } w-64 rounded-2xl bg-[#0D121F] border border-slate-600/90 shadow-[0_25px_60px_-15px_rgba(0,0,0,0.95)] ring-1 ring-white/10 p-2 z-50 animate-fadeIn space-y-1.5 select-none`}
+    return (
+      <div className="relative flex-shrink-0" data-ai-selector="true">
+        <button
+          type="button"
+          onClick={() => {
+            setActiveAiMenu(isOpen ? null : placement);
+            setHoveredModelId(null);
+          }}
+          className={`rounded-xl border flex items-center space-x-1.5 transition-all font-bold ${
+            isCompact
+              ? 'px-2 py-1 text-xs'
+              : 'px-2.5 py-1.5 text-xs'
+          } ${
+            isOpen
+              ? 'bg-amber-500 text-slate-950 border-amber-400 shadow-md ring-2 ring-amber-400/40'
+              : 'bg-[#111625] border-slate-700 text-slate-200 hover:border-amber-400/80 hover:bg-slate-800'
+          }`}
+          title="Cambiar Motor de IA y Capacidad de Razonamiento"
         >
-          <div className="flex items-center justify-between pb-1.5 border-b border-slate-700/80 px-2 pt-1">
-            <span className="text-[10px] font-bold text-slate-300 uppercase tracking-wider flex items-center space-x-1.5">
-              <Cpu className="w-3.5 h-3.5 text-amber-400" />
-              <span>Motor de IA</span>
-            </span>
-            <span className="text-[9px] text-amber-400 font-mono font-bold">Antigravity</span>
-          </div>
+          <Cpu className={`w-3.5 h-3.5 ${isOpen ? 'text-slate-950' : 'text-amber-400'}`} />
+          <span className="font-extrabold text-[11px]">{currentModelObj.shortName}</span>
+          <span className="text-slate-600">·</span>
+          <span className={`px-1.5 py-0.2 rounded text-[10px] font-semibold ${
+            isOpen ? 'bg-slate-950 text-amber-400' : 'bg-amber-500/20 text-amber-300'
+          }`}>
+            {aiCapacity === 'low' ? 'Baja' : aiCapacity === 'high' ? 'Alta' : 'Media'}
+          </span>
+          <ChevronDown className={`w-3 h-3 ${isOpen ? 'rotate-180 text-slate-950' : 'text-slate-400'}`} />
+        </button>
 
-          <div className="space-y-1">
-            {aiModelsDetailed.map((m) => {
-              const isSelected = selectedModel === m.id;
-              const isHovered = hoveredModelId === m.id;
-              return (
-                <div
-                  key={m.id}
-                  onMouseEnter={() => setHoveredModelId(m.id)}
-                  onClick={() => {
-                    if (setSelectedModel) setSelectedModel(m.id);
-                    if (!m.capacities.some(c => c.id === aiCapacity)) {
-                      setAiCapacity(m.capacities[0].id as any);
-                    }
-                  }}
-                  className={`relative flex items-center justify-between px-2.5 py-1.5 rounded-xl border cursor-pointer transition-all ${
-                    isSelected
-                      ? 'bg-amber-500/20 border-amber-400 text-amber-300 font-semibold'
-                      : isHovered
-                        ? 'bg-[#1A2236] border-slate-600 text-white'
-                        : 'bg-[#111726] border-slate-800 text-slate-200'
-                  }`}
-                >
-                  <div className="flex items-center space-x-2">
-                    <span className="w-2 h-2 rounded-full bg-amber-400" />
-                    <span className="text-xs font-bold text-slate-100">{m.name}</span>
-                  </div>
-                  <div className="flex items-center space-x-1">
-                    {isSelected && <Check className="w-3.5 h-3.5 text-amber-400 mr-1" />}
-                    <ChevronRight className="w-3 h-3 text-slate-500" />
-                  </div>
+        {/* Popover de Modelos */}
+        {isOpen && (
+          <div
+            onMouseLeave={() => setHoveredModelId(null)}
+            className={`absolute ${menuPositionClass} w-60 rounded-2xl bg-[#0D121F] border border-slate-600/90 shadow-[0_25px_60px_-15px_rgba(0,0,0,0.95)] ring-1 ring-white/10 p-2 z-50 animate-fadeIn space-y-1.5 select-none`}
+          >
+            <div className="flex items-center justify-between pb-1.5 border-b border-slate-700/80 px-2 pt-1">
+              <span className="text-[10px] font-bold text-slate-300 uppercase tracking-wider flex items-center space-x-1.5">
+                <Cpu className="w-3.5 h-3.5 text-amber-400" />
+                <span>Motor de IA</span>
+              </span>
+              <span className="text-[9px] text-amber-400 font-mono font-bold">Antigravity</span>
+            </div>
 
-                  {/* Submenú de Capacidad al Hover */}
-                  {isHovered && (
-                    <div className={`absolute ${
-                      inHeader ? 'right-full top-0 mr-1.5' : 'left-full top-0 ml-1.5'
-                    } w-32 rounded-2xl bg-[#0D121F] border border-slate-600/90 shadow-[0_25px_60px_-15px_rgba(0,0,0,0.95)] p-1.5 z-50 space-y-1 animate-fadeIn select-none`}>
-                      <div className="px-2 py-1 text-[9px] font-bold text-slate-400 uppercase tracking-wider border-b border-slate-800">
-                        Velocidad
-                      </div>
-                      {m.capacities.map((cap) => {
-                        const isCapActive = isSelected && aiCapacity === cap.id;
-                        return (
-                          <button
-                            key={cap.id}
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              if (setSelectedModel) setSelectedModel(m.id);
-                              setAiCapacity(cap.id as any);
-                              setAiDropdownOpen(false);
-                              setHoveredModelId(null);
-                            }}
-                            className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-xl text-xs font-semibold transition-all border ${
-                              isCapActive
-                                ? 'bg-amber-500 text-slate-950 font-bold border-amber-400'
-                                : 'bg-[#111726] border-slate-800 text-slate-200 hover:bg-[#1A2236] hover:text-white'
-                            }`}
-                          >
-                            <span>{cap.label}</span>
-                            {isCapActive && <Check className="w-3.5 h-3.5 flex-shrink-0" />}
-                          </button>
-                        );
-                      })}
+            <div className="space-y-1">
+              {aiModelsDetailed.map((m) => {
+                const isSelected = selectedModel === m.id;
+                const isHovered = hoveredModelId === m.id;
+                return (
+                  <div
+                    key={m.id}
+                    onMouseEnter={() => setHoveredModelId(m.id)}
+                    onClick={() => {
+                      if (setSelectedModel) setSelectedModel(m.id);
+                      if (!m.capacities.some(c => c.id === aiCapacity)) {
+                        setAiCapacity(m.capacities[0].id as any);
+                      }
+                    }}
+                    className={`relative flex items-center justify-between px-2.5 py-1.5 rounded-xl border cursor-pointer transition-all ${
+                      isSelected
+                        ? 'bg-amber-500/20 border-amber-400 text-amber-300 font-semibold'
+                        : isHovered
+                          ? 'bg-[#1A2236] border-slate-600 text-white'
+                          : 'bg-[#111726] border-slate-800 text-slate-200'
+                    }`}
+                  >
+                    <div className="flex items-center space-x-2">
+                      <span className="w-2 h-2 rounded-full bg-amber-400" />
+                      <span className="text-xs font-bold text-slate-100">{m.name}</span>
                     </div>
-                  )}
-                </div>
-              );
-            })}
+                    <div className="flex items-center space-x-1">
+                      {isSelected && <Check className="w-3.5 h-3.5 text-amber-400 mr-1" />}
+                      <ChevronRight className="w-3 h-3 text-slate-500" />
+                    </div>
+
+                    {/* Submenú de Capacidad al Hover */}
+                    {isHovered && (
+                      <div className={`absolute ${subMenuPositionClass} w-32 rounded-2xl bg-[#0D121F] border border-slate-600/90 shadow-[0_25px_60px_-15px_rgba(0,0,0,0.95)] p-1.5 z-50 space-y-1 animate-fadeIn select-none`}>
+                        <div className="px-2 py-1 text-[9px] font-bold text-slate-400 uppercase tracking-wider border-b border-slate-800">
+                          Velocidad
+                        </div>
+                        {m.capacities.map((cap) => {
+                          const isCapActive = isSelected && aiCapacity === cap.id;
+                          return (
+                            <button
+                              key={cap.id}
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                if (setSelectedModel) setSelectedModel(m.id);
+                                setAiCapacity(cap.id as any);
+                                setActiveAiMenu(null);
+                                setHoveredModelId(null);
+                              }}
+                              className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-xl text-xs font-semibold transition-all border ${
+                                isCapActive
+                                  ? 'bg-amber-500 text-slate-950 font-bold border-amber-400'
+                                  : 'bg-[#111726] border-slate-800 text-slate-200 hover:bg-[#1A2236] hover:text-white'
+                              }`}
+                            >
+                              <span>{cap.label}</span>
+                              {isCapActive && <Check className="w-3.5 h-3.5 flex-shrink-0" />}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
           </div>
-        </div>
-      )}
-    </div>
-  );
+        )}
+      </div>
+    );
+  };
 
   // Renderizador unificado y reutilizable de la cápsula de prompt input
   const renderInputCapsule = (isSidebar: boolean = false) => (
@@ -860,7 +1043,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
         </div>
       )}
 
-      {/* Fila Superior: Adjuntar + [Selector IA si NO es sidebar] + Input Texto + Enviar */}
+      {/* Fila Superior: Adjuntar + Input Texto (100% ancho) + Enviar/Detener */}
       <div className="flex items-center space-x-2 w-full">
         <input
           type="file"
@@ -886,10 +1069,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
           )}
         </button>
 
-        {/* Selector de IA solo en el Hero central; en el chat lateral se ubica en el header superior */}
-        {!isSidebar && renderAiSelector(false)}
-
-        {/* Input de Texto */}
+        {/* Input de Texto (Soporta Steering en mitad del turno estilo Sloth Jn) */}
         <input
           type="text"
           value={inputText}
@@ -900,24 +1080,58 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
               handleSend();
             }
           }}
-          placeholder={isSidebar ? "Responde, pide un cambio, pega una imagen o suelta un archivo…" : "Escribe la idea, premisa o tema para tu video..."}
+          placeholder={
+            isGenerating
+              ? 'Enter le llega ya, en mitad del turno'
+              : isSidebar
+                ? 'Responde, pide un cambio, pega una imagen o suelta un archivo…'
+                : 'Escribe la idea, premisa o tema para tu video...'
+          }
           className="flex-1 bg-transparent border-none text-xs md:text-sm text-slate-100 placeholder-slate-400 focus:outline-none px-2 min-w-0"
         />
 
-        <button
-          type="button"
-          onClick={() => handleSend()}
-          disabled={(!inputText.trim() && (!project.imagenesAdjuntas || project.imagenesAdjuntas.length === 0)) || isGenerating}
-          className="p-2 rounded-xl bg-amber-500 text-slate-950 disabled:opacity-40 hover:bg-amber-400 transition-colors flex-shrink-0 shadow-md font-bold"
-          title="Enviar al Director"
-        >
-          {isGenerating ? <RotateCw className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
-        </button>
+        {/* Si está corriendo y hay texto escrito, mostrar botón ↑ (Enviar ya, en mitad del turno) junto a ■ Detener */}
+        {isGenerating ? (
+          <div className="flex items-center space-x-1.5 flex-shrink-0">
+            {inputText.trim() && (
+              <button
+                type="button"
+                onClick={() => handleSend()}
+                className="w-8 h-8 rounded-xl bg-amber-500 text-slate-950 hover:bg-amber-400 transition-colors flex items-center justify-center shadow-md font-black text-sm"
+                title="Enviar ya, en mitad del turno (Enter)"
+              >
+                ↑
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => onStopGeneration?.()}
+              className="w-8 h-8 rounded-xl bg-red-500/20 border border-red-500/40 text-red-400 hover:bg-red-500/30 transition-colors flex items-center justify-center shadow-sm font-bold text-xs"
+              title="Detener respuesta"
+            >
+              ■
+            </button>
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={() => handleSend()}
+            disabled={!inputText.trim() && (!project.imagenesAdjuntas || project.imagenesAdjuntas.length === 0)}
+            className="p-2 rounded-xl bg-amber-500 text-slate-950 disabled:opacity-40 hover:bg-amber-400 transition-colors flex-shrink-0 shadow-md font-bold"
+            title="Enviar (Enter)"
+          >
+            <Send className="w-4 h-4" />
+          </button>
+        )}
       </div>
 
-      {/* Fila Inferior: 3D Tripo + Formato + Duración + Voz (SOLO en pantalla inicial central, NUNCA en el sidebar derecho) */}
-      {!isSidebar && (
-        <div className={`flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-800/80 text-[11px]`}>
+      {/* Fila Inferior (Abajo): Selector de IA siempre abajo + [3D Tripo, Formato, Duración, Voz en pantalla inicial] */}
+      <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-800/80 text-[11px]">
+        {/* Selector de IA ubicado en la barra inferior debajo del input */}
+        {renderAiSelector('input')}
+
+        {!isSidebar && (
+          <>
           {/* Selector de Modo 3D Tripo */}
           <div className="relative" ref={tripoDropdownRef}>
           <button
@@ -1044,20 +1258,52 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
           </select>
         </div>
 
-        {/* Voz */}
+        {/* Voz (Selector idéntico a Sloth: Voces reales de Google AI Studio + Tu voz propia) */}
         <div className="flex items-center space-x-1 bg-[#111625] border border-slate-700 rounded-xl px-2 py-1 text-slate-300">
           <Mic className="w-3.5 h-3.5 text-amber-400 flex-shrink-0" />
           <select
-            value={project.vozModo}
-            onChange={(e) => setProject(prev => ({ ...prev, vozModo: e.target.value as VoiceMode }))}
-            className="bg-transparent text-[11px] font-bold text-slate-200 outline-none cursor-pointer"
+            value={project.vozModo === 'custom-upload' ? '__custom_upload__' : (project.vozSeleccionada || 'Achird')}
+            onChange={(e) => {
+              const val = e.target.value;
+              if (val === '__connect_google__') {
+                fetch('http://localhost:4949/api/voz/conectar', { method: 'POST' })
+                  .then(() => window.dispatchEvent(new CustomEvent('focal_voz_updated')))
+                  .catch(() => {});
+                return;
+              }
+              if (val === '__custom_upload__') {
+                setProject((prev) => ({ ...prev, vozModo: 'custom-upload', vozOrigen: 'custom-upload' }));
+              } else {
+                setProject((prev) => ({
+                  ...prev,
+                  vozModo: 'ai-studio',
+                  vozOrigen: 'ai-studio',
+                  vozSeleccionada: val
+                }));
+              }
+            }}
+            className="bg-transparent text-[11px] font-bold text-slate-200 outline-none cursor-pointer max-w-[165px]"
           >
-            <option value="ai-studio" className="bg-[#0D121F] text-slate-200">Voz: IA ({project.vozSeleccionada})</option>
-            <option value="custom-upload" className="bg-[#0D121F] text-slate-200">Voz: Propia (WAV)</option>
+            <optgroup label="Google AI Studio (Voces Reales)" className="bg-[#0D121F] text-amber-400">
+              {['Achird', 'Kore', 'Orus', 'Zephyr', 'Puck', 'Charon', 'Fenrir', 'Aoede', 'Sulafat', 'Fola', 'Bodi', 'Lumi', 'Enzo', 'Riko', 'Cruz', 'Tova'].map((v) => (
+                <option key={v} value={v} className="bg-[#0D121F] text-slate-200">
+                  AI Studio · {v}
+                </option>
+              ))}
+            </optgroup>
+            <optgroup label="Audio Grabado" className="bg-[#0D121F] text-amber-400">
+              <option value="__custom_upload__" className="bg-[#0D121F] text-slate-200">
+                Tu voz (Subir audio)
+              </option>
+              <option value="__connect_google__" className="bg-[#0D121F] text-emerald-300">
+                Conectar cuenta de Google…
+              </option>
+            </optgroup>
           </select>
         </div>
+        </>
+        )}
       </div>
-      )}
     </div>
   );
 
@@ -1086,12 +1332,6 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
               </div>
 
               <div className="flex items-center space-x-2 sm:space-x-3 flex-shrink-0">
-                <div className="flex items-center space-x-2 px-2.5 sm:px-3 py-1 rounded-full bg-slate-900 border border-slate-800 text-[11px] text-slate-300 shadow-sm">
-                  <span className={`w-2 h-2 rounded-full ${isGenerating ? 'bg-amber-400 animate-ping' : 'bg-emerald-400'}`} />
-                  <span className="font-medium hidden sm:inline">{isGenerating ? 'Antigravity Procesando...' : `Antigravity · ${currentModelObj.shortName}`}</span>
-                  <span className="font-medium sm:hidden">{isGenerating ? 'Procesando...' : currentModelObj.shortName}</span>
-                </div>
-
                 <button
                   type="button"
                   onClick={() => setCopilotOpen(!copilotOpen)}
@@ -1149,11 +1389,13 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                   onNavigateToPanel={(s) => handleSelectSection(s as StageFase)} 
                   onNavigateToChat={() => setIsChatCollapsed(false)} 
                   onStartPipeline={onStartPipeline}
+                  onSynthesizeVoice={onSynthesizeVoice}
+                  isGenerating={isGenerating}
                 />
               )}
               {activeSection === 'video' && (
                 <div className="flex-1 flex flex-col h-full overflow-hidden">
-                  <LiveMonitor 
+                  <CompositionMonitor 
                     darkMode={darkMode} 
                     project={project} 
                     setProject={setProject} 
@@ -1197,33 +1439,86 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                 darkMode ? 'bg-[#080B13]/95 border-l border-slate-800' : 'bg-white/95 border-l border-slate-200'
               } backdrop-blur-2xl min-w-[300px] max-w-[720px]`}
             >
-              {/* Header del Chat Derecho: SOLO selector de IA, tokens reales consumidos y botón de ocultar */}
+              {/* Header del Chat: Título limpio, anillo de contexto y botón de ocultar (el selector de IA va abajo) */}
               <div className="px-3 py-2 border-b border-slate-800 flex items-center justify-between select-none bg-[#080B13]/90">
                 <div className="flex items-center space-x-2 flex-1 min-w-0 mr-2">
-                  {renderAiSelector(true)}
+                  <span className={`w-2 h-2 rounded-full flex-shrink-0 ${isGenerating ? 'bg-amber-400 animate-ping' : 'bg-emerald-400'}`} />
+                  <span className="text-xs font-bold text-slate-200 truncate">
+                    Chat Director
+                  </span>
                 </div>
 
                 <div className="flex items-center space-x-2 flex-shrink-0">
-                  {/* Contador de Tokens Reales */}
+                  {/* Anillo Circular de Contexto estilo Sloth (Kn: SVG 34x34, r=14, ventana de 1M tokens) */}
                   {(() => {
                     const totalChars = (project.messages || []).reduce(
                       (acc, m) => acc + (m.text?.length || 0) + (m.thinking?.length || 0),
                       0
                     ) + 2400;
-                    const contextTokens = Math.max(project.tokensContext || 0, Math.ceil(totalChars / 3.8));
-                    const maxTokens = 1000000;
-                    const percent = Math.min(100, Math.max(1, Math.round((contextTokens / maxTokens) * 100)));
-                    const consumedTokens = Math.max(project.tokensConsumed || 0, Math.round(contextTokens * 1.8));
-                    const formatNum = (n: number) => n >= 1000000 ? `${(n/1000000).toFixed(1)}M` : n >= 1000 ? `${(n/1000).toFixed(1)}k` : `${n}`;
+                    const used = project.contextUsage?.used || Math.max(project.tokensContext || 0, Math.ceil(totalChars / 3.8));
+                    const max = project.contextUsage?.max || 1000000;
+                    const remaining = Math.max(0, max - used);
+                    const pct = Math.min(100, Math.max(1, Math.round((used / max) * 100)));
+                    const r = 14;
+                    const C = 2 * Math.PI * r;
+                    const offset = C * (1 - pct / 100);
+                    const isHigh = pct >= 85;
+                    const isMid = pct >= 60 && pct < 85;
+                    const fmt = (n: number) =>
+                      n >= 1e6
+                        ? `${(n / 1e6).toFixed(1).replace(/\.0$/, '')} M`
+                        : n >= 1e3
+                          ? `${Math.round(n / 1e3)} mil`
+                          : `${Math.round(n)}`;
 
                     return (
-                      <div 
-                        className="flex items-center space-x-1.5 px-2 py-1 rounded-lg bg-slate-900 border border-slate-800 text-[11px] font-mono text-slate-300"
-                        title={`Tokens en contexto: ${contextTokens.toLocaleString()} / 1,000,000 (${percent}%) · Total consumidos: ${consumedTokens.toLocaleString()} tokens`}
-                      >
-                        <span className="font-bold text-slate-100">{percent}%</span>
-                        <span className="text-slate-600">·</span>
-                        <span className="text-slate-400 font-medium">{formatNum(consumedTokens)} tokens</span>
+                      <div className="relative group flex items-center space-x-1.5">
+                        <div className="relative w-[34px] h-[34px] flex items-center justify-center cursor-help">
+                          <svg width="34" height="34" viewBox="0 0 34 34" className="-rotate-90">
+                            <circle
+                              cx="17"
+                              cy="17"
+                              r={r}
+                              fill="none"
+                              stroke="currentColor"
+                              strokeWidth="2.5"
+                              className="text-slate-800"
+                            />
+                            <circle
+                              cx="17"
+                              cy="17"
+                              r={r}
+                              fill="none"
+                              stroke="currentColor"
+                              strokeWidth="2.5"
+                              strokeDasharray={C}
+                              strokeDashoffset={offset}
+                              strokeLinecap="round"
+                              className={isHigh ? 'text-red-400' : isMid ? 'text-amber-400' : 'text-slate-300'}
+                            />
+                          </svg>
+                          <span className="absolute text-[9px] font-mono font-bold text-slate-200">
+                            {pct}%
+                          </span>
+                        </div>
+
+                        {/* Popover al pasar el cursor (igual que Sloth .context-card) */}
+                        <div className="hidden group-hover:block absolute right-0 top-full mt-1.5 w-60 p-3 rounded-xl bg-[#0D121F] border border-slate-700 shadow-2xl z-50 text-[10px] font-mono text-slate-300 pointer-events-none space-y-1.5">
+                          <div className="flex items-center justify-between">
+                            <span className="uppercase tracking-wider text-[9px] text-slate-400 font-bold">Contexto</span>
+                            <span className="font-bold text-slate-100">{pct}% usado</span>
+                          </div>
+                          <div className="w-full h-1.5 rounded-full bg-slate-800 overflow-hidden">
+                            <div
+                              style={{ width: `${pct}%` }}
+                              className={`h-full rounded-full ${isHigh ? 'bg-red-400' : isMid ? 'bg-amber-400' : 'bg-amber-500'}`}
+                            />
+                          </div>
+                          <div className="text-slate-400 flex items-center justify-between pt-0.5">
+                            <span>{fmt(used)} de {fmt(max)} tokens</span>
+                            <span>quedan {fmt(remaining)}</span>
+                          </div>
+                        </div>
                       </div>
                     );
                   })()}
@@ -1253,29 +1548,39 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                         ? 'bg-[#0B0F19] border border-slate-800/90 text-slate-200 shadow-sm'
                         : 'bg-white border border-slate-200 text-slate-800 shadow-sm'
                   }`}>
-                    {/* Pensamiento de Dirección */}
-                    {msg.thinking && (
-                      <div className="mb-2 pb-2 border-b border-slate-800">
-                        <button
-                          onClick={() => toggleThinking(msg.id)}
-                          className="w-full flex items-center justify-between text-xs font-semibold text-slate-400 hover:text-slate-200"
-                        >
-                          <span className="flex items-center space-x-1.5">
-                            <Cpu className="w-3.5 h-3.5 text-slate-400" />
-                            <span>Pensamiento ({selectedModel})</span>
-                          </span>
-                          {expandedThinking[msg.id] ? (
-                            <ChevronDown className="w-3.5 h-3.5" />
-                          ) : (
-                            <ChevronRight className="w-3.5 h-3.5" />
-                          )}
-                        </button>
-
-                        {expandedThinking[msg.id] && (
-                          <div className="mt-2 text-xs text-slate-400 bg-slate-950 p-2.5 rounded-xl border border-slate-800 font-mono whitespace-pre-line leading-relaxed break-words">
-                            {msg.thinking}
+                    {/* Bloque Pensando estilo Sloth (Tu: ▸ Pensando + última línea en cursiva cuando está colapsado) */}
+                    {msg.thinking && (() => {
+                      const isThinkOpen = Boolean(expandedThinking[msg.id]);
+                      const lastLine = msg.thinking.trim().split('\n').filter(Boolean).at(-1) || '';
+                      return (
+                        <div className="mb-2 pb-2 border-b border-slate-800/80">
+                          <div
+                            onClick={() => toggleThinking(msg.id)}
+                            className="flex items-center space-x-2 text-xs font-mono text-slate-400 hover:text-slate-200 cursor-pointer select-none"
+                          >
+                            <span className="font-semibold flex-shrink-0">
+                              {isThinkOpen ? '▾' : '▸'} Pensando
+                            </span>
+                            {!isThinkOpen && lastLine && (
+                              <span className="italic text-slate-500 truncate text-[11px]">
+                                {lastLine}
+                              </span>
+                            )}
                           </div>
-                        )}
+
+                          {isThinkOpen && (
+                            <div className="mt-2 text-xs text-slate-400 bg-slate-950/90 p-2.5 rounded-xl border border-slate-800/90 font-mono whitespace-pre-line leading-relaxed break-words">
+                              {msg.thinking}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })()}
+
+                    {/* LOG DE OPERACIONES COLAPSABLE (Arriba de la respuesta final como en Sloth Ut) */}
+                    {msg.tools && msg.tools.length > 0 && (
+                      <div className="mb-2.5 pb-2 border-b border-slate-800/60">
+                        <OperationsLog tools={msg.tools} isRunning={false} />
                       </div>
                     )}
 
@@ -1342,10 +1647,68 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                       </div>
                     )}
 
-                    {/* LOG MINIMALISTA DE OPERACIONES (Una sola línea con flechita para extender en texto) */}
-                    {msg.tools && msg.tools.length > 0 && (
-                      <div className="mt-2.5 pt-2 border-t border-slate-800/60">
-                        <OperationsLog tools={msg.tools} isRunning={false} />
+                    {/* Botones de respuesta rápida <opciones> estilo Sloth (Cu: div.respuestas / button.respuesta) */}
+                    {msg.sender === 'agent' && (() => {
+                      const opts = (msg.opciones && msg.opciones.length > 0)
+                        ? msg.opciones
+                        : parseSlothOpciones(msg.text || '').opciones;
+                      if (!opts || opts.length === 0) return null;
+                      return (
+                        <div className="mt-3 pt-2.5 border-t border-slate-800/70 flex flex-wrap gap-1.5">
+                          {opts.map((opcion, oIdx) => (
+                            <button
+                              key={oIdx}
+                              type="button"
+                              disabled={isGenerating}
+                              onClick={() => handleSend(opcion)}
+                              className="px-3 py-1.5 rounded-xl text-xs font-medium bg-slate-900 hover:bg-amber-500/15 text-slate-200 hover:text-amber-300 border border-slate-700/80 hover:border-amber-500/40 transition-all text-left disabled:opacity-40 active:scale-95"
+                            >
+                              {opcion}
+                            </button>
+                          ))}
+                        </div>
+                      );
+                    })()}
+
+                    {/* Botón de reintentar si ocurrió un fallo o un corte inesperado */}
+                    {msg.sender === 'agent' && (
+                      (msg.turnEnd && !msg.turnEnd.ok) ||
+                      msg.id.includes('err') ||
+                      msg.text.includes('⚠️') ||
+                      msg.text.includes('Error')
+                    ) && (
+                      <div className="mt-2.5 p-2.5 rounded-xl bg-red-950/40 border border-red-500/30 flex items-center justify-between gap-2">
+                        <div className="flex items-center space-x-2 text-xs text-red-200 font-medium min-w-0">
+                          <AlertCircle className="w-4 h-4 text-red-400 flex-shrink-0" />
+                          <span className="truncate text-[11px]">
+                            {msg.turnEnd?.error || 'Se produjo un fallo o corte en la generación.'}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={isGenerating}
+                          onClick={() => handleRetry(msg)}
+                          className="flex-shrink-0 flex items-center space-x-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-red-600 hover:bg-red-500 active:scale-95 text-white transition-all shadow-sm shadow-red-950/40 cursor-pointer disabled:opacity-40"
+                        >
+                          <RotateCw className="w-3.5 h-3.5" />
+                          <span>Reintentar</span>
+                        </button>
+                      </div>
+                    )}
+
+                    {/* Pie de fin de turno estilo Sloth (turn_end: duración, costo, tokens) */}
+                    {msg.turnEnd && (
+                      <div className="mt-2 pt-1.5 border-t border-slate-800/40 flex items-center justify-between text-[10px] font-mono text-slate-500">
+                        <span>
+                          {msg.turnEnd.ok ? '✓ Turno completado' : `✕ ${msg.turnEnd.error || 'Turno detenido'}`}
+                          {msg.turnEnd.durationMs ? ` · ${(msg.turnEnd.durationMs / 1000).toFixed(1)}s` : ''}
+                        </span>
+                        {msg.turnEnd.tokens && (
+                          <span>
+                            {msg.turnEnd.tokens.in + msg.turnEnd.tokens.out} tok
+                            {msg.turnEnd.costUsd ? ` · $${msg.turnEnd.costUsd.toFixed(4)}` : ''}
+                          </span>
+                        )}
                       </div>
                     )}
                   </div>
@@ -1356,9 +1719,35 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                 </div>
               ))}
 
-              {/* OPERACIONES EN VIVO (Streaming Real con Antigravity / Sloth REA) */}
-              {(isGenerating || (liveTools && liveTools.length > 0)) && (
-                <div className="py-2 px-1 animate-fadeIn">
+              {/* OPERACIONES Y PENSAMIENTO EN VIVO (Streaming Real con Antigravity / Sloth REA) */}
+              {(isGenerating || (liveTools && liveTools.length > 0) || liveThinking) && (
+                <div className="p-3 rounded-2xl border border-slate-800/90 bg-[#0B0F19] space-y-2 animate-fadeIn">
+                  {liveThinking && (() => {
+                    const isLiveThinkOpen = Boolean(expandedThinking['__live__']);
+                    const lastLine = liveThinking.trim().split('\n').filter(Boolean).at(-1) || '';
+                    return (
+                      <div className="pb-1.5 border-b border-slate-800/70">
+                        <div
+                          onClick={() => toggleThinking('__live__')}
+                          className="flex items-center space-x-2 text-xs font-mono text-slate-300 cursor-pointer select-none"
+                        >
+                          <span className="font-semibold text-amber-400 flex-shrink-0">
+                            {isLiveThinkOpen ? '▾' : '▸'} Pensando
+                          </span>
+                          {!isLiveThinkOpen && lastLine && (
+                            <span className="italic text-slate-400 truncate text-[11px]">
+                              {lastLine}
+                            </span>
+                          )}
+                        </div>
+                        {isLiveThinkOpen && (
+                          <div className="mt-1.5 text-xs text-slate-400 bg-slate-950 p-2 rounded-xl border border-slate-800 font-mono whitespace-pre-line">
+                            {liveThinking}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
                   <OperationsLog 
                     tools={liveTools || []} 
                     isRunning={isGenerating} 

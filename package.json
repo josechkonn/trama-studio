@@ -9,7 +9,8 @@
     "build": "tsc && vite build",
     "preview": "vite preview",
     "server": "node server.mjs",
-    "package:mac": "npm run build && CSC_IDENTITY_AUTO_DISCOVERY=false electron-builder --mac dir"
+    "package:mac": "npm run build && CSC_IDENTITY_AUTO_DISCOVERY=false electron-builder --mac dir",
+    "video:setup": "npm install --prefix resources/video-runtime --no-audit --no-fund"
   },
   "build": {
     "appId": "com.focal.studio",
@@ -25,18 +26,31 @@
       "dist/**/*",
       "electron/**/*",
       "scripts/**/*",
+      "resources/**/*",
       "server.mjs",
-      "package.json"
+      "voz-aistudio.mjs",
+      "package.json",
+      "!resources/video-runtime/**/*"
     ],
     "directories": {
       "output": "release"
-    }
+    },
+    "extraResources": [
+      {
+        "from": "resources/video-runtime",
+        "to": "video-runtime",
+        "filter": [
+          "**/*"
+        ]
+      }
+    ]
   },
   "dependencies": {
     "clsx": "^2.1.1",
     "cors": "^2.8.5",
     "express": "^5.1.0",
     "lucide-react": "^1.16.0",
+    "playwright-core": "^1.64.0",
     "react": "^19.2.4",
     "react-dom": "^19.2.4",
     "tailwind-merge": "^3.5.0"

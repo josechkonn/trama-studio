@@ -1,0 +1,156 @@
+import assert from 'node:assert/strict';
+import {after, before, test} from 'node:test';
+import {EventEmitter} from 'node:events';
+import fs from 'node:fs/promises';
+import {existsSync} from 'node:fs';
+import os from 'node:os';
+import {join, resolve} from 'node:path';
+import {execFile} from 'node:child_process';
+import {promisify} from 'node:util';
+import {registrarProduccion} from '../resources/motor/produccion.mjs';
+
+const exec = promisify(execFile);
+const runtime = resolve('resources/video-runtime');
+let temporary, workspace, audioPath, imagePath, api;
+
+function connect(root = workspace) {
+  const routes = new Map();
+  const app = Object.fromEntries(['get','post','put'].map(method => [method, (path, fn) => routes.set(`${method} ${path}`, fn)]));
+  registrarProduccion(app, {workspaceRoot: () => root, runtimeRoot: () => runtime});
+  return async (method, path, body = {}, params = {}, query = {}) => {
+    const handler = routes.get(`${method} ${path}`);
+    assert.ok(handler, `registered route ${method} ${path}`);
+    const res = new EventEmitter();
+    Object.assign(res, {
+      statusCode: 200, headersSent: false, writableEnded: false, lines: [],
+      status(value) { this.statusCode = value; return this; },
+      json(value) { this.value = value; this.writableEnded = true; return this; },
+      setHeader() {}, flushHeaders() { this.headersSent = true; },
+      write(line) { this.lines.push(line); return true; },
+      end() { this.writableEnded = true; },
+    });
+    await handler({body, params, query}, res);
+    return res;
+  };
+}
+const prepare = (id, overrides = {}) => api('post', '/api/video/projects/prepare', {
+  projectId: id, title: 'Proyecto de prueba', format: 'horizontal', style: 'el-diff', audioPath,
+  guionEscenas: [{nombre: 'Primera escena', locucion: 'Esta voz corresponde a la primera escena.'}],
+  ...overrides,
+});
+const put = (id, manifest, overrides = {}) => api('put', '/api/video/projects/:id', {
+  revision: manifest.revision, scenes: manifest.scenes, theme: manifest.theme, ...overrides,
+}, {id});
+
+before(async () => {
+  temporary = await fs.mkdtemp(join(os.tmpdir(), 'focal-video-production-test-'));
+  workspace = join(temporary, 'workspace');
+  audioPath = join(temporary, 'approved.wav');
+  imagePath = join(temporary, 'image.png');
+  const ffmpeg = existsSync('/opt/homebrew/bin/ffmpeg') ? '/opt/homebrew/bin/ffmpeg' : 'ffmpeg';
+  await exec(ffmpeg, ['-v', 'error', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=1', '-c:a', 'pcm_s16le', audioPath]);
+  await fs.writeFile(imagePath, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l2kAAAAASUVORK5CYII=', 'base64'));
+  api = connect();
+});
+after(async () => {
+  if (temporary) await fs.rm(temporary, {recursive: true, force: true});
+});
+
+test('prepare refuses missing or non-audio voice input without publishing a project', async () => {
+  let res = await prepare('missing-voice', {audioPath: undefined});
+  assert.equal(res.statusCode, 400);
+  res = await prepare('image-as-voice', {audioPath: imagePath});
+  assert.equal(res.value.success, false);
+  const loaded = await api('get', '/api/video/projects/:id', {}, {id: 'missing-voice'});
+  assert.equal(loaded.statusCode, 404);
+});
+
+test('prepare retains actual script and audio, covers measured voice and is idempotent', async () => {
+  const text = 'Texto real del guion. '.repeat(100);
+  const body = {guionEscenas: [{nombre: 'Escena larga real', locucion: text, direccionVisual: 'Usar una fotografía.'}]};
+  const first = await prepare('actual-project', body);
+  assert.equal(first.statusCode, 200);
+  const manifest = first.value.manifest;
+  assert.equal(manifest.scenes[0].text, text);
+  assert.equal(manifest.scenes[0].title, 'Escena larga real');
+  assert.equal(manifest.timing, 'proportional-estimate');
+  assert.ok(manifest.duration >= manifest.audio.duration);
+  assert.ok(Math.abs(manifest.audio.duration - 1) < .05);
+  assert.deepEqual(await fs.readFile(join(first.value.projectDir, 'public', manifest.audio.path)), await fs.readFile(audioPath));
+  assert.match(await fs.readFile(join(first.value.projectDir, 'src/index.tsx'), 'utf8'), /registerRoot/);
+  const repeated = await prepare('actual-project', body);
+  assert.equal(repeated.value.manifest.revision, manifest.revision);
+  assert.equal(repeated.value.manifest.projectDir, manifest.projectDir);
+});
+
+test('optimistic revision rejects stale writes without replacing the saved manifest', async () => {
+  const prepared = await prepare('revision-project');
+  const before = await fs.readFile(join(prepared.value.projectDir, 'manifest.json'), 'utf8');
+  const rejected = await put('revision-project', prepared.value.manifest, {revision: 0});
+  assert.equal(rejected.statusCode, 409);
+  assert.equal(await fs.readFile(join(prepared.value.projectDir, 'manifest.json'), 'utf8'), before);
+});
+
+test('editing preserves complete voice duration and leaves disk unchanged on rejection', async () => {
+  const prepared = await prepare('duration-project');
+  const path = join(prepared.value.projectDir, 'manifest.json');
+  const before = await fs.readFile(path, 'utf8');
+  const rejected = await put('duration-project', prepared.value.manifest, {
+    scenes: prepared.value.manifest.scenes.map(scene => ({...scene, duration: .1})),
+  });
+  assert.equal(rejected.statusCode, 400);
+  assert.match(rejected.value.error, /locución completa/);
+  assert.equal(await fs.readFile(path, 'utf8'), before);
+});
+
+test('media import and subsequent saves reuse asset bytes instead of duplicating them', async () => {
+  const prepared = await prepare('asset-project');
+  const original = prepared.value.manifest;
+  const firstSave = await put('asset-project', original, {
+    scenes: original.scenes.map(scene => ({...scene, media: {path: imagePath, type: 'image'}})),
+  });
+  assert.equal(firstSave.statusCode, 200);
+  assert.equal(firstSave.value.manifest.revision, 2);
+  const assets = join(prepared.value.projectDir, 'public/assets');
+  const firstAssets = await fs.readdir(assets);
+  assert.equal(firstAssets.length, 1);
+  const secondSave = await put('asset-project', firstSave.value.manifest);
+  assert.equal(secondSave.statusCode, 200);
+  assert.equal(secondSave.value.manifest.revision, 3);
+  assert.equal(secondSave.value.manifest.scenes[0].media.path, firstSave.value.manifest.scenes[0].media.path);
+  assert.deepEqual(await fs.readdir(assets), firstAssets);
+});
+
+test('changed approved input requires explicit regeneration and retains prior revision in history', async () => {
+  const prepared = await prepare('regeneration-project');
+  const before = prepared.value.manifest;
+  const changed = {title: 'Guion actualizado', guionEscenas: [{nombre: 'Nueva escena', locucion: 'Nueva narración aprobada.'}]};
+  const conflict = await prepare('regeneration-project', changed);
+  assert.equal(conflict.statusCode, 409);
+  const regenerated = await prepare('regeneration-project', {...changed, regenerate: true});
+  assert.equal(regenerated.statusCode, 200);
+  assert.equal(regenerated.value.manifest.revision, before.revision + 1);
+  assert.equal(regenerated.value.manifest.scenes[0].text, 'Nueva narración aprobada.');
+  const history = await fs.readdir(join(regenerated.value.projectDir, 'history'));
+  assert.equal(history.length, 1);
+  const snapshot = JSON.parse(await fs.readFile(join(regenerated.value.projectDir, 'history', history[0]), 'utf8'));
+  assert.equal(snapshot.sourceSignature, before.sourceSignature);
+  assert.equal(snapshot.revision, before.revision);
+  assert.ok(existsSync(join(regenerated.value.projectDir, 'public', snapshot.audio.path)));
+});
+
+test('same project ID remains independent across workspaces and reloads after server restart', async () => {
+  const otherWorkspace = join(temporary, 'second-workspace');
+  const first = await prepare('workspace-project');
+  const second = await prepare('workspace-project', {workspace: otherWorkspace, title: 'Otro espacio'});
+  assert.equal(first.statusCode, 200);
+  assert.equal(second.statusCode, 200);
+  assert.notEqual(first.value.projectDir, second.value.projectDir);
+  const restarted = connect();
+  const firstLoaded = await restarted('get', '/api/video/projects/:id', {}, {id: 'workspace-project'});
+  const secondLoaded = await restarted('get', '/api/video/projects/:id', {}, {id: 'workspace-project'}, {workspace: otherWorkspace});
+  assert.equal(firstLoaded.value.manifest.title, 'Proyecto de prueba');
+  assert.equal(secondLoaded.value.manifest.title, 'Otro espacio');
+  assert.equal(firstLoaded.value.manifest.revision, 1);
+  assert.equal(secondLoaded.value.manifest.revision, 1);
+});

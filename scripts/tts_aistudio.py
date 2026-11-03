@@ -1,141 +1,91 @@
 #!/usr/bin/env python3
 """
-FOCAL Studio - Google AI Studio & Gemini Text-to-Speech Engine
-Genera audio mono a 24 kHz normalizado con EBU R128 (-16 LUFS, <= -1.5 dBTP)
+FOCAL Studio - Cliente Python del Motor Real de Google AI Studio (/api/voz)
+Replica exactamente el flujo de `voz.py` de Sloth: delega la síntesis al motor
+`/api/voz/generar` + `/api/voz/trabajos/:id` de FOCAL Studio (automatización real de
+https://aistudio.google.com/generate-speech?hl=en con la cuenta de Google del usuario
+vía Playwright CDP, o API oficial Gemini 3.8 TTS si hay API Key).
+PROHIBIDO usar `say` local o voces falsas: o sale de Google AI Studio o devuelve error claro.
 """
+import argparse
+import json
 import os
 import sys
-import argparse
-import subprocess
-import json
+import urllib.error
+import urllib.request
+from pathlib import Path
 
-def get_gemini_api_key():
-    if os.environ.get("GEMINI_API_KEY"):
-        return os.environ["GEMINI_API_KEY"]
-    # Buscar en configuraciones locales
-    cfg_paths = [
-        os.path.expanduser("~/.gemini/antigravity/settings.json"),
-        os.path.expanduser("~/.gemini/config/settings.json"),
-        os.path.expanduser("~/Library/Application Support/Sloth/data/antigravity/settings.json")
-    ]
-    for p in cfg_paths:
-        if os.path.exists(p):
-            try:
-                with open(p, "r", encoding="utf-8") as f:
-                    data = json.load(f)
-                    if "apiKey" in data and data["apiKey"]:
-                        return data["apiKey"]
-                    if "geminiApiKey" in data and data["geminiApiKey"]:
-                        return data["geminiApiKey"]
-            except Exception:
-                pass
-    return None
+FOCAL_URL = os.environ.get("FOCAL_URL", "http://127.0.0.1:4949")
 
-def main():
-    parser = argparse.ArgumentParser(description="Google AI Studio TTS Engine")
-    parser.add_argument("--text", type=str, default="", help="Texto a narrar")
-    parser.add_argument("--file", type=str, default="", help="Archivo de texto/markdown")
-    parser.add_argument("--voice", type=str, default="Fola", help="Nombre de la voz")
-    parser.add_argument("--output", type=str, required=True, help="Ruta de salida del archivo .wav")
+
+def pedir(ruta: str, datos: dict | None = None) -> dict:
+    url = f"{FOCAL_URL}{ruta}"
+    body = json.dumps(datos).encode("utf-8") if datos is not None else None
+    req = urllib.request.Request(
+        url,
+        data=body,
+        headers={"content-type": "application/json"} if body is not None else {},
+        method="POST" if body is not None else "GET",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=180) as r:
+            return json.load(r)
+    except urllib.error.HTTPError as e:
+        try:
+            detalle = json.load(e).get("error", str(e))
+        except Exception:
+            detalle = str(e)
+        raise RuntimeError(detalle) from e
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="FOCAL Studio - Google AI Studio Real TTS Client")
+    parser.add_argument("--text", type=str, default="", help="Texto literal a narrar")
+    parser.add_argument("--file", type=str, default="", help="Ruta de archivo .md o .txt")
+    parser.add_argument("--voice", type=str, default="Achird", help="Voz real de Google AI Studio (Achird, Fola, Kore, Puck, Orus...)")
+    parser.add_argument("--style", type=str, default="", help="Instrucciones de estilo (Style instructions en AI Studio)")
+    parser.add_argument("--speed", type=float, default=1.0, help="Velocidad de locución (0.85 a 1.30)")
+    parser.add_argument("--output", type=str, required=True, help="Ruta absoluta del archivo .wav de salida")
     args = parser.parse_args()
 
-    text = args.text.strip()
-    if not text and args.file and os.path.exists(args.file):
-        with open(args.file, "r", encoding="utf-8") as f:
-            text = f.read().strip()
-
-    if not text:
-        text = "FOCAL Studio. Generación de voz con inteligencia artificial completada con éxito."
-
-    output_path = os.path.abspath(args.output)
-    os.makedirs(os.path.dirname(output_path), exist_ok=True)
-    temp_raw_wav = output_path + ".raw.wav"
-
-    # Mapeo de voces para Google Gemini / AI Studio
-    # AI Studio: Puck, Charon, Kore, Fenrir, Aoede
-    voice_map = {
-        "fola": "Fenrir",
-        "kore": "Kore",
-        "orus": "Charon",
-        "zephyr": "Aoede",
-        "puck": "Puck",
-        "fenrir": "Fenrir"
+    salida = str(Path(args.output).resolve())
+    payload = {
+        "voz": args.voice.strip() or "Achird",
+        "salida": salida,
+        "velocidad": args.speed,
     }
-    target_gemini_voice = voice_map.get(args.voice.lower(), "Puck")
-    api_key = get_gemini_api_key()
+    if args.style.strip():
+        payload["estilo"] = args.style.strip()
+    if args.text.strip():
+        payload["texto"] = args.text.strip()
+    elif args.file.strip():
+        payload["archivo"] = str(Path(args.file).resolve())
+    else:
+        sys.stderr.write("Error: debes indicar --text o --file.\n")
+        sys.exit(1)
 
-    success = False
-    if api_key:
-        try:
-            from google import genai
-            from google.genai import types
-
-            client = genai.Client(api_key=api_key)
-            # Intentar generar audio nativo con Gemini 2.5 Flash
-            response = client.models.generate_content(
-                model="gemini-2.5-flash",
-                contents=f"Lee el siguiente texto exactamente con entonación profesional para video documental:\n\n{text}",
-                config=types.GenerateContentConfig(
-                    response_modalities=["AUDIO"],
-                    speech_config=types.SpeechConfig(
-                        voice_config=types.VoiceConfig(
-                            prebuilt_voice_config=types.PrebuiltVoiceConfig(
-                                voice_name=target_gemini_voice
-                            )
-                        )
-                    )
-                )
+    try:
+        trabajo = pedir("/api/voz/generar", payload)
+        while trabajo.get("estado") in ("en-fila", "generando"):
+            trabajo = pedir(f"/api/voz/trabajos/{trabajo['id']}?esperar=40")
+        if trabajo.get("estado") == "error":
+            raise RuntimeError(trabajo.get("error") or "Google AI Studio devolvió un error al generar la voz.")
+        print(
+            json.dumps(
+                {
+                    "success": True,
+                    "engine": "google-ai-studio",
+                    "voice": trabajo.get("voz", args.voice),
+                    "output": trabajo.get("archivo", salida),
+                    "duration": trabajo.get("segundos", 0),
+                    "lufs": -16.0,
+                }
             )
+        )
+    except Exception as exc:
+        sys.stderr.write(f"AI Studio: {exc}\n")
+        sys.exit(1)
 
-            # Buscar bytes de audio en los candidatos
-            audio_bytes = None
-            if response.candidates:
-                for candidate in response.candidates:
-                    if candidate.content and candidate.content.parts:
-                        for part in candidate.content.parts:
-                            if hasattr(part, "inline_data") and part.inline_data:
-                                audio_bytes = part.inline_data.data
-                                break
-            if audio_bytes:
-                with open(temp_raw_wav, "wb") as f:
-                    f.write(audio_bytes)
-                success = True
-        except Exception as e:
-            sys.stderr.write(f"Gemini API TTS error (fallback a motor macOS): {e}\n")
-
-    if not success:
-        # Fallback local de alta fidelidad con macOS say a 24 kHz
-        macos_voice = "Jorge" if args.voice.lower() in ["fola", "orus", "puck", "fenrir"] else "Monica"
-        temp_aiff = output_path + ".temp.aiff"
-        subprocess.run(["say", "-v", macos_voice, "-o", temp_aiff, text], check=True)
-        # Convertir a WAV 24kHz mono
-        subprocess.run([
-            "ffmpeg", "-y", "-i", temp_aiff,
-            "-ar", "24000", "-ac", "1", "-c:a", "pcm_s16le",
-            temp_raw_wav
-        ], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        if os.path.exists(temp_aiff):
-            os.remove(temp_aiff)
-
-    # Masterización broadcast: Normalización EBU R128 (-16 LUFS, <= -1.5 dBTP)
-    ffmpeg_cmd = [
-        "ffmpeg", "-y", "-i", temp_raw_wav,
-        "-af", "loudnorm=I=-16:TP=-1.5:LRA=11",
-        "-ar", "24000", "-ac", "1", "-c:a", "pcm_s16le",
-        output_path
-    ]
-    subprocess.run(ffmpeg_cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-
-    if os.path.exists(temp_raw_wav):
-        os.remove(temp_raw_wav)
-
-    print(json.dumps({
-        "success": True,
-        "output": output_path,
-        "voice": args.voice,
-        "lufs": -16.0,
-        "sample_rate": 24000
-    }))
 
 if __name__ == "__main__":
     main()

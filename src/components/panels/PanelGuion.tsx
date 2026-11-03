@@ -38,6 +38,9 @@ export const PanelGuion: React.FC<PanelGuionProps> = ({
   const [copiedScript, setCopiedScript] = useState(false);
 
   const guion = project.guionData;
+  const liveGuionDraft = project.drafts
+    ? Object.values(project.drafts).find((d) => d.path.includes('guion') || d.path.includes('segments'))
+    : undefined;
 
   const continuousScript = guion?.escenas ? guion.escenas.map(e => e.locucion).join(' ') : (guion?.textoCompletoMd || '');
 
@@ -156,6 +159,24 @@ export const PanelGuion: React.FC<PanelGuionProps> = ({
             </button>
           </div>
         </div>
+
+        {liveGuionDraft && (
+          <div className="p-5 rounded-2xl border border-amber-500/40 bg-slate-950/90 shadow-lg shadow-amber-500/5 space-y-2.5 animate-fadeIn">
+            <div className="flex items-center justify-between border-b border-slate-800/80 pb-2">
+              <div className="flex items-center space-x-2 text-xs font-mono text-amber-400">
+                <span className="w-2 h-2 rounded-full bg-amber-400 animate-ping" />
+                <span>✎ Escribiendo en vivo: {liveGuionDraft.path}</span>
+              </div>
+              <span className="text-[10px] font-mono text-slate-400">
+                {liveGuionDraft.text.length} caracteres
+              </span>
+            </div>
+            <pre className="text-xs font-mono text-slate-200 whitespace-pre-wrap leading-relaxed max-h-64 overflow-y-auto">
+              {liveGuionDraft.text}
+              <span className="inline-block w-2 h-4 ml-1 align-middle bg-amber-400 animate-pulse" />
+            </pre>
+          </div>
+        )}
 
         {!guion || !guion.escenas || guion.escenas.length === 0 ? (
           <div className={`p-10 rounded-3xl border text-center space-y-4 ${
