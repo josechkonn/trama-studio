@@ -49,10 +49,10 @@ export const PanelEntrega: React.FC<PanelEntregaProps> = ({
   };
 
   return (
-    <div className="flex-1 flex flex-col h-full overflow-y-auto p-6 md:p-8 select-none animate-fadeIn">
-      <div className="max-w-4xl mx-auto w-full space-y-6">
+    <div className="flex-1 flex flex-col h-full overflow-y-auto p-4 sm:p-6 md:p-8 select-none animate-fadeIn min-w-0">
+      <div className="w-full max-w-5xl mx-auto space-y-6 min-w-0">
         {/* Encabezado del Panel de Entrega */}
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-slate-800/80">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-800/80">
           <div>
             <div className="flex items-center space-x-2 text-xs font-bold text-amber-400 uppercase tracking-widest mb-1">
               <CheckCircle2 className="w-4 h-4 text-emerald-400" />

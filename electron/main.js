@@ -26,10 +26,10 @@ try {
 
 function createWindow() {
   mainWindow = new BrowserWindow({
-    width: 1440,
-    height: 920,
-    minWidth: 1080,
-    minHeight: 700,
+    width: 1400,
+    height: 900,
+    minWidth: 800,
+    minHeight: 520,
     backgroundColor: '#07090E',
     titleBarStyle: 'hiddenInset',
     trafficLightPosition: { x: 18, y: 18 },

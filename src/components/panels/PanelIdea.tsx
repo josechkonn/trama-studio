@@ -31,16 +31,16 @@ export const PanelIdea: React.FC<PanelIdeaProps> = ({
   const idea = project.ideaData;
 
   return (
-    <div className="flex-1 flex flex-col h-full overflow-y-auto p-6 md:p-8 select-none animate-fadeIn">
-      <div className="max-w-4xl mx-auto w-full space-y-6">
+    <div className="flex-1 flex flex-col h-full overflow-y-auto p-4 sm:p-6 md:p-8 select-none animate-fadeIn min-w-0">
+      <div className="w-full max-w-5xl mx-auto space-y-6 min-w-0">
         {/* Encabezado del Panel */}
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-slate-800/80">
-          <div>
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-800/80">
+          <div className="min-w-0">
             <div className="flex items-center space-x-2 text-xs font-bold text-amber-400 uppercase tracking-widest mb-1">
-              <Lightbulb className="w-4 h-4" />
+              <Lightbulb className="w-4 h-4 flex-shrink-0" />
               <span>Etapa 1 · Núcleo Narrativo</span>
             </div>
-            <h2 className="text-xl md:text-2xl font-black tracking-tight text-slate-100 flex items-center space-x-2">
+            <h2 className="text-xl sm:text-2xl font-black tracking-tight text-slate-100 flex flex-wrap items-center gap-2">
               <span>Idea, Premisa & Retención</span>
               {idea && (
                 <span className="text-xs px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 font-semibold flex items-center space-x-1">
@@ -54,7 +54,7 @@ export const PanelIdea: React.FC<PanelIdeaProps> = ({
             </p>
           </div>
 
-          <div className="flex items-center space-x-2 flex-shrink-0">
+          <div className="flex items-center space-x-2 flex-shrink-0 flex-wrap gap-2">
             <button
               onClick={onNavigateToChat}
               className={`px-3.5 py-1.5 rounded-xl text-xs font-bold border flex items-center space-x-1.5 transition-all shadow-sm ${

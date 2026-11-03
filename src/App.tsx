@@ -13,7 +13,18 @@ export const App: React.FC = () => {
   const [isDirectorMonitorOpen, setIsDirectorMonitorOpen] = useState(false);
   const [isGenerating, setIsGenerating] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
-  const [selectedModel, setSelectedModel] = useState('claude-opus-5-5');
+  const [selectedModel, setSelectedModel] = useState(() => {
+    try {
+      return localStorage.getItem('focal_selected_model') || 'gemini-3.8-flash';
+    } catch {
+      return 'gemini-3.8-flash';
+    }
+  });
+
+  const handleSetSelectedModel = (m: string) => {
+    setSelectedModel(m);
+    try { localStorage.setItem('focal_selected_model', m); } catch {}
+  };
 
   // Estados reales de recursos generados por la IA (SIN contenido falso/inventado)
   const [galleryVideos, setGalleryVideos] = useState<RenderedVideo[]>([]);
@@ -130,6 +141,10 @@ export const App: React.FC = () => {
       }
 
       const { idea, guion, voz, thinking } = resData.data;
+      const safeTitle = (guion.titulo || idea.tema || 'proyecto')
+        .toLowerCase()
+        .replace(/[^a-z0-9_-]/g, '_')
+        .slice(0, 36);
 
       const agentMsg: ChatMessage = {
         id: `msg_${Date.now() + 1}`,
@@ -141,24 +156,57 @@ export const App: React.FC = () => {
 3. Pre-normalización fonética aplicada a cifras con cifras.py.`,
         tools: [
           {
+            id: `t_read_${Date.now()}`,
+            name: 'read_file',
+            operation: 'read',
+            target: 'fuentes/investigacion.md',
+            input: { path: 'fuentes/investigacion.md' },
+            output: 'Leyendo premisa y fuentes primarias',
+            status: 'completed'
+          },
+          {
             id: `t_agy_${Date.now()}`,
-            name: 'antigravity_acp',
+            name: 'agy_acp_server',
+            operation: 'ai',
+            target: `Antigravity · ${selectedModel}`,
             input: { model: selectedModel, topic: text },
-            output: `Inferencia completada (${resData.durationSeconds ? resData.durationSeconds.toFixed(1) + 's' : 'OK'})`,
+            output: `Inferencia y razonamiento (${resData.durationSeconds ? resData.durationSeconds.toFixed(1) + 's' : 'OK'})`,
             status: 'completed'
           },
           {
             id: `t_cifras_${Date.now()}`,
-            name: 'cifras.py',
+            name: 'python -B scripts/cifras.py',
+            operation: 'exec',
+            target: 'scripts/cifras.py',
             input: { cifras: idea.cifrasClave || [] },
-            output: 'Cifras fonéticas normalizadas en letra',
+            output: 'Normalización fonética de cifras en letra',
             status: 'completed'
           },
           {
-            id: `t_guion_${Date.now()}`,
-            name: 'guion_director.mjs',
-            input: { estilo: activeProject.estilo, escenasCount: guion.escenas.length },
-            output: `${guion.escenas.length} escenas con planos 3D y tiempos`,
+            id: `t_write_guion_${Date.now()}`,
+            name: 'write_file',
+            operation: 'write',
+            target: `guiones/guion_${safeTitle}.md`,
+            input: { path: `guiones/guion_${safeTitle}.md` },
+            output: `${guion.escenas.length} escenas redactadas a 224 ppm (${guion.palabrasTotales} pal)`,
+            status: 'completed'
+          },
+          {
+            id: `t_write_seg_${Date.now()}`,
+            name: 'write_file',
+            operation: 'write',
+            target: `guiones/segments_${safeTitle}.json`,
+            input: { path: `guiones/segments_${safeTitle}.json` },
+            output: 'Estructurando marcas de tiempo y planos de cámara 3D',
+            status: 'completed'
+          },
+          {
+            id: `t_write_inv_${Date.now()}`,
+            name: 'write_file',
+            operation: 'write',
+            target: `fuentes/investigacion_${safeTitle}.md`,
+            input: { path: `fuentes/investigacion_${safeTitle}.md` },
+            output: 'Guardando ficha y pruebas en Workspace',
             status: 'completed'
           }
         ],
@@ -171,7 +219,7 @@ export const App: React.FC = () => {
 - **Duración Estimada:** ${Math.floor(guion.duracionEstimada / 60)}m ${guion.duracionEstimada % 60}s (${activeProject.formato === 'horizontal' ? '16:9' : '9:16'}).
 - **Voz Calibrada:** ${activeProject.vozSeleccionada} (Gemini 3.8 Flash TTS a −16.0 LUFS).
 
-Puedes navegar libremente en la barra superior entre los paneles de **Idea**, **Guion** y **Voz** para revisar o ajustar los detalles antes de sintetizar el audio.`
+Puedes revisar el desglose en el panel central y continuar interactuando en este chat.`
       };
 
       updateActiveProject(prev => ({
@@ -184,6 +232,7 @@ Puedes navegar libremente en la barra superior entre los paneles de **Idea**, **
         palabras: guion.palabrasTotales || prev.palabras,
         titulo: guion.titulo || prev.titulo,
         etapaActual: 'guion',
+        seccionActiva: 'guion',
         messages: [...(prev.messages || []), agentMsg]
       }));
 
@@ -345,9 +394,9 @@ Puedes previsualizar el resultado completo en la pestaña **Monitor en Vivo**.`
         setDarkMode={setDarkMode} 
         activeProjectTitle={activeProject.titulo}
         etapaActual={activeProject.etapaActual}
-        activePanel={activeProject.panelActivo || 'chat'}
-        onSelectPanel={(panel) => {
-          updateActiveProject(prev => ({ ...prev, panelActivo: panel }));
+        activeStage={activeProject.seccionActiva || activeProject.etapaActual}
+        onSelectStage={(stage) => {
+          updateActiveProject(prev => ({ ...prev, seccionActiva: stage }));
           setActiveTab('director');
         }}
         hasStarted={Boolean(activeProject.messages && activeProject.messages.length > 0)}
@@ -392,7 +441,7 @@ Puedes previsualizar el resultado completo en la pestaña **Monitor en Vivo**.`
               onTriggerRender={handleTriggerRender}
               isGenerating={isGenerating}
               selectedModel={selectedModel}
-              setSelectedModel={setSelectedModel}
+              setSelectedModel={handleSetSelectedModel}
               isMonitorOpen={isDirectorMonitorOpen}
               setIsMonitorOpen={setIsDirectorMonitorOpen}
               onAdd3DModel={(newModel) => setModels3D(prev => [newModel, ...prev])}
@@ -439,7 +488,7 @@ Puedes previsualizar el resultado completo en la pestaña **Monitor en Vivo**.`
         onClose={() => setIsSettingsOpen(false)}
         darkMode={darkMode}
         selectedModel={selectedModel}
-        setSelectedModel={setSelectedModel}
+        setSelectedModel={handleSetSelectedModel}
       />
     </div>
   );
