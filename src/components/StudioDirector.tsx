@@ -5,15 +5,12 @@ import {
   Box, 
   Smile, 
   FileText,
-  Play,
   RotateCw,
   Send,
   ChevronRight,
   ChevronDown,
   Volume2,
   Clock,
-  Layers,
-  Sliders,
   CheckCircle2,
   Cpu,
   MessageSquare,
@@ -60,33 +57,29 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
       id: 'el-diff' as VideoStyleId, 
       title: 'El Diff', 
       tag: 'Noticiero Satírico', 
-      desc: 'Humor seco, 2 presentadores y pruebas forenses reales.',
+      desc: 'Humor seco, 2 presentadores y pruebas reales de código.',
       icon: Tv,
-      color: 'from-amber-500 to-orange-600'
     },
     { 
       id: 'explicativo-3d' as VideoStyleId, 
       title: '3D Explicativo', 
       tag: 'Un Solo Mundo 3D', 
-      desc: 'Cámara orbital continua, nodo cognitivo y cero cortes.',
+      desc: 'Cámara orbital continua, nodo de razonamiento y cero cortes.',
       icon: Box,
-      color: 'from-blue-500 to-cyan-500'
     },
     { 
       id: 'reel-collage' as VideoStyleId, 
       title: 'Reel Collage', 
-      tag: 'Viral Vertical', 
-      desc: 'Sketch absurdo con recortes sin fondo y stickers.',
+      tag: 'Viral & Stickers', 
+      desc: 'Sketch absurdo con poses recortadas y ritmo acelerado.',
       icon: Smile,
-      color: 'from-pink-500 to-rose-600'
     },
     { 
       id: 'documental-ev1' as VideoStyleId, 
-      title: 'Documental', 
-      tag: 'Montaje Rápido', 
-      desc: 'Ritmo vertiginoso (60-180 fotos/min) con clics en cada corte.',
+      title: 'Documental Rápido', 
+      tag: 'Montaje de Archivo', 
+      desc: 'Ritmo vertiginoso (60-180 fotos/min) con impacto sonoro.',
       icon: FileText,
-      color: 'from-indigo-500 to-purple-600'
     },
   ];
 
@@ -94,47 +87,42 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
   const hasMessages = project.messages && project.messages.length > 0;
 
   const quickIdeas = [
-    'Cómo funciona la memoria en bucle de la IA agéntica',
-    'Por qué WebCodecs y la GPU reemplazan el render tradicional',
-    'Las 3 mentiras más grandes sobre los modelos de lenguaje',
+    'Cómo funciona la memoria en bucle de los agentes en 2026',
+    'Por qué WebCodecs y GPU Metal cambiaron el video web',
     'El nuevo estándar de audio broadcast a -16 LUFS'
   ];
 
   return (
     <div className="flex-1 flex h-full overflow-hidden select-none relative">
       {/* ======================================================== */}
-      {/* ESCENARIO PRINCIPAL HERO (Estilo CleanMyMac 5)            */}
+      {/* ESCENARIO PRINCIPAL HERO (CleanMyMac 5 Pro)              */}
       {/* ======================================================== */}
       <div className="flex-1 flex flex-col h-full overflow-y-auto">
-        {/* Sub-barra de Estado de Producción */}
-        <div className={`px-8 py-3 border-b flex items-center justify-between select-none ${
+        {/* Sub-barra Superior Despejada */}
+        <div className={`px-8 py-3.5 border-b flex items-center justify-between select-none ${
           darkMode ? 'bg-dark-surface/40 border-slate-800' : 'bg-light-surface/60 border-slate-200'
         } backdrop-blur-xl`}>
           <div className="flex items-center space-x-3">
-            <span className={`w-2.5 h-2.5 rounded-full ${
+            <span className={`w-3 h-3 rounded-full ${
               isGenerating ? 'bg-amber-400 animate-ping' : 'bg-emerald-400'
             }`} />
-            <span className="text-xs font-semibold tracking-wider uppercase text-slate-300">
+            <span className="text-sm font-bold tracking-tight text-slate-200">
               {isGenerating ? 'Renderizando Video...' : `Etapa Activa: ${project.etapaActual.toUpperCase()}`}
-            </span>
-            <span className="text-slate-600">·</span>
-            <span className="text-xs text-slate-400 font-medium">
-              {hasMessages ? `${project.messages.length} intercambios de dirección` : 'Sin iniciar'}
             </span>
           </div>
 
-          {/* Botón para Abrir Copiloto IA (solo si hay chat o si se quiere abrir) */}
+          {/* Botón para Abrir Copiloto de Conversación */}
           <button
             onClick={() => setCopilotOpen(!copilotOpen)}
-            className={`px-3 py-1.5 rounded-full text-xs font-semibold flex items-center space-x-2 border transition-all ${
+            className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center space-x-2 border transition-all ${
               copilotOpen
-                ? 'bg-amber-500 text-slate-950 border-amber-400 shadow-sm'
+                ? 'bg-amber-500 text-slate-950 border-amber-400 shadow-md'
                 : darkMode
-                  ? 'bg-slate-800/80 border-slate-700 text-slate-300 hover:text-white hover:border-slate-600'
-                  : 'bg-white border-slate-300 text-slate-700 hover:text-black'
+                  ? 'bg-slate-800/80 border-slate-700 text-slate-200 hover:text-white hover:bg-slate-700'
+                  : 'bg-white border-slate-300 text-slate-700 hover:text-black hover:bg-slate-100'
             }`}
           >
-            <MessageSquare className="w-3.5 h-3.5" />
+            <MessageSquare className="w-4 h-4 text-amber-400" />
             <span>Copiloto de Dirección</span>
             {hasMessages && (
               <span className="w-2 h-2 rounded-full bg-amber-400" />
@@ -142,189 +130,120 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
           </button>
         </div>
 
-        {/* Centro Visual Hero de CleanMyMac 5 */}
+        {/* Centro Visual Hero Despejado */}
         <div className="flex-1 flex flex-col items-center justify-center p-8 max-w-4xl mx-auto w-full">
-          {/* El Orbe Cinematográfico FOCAL (Aperture Iris) */}
+          {/* El Orbe FOCAL (Elegante y Limpio) */}
           <div className="relative flex items-center justify-center mb-6 group cursor-pointer" onClick={onTriggerRender}>
-            {/* Halo de Resplandor Neón */}
-            <div className={`absolute -inset-8 rounded-full blur-3xl opacity-35 transition-all duration-700 ${
+            <div className={`absolute -inset-8 rounded-full blur-3xl opacity-30 transition-all duration-700 ${
               isGenerating
                 ? 'bg-gradient-to-tr from-amber-500 via-rose-500 to-indigo-600 animate-spin-slow opacity-75'
                 : 'bg-gradient-to-tr from-amber-500/30 via-indigo-500/20 to-cyan-500/30 group-hover:opacity-60'
             }`} />
 
-            {/* Anillos concéntricos de apertura */}
-            <div className={`w-48 h-48 rounded-full border border-dashed p-3 transition-all duration-500 ${
+            <div className={`w-44 h-44 rounded-full border border-dashed p-3 transition-all duration-500 ${
               darkMode ? 'border-slate-700/60' : 'border-slate-300'
             } ${isGenerating ? 'animate-spin-slow' : 'group-hover:rotate-45'}`}>
               <div className={`w-full h-full rounded-full border p-3 flex items-center justify-center ${
                 darkMode ? 'border-amber-500/40 bg-dark-surface/80' : 'border-amber-500/30 bg-white/90'
-              } backdrop-blur-2xl shadow-2xl`}>
-                {/* Iris Interno */}
-                <div className="w-28 h-28 rounded-full bg-gradient-to-tr from-[#0F172A] to-[#1E293B] border border-amber-500/40 flex flex-col items-center justify-center relative overflow-hidden shadow-inner">
-                  <div className="absolute inset-0 bg-[radial-gradient(#f59e0b_1px,transparent_1px)] [background-size:12px_12px] opacity-25" />
-                  
+              } backdrop-blur-2xl shadow-xl`}>
+                <div className="w-24 h-24 rounded-full bg-gradient-to-tr from-[#0F172A] to-[#1E293B] border border-amber-500/40 flex flex-col items-center justify-center shadow-inner">
                   {isGenerating ? (
-                    <RotateCw className="w-9 h-9 text-amber-400 animate-spin relative z-10" />
+                    <RotateCw className="w-9 h-9 text-amber-400 animate-spin" />
                   ) : (
-                    <currentStyleObj.icon className="w-9 h-9 text-amber-400 relative z-10 transition-transform group-hover:scale-110" />
+                    <currentStyleObj.icon className="w-9 h-9 text-amber-400 transition-transform group-hover:scale-110" />
                   )}
-
-                  <span className="text-[9px] uppercase font-bold tracking-widest text-amber-400 mt-1.5 relative z-10">
-                    {isGenerating ? 'PROCESANDO' : 'FOCAL CORE'}
-                  </span>
                 </div>
               </div>
             </div>
           </div>
 
-          {/* Título Principal */}
-          <div className="text-center mb-6">
-            <h2 className="text-2xl font-black tracking-tight text-slate-100 mb-1">
+          {/* Título Principal con Tipografía Grande y Clara */}
+          <div className="text-center mb-8 max-w-2xl">
+            <h2 className="text-3xl font-extrabold tracking-tight text-slate-100 mb-2 leading-snug">
               {project.titulo}
             </h2>
-            <p className="text-xs text-slate-400 font-medium">
-              Estilo activo: <strong className="text-amber-400">{currentStyleObj.title}</strong> · {currentStyleObj.desc}
+            <p className="text-base text-slate-400 font-medium">
+              Formato {project.formato === 'horizontal' ? '16:9 YouTube' : '9:16 Shorts'} · Voz {project.vozSeleccionada} · {currentStyleObj.tag}
             </p>
           </div>
 
-          {/* Cuadrícula Bento de Parámetros */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 w-full mb-6">
-            {/* Tarjeta 1: Estilo Visual */}
-            <div className={`p-3.5 rounded-2xl border transition-all ${
-              darkMode 
-                ? 'bg-dark-card/60 border-slate-800 hover:border-slate-700' 
-                : 'bg-white border-slate-200 hover:border-slate-300'
-            }`}>
-              <div className="flex items-center space-x-1.5 text-slate-400 text-xs mb-1 font-medium">
-                <currentStyleObj.icon className="w-3.5 h-3.5 text-amber-400" />
-                <span>Estilo</span>
-              </div>
-              <div className="text-xs font-bold text-slate-100 truncate">
-                {currentStyleObj.title}
-              </div>
-              <div className="text-[10px] text-slate-400 mt-0.5 truncate">
-                {currentStyleObj.tag}
-              </div>
+          {/* Selector de Estilo: 4 Tarjetas Grandes y Espaciosas */}
+          <div className="w-full mb-8">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400 mb-3 text-center">
+              Selecciona el Estilo Audiovisual
+            </h3>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+              {styles.map((s) => {
+                const isSelected = project.estilo === s.id;
+                const Icon = s.icon;
+                return (
+                  <button
+                    key={s.id}
+                    onClick={() => setProject(prev => ({ ...prev, estilo: s.id }))}
+                    className={`p-4 rounded-2xl text-left border transition-all flex flex-col justify-between ${
+                      isSelected
+                        ? 'bg-amber-500/15 border-amber-400 shadow-lg shadow-amber-500/10 ring-1 ring-amber-400/50'
+                        : darkMode
+                          ? 'bg-slate-900/60 border-slate-800 hover:border-slate-700 hover:bg-slate-800/40'
+                          : 'bg-white border-slate-200 hover:border-slate-300 hover:bg-slate-50'
+                    }`}
+                  >
+                    <div>
+                      <div className="flex items-center justify-between mb-2">
+                        <Icon className={`w-5 h-5 ${isSelected ? 'text-amber-400' : 'text-slate-400'}`} />
+                        {isSelected && (
+                          <span className="w-2 h-2 rounded-full bg-amber-400" />
+                        )}
+                      </div>
+                      <h4 className="text-sm font-bold text-slate-100 mb-0.5">
+                        {s.title}
+                      </h4>
+                      <p className="text-xs text-slate-400 leading-relaxed">
+                        {s.desc}
+                      </p>
+                    </div>
+                  </button>
+                );
+              })}
             </div>
-
-            {/* Tarjeta 2: Voz y Audio */}
-            <div className={`p-3.5 rounded-2xl border transition-all ${
-              darkMode 
-                ? 'bg-dark-card/60 border-slate-800 hover:border-slate-700' 
-                : 'bg-white border-slate-200 hover:border-slate-300'
-            }`}>
-              <div className="flex items-center space-x-1.5 text-slate-400 text-xs mb-1 font-medium">
-                <Volume2 className="w-3.5 h-3.5 text-indigo-400" />
-                <span>Voz Principal</span>
-              </div>
-              <div className="text-xs font-bold text-slate-100 truncate">
-                {project.vozSeleccionada} (ES)
-              </div>
-              <div className="text-[10px] text-emerald-400 font-mono mt-0.5 truncate">
-                -16.0 LUFS EBU R128
-              </div>
-            </div>
-
-            {/* Tarjeta 3: Métricas de Video */}
-            <div className={`p-3.5 rounded-2xl border transition-all ${
-              darkMode 
-                ? 'bg-dark-card/60 border-slate-800 hover:border-slate-700' 
-                : 'bg-white border-slate-200 hover:border-slate-300'
-            }`}>
-              <div className="flex items-center space-x-1.5 text-slate-400 text-xs mb-1 font-medium">
-                <Clock className="w-3.5 h-3.5 text-cyan-400" />
-                <span>Duración</span>
-              </div>
-              <div className="text-xs font-bold text-slate-100 truncate">
-                {Math.floor(project.duracionSegundos / 60)}m {project.duracionSegundos % 60}s
-              </div>
-              <div className="text-[10px] text-slate-400 mt-0.5 truncate">
-                {project.palabras} palabras (~224 ppm)
-              </div>
-            </div>
-
-            {/* Tarjeta 4: Motor y GPU */}
-            <div className={`p-3.5 rounded-2xl border transition-all ${
-              darkMode 
-                ? 'bg-dark-card/60 border-slate-800 hover:border-slate-700' 
-                : 'bg-white border-slate-200 hover:border-slate-300'
-            }`}>
-              <div className="flex items-center space-x-1.5 text-slate-400 text-xs mb-1 font-medium">
-                <Cpu className="w-3.5 h-3.5 text-rose-400" />
-                <span>Aceleración</span>
-              </div>
-              <div className="text-xs font-bold text-slate-100 truncate">
-                Remotion GPU
-              </div>
-              <div className="text-[10px] text-emerald-400 mt-0.5 truncate">
-                WebCodecs 60 fps
-              </div>
-            </div>
-          </div>
-
-          {/* Selector de Estilo Rápido */}
-          <div className="w-full flex items-center justify-center space-x-2 mb-6">
-            {styles.map((s) => {
-              const isSelected = project.estilo === s.id;
-              const Icon = s.icon;
-              return (
-                <button
-                  key={s.id}
-                  onClick={() => setProject(prev => ({ ...prev, estilo: s.id }))}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center space-x-1.5 border transition-all ${
-                    isSelected
-                      ? 'bg-amber-500 text-slate-950 border-amber-400 shadow-md shadow-amber-500/20'
-                      : darkMode
-                        ? 'bg-slate-900/60 border-slate-800 text-slate-400 hover:text-slate-200 hover:border-slate-600'
-                        : 'bg-white border-slate-200 text-slate-600 hover:text-black hover:border-slate-300'
-                  }`}
-                >
-                  <Icon className="w-3.5 h-3.5" />
-                  <span>{s.title}</span>
-                </button>
-              );
-            })}
           </div>
 
           {/* Campo de Entrada de Idea (Si no hay mensajes iniciados) */}
           {!hasMessages && (
-            <div className="w-full max-w-xl mb-6">
+            <div className="w-full max-w-xl mb-8">
               <form onSubmit={handleSend} className="relative flex items-center">
                 <input
                   type="text"
                   value={inputText}
                   onChange={(e) => setInputText(e.target.value)}
-                  placeholder="Escribe la idea de tu video para que el director la desarrolle..."
-                  className={`w-full pl-4 pr-12 py-3 rounded-2xl text-xs outline-none border transition-all shadow-lg ${
+                  placeholder="¿De qué quieres que sea el video? Escribe el tema o idea..."
+                  className={`w-full pl-5 pr-14 py-3.5 rounded-2xl text-sm outline-none border transition-all shadow-xl ${
                     darkMode
-                      ? 'bg-slate-900/80 border-slate-700 text-slate-100 focus:border-amber-400'
-                      : 'bg-white border-slate-300 text-slate-900 focus:border-amber-400'
+                      ? 'bg-slate-900/90 border-slate-700 text-slate-100 placeholder-slate-500 focus:border-amber-400'
+                      : 'bg-white border-slate-300 text-slate-900 placeholder-slate-400 focus:border-amber-400'
                   }`}
                 />
                 <button
                   type="submit"
                   disabled={!inputText.trim()}
-                  className="absolute right-2 p-2 rounded-xl bg-amber-500 text-slate-950 disabled:opacity-40 hover:bg-amber-400 transition-colors shadow-sm"
+                  className="absolute right-2 p-2.5 rounded-xl bg-amber-500 text-slate-950 disabled:opacity-40 hover:bg-amber-400 transition-colors shadow-md"
                   title="Enviar idea al Director"
                 >
-                  <Send className="w-3.5 h-3.5" />
+                  <Send className="w-4 h-4" />
                 </button>
               </form>
 
-              {/* Ideas Rápidas de Ejemplo */}
-              <div className="mt-3 flex flex-wrap items-center justify-center gap-1.5">
-                <span className="text-[10px] text-slate-500 font-medium flex items-center space-x-1 mr-1">
-                  <Lightbulb className="w-3 h-3 text-amber-400" />
-                  <span>Ideas:</span>
+              {/* Ideas Rápidas */}
+              <div className="mt-3.5 flex flex-wrap items-center justify-center gap-2">
+                <span className="text-xs text-slate-400 font-semibold flex items-center space-x-1 mr-1">
+                  <Lightbulb className="w-3.5 h-3.5 text-amber-400" />
+                  <span>Sugerencias:</span>
                 </span>
                 {quickIdeas.map((idea, idx) => (
                   <button
                     key={idx}
-                    onClick={() => {
-                      onSendMessage(idea);
-                    }}
-                    className="text-[10px] px-2.5 py-1 rounded-full bg-slate-800/60 hover:bg-slate-700 text-slate-300 border border-slate-700/60 transition-colors"
+                    onClick={() => onSendMessage(idea)}
+                    className="text-xs px-3 py-1.5 rounded-full bg-slate-800/80 hover:bg-slate-700 text-slate-300 border border-slate-700 transition-colors"
                   >
                     {idea}
                   </button>
@@ -334,12 +253,12 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
           )}
 
           {/* ======================================================== */}
-          {/* EL BOTÓN MAESTRO FLOTANTE (CleanMyMac Master Button)     */}
+          {/* EL BOTÓN MAESTRO FLOTANTE (Grande, Claro, Contundente)    */}
           {/* ======================================================== */}
           <button
             onClick={onTriggerRender}
             disabled={isGenerating}
-            className={`px-8 py-3.5 rounded-full text-xs font-black tracking-wider uppercase flex items-center space-x-2.5 shadow-2xl transition-all duration-300 transform active:scale-95 ${
+            className={`px-10 py-4 rounded-full text-sm font-black tracking-wider uppercase flex items-center space-x-3 shadow-2xl transition-all duration-300 transform active:scale-95 ${
               isGenerating
                 ? 'bg-amber-600/50 text-slate-300 cursor-not-allowed border border-amber-500/40'
                 : 'bg-gradient-to-r from-amber-500 via-amber-400 to-amber-500 text-slate-950 hover:brightness-110 shadow-amber-500/30 border border-amber-300 hover:shadow-amber-500/50'
@@ -347,12 +266,12 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
           >
             {isGenerating ? (
               <>
-                <RotateCw className="w-4 h-4 animate-spin" />
+                <RotateCw className="w-5 h-5 animate-spin" />
                 <span>RENDERIZANDO PIPELINE MAESTRO...</span>
               </>
             ) : (
               <>
-                <Sparkles className="w-4 h-4" />
+                <Sparkles className="w-5 h-5" />
                 <span>INICIAR DIRECCIÓN Y RENDERIZAR VIDEO</span>
               </>
             )}
@@ -364,20 +283,20 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
       {/* COPILOTO DE DIRECCIÓN LATERAL (Drawer / Split View)      */}
       {/* ======================================================== */}
       {copilotOpen && (
-        <aside className={`w-[380px] flex-shrink-0 flex flex-col h-full border-l select-text z-30 transition-all ${
+        <aside className={`w-[400px] flex-shrink-0 flex flex-col h-full border-l select-text z-30 transition-all ${
           darkMode ? 'bg-slate-950/95 border-slate-800' : 'bg-white/95 border-slate-200'
         } backdrop-blur-2xl`}>
           {/* Cabecera del Copiloto */}
           <div className="p-4 border-b flex items-center justify-between select-none">
             <div className="flex items-center space-x-2">
               <Sparkles className="w-4 h-4 text-amber-400" />
-              <h3 className="text-xs font-bold text-slate-100 uppercase tracking-wider">
+              <h3 className="text-sm font-bold text-slate-100 uppercase tracking-wider">
                 Copiloto de Dirección IA
               </h3>
             </div>
             <button
               onClick={() => setCopilotOpen(false)}
-              className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
+              className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
             >
               <X className="w-4 h-4" />
             </button>
@@ -388,8 +307,8 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
             {!hasMessages ? (
               <div className="h-full flex flex-col items-center justify-center text-center p-6 text-slate-500">
                 <MessageSquare className="w-8 h-8 text-slate-600 mb-2" />
-                <p className="text-xs font-semibold text-slate-400">Sin conversación activa</p>
-                <p className="text-[11px] text-slate-500 mt-1">
+                <p className="text-sm font-bold text-slate-300">Sin mensajes aún</p>
+                <p className="text-xs text-slate-400 mt-1">
                   Escribe una idea en el campo inferior para comenzar a dirigir este proyecto con IA.
                 </p>
               </div>
@@ -399,7 +318,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                   key={msg.id}
                   className={`flex flex-col ${msg.sender === 'user' ? 'items-end' : 'items-start'}`}
                 >
-                  <div className={`max-w-[90%] p-3.5 rounded-2xl text-xs leading-relaxed ${
+                  <div className={`max-w-[90%] p-4 rounded-2xl text-sm leading-relaxed ${
                     msg.sender === 'user'
                       ? 'bg-amber-500 text-slate-950 font-medium rounded-br-none shadow-sm'
                       : darkMode
@@ -408,10 +327,10 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                   }`}>
                     {/* Tarjeta de Pensamiento Extendido */}
                     {msg.thinking && (
-                      <div className="mb-2.5 pb-2.5 border-b border-slate-700/60">
+                      <div className="mb-3 pb-3 border-b border-slate-700/60">
                         <button
                           onClick={() => toggleThinking(msg.id)}
-                          className="w-full flex items-center justify-between text-[11px] font-semibold text-amber-400/90 hover:text-amber-300"
+                          className="w-full flex items-center justify-between text-xs font-bold text-amber-400 hover:text-amber-300"
                         >
                           <span className="flex items-center space-x-1.5">
                             <Cpu className="w-3.5 h-3.5 text-amber-400" />
@@ -425,33 +344,33 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                         </button>
 
                         {expandedThinking[msg.id] && (
-                          <div className="mt-2 text-[10px] text-slate-400 bg-slate-950/60 p-2.5 rounded-xl border border-slate-800 font-mono whitespace-pre-line leading-relaxed">
+                          <div className="mt-2 text-xs text-slate-300 bg-slate-950/70 p-3 rounded-xl border border-slate-800 font-mono whitespace-pre-line leading-relaxed">
                             {msg.thinking}
                           </div>
                         )}
                       </div>
                     )}
 
-                    <div className="whitespace-pre-line">
+                    <div className="whitespace-pre-line text-sm">
                       {msg.text}
                     </div>
 
                     {/* Herramientas Ejecutadas */}
                     {msg.tools && msg.tools.length > 0 && (
-                      <div className="mt-2.5 pt-2 border-t border-slate-700/40 space-y-1.5">
+                      <div className="mt-3 pt-2.5 border-t border-slate-700/40 space-y-1.5">
                         {msg.tools.map((t) => (
-                          <div key={t.id} className="flex items-center space-x-1.5 text-[10px] font-mono text-emerald-400 bg-emerald-500/10 px-2 py-1 rounded-md border border-emerald-500/20">
-                            <CheckCircle2 className="w-3 h-3 text-emerald-400" />
+                          <div key={t.id} className="flex items-center space-x-2 text-xs font-mono text-emerald-400 bg-emerald-500/10 px-2.5 py-1 rounded-md border border-emerald-500/20">
+                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
                             <span>{t.name}</span>
                             <span className="text-slate-500">·</span>
-                            <span className="text-slate-400 truncate">{t.output || 'OK'}</span>
+                            <span className="text-slate-300 truncate">{t.output || 'OK'}</span>
                           </div>
                         ))}
                       </div>
                     )}
                   </div>
 
-                  <span className="text-[10px] text-slate-500 mt-1 px-1">
+                  <span className="text-xs text-slate-500 mt-1 px-1">
                     {msg.timestamp}
                   </span>
                 </div>
@@ -460,25 +379,25 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
           </div>
 
           {/* Formulario de Entrada */}
-          <form onSubmit={handleSend} className="p-3 border-t border-slate-800 select-none">
+          <form onSubmit={handleSend} className="p-3.5 border-t border-slate-800 select-none">
             <div className="relative flex items-center">
               <input
                 type="text"
                 value={inputText}
                 onChange={(e) => setInputText(e.target.value)}
                 placeholder="Instruye al director o pide cambios..."
-                className={`w-full pl-3 pr-10 py-2.5 rounded-xl text-xs outline-none transition-all ${
+                className={`w-full pl-4 pr-12 py-3 rounded-xl text-sm outline-none transition-all ${
                   darkMode
-                    ? 'bg-slate-900 border border-slate-800 text-slate-100 focus:border-amber-500/60'
-                    : 'bg-slate-100 border border-slate-300 text-slate-900 focus:border-amber-500/60'
+                    ? 'bg-slate-900 border border-slate-800 text-slate-100 placeholder-slate-500 focus:border-amber-400'
+                    : 'bg-slate-100 border border-slate-300 text-slate-900 placeholder-slate-400 focus:border-amber-400'
                 }`}
               />
               <button
                 type="submit"
                 disabled={!inputText.trim()}
-                className="absolute right-1.5 p-1.5 rounded-lg bg-amber-500 text-slate-950 disabled:opacity-40 hover:bg-amber-400 transition-colors"
+                className="absolute right-2 p-2 rounded-lg bg-amber-500 text-slate-950 disabled:opacity-40 hover:bg-amber-400 transition-colors"
               >
-                <Send className="w-3.5 h-3.5" />
+                <Send className="w-4 h-4" />
               </button>
             </div>
           </form>
