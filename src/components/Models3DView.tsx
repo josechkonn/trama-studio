@@ -42,7 +42,28 @@ const Model3DCardCanvas: React.FC<{
     const vertices: [number, number, number][] = [];
     const edges: [number, number][] = [];
 
-    if (geometria === 'cube-quantum') {
+    if (geometria === 'glb-model') {
+      // Malla compleja estilizada tipo Tripo AI (Icosaedro subdividido con relieve)
+      const phi = (1 + Math.sqrt(5)) / 2;
+      const a = 1.0;
+      const b = 1.0 / phi;
+      const basePts = [
+        [0, b, a], [0, -b, a], [0, b, -a], [0, -b, -a],
+        [b, a, 0], [-b, a, 0], [b, -a, 0], [-b, -a, 0],
+        [a, 0, b], [-a, 0, b], [a, 0, -b], [-a, 0, -b]
+      ];
+      basePts.forEach(p => vertices.push([p[0] * 1.1, p[1] * 1.1, p[2] * 1.1]));
+      const icosaEdges: [number, number][] = [
+        [0,1],[0,4],[0,5],[0,8],[0,9],
+        [1,6],[1,7],[1,8],[1,9],
+        [2,3],[2,4],[2,5],[2,10],[2,11],
+        [3,6],[3,7],[3,10],[3,11],
+        [4,5],[4,8],[4,10],[5,9],[5,11],
+        [6,7],[6,8],[6,10],[7,9],[7,11],
+        [8,10],[9,11]
+      ];
+      icosaEdges.forEach(e => edges.push(e));
+    } else if (geometria === 'cube-quantum') {
       const s = 1.1;
       const pts = [
         [-s, -s, -s], [s, -s, -s], [s, s, -s], [-s, s, -s],
@@ -219,6 +240,7 @@ export const Models3DView: React.FC<Models3DViewProps> = ({
           <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-1">
             {[
               { id: 'all', label: `Todos (${models.length})` },
+              { id: 'Tripo AI 3D', label: 'Tripo 3D AI' },
               { id: 'Shaders Metal', label: 'Shaders' },
               { id: 'Nodos & Redes', label: 'Nodos' },
               { id: 'Hardware', label: 'Hardware' },
