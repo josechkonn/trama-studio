@@ -7,6 +7,7 @@ interface TitleBarProps {
   setDarkMode: (val: boolean) => void;
   activeProjectTitle: string;
   etapaActual: StageFase;
+  hasStarted: boolean;
   onOpenSettings: () => void;
   onNewProject: () => void;
 }
@@ -16,6 +17,7 @@ export const TitleBar: React.FC<TitleBarProps> = ({
   setDarkMode, 
   activeProjectTitle,
   etapaActual,
+  hasStarted,
   onOpenSettings,
   onNewProject
 }) => {
@@ -52,45 +54,56 @@ export const TitleBar: React.FC<TitleBarProps> = ({
         </button>
       </div>
 
-      {/* Centro: Barra de Secuencia Humana con Tipografía Legible y Espaciado Óptimo */}
-      <div className="flex items-center justify-center flex-1 max-w-2xl no-drag">
-        <div className={`px-4.5 py-1.5 rounded-full border flex items-center space-x-3.5 ${
-          darkMode 
-            ? 'bg-slate-900/80 border-slate-800 text-slate-200' 
-            : 'bg-slate-100 border-slate-200 text-slate-800'
-        }`}>
-          {sequenceStages.map((stage, idx) => {
-            const isCompleted = idx < currentStageIndex;
-            const isCurrent = idx === currentStageIndex;
-            return (
-              <React.Fragment key={stage.id}>
-                <div className="flex items-center space-x-2">
-                  <div className={`w-5 h-5 rounded-full flex items-center justify-center text-[11px] font-black transition-all ${
-                    isCompleted
-                      ? 'bg-emerald-500 text-slate-950'
-                      : isCurrent
-                        ? 'bg-amber-500 text-slate-950 ring-2 ring-amber-400/50 shadow-md'
-                        : darkMode ? 'bg-slate-800 text-slate-500' : 'bg-slate-300 text-slate-600'
-                  }`}>
-                    {isCompleted ? <Check className="w-3 h-3 stroke-[3]" /> : idx + 1}
+      {/* Centro: Barra de Secuencia Humana solo si ha comenzado el chat */}
+      {hasStarted ? (
+        <div className="flex items-center justify-center flex-1 max-w-2xl no-drag animate-fadeIn">
+          <div className={`px-4.5 py-1.5 rounded-full border flex items-center space-x-3.5 ${
+            darkMode 
+              ? 'bg-slate-900/80 border-slate-800 text-slate-200' 
+              : 'bg-slate-100 border-slate-200 text-slate-800'
+          }`}>
+            {sequenceStages.map((stage, idx) => {
+              const isCompleted = idx < currentStageIndex;
+              const isCurrent = idx === currentStageIndex;
+              return (
+                <React.Fragment key={stage.id}>
+                  <div className="flex items-center space-x-2">
+                    <div className={`w-5 h-5 rounded-full flex items-center justify-center text-[11px] font-black transition-all ${
+                      isCompleted
+                        ? 'bg-emerald-500 text-slate-950'
+                        : isCurrent
+                          ? 'bg-amber-500 text-slate-950 ring-2 ring-amber-400/50 shadow-md'
+                          : darkMode ? 'bg-slate-800 text-slate-500' : 'bg-slate-300 text-slate-600'
+                    }`}>
+                      {isCompleted ? <Check className="w-3 h-3 stroke-[3]" /> : idx + 1}
+                    </div>
+                    <span className={`text-xs font-bold tracking-tight ${
+                      isCurrent 
+                        ? 'text-amber-400' 
+                        : isCompleted ? 'text-slate-200' : 'text-slate-500'
+                    }`}>
+                      {stage.label}
+                    </span>
                   </div>
-                  <span className={`text-xs font-bold tracking-tight ${
-                    isCurrent 
-                      ? 'text-amber-400' 
-                      : isCompleted ? 'text-slate-200' : 'text-slate-500'
-                  }`}>
-                    {stage.label}
-                  </span>
-                </div>
 
-                {idx < sequenceStages.length - 1 && (
-                  <span className="text-slate-600 font-bold text-xs">→</span>
-                )}
-              </React.Fragment>
-            );
-          })}
+                  {idx < sequenceStages.length - 1 && (
+                    <span className="text-slate-600 font-bold text-xs">→</span>
+                  )}
+                </React.Fragment>
+              );
+            })}
+          </div>
         </div>
-      </div>
+      ) : (
+        <div className="flex items-center justify-center flex-1 no-drag">
+          <div className="flex items-center space-x-2 text-slate-400">
+            <Sparkles className="w-3.5 h-3.5 text-amber-400" />
+            <span className="text-xs font-semibold tracking-wide text-slate-300 truncate max-w-md">
+              {activeProjectTitle}
+            </span>
+          </div>
+        </div>
+      )}
 
       {/* Acciones Derecha: Botón de Opciones & Settings + Switch Día/Noche */}
       <div className="flex items-center space-x-3 w-64 justify-end flex-shrink-0 no-drag">

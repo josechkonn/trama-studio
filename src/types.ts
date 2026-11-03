@@ -4,6 +4,8 @@ export type StageFase = 'idea' | 'guion' | 'voz' | 'video' | 'entrega';
 
 export type VoiceMode = 'ai-studio' | 'custom-upload';
 
+export type AISpeed = 'fast' | 'medium' | 'deep';
+
 export interface Stage {
   id: string;
   nombre: string;
@@ -30,6 +32,22 @@ export interface VideoProject {
   renderPath?: string;
   portadaPath?: string;
   messages: ChatMessage[];
+  aiModel?: string;
+  aiSpeed?: AISpeed;
+}
+
+export interface RenderedVideo {
+  id: string;
+  titulo: string;
+  estilo: string;
+  formato: '16:9' | '9:16';
+  duracion: string;
+  duracionSegundos: number;
+  fecha: string;
+  resolucion: string;
+  thumbnail: string;
+  fps: number;
+  tamanoMb: number;
 }
 
 export interface ToolCall {

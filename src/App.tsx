@@ -5,8 +5,9 @@ import { StudioDirector } from './components/StudioDirector';
 import { LiveMonitor } from './components/LiveMonitor';
 import { VoiceStudio } from './components/VoiceStudio';
 import { NewsRadar } from './components/NewsRadar';
+import { GalleryView } from './components/GalleryView';
 import { SettingsModal } from './components/SettingsModal';
-import { VideoProject, ChatMessage, Stage } from './types';
+import { VideoProject, ChatMessage, Stage, RenderedVideo } from './types';
 
 export const App: React.FC = () => {
   const [darkMode, setDarkMode] = useState(true);
@@ -232,24 +233,26 @@ Puedes previsualizar el resultado completo en la pestaña **Monitor en Vivo**.`
     <div className={`h-screen w-screen flex flex-col font-sans transition-colors duration-200 overflow-hidden ${
       darkMode ? 'bg-[#07090E] text-slate-100' : 'bg-[#F8FAFC] text-slate-900'
     }`}>
-      {/* Title Bar de macOS: Sin semáforos falsos, con etapas humanas y botón de opciones */}
+      {/* Title Bar de macOS: Sin etapas ni copiloto hasta que no comience el chat */}
       <TitleBar 
         darkMode={darkMode} 
         setDarkMode={setDarkMode} 
         activeProjectTitle={activeProject.titulo}
         etapaActual={activeProject.etapaActual}
+        hasStarted={Boolean(activeProject.messages && activeProject.messages.length > 0)}
         onOpenSettings={() => setIsSettingsOpen(true)}
         onNewProject={handleNewProject}
       />
 
       {/* Cuerpo Principal: Navigation Rail + Vistas */}
       <div className="flex-1 flex overflow-hidden">
-        {/* Navigation Rail con Proyectos (Cada chat es un proyecto) */}
+        {/* Navigation Rail con Proyectos y Galería de Videos */}
         <NavigationRail
           darkMode={darkMode}
           activeTab={activeTab}
           setActiveTab={setActiveTab}
           radarCount={4}
+          galleryCount={3}
           projects={projects}
           activeProjectId={activeProjectId}
           onSelectProject={(id) => {
@@ -277,6 +280,23 @@ Puedes previsualizar el resultado completo en la pestaña **Monitor en Vivo**.`
               onSendMessage={handleSendMessage}
               onTriggerRender={handleTriggerRender}
               isGenerating={isGenerating}
+              selectedModel={selectedModel}
+              setSelectedModel={setSelectedModel}
+            />
+          )}
+
+          {activeTab === 'gallery' && (
+            <GalleryView
+              darkMode={darkMode}
+              onPlayInMonitor={(v: RenderedVideo) => {
+                updateActiveProject(prev => ({
+                  ...prev,
+                  titulo: v.titulo,
+                  duracionSegundos: v.duracionSegundos,
+                  formato: v.formato === '16:9' ? 'horizontal' : 'vertical'
+                }));
+                setActiveTab('monitor');
+              }}
             />
           )}
 
