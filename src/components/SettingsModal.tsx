@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { 
   X, 
   Cpu, 
@@ -7,13 +7,15 @@ import {
   Sliders, 
   CheckCircle2, 
   RefreshCw, 
-  Activity, 
-  ShieldCheck, 
-  Terminal,
-  Zap,
+  Folder,
+  FolderOpen,
+  HardDrive,
+  Check,
+  ExternalLink,
   Layers,
   Sparkles,
-  Volume2
+  Volume2,
+  FolderTree
 } from 'lucide-react';
 
 interface SettingsModalProps {
@@ -31,13 +33,32 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   selectedModel,
   setSelectedModel
 }) => {
-  const [activeTab, setActiveTab] = useState<'antigravity' | 'aistudio' | 'remotion' | 'radar'>('antigravity');
+  const [activeTab, setActiveTab] = useState<'almacenamiento' | 'antigravity' | 'aistudio' | 'remotion'>('almacenamiento');
   const [acpPort, setAcpPort] = useState('4848');
   const [cdpPort, setCdpPort] = useState('9336');
   const [acpMode, setAcpMode] = useState('yolo');
   const [gpuHardware, setGpuHardware] = useState(true);
   const [parallelFrames, setParallelFrames] = useState(true);
   const [savedSuccess, setSavedSuccess] = useState(false);
+  const [syncFoldersSuccess, setSyncFoldersSuccess] = useState(false);
+
+  // Ruta raíz de almacenamiento configurada
+  const [workspacePath, setWorkspacePath] = useState<string>(() => {
+    return localStorage.getItem('focal_workspace_path') || '/Volumes/Externo/FOCAL Studio Workspace';
+  });
+
+  useEffect(() => {
+    // Consultar ruta configurada en el backend
+    fetch('http://localhost:4949/api/workspace')
+      .then(res => res.json())
+      .then(data => {
+        if (data.rootPath) {
+          setWorkspacePath(data.rootPath);
+          localStorage.setItem('focal_workspace_path', data.rootPath);
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   if (!isOpen) return null;
 
@@ -90,33 +111,123 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     }
   ];
 
+  // Carpetas que el sistema organiza de forma estricta y automática
+  const organizedFolders = [
+    {
+      id: 'videos',
+      nombre: 'videos/',
+      desc: 'Videos finales masterizados a 1080p 60fps',
+      items: ['16-9/ (YouTube)', '9-16/ (Shorts / Reels)']
+    },
+    {
+      id: 'imagenes',
+      nombre: 'imagenes/',
+      desc: 'Recursos gráficos y visuales del proyecto',
+      items: ['portadas/ (Frame 0 inyectado)', 'recortes/ (PNG con alfa)', 'referencias/']
+    },
+    {
+      id: 'audio',
+      nombre: 'audio/',
+      desc: 'Pistas maestras normalizadas a -16 LUFS',
+      items: ['locuciones/ (Gemini 3.8 TTS)', 'sfx_musica/ (Efectos y BSO)']
+    },
+    {
+      id: 'modelos_3d',
+      nombre: 'modelos-3d/',
+      desc: 'Geometrías procedurales Three.js y mallas .glb',
+      items: ['shaders/', 'assets_3d/']
+    },
+    {
+      id: 'guiones',
+      nombre: 'guiones/',
+      desc: 'Estructura técnica, diálogos y desglose en JSON',
+      items: ['guion.md', 'segments.json']
+    }
+  ];
+
+  // Selector nativo de carpetas de macOS
+  const handlePickDirectory = async () => {
+    try {
+      const focalNative = (window as any).focalNative;
+      if (focalNative?.selectDirectory) {
+        const chosen = await focalNative.selectDirectory(workspacePath);
+        if (chosen) {
+          setWorkspacePath(chosen);
+          localStorage.setItem('focal_workspace_path', chosen);
+          syncWorkspace(chosen);
+        }
+      } else {
+        // Fallback prompt si se ejecuta fuera de Electron
+        const manual = prompt('Introduce la ruta absoluta de la carpeta:', workspacePath);
+        if (manual) {
+          setWorkspacePath(manual);
+          localStorage.setItem('focal_workspace_path', manual);
+          syncWorkspace(manual);
+        }
+      }
+    } catch (err) {
+      console.error('Error al seleccionar carpeta:', err);
+    }
+  };
+
+  // Abrir la carpeta actual en Finder
+  const handleOpenFinder = () => {
+    const focalNative = (window as any).focalNative;
+    if (focalNative?.openPath) {
+      focalNative.openPath(workspacePath);
+    } else {
+      fetch('http://localhost:4949/api/workspace/open', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ path: workspacePath })
+      });
+    }
+  };
+
+  // Sincronizar y crear la estructura de subcarpetas en disco
+  const syncWorkspace = (path: string) => {
+    fetch('http://localhost:4949/api/workspace/set', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ path })
+    })
+      .then(res => res.json())
+      .then(() => {
+        setSyncFoldersSuccess(true);
+        setTimeout(() => setSyncFoldersSuccess(false), 2000);
+      })
+      .catch(err => console.error('Error sincronizando workspace:', err));
+  };
+
   const handleSave = () => {
+    localStorage.setItem('focal_workspace_path', workspacePath);
+    syncWorkspace(workspacePath);
     setSavedSuccess(true);
     setTimeout(() => {
       setSavedSuccess(false);
       onClose();
-    }, 900);
+    }, 800);
   };
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-md select-none animate-fadeIn">
       {/* Contenedor Modal Apple Pro */}
-      <div className={`w-full max-w-2xl rounded-3xl border shadow-2xl overflow-hidden flex flex-col max-h-[85vh] ${
+      <div className={`w-full max-w-2xl rounded-3xl border shadow-2xl overflow-hidden flex flex-col max-h-[88vh] ${
         darkMode 
           ? 'bg-[#0B0F19] border-slate-700/80 text-slate-100 shadow-amber-500/10' 
           : 'bg-white border-slate-200 text-slate-900 shadow-xl'
       }`}>
         {/* Cabecera del Modal */}
         <div className={`px-6 py-4 border-b flex items-center justify-between ${
-          darkMode ? 'bg-dark-card/50 border-dark-border' : 'bg-slate-50 border-slate-200'
+          darkMode ? 'bg-dark-card/50 border-slate-800' : 'bg-slate-50 border-slate-200'
         }`}>
           <div className="flex items-center space-x-2.5">
             <div className="p-1.5 rounded-xl bg-amber-500/15 text-amber-400 border border-amber-500/30">
               <Sliders className="w-4 h-4" />
             </div>
             <div>
-              <h2 className="text-sm font-bold tracking-tight">Opciones & Configuración de Conexiones</h2>
-              <p className="text-[11px] text-slate-400 font-medium">Antigravity ACP · AI Studio CDP · Remotion GPU</p>
+              <h2 className="text-sm font-bold tracking-tight">Opciones & Configuración de FOCAL Studio</h2>
+              <p className="text-[11px] text-slate-400 font-medium">Almacenamiento · Motor IA · Google AI Studio · Remotion GPU</p>
             </div>
           </div>
 
@@ -129,14 +240,26 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         </div>
 
         {/* Barra de Pestañas de Navegación Interna */}
-        <div className={`px-6 py-2 border-b flex items-center space-x-2 text-xs font-semibold ${
-          darkMode ? 'bg-slate-950/40 border-dark-border' : 'bg-slate-100/50 border-slate-200'
+        <div className={`px-6 py-2 border-b flex items-center space-x-2 text-xs font-semibold overflow-x-auto no-scrollbar ${
+          darkMode ? 'bg-slate-950/40 border-slate-800' : 'bg-slate-100/50 border-slate-200'
         }`}>
           <button
+            onClick={() => setActiveTab('almacenamiento')}
+            className={`px-3 py-1.5 rounded-xl flex items-center space-x-2 transition-all whitespace-nowrap leading-none ${
+              activeTab === 'almacenamiento'
+                ? 'bg-amber-500 text-slate-950 font-bold shadow-sm'
+                : 'text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            <HardDrive className="w-3.5 h-3.5" />
+            <span>Almacenamiento & Carpetas</span>
+          </button>
+
+          <button
             onClick={() => setActiveTab('antigravity')}
-            className={`px-3 py-1.5 rounded-xl flex items-center space-x-2 transition-all ${
+            className={`px-3 py-1.5 rounded-xl flex items-center space-x-2 transition-all whitespace-nowrap leading-none ${
               activeTab === 'antigravity'
-                ? 'bg-amber-500 text-slate-950 shadow-sm'
+                ? 'bg-amber-500 text-slate-950 font-bold shadow-sm'
                 : 'text-slate-400 hover:text-slate-200'
             }`}
           >
@@ -146,21 +269,21 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
           <button
             onClick={() => setActiveTab('aistudio')}
-            className={`px-3 py-1.5 rounded-xl flex items-center space-x-2 transition-all ${
+            className={`px-3 py-1.5 rounded-xl flex items-center space-x-2 transition-all whitespace-nowrap leading-none ${
               activeTab === 'aistudio'
-                ? 'bg-amber-500 text-slate-950 shadow-sm'
+                ? 'bg-amber-500 text-slate-950 font-bold shadow-sm'
                 : 'text-slate-400 hover:text-slate-200'
             }`}
           >
             <Radio className="w-3.5 h-3.5" />
-            <span>Google AI Studio (CDP)</span>
+            <span>Google AI Studio (TTS)</span>
           </button>
 
           <button
             onClick={() => setActiveTab('remotion')}
-            className={`px-3 py-1.5 rounded-xl flex items-center space-x-2 transition-all ${
+            className={`px-3 py-1.5 rounded-xl flex items-center space-x-2 transition-all whitespace-nowrap leading-none ${
               activeTab === 'remotion'
-                ? 'bg-amber-500 text-slate-950 shadow-sm'
+                ? 'bg-amber-500 text-slate-950 font-bold shadow-sm'
                 : 'text-slate-400 hover:text-slate-200'
             }`}
           >
@@ -169,217 +292,242 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </button>
         </div>
 
-        {/* Contenido Dinámico de la Pestaña Activa */}
-        <div className="flex-1 overflow-y-auto p-6 space-y-6">
-          {/* TAB 1: ANTIGRAVITY & MODELOS */}
-          {activeTab === 'antigravity' && (
-            <div className="space-y-5">
-              {/* Tarjeta de Estado de Conexión ACP */}
-              <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-between">
-                <div className="flex items-center space-x-3">
-                  <div className="w-3 h-3 rounded-full bg-emerald-400 animate-pulse shadow-sm shadow-emerald-400/50" />
-                  <div>
-                    <h4 className="text-xs font-bold text-slate-100 flex items-center space-x-2">
-                      <span>Antigravity ACP Conectado</span>
-                      <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-amber-500/20 text-amber-400 border border-amber-500/40">
-                        clientInfo: zed 0.0.0
-                      </span>
-                    </h4>
-                    <p className="text-[11px] text-slate-400 mt-0.5">
-                      Bypass activo para acceso total a modelos con modo YOLO sin interrupciones.
-                    </p>
+        {/* Contenido de Cada Pestaña */}
+        <div className="p-6 flex-1 overflow-y-auto space-y-6">
+          {/* ======================================================== */}
+          {/* TAB 1: ALMACENAMIENTO Y ORGANIZACIÓN DE CARPETAS         */}
+          {/* ======================================================== */}
+          {activeTab === 'almacenamiento' && (
+            <div className="space-y-5 animate-fadeIn">
+              {/* Selector de Carpeta Raíz */}
+              <div className="p-4 rounded-2xl bg-[#0D121F] border border-slate-700/80 space-y-3 shadow-md">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center space-x-2">
+                    <Folder className="w-4 h-4 text-amber-400" />
+                    <span className="text-xs font-bold text-slate-200 uppercase tracking-wider">
+                      Carpeta Raíz del Espacio de Trabajo
+                    </span>
                   </div>
+                  <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 font-bold">
+                    Escritura Habilitada
+                  </span>
                 </div>
 
-                <div className="text-right font-mono text-[11px] text-emerald-400 font-bold">
-                  Puerto {acpPort}
-                </div>
-              </div>
-
-              {/* Selector de Modelos de Antigravity */}
-              <div>
-                <div className="flex items-center justify-between mb-2.5">
-                  <h3 className="text-xs font-bold uppercase tracking-wider text-slate-300 flex items-center space-x-1.5">
-                    <Sparkles className="w-3.5 h-3.5 text-amber-400" />
-                    <span>Modelos de IA Disponibles en Antigravity</span>
-                  </h3>
-                  <span className="text-[10px] text-slate-400 font-mono">5 Modelos en Línea</span>
-                </div>
-
-                <div className="space-y-2">
-                  {antigravityModels.map((model) => {
-                    const isSelected = selectedModel === model.id;
-                    return (
-                      <div
-                        key={model.id}
-                        onClick={() => setSelectedModel(model.id)}
-                        className={`p-3.5 rounded-2xl border cursor-pointer transition-all ${
-                          isSelected
-                            ? 'bg-amber-500/15 border-amber-400 shadow-md ring-1 ring-amber-400/50'
-                            : darkMode
-                              ? 'bg-dark-card/60 border-dark-border hover:border-slate-600'
-                              : 'bg-slate-50 border-slate-200 hover:border-slate-300'
-                        }`}
-                      >
-                        <div className="flex items-center justify-between">
-                          <div className="flex items-center space-x-2.5">
-                            <input
-                              type="radio"
-                              name="antigravity_model"
-                              checked={isSelected}
-                              onChange={() => setSelectedModel(model.id)}
-                              className="accent-amber-500 cursor-pointer"
-                            />
-                            <div>
-                              <div className="flex items-center space-x-2">
-                                <span className="text-xs font-bold text-slate-100">{model.name}</span>
-                                {model.badge && (
-                                  <span className="text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-amber-500/20 text-amber-400 border border-amber-500/40">
-                                    {model.badge}
-                                  </span>
-                                )}
-                              </div>
-                              <p className="text-[11px] text-slate-400 mt-0.5">{model.description}</p>
-                            </div>
-                          </div>
-
-                          <div className="text-right font-mono text-[11px]">
-                            <span className="text-slate-400">{model.provider}</span>
-                            <div className="text-emerald-400 text-[10px]">{model.latency}</div>
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* Ajustes de Parámetros ACP */}
-              <div className="grid grid-cols-2 gap-3 pt-2">
-                <div className="space-y-1">
-                  <label className="text-[11px] font-semibold text-slate-400">Modo de Ejecución:</label>
-                  <select
-                    value={acpMode}
-                    onChange={(e) => setAcpMode(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl text-xs bg-dark-card border border-dark-border text-slate-200 outline-none"
+                <div className="flex items-center space-x-2">
+                  <input
+                    type="text"
+                    value={workspacePath}
+                    onChange={(e) => setWorkspacePath(e.target.value)}
+                    className="flex-1 bg-slate-950/80 border border-slate-800 rounded-xl px-3.5 py-2 text-xs font-mono text-slate-200 outline-none focus:border-amber-400 transition-colors"
+                  />
+                  
+                  <button
+                    onClick={handlePickDirectory}
+                    className="px-3.5 py-2 rounded-xl text-xs font-bold bg-amber-500 hover:bg-amber-400 text-slate-950 flex items-center space-x-1.5 shadow-md flex-shrink-0 transition-all active:scale-95"
+                    title="Seleccionar carpeta en Finder"
                   >
-                    <option value="yolo">Modo YOLO (Automático sin confirmación)</option>
-                    <option value="safe">Modo Seguro (Confirmar cada script)</option>
-                  </select>
+                    <FolderOpen className="w-3.5 h-3.5" />
+                    <span>Examinar...</span>
+                  </button>
+
+                  <button
+                    onClick={handleOpenFinder}
+                    className="p-2 rounded-xl text-xs font-bold bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 flex-shrink-0 transition-all"
+                    title="Abrir en Finder"
+                  >
+                    <ExternalLink className="w-4 h-4" />
+                  </button>
                 </div>
 
-                <div className="space-y-1">
-                  <label className="text-[11px] font-semibold text-slate-400">Puerto ACP:</label>
+                {/* Accesos rápidos de carpetas típicas */}
+                <div className="flex flex-wrap items-center gap-2 pt-1 text-[11px] text-slate-400">
+                  <span className="font-semibold text-slate-500">Rutas rápidas:</span>
+                  <button
+                    onClick={() => {
+                      const p = '/Volumes/Externo/FOCAL Studio Workspace';
+                      setWorkspacePath(p);
+                      syncWorkspace(p);
+                    }}
+                    className="px-2 py-0.5 rounded bg-slate-800/80 hover:bg-slate-800 text-slate-300 border border-slate-700 font-mono transition-colors"
+                  >
+                    /Volumes/Externo/...
+                  </button>
+                  <button
+                    onClick={() => {
+                      const p = '/Users/josechacon/Movies/FOCAL Studio';
+                      setWorkspacePath(p);
+                      syncWorkspace(p);
+                    }}
+                    className="px-2 py-0.5 rounded bg-slate-800/80 hover:bg-slate-800 text-slate-300 border border-slate-700 font-mono transition-colors"
+                  >
+                    ~/Movies/...
+                  </button>
+                </div>
+              </div>
+
+              {/* Estructura Organizada Automática */}
+              <div className="space-y-3">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-300 flex items-center space-x-2">
+                    <FolderTree className="w-4 h-4 text-amber-400" />
+                    <span>Estructura que el Sistema Organiza Automáticamente</span>
+                  </h3>
+
+                  <button
+                    onClick={() => syncWorkspace(workspacePath)}
+                    className="text-[11px] font-bold text-amber-400 hover:text-amber-300 flex items-center space-x-1"
+                  >
+                    {syncFoldersSuccess ? (
+                      <>
+                        <Check className="w-3 h-3 text-emerald-400" />
+                        <span className="text-emerald-400">¡Estructura Creada!</span>
+                      </>
+                    ) : (
+                      <>
+                        <RefreshCw className="w-3 h-3" />
+                        <span>Sincronizar Carpetas Ahora</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                  {organizedFolders.map((f) => (
+                    <div 
+                      key={f.id} 
+                      className="p-3 rounded-2xl bg-[#0B0F19] border border-slate-800/80 space-y-1.5"
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="font-mono font-bold text-amber-400">{f.nombre}</span>
+                        <span className="text-[10px] text-slate-500 font-mono">{f.items.length} sub-ramas</span>
+                      </div>
+                      <p className="text-[11px] text-slate-400 leading-snug">
+                        {f.desc}
+                      </p>
+                      <div className="pt-1.5 border-t border-slate-800/60 flex flex-wrap gap-1">
+                        {f.items.map((it, idx) => (
+                          <span key={idx} className="text-[10px] px-1.5 py-0.2 rounded bg-slate-900 border border-slate-800 text-slate-300 font-mono">
+                            {it}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* ======================================================== */}
+          {/* TAB 2: ANTIGRAVITY & MODELOS                             */}
+          {/* ======================================================== */}
+          {activeTab === 'antigravity' && (
+            <div className="space-y-4 animate-fadeIn">
+              <div className="flex items-center justify-between pb-2 border-b border-slate-800 text-xs">
+                <div>
+                  <span className="font-bold text-slate-200">Puerto Puente ACP:</span>
                   <input
                     type="text"
                     value={acpPort}
                     onChange={(e) => setAcpPort(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl text-xs font-mono bg-dark-card border border-dark-border text-slate-200 outline-none"
+                    className="ml-2 w-16 bg-slate-900 border border-slate-700 rounded-lg px-2 py-0.5 font-mono text-amber-400 outline-none"
                   />
                 </div>
+                <div className="flex items-center space-x-1.5 text-emerald-400 font-mono text-[11px]">
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  <span>Zed 0.0.0 Spoofed</span>
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <span className="text-xs font-bold text-slate-400 uppercase tracking-wider block">
+                  Modelos de IA Conectados
+                </span>
+                {antigravityModels.map((m) => {
+                  const isSelected = selectedModel === m.id;
+                  return (
+                    <div
+                      key={m.id}
+                      onClick={() => setSelectedModel(m.id)}
+                      className={`p-3 rounded-2xl border cursor-pointer transition-all ${
+                        isSelected
+                          ? 'bg-amber-500/15 border-amber-400 shadow-md ring-1 ring-amber-400/40'
+                          : 'bg-[#0D121F] border-slate-800 hover:border-slate-700'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-bold text-slate-100">{m.name}</span>
+                        <span className="text-[10px] px-2 py-0.5 rounded bg-slate-800 text-slate-400 font-mono">
+                          {m.latency}
+                        </span>
+                      </div>
+                      <p className="text-xs text-slate-400 mt-1">{m.description}</p>
+                    </div>
+                  );
+                })}
               </div>
             </div>
           )}
 
-          {/* TAB 2: GOOGLE AI STUDIO (CDP) */}
+          {/* ======================================================== */}
+          {/* TAB 3: GOOGLE AI STUDIO (TTS)                            */}
+          {/* ======================================================== */}
           {activeTab === 'aistudio' && (
-            <div className="space-y-5">
-              <div className="p-4 rounded-2xl bg-indigo-500/10 border border-indigo-500/30 flex items-center justify-between">
-                <div className="flex items-center space-x-3">
-                  <Radio className="w-4 h-4 text-indigo-400 animate-pulse" />
-                  <div>
-                    <h4 className="text-xs font-bold text-slate-100">
-                      Google AI Studio DevTools Protocol (CDP)
-                    </h4>
-                    <p className="text-[11px] text-slate-400 mt-0.5">
-                      Extracción de audio en 24 kHz mono WAV de Gemini 3.8 Flash TTS directamente desde Chrome.
-                    </p>
-                  </div>
-                </div>
-
-                <span className="text-xs font-mono font-bold text-emerald-400">Puerto {cdpPort}</span>
-              </div>
-
-              <div className="space-y-3">
-                <div className="space-y-1">
-                  <label className="text-[11px] font-semibold text-slate-400">Puerto CDP de Depuración Remota:</label>
-                  <input
-                    type="text"
-                    value={cdpPort}
-                    onChange={(e) => setCdpPort(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl text-xs font-mono bg-dark-card border border-dark-border text-slate-200 outline-none"
-                  />
-                  <p className="text-[10px] text-slate-500">Iniciado mediante: Google Chrome --remote-debugging-port=9336</p>
-                </div>
-
-                <div className="p-3.5 rounded-2xl border border-dark-border bg-dark-card/50 space-y-2">
-                  <div className="flex items-center justify-between text-xs font-semibold">
-                    <span>Estándar de Masterización Acústica:</span>
-                    <span className="text-amber-400 font-mono">EBU R128</span>
-                  </div>
-                  <div className="grid grid-cols-2 gap-2 text-[11px] font-mono text-slate-400">
-                    <div>Loudness Objetivo: <strong className="text-emerald-400">-16.0 LUFS</strong></div>
-                    <div>True Peak Máximo: <strong className="text-amber-400">-1.5 dBTP</strong></div>
-                  </div>
+            <div className="space-y-4 animate-fadeIn">
+              <div className="p-4 rounded-2xl bg-[#0D121F] border border-slate-800 space-y-2">
+                <span className="text-xs font-bold text-slate-200">Sincronización Gemini 3.8 Flash TTS</span>
+                <p className="text-xs text-slate-400">
+                  El audio se genera a 24 kHz y se masteriza con cifras.py y pre-normalización fonética a -16.0 LUFS.
+                </p>
+                <div className="pt-2 flex items-center space-x-3 text-xs font-mono text-amber-400">
+                  <span>Puerto CDP: {cdpPort}</span>
+                  <span>·</span>
+                  <span>True Peak: ≤ -1.5 dBTP</span>
                 </div>
               </div>
             </div>
           )}
 
-          {/* TAB 3: REMOTION & GPU */}
+          {/* ======================================================== */}
+          {/* TAB 4: REMOTION & GPU METAL                              */}
+          {/* ======================================================== */}
           {activeTab === 'remotion' && (
-            <div className="space-y-5">
-              <div className="p-4 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-between">
-                <div className="flex items-center space-x-3">
-                  <Film className="w-4 h-4 text-emerald-400" />
-                  <div>
-                    <h4 className="text-xs font-bold text-slate-100">
-                      Motor de Video Remotion GPU (Metal)
-                    </h4>
-                    <p className="text-[11px] text-slate-400 mt-0.5">
-                      Aceleración por hardware Apple Silicon para WebCodecs y Three.js.
-                    </p>
-                  </div>
+            <div className="space-y-4 animate-fadeIn">
+              <label className="flex items-center justify-between p-3.5 rounded-2xl bg-[#0D121F] border border-slate-800 cursor-pointer">
+                <div>
+                  <div className="text-xs font-bold text-slate-100">Aceleración por GPU Metal</div>
+                  <div className="text-[11px] text-slate-400">Acelera el renderizado en Apple Silicon en un 70%.</div>
                 </div>
-              </div>
+                <input
+                  type="checkbox"
+                  checked={gpuHardware}
+                  onChange={(e) => setGpuHardware(e.target.checked)}
+                  className="accent-amber-500 w-4 h-4"
+                />
+              </label>
 
-              <div className="space-y-3">
-                <label className="flex items-center justify-between p-3.5 rounded-2xl bg-dark-card/50 border border-dark-border cursor-pointer">
-                  <div>
-                    <div className="text-xs font-bold text-slate-100">Aceleración por Hardware Metal (WebCodecs)</div>
-                    <div className="text-[11px] text-slate-400">Reduce el tiempo de render en un 70% sin calentar la CPU.</div>
-                  </div>
-                  <input
-                    type="checkbox"
-                    checked={gpuHardware}
-                    onChange={(e) => setGpuHardware(e.target.checked)}
-                    className="accent-amber-500 w-4 h-4"
-                  />
-                </label>
-
-                <label className="flex items-center justify-between p-3.5 rounded-2xl bg-dark-card/50 border border-dark-border cursor-pointer">
-                  <div>
-                    <div className="text-xs font-bold text-slate-100">Codificación Paralela de Fotogramas</div>
-                    <div className="text-[11px] text-slate-400">shouldUseParallelEncoding activo en tramos de 300 cuadros.</div>
-                  </div>
-                  <input
-                    type="checkbox"
-                    checked={parallelFrames}
-                    onChange={(e) => setParallelFrames(e.target.checked)}
-                    className="accent-amber-500 w-4 h-4"
-                  />
-                </label>
-              </div>
+              <label className="flex items-center justify-between p-3.5 rounded-2xl bg-[#0D121F] border border-slate-800 cursor-pointer">
+                <div>
+                  <div className="text-xs font-bold text-slate-100">Codificación Paralela de Fotogramas</div>
+                  <div className="text-[11px] text-slate-400">Renderizado multihilo en tramos de 300 cuadros.</div>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={parallelFrames}
+                  onChange={(e) => setParallelFrames(e.target.checked)}
+                  className="accent-amber-500 w-4 h-4"
+                />
+              </label>
             </div>
           )}
         </div>
 
-        {/* Pie del Modal con Botón Guardar */}
+        {/* Pie del Modal con Guardar */}
         <div className={`px-6 py-4 border-t flex items-center justify-between ${
-          darkMode ? 'bg-dark-card/50 border-dark-border' : 'bg-slate-50 border-slate-200'
+          darkMode ? 'bg-dark-card/50 border-slate-800' : 'bg-slate-50 border-slate-200'
         }`}>
-          <div className="text-[11px] text-slate-400">
-            Modelo Activo: <strong className="text-amber-400">{selectedModel}</strong>
+          <div className="text-[11px] text-slate-400 truncate max-w-xs font-mono">
+            Destino: <strong className="text-amber-400">{workspacePath}</strong>
           </div>
 
           <div className="flex items-center space-x-2">

@@ -1,6 +1,9 @@
 import express from 'express';
 import cors from 'cors';
 import { existsSync } from 'node:fs';
+import fs from 'node:fs/promises';
+import { exec } from 'node:child_process';
+import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 
@@ -12,6 +15,63 @@ const PORT = process.env.PORT || 4949;
 
 app.use(cors());
 app.use(express.json());
+
+// Workspace configurado y carpetas organizadas
+let workspaceConfig = {
+  rootPath: process.env.FOCAL_WORKSPACE_DIR || join(os.homedir(), 'Movies', 'FOCAL Studio'),
+  subfolders: [
+    { id: 'videos_16_9', path: 'videos/16-9', desc: 'Videos maestros 16:9 YouTube (1080p 60fps)' },
+    { id: 'videos_9_16', path: 'videos/9-16', desc: 'Videos verticales 9:16 Shorts / Reels / TikTok' },
+    { id: 'imagenes_portadas', path: 'imagenes/portadas', desc: 'Portadas inyectadas en fotograma 0 (PNG)' },
+    { id: 'imagenes_recortes', path: 'imagenes/recortes', desc: 'Recortes transparentes con canal alfa (rembg)' },
+    { id: 'imagenes_referencias', path: 'imagenes/referencias', desc: 'Capturas de pantalla y fotos adjuntas' },
+    { id: 'audio_locuciones', path: 'audio/locuciones', desc: 'Locuciones Gemini 3.8 TTS y WAV (-16 LUFS)' },
+    { id: 'audio_sfx', path: 'audio/sfx_musica', desc: 'Efectos de sonido (SFX) y música de fondo' },
+    { id: 'modelos_3d', path: 'modelos-3d', desc: 'Geometrías procedurales Three.js y mallas .glb' },
+    { id: 'guiones', path: 'guiones', desc: 'Guiones técnicos, desglose de escenas y JSON' }
+  ]
+};
+
+app.get('/api/workspace', async (req, res) => {
+  try {
+    for (const sub of workspaceConfig.subfolders) {
+      await fs.mkdir(join(workspaceConfig.rootPath, sub.path), { recursive: true });
+    }
+    res.json({
+      success: true,
+      rootPath: workspaceConfig.rootPath,
+      subfolders: workspaceConfig.subfolders
+    });
+  } catch (err) {
+    res.json({ success: false, rootPath: workspaceConfig.rootPath, error: err.message });
+  }
+});
+
+app.post('/api/workspace/set', async (req, res) => {
+  const { path: newPath } = req.body;
+  if (newPath) {
+    workspaceConfig.rootPath = newPath;
+    try {
+      for (const sub of workspaceConfig.subfolders) {
+        await fs.mkdir(join(workspaceConfig.rootPath, sub.path), { recursive: true });
+      }
+      res.json({ success: true, rootPath: workspaceConfig.rootPath, subfolders: workspaceConfig.subfolders });
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  } else {
+    res.status(400).json({ error: 'Ruta no especificada' });
+  }
+});
+
+app.post('/api/workspace/open', (req, res) => {
+  const { path: targetPath } = req.body;
+  const folder = targetPath || workspaceConfig.rootPath;
+  exec(`open "${folder}"`, (err) => {
+    if (err) return res.status(500).json({ error: err.message });
+    res.json({ success: true, opened: folder });
+  });
+});
 
 // Estado en memoria de FOCAL
 let activeProject = {

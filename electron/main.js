@@ -1,4 +1,4 @@
-import { app, BrowserWindow, shell } from 'electron';
+import { app, BrowserWindow, shell, ipcMain, dialog } from 'electron';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 
@@ -67,6 +67,30 @@ function createWindow() {
     mainWindow = null;
   });
 }
+
+// IPC para selección nativa de carpetas en macOS
+ipcMain.handle('select-directory', async (event, defaultPath) => {
+  if (!mainWindow) return null;
+  const result = await dialog.showOpenDialog(mainWindow, {
+    properties: ['openDirectory', 'createDirectory'],
+    title: 'Seleccionar Carpeta para Videos y Recursos de FOCAL Studio',
+    defaultPath: defaultPath || app.getPath('movies'),
+    buttonLabel: 'Seleccionar Carpeta'
+  });
+  if (!result.canceled && result.filePaths && result.filePaths.length > 0) {
+    return result.filePaths[0];
+  }
+  return null;
+});
+
+// IPC para abrir cualquier carpeta o archivo en Finder
+ipcMain.handle('open-path', async (event, folderPath) => {
+  if (folderPath) {
+    await shell.openPath(folderPath);
+    return true;
+  }
+  return false;
+});
 
 app.on('second-instance', () => {
   if (mainWindow) {
