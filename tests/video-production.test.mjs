@@ -221,3 +221,43 @@ test('measureLoudness measures audio properties accurately', async () => {
   assert.ok(Number.isFinite(loudness.lufs));
   assert.ok(Number.isFinite(loudness.truePeak));
 });
+
+test('enrichScenesWithAssets detects brands, downloads logos and configures 3D elements', async () => {
+  const {extractEntities, enrichScenesWithAssets} = await import('../resources/motor/recursos.mjs');
+  const detected = extractEntities('Tesla y Apple están desarrollando microchips para Bitcoin');
+  assert.ok(detected.brands.includes('tesla'));
+  assert.ok(detected.brands.includes('apple'));
+  assert.ok(detected.brands.includes('bitcoin'));
+
+  const publicDir = join(temporary, 'public_test');
+  await fs.mkdir(publicDir, {recursive: true});
+
+  const testScenes = [
+    {
+      id: 's1',
+      title: 'Avance de Apple',
+      text: 'Apple presentó su nuevo procesador cuántico.',
+      duration: 3,
+      layout: 'titular'
+    },
+    {
+      id: 's2',
+      title: 'Mundo 3D',
+      text: 'Estructura descentralizada de Bitcoin.',
+      duration: 3,
+      layout: 'diagrama'
+    }
+  ];
+
+  const enriched = await enrichScenesWithAssets(testScenes, {
+    publicDir,
+    style: 'explicativo-3d',
+    format: 'horizontal'
+  });
+
+  assert.equal(enriched.length, 2);
+  assert.ok(enriched[0].transition, 'Debe asignar transición cinemática');
+  assert.equal(enriched[0].model3d?.type, 'coin', 'Debe asignar modelo 3D coin para marcas');
+  assert.ok(enriched[1].model3d, 'Debe configurar model3d en escenas explicativas');
+});
+

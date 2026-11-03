@@ -10,6 +10,7 @@ import {readFileSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import {alignScenes, masterVideo, crearTranscriptor} from './medicion.mjs';
 import {LAYOUTS, heuristicPlan, sanitizePlan} from './visual.mjs';
+import {enrichScenesWithAssets} from './recursos.mjs';
 const exec = promisify(execFile);
 const failure = (message, status=400) => Object.assign(new Error(message), {status});
 const hash = value => createHash('sha256').update(value).digest('hex').slice(0,20);
@@ -116,7 +117,7 @@ export function registrarProduccion(app,{workspaceRoot,runtimeRoot,motorDir}) {
    const id=safeText(item.id || randomUUID(),100);if(ids.has(id))throw failure('Las escenas deben tener IDs únicos.');ids.add(id);
    const scene={id,title:safeText(item.title,200),text:safeText(item.text,12000),visual:safeText(item.visual,4000),duration};
    for(const [key,min,max,fallback] of [['x',-1920,1920,0],['y',-1920,1920,0],['scale',.1,4,1],['textSize',16,120,38]]) {const value=Number(item[key]??fallback);if(!Number.isFinite(value)||value<min||value>max)throw failure(`Valor ${key} inválido.`);scene[key]=value;}
-   if(item.transition&&!['fade','slide','none'].includes(item.transition))throw failure('Transición inválida.');scene.transition=item.transition||'fade';
+   if(item.transition&&!['fade','slide','zoom','parallax','none'].includes(item.transition))throw failure('Transición inválida.');scene.transition=item.transition||'fade';
    if(item.color){if(!color(item.color))throw failure('Color de escena inválido.');scene.color=item.color;}
    if(item.media){if(!['image','video'].includes(item.media.type))throw failure('Tipo multimedia inválido.');scene.media=await copyMedia(dir,item.media,item.media.type==='image'?['.png','.jpg','.jpeg','.webp']:['.mp4','.mov','.webm']);}
    if(item.layout&&LAYOUTS.includes(item.layout))scene.layout=item.layout;
@@ -124,6 +125,8 @@ export function registrarProduccion(app,{workspaceRoot,runtimeRoot,motorDir}) {
    if(Array.isArray(item.items))scene.items=item.items.map(s=>safeText(s,100)).filter(Boolean).slice(0,10);
    if(item.stat&&typeof item.stat==='object')scene.stat={value:safeText(item.stat.value,30),label:safeText(item.stat.label,150)};
    if(item.quote)scene.quote=safeText(item.quote,300);
+   if(item.model3d&&typeof item.model3d==='object')scene.model3d=item.model3d;
+   if(typeof item.logo==='string')scene.logo=safeText(item.logo,200);
    output.push(scene);
   }
   if(output.reduce((sum,s)=>sum+s.duration,0)>7200)throw failure('El proyecto supera dos horas.');
@@ -197,7 +200,15 @@ export function registrarProduccion(app,{workspaceRoot,runtimeRoot,motorDir}) {
        quote: plan.quote
      };
    });
-   const manifest={schema:1,sourceSignature,style:styles.includes(body.style)?body.style:'el-diff',projectId:body.projectId,revision:(prior?.revision||0)+1,projectDir:dir,title:safeText(body.title||'Video FOCAL',200),format,fps:30,width:format==='vertical'?1080:1920,height:format==='vertical'?1920:1080,audio:{path:audioName,duration:audio.duration},timing,words:words||[],scenes,theme:{background:'#0B1020',foreground:'#FFFFFF',accent:accents[body.style]||'#F59E0B'}};
+   let finalScenes = scenes;
+   try {
+     finalScenes = await enrichScenesWithAssets(scenes, {
+       publicDir: join(dir, 'public'),
+       style: body.style,
+       format
+     });
+   } catch {}
+   const manifest={schema:1,sourceSignature,style:styles.includes(body.style)?body.style:'el-diff',projectId:body.projectId,revision:(prior?.revision||0)+1,projectDir:dir,title:safeText(body.title||'Video FOCAL',200),format,fps:30,width:format==='vertical'?1080:1920,height:format==='vertical'?1920:1080,audio:{path:audioName,duration:audio.duration},timing,words:words||[],scenes:finalScenes,theme:{background:'#0B1020',foreground:'#FFFFFF',accent:accents[body.style]||'#F59E0B'}};
    const frames=manifest.scenes.reduce((sum,scene)=>sum+Math.max(1,Math.round(scene.duration*manifest.fps)),0);const missing=Math.ceil(audio.duration*manifest.fps)-frames;if(missing>0)manifest.scenes[manifest.scenes.length-1].duration+=missing/manifest.fps;
    if(prior?.render)manifest.render=prior.render;
    if(prior){await fs.mkdir(join(dir,'history'),{recursive:true});await atomic(join(dir,'history',`manifest-r${prior.revision}-${Date.now()}.json`),prior);}
