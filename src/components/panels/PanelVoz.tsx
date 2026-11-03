@@ -221,9 +221,9 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
                         : 'bg-white border-slate-200 hover:border-slate-300'
                   }`}
                 >
-                  {/* Encabezado limpio: Avatar + Nombre/Info + Badge Activa */}
+                  {/* Encabezado limpio: Avatar + Nombre en fila propia + Metadatos debajo */}
                   <div className="flex items-start justify-between gap-3 min-w-0">
-                    <div className="flex items-center space-x-3 min-w-0 flex-1">
+                    <div className="flex items-start space-x-3 min-w-0 flex-1">
                       <div className={`w-10 h-10 rounded-xl flex items-center justify-center font-bold text-sm flex-shrink-0 transition-colors ${
                         isSelected 
                           ? 'bg-amber-500 text-slate-950 shadow-md shadow-amber-500/20' 
@@ -232,21 +232,22 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
                         {v.nombre[0]}
                       </div>
                       <div className="min-w-0 flex-1">
-                        <div className="flex items-baseline space-x-2">
-                          <h4 className="text-base font-bold text-slate-100 truncate">
-                            {v.nombre}
-                          </h4>
-                          <span className="text-[11px] font-medium text-slate-400 truncate">
-                            {genderName} · {regionName}
-                          </span>
+                        {/* Nombre de la voz en su propia línea completa */}
+                        <h4 className="text-base font-extrabold text-slate-100 truncate block">
+                          {v.nombre}
+                        </h4>
+                        {/* Metadatos ordenados debajo del nombre */}
+                        <div className="flex items-center space-x-1.5 text-xs text-slate-400 mt-0.5 truncate">
+                          <span>{genderName}</span>
+                          <span className="text-slate-600">·</span>
+                          <span>{regionName}</span>
+                          <span className="text-slate-600">·</span>
+                          <span className="text-amber-400/90 font-medium truncate">{v.grupo}</span>
                         </div>
-                        <span className="text-[11px] font-semibold text-amber-400/90 block truncate">
-                          {v.grupo}
-                        </span>
                       </div>
                     </div>
 
-                    {/* Badge de Selección en la esquina superior */}
+                    {/* Badge o botón de selección superior */}
                     {isSelected ? (
                       <span className="px-2.5 py-1 rounded-full bg-amber-500 text-slate-950 font-bold text-[10px] flex items-center space-x-1 shadow-sm flex-shrink-0">
                         <Check className="w-3 h-3 stroke-[3]" />
