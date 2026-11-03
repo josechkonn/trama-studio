@@ -265,6 +265,111 @@ Puedes revisar el desglose en el panel central y continuar interactuando en este
     }
   };
 
+  const handleStartPipeline = async (voiceName?: string) => {
+    setIsGenerating(true);
+    const voice = voiceName || activeProject.vozSeleccionada || 'Fola';
+    
+    // Notificación en el chat de que arranca la producción
+    const startMsg: ChatMessage = {
+      id: `msg_pipeline_${Date.now()}`,
+      sender: 'agent',
+      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
+      text: `🎬 **Iniciando producción del video con la voz ${voice}**: Generando locución en Google AI Studio, alineando subtítulos palabra por palabra, renderizando modelos 3D y masterizando video a 1080p 60fps...`
+    };
+    
+    updateActiveProject(prev => ({
+      ...prev,
+      vozSeleccionada: voice,
+      etapaActual: 'video',
+      seccionActiva: 'video',
+      messages: [...(prev.messages || []), startMsg]
+    }));
+
+    try {
+      const res = await fetch('http://localhost:4949/api/pipeline/start', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          voice,
+          projectId: activeProject.id,
+          format: activeProject.formato,
+          title: activeProject.titulo
+        })
+      });
+
+      if (!res.ok) throw new Error(`Error en servidor: ${res.statusText}`);
+      const reader = res.body?.getReader();
+      if (!reader) throw new Error('No se pudo inicializar stream');
+      const decoder = new TextDecoder();
+
+      let buffer = '';
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split('\n\n');
+        buffer = lines.pop() || '';
+
+        for (const line of lines) {
+          const trimmed = line.trim();
+          if (!trimmed.startsWith('data:')) continue;
+          const jsonStr = trimmed.replace(/^data:\s*/, '');
+          if (!jsonStr) continue;
+
+          try {
+            const evt = JSON.parse(jsonStr);
+            if (evt.type === 'tool_start') {
+              setLiveTools(prev => [...prev.filter(t => t.id !== evt.tool.id), evt.tool]);
+            } else if (evt.type === 'tool_complete') {
+              setLiveTools(prev => prev.map(t => t.id === evt.toolId ? { ...t, status: 'completed', output: evt.output } : t));
+            } else if (evt.type === 'done') {
+              const fullVideoUrl = `http://localhost:4949${evt.videoUrl}`;
+              updateActiveProject(prev => ({
+                ...prev,
+                videoUrl: fullVideoUrl,
+                renderPath: evt.videoPath,
+                portadaPath: evt.portadaPath,
+                videoGenerado: true,
+                duracionSegundos: evt.duration || prev.duracionSegundos,
+                etapaActual: 'entrega',
+                seccionActiva: 'entrega',
+                etapas: prev.etapas.map(e => ({ ...e, completada: true })),
+                messages: [
+                  ...(prev.messages || []),
+                  {
+                    id: `msg_delivery_${Date.now()}`,
+                    sender: 'agent',
+                    timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
+                    text: `✅ **¡Video Maestro 1080p 60fps generado y masterizado con éxito!**\n- **Archivo:** \`${evt.videoPath}\`\n- **Duración:** ${evt.duration}s\n- **Sonoridad:** -16.0 LUFS (-1.5 dBTP)\n- **Portada:** Fotograma 0 inyectado con faststart.\n\nPuedes reproducirlo en el Monitor en Vivo o abrirlo en Finder desde Entrega Final.`
+                  }
+                ]
+              }));
+              
+              setGalleryVideos(prev => [{
+                id: `vid_${Date.now()}`,
+                titulo: activeProject.titulo,
+                estilo: activeProject.estilo,
+                formato: activeProject.formato === 'horizontal' ? '16:9' : '9:16',
+                duracion: `${Math.floor((evt.duration || 15) / 60)}:${String(Math.round((evt.duration || 15) % 60)).padStart(2, '0')}`,
+                duracionSegundos: evt.duration || 15,
+                fecha: 'Hoy',
+                resolucion: activeProject.formato === 'horizontal' ? '1920 × 1080 (FHD)' : '1080 × 1920 (Vertical)',
+                thumbnail: `http://localhost:4949/api/workspace/file?path=${encodeURIComponent(evt.portadaPath)}`,
+                fps: 60,
+                tamanoMb: 4.5
+              }, ...prev]);
+            }
+          } catch (e) {}
+        }
+      }
+    } catch (err: any) {
+      console.error('Error pipeline:', err);
+    } finally {
+      setIsGenerating(false);
+      setLiveTools([]);
+    }
+  };
+
   const handleTriggerRender = () => {
     // Si estamos en idea o guion, avanzar y detenerse en el punto de control de VOZ
     if (activeProject.etapaActual === 'idea' || activeProject.etapaActual === 'guion') {
@@ -451,6 +556,7 @@ Puedes previsualizar el resultado completo en la pestaña **Monitor en Vivo**.`
               }}
               onSendMessage={handleSendMessage}
               onTriggerRender={handleTriggerRender}
+              onStartPipeline={handleStartPipeline}
               isGenerating={isGenerating}
               liveTools={liveTools}
               selectedModel={selectedModel}

@@ -24,6 +24,7 @@ interface PanelVozProps {
   setProject: React.Dispatch<React.SetStateAction<VideoProject>>;
   onNavigateToPanel: (panel: StudioPanelId) => void;
   onNavigateToChat: () => void;
+  onStartPipeline?: (voice?: string) => void;
 }
 
 export const PanelVoz: React.FC<PanelVozProps> = ({
@@ -31,7 +32,8 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
   project,
   setProject,
   onNavigateToPanel,
-  onNavigateToChat
+  onNavigateToChat,
+  onStartPipeline
 }) => {
   const currentVoice = project.vozSeleccionada || 'Fola';
   const [playingVoice, setPlayingVoice] = useState<string | null>(null);
@@ -39,30 +41,16 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
   const [isSynthesizing, setIsSynthesizing] = useState(false);
 
   const handleContinueToVideo = async () => {
-    setIsSynthesizing(true);
-    try {
-      const continuousScript = project.guionData?.escenas ? project.guionData.escenas.map(e => e.locucion).join(' ') : (project.guionData?.textoCompletoMd || '');
-      await fetch('http://localhost:4949/api/voice/synthesize', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          voice: currentVoice,
-          text: continuousScript,
-          projectId: project.id
-        })
-      }).catch(() => {});
-    } catch (err) {
-      console.error('Error sintetizando locución con AI Studio:', err);
-    } finally {
-      setIsSynthesizing(false);
-      setProject(prev => ({
-        ...prev,
-        etapaActual: 'video',
-        seccionActiva: 'video',
-        vozSeleccionada: currentVoice,
-        etapas: prev.etapas.map(e => e.id === 'voz' ? { ...e, completada: true } : e)
-      }));
-      onNavigateToPanel('video');
+    setProject(prev => ({
+      ...prev,
+      etapaActual: 'video',
+      seccionActiva: 'video',
+      vozSeleccionada: currentVoice,
+      etapas: prev.etapas.map(e => e.id === 'voz' ? { ...e, completada: true } : e)
+    }));
+    onNavigateToPanel('video');
+    if (onStartPipeline) {
+      onStartPipeline(currentVoice);
     }
   };
 
