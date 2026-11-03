@@ -76,6 +76,10 @@ export interface VideoProject {
   imagenesAdjuntas: string[];
   renderPath?: string;
   portadaPath?: string;
+  videoUrl?: string;
+  videoGenerado?: boolean;
+  objeto3dNombre?: string;
+  audioLocucionUrl?: string;
   messages: ChatMessage[];
   aiModel?: string;
   aiSpeed?: AISpeed;

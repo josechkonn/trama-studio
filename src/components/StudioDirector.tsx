@@ -1115,8 +1115,10 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                 <PanelGuion 
                   darkMode={darkMode} 
                   project={project} 
+                  setProject={setProject}
                   onNavigateToPanel={(s) => handleSelectSection(s as StageFase)} 
                   onNavigateToChat={() => setIsChatCollapsed(false)} 
+                  onApproveGuion={onTriggerRender}
                 />
               )}
               {activeSection === 'voz' && (

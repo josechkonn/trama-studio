@@ -36,6 +36,35 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
   const currentVoice = project.vozSeleccionada || 'Fola';
   const [playingVoice, setPlayingVoice] = useState<string | null>(null);
   const [justSelected, setJustSelected] = useState<string | null>(null);
+  const [isSynthesizing, setIsSynthesizing] = useState(false);
+
+  const handleContinueToVideo = async () => {
+    setIsSynthesizing(true);
+    try {
+      const continuousScript = project.guionData?.escenas ? project.guionData.escenas.map(e => e.locucion).join(' ') : (project.guionData?.textoCompletoMd || '');
+      await fetch('http://localhost:4949/api/voice/synthesize', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          voice: currentVoice,
+          text: continuousScript,
+          projectId: project.id
+        })
+      }).catch(() => {});
+    } catch (err) {
+      console.error('Error sintetizando locución con AI Studio:', err);
+    } finally {
+      setIsSynthesizing(false);
+      setProject(prev => ({
+        ...prev,
+        etapaActual: 'video',
+        seccionActiva: 'video',
+        vozSeleccionada: currentVoice,
+        etapas: prev.etapas.map(e => e.id === 'voz' ? { ...e, completada: true } : e)
+      }));
+      onNavigateToPanel('video');
+    }
+  };
 
   const voices: (VoiceOption & { muestraTexto: string; pitch: number; rate: number })[] = [
     { 
@@ -183,10 +212,11 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
             </div>
 
             <button
-              onClick={() => onNavigateToPanel('video')}
-              className="px-4 py-1.5 rounded-xl text-xs font-bold bg-amber-500 hover:bg-amber-400 text-slate-950 flex items-center space-x-1.5 shadow-md shadow-amber-500/20 active:scale-95 transition-all"
+              onClick={handleContinueToVideo}
+              disabled={isSynthesizing}
+              className="px-4 py-1.5 rounded-xl text-xs font-bold bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 flex items-center space-x-1.5 shadow-md shadow-amber-500/20 active:scale-95 transition-all"
             >
-              <span>Continuar a Video</span>
+              <span>{isSynthesizing ? 'Sintetizando...' : 'Continuar a Video'}</span>
               <ArrowRight className="w-3.5 h-3.5" />
             </button>
           </div>
