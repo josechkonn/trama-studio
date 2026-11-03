@@ -54,6 +54,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
   const [expandedThinking, setExpandedThinking] = useState<Record<string, boolean>>({});
   const [aiSpeed, setAiSpeed] = useState<AISpeed>('fast');
   const [aiDropdownOpen, setAiDropdownOpen] = useState(false);
+  const [hoveredModelId, setHoveredModelId] = useState<string | null>(null);
   const [aiCapacity, setAiCapacity] = useState<'low' | 'medium' | 'high'>('medium');
   const aiDropdownRef = useRef<HTMLDivElement>(null);
 
@@ -61,6 +62,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
     const handleClickOutside = (e: MouseEvent) => {
       if (aiDropdownRef.current && !aiDropdownRef.current.contains(e.target as Node)) {
         setAiDropdownOpen(false);
+        setHoveredModelId(null);
       }
     };
     if (aiDropdownOpen) {
@@ -731,49 +733,68 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                   <ChevronDown className={`w-3.5 h-3.5 transition-transform ${aiDropdownOpen ? 'rotate-180' : 'text-slate-400'}`} />
                 </button>
 
-                {/* Popover con Ramificación de IA y Capacidad (Sin descripciones, ultra limpio) */}
+                {/* Popover de Modelo con Submenú / Sub-select en hover para Capacidad */}
                 {aiDropdownOpen && (
-                  <div className="absolute bottom-full left-0 mb-2 w-80 sm:w-[390px] rounded-2xl bg-[#0B0F19]/95 border border-slate-700/80 shadow-2xl backdrop-blur-2xl p-2.5 z-50 animate-fadeIn space-y-2 select-none">
-                    <div className="flex items-center justify-between pb-1.5 border-b border-slate-800 px-1">
-                      <span className="text-[11px] font-bold text-slate-300 uppercase tracking-wider flex items-center space-x-1.5">
+                  <div 
+                    onMouseLeave={() => setHoveredModelId(null)}
+                    className="absolute bottom-full left-0 mb-2 w-64 rounded-2xl bg-[#0B0F19]/98 border border-slate-700/80 shadow-2xl backdrop-blur-2xl p-2 z-50 animate-fadeIn space-y-1.5 select-none"
+                  >
+                    <div className="flex items-center justify-between pb-1.5 border-b border-slate-800 px-2 pt-1">
+                      <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider flex items-center space-x-1.5">
                         <Cpu className="w-3.5 h-3.5 text-amber-400" />
-                        <span>Motor de IA y Capacidad</span>
+                        <span>Motor de IA</span>
                       </span>
-                      <span className="text-[10px] text-amber-400 font-mono">Antigravity ACP</span>
+                      <span className="text-[9px] text-amber-400 font-mono">Antigravity ACP</span>
                     </div>
 
-                    <div className="space-y-1 max-h-72 overflow-y-auto pr-1">
+                    <div className="space-y-1">
                       {aiModelsDetailed.map((m) => {
                         const isSelected = selectedModel === m.id;
+                        const isHovered = hoveredModelId === m.id;
                         return (
                           <div
                             key={m.id}
-                            className={`p-2 rounded-xl border transition-all ${
+                            onMouseEnter={() => setHoveredModelId(m.id)}
+                            onClick={() => {
+                              if (setSelectedModel) setSelectedModel(m.id);
+                              if (!m.capacities.some(c => c.id === aiCapacity)) {
+                                setAiCapacity(m.capacities[0].id);
+                              }
+                            }}
+                            className={`relative flex items-center justify-between px-2.5 py-2 rounded-xl border cursor-pointer transition-all ${
                               isSelected
-                                ? 'bg-amber-500/15 border-amber-400/80 shadow-md ring-1 ring-amber-400/40'
-                                : 'bg-slate-900/50 border-slate-800/80 hover:border-slate-700 hover:bg-slate-800/40'
+                                ? 'bg-amber-500/15 border-amber-400/80 text-amber-400 shadow-sm'
+                                : isHovered
+                                  ? 'bg-slate-800/80 border-slate-700 text-white'
+                                  : 'bg-slate-900/40 border-slate-800/60 text-slate-300 hover:border-slate-700'
                             }`}
                           >
-                            <div className="flex items-center justify-between gap-2">
-                              <div 
-                                onClick={() => {
-                                  if (setSelectedModel) setSelectedModel(m.id);
-                                  if (!m.capacities.some(c => c.id === aiCapacity)) {
-                                    setAiCapacity(m.capacities[0].id);
-                                  }
-                                }}
-                                className="cursor-pointer flex items-center space-x-1.5 min-w-0 flex-1"
-                              >
-                                <span className={`text-xs font-bold truncate ${isSelected ? 'text-amber-400' : 'text-slate-200'}`}>
-                                  {m.name}
-                                </span>
-                                <span className="text-[9px] px-1.5 py-0.5 rounded bg-slate-800/90 text-slate-400 font-mono flex-shrink-0">
-                                  {m.provider}
-                                </span>
-                              </div>
+                            <div className="flex items-center space-x-2 min-w-0">
+                              <span className="text-xs font-bold truncate">{m.name}</span>
+                              <span className="text-[9px] px-1.5 py-0.5 rounded bg-slate-800/90 text-slate-400 font-mono flex-shrink-0">
+                                {m.provider.split('·')[0].trim()}
+                              </span>
+                            </div>
 
-                              {/* Ramificación de Capacidad (Low, Medium, High) para este modelo */}
-                              <div className="flex items-center space-x-1 flex-shrink-0">
+                            <ChevronRight className={`w-3.5 h-3.5 flex-shrink-0 transition-transform ${
+                              isHovered ? 'text-amber-400 translate-x-0.5' : 'text-slate-500'
+                            }`} />
+
+                            {/* Sub-select de capacidad que aparece en hover como un segundo select */}
+                            {isHovered && (
+                              <div
+                                className="absolute left-full top-0 ml-1.5 w-52 rounded-2xl bg-[#0B0F19]/98 border border-slate-700/90 shadow-2xl backdrop-blur-2xl p-2 z-50 animate-fadeIn space-y-1 before:absolute before:-left-3 before:top-0 before:bottom-0 before:w-3 before:content-['']"
+                                onMouseEnter={() => setHoveredModelId(m.id)}
+                              >
+                                <div className="flex items-center justify-between pb-1 mb-1 border-b border-slate-800 px-2 pt-0.5">
+                                  <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
+                                    Capacidad
+                                  </span>
+                                  <span className="text-[9px] text-amber-400 font-mono">
+                                    {m.shortName}
+                                  </span>
+                                </div>
+
                                 {m.capacities.map((cap) => {
                                   const isCapActive = isSelected && aiCapacity === cap.id;
                                   return (
@@ -785,20 +806,34 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                                         if (setSelectedModel) setSelectedModel(m.id);
                                         setAiCapacity(cap.id);
                                         setAiDropdownOpen(false);
+                                        setHoveredModelId(null);
                                       }}
-                                      className={`px-2 py-0.5 rounded-lg text-[10px] font-bold transition-all uppercase tracking-wider border ${
+                                      className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-all ${
                                         isCapActive
-                                          ? 'bg-amber-500 text-slate-950 border-amber-400 shadow-sm ring-1 ring-amber-400/50'
-                                          : 'bg-slate-800/80 text-slate-300 border-slate-700 hover:text-white hover:border-slate-600'
+                                          ? 'bg-amber-500 text-slate-950 font-bold shadow-md'
+                                          : 'text-slate-300 hover:text-white hover:bg-slate-800/80'
                                       }`}
-                                      title={cap.desc}
                                     >
-                                      {cap.label}
+                                      <span className="flex items-center space-x-1.5">
+                                        <span className={`w-1.5 h-1.5 rounded-full ${
+                                          cap.id === 'high' 
+                                            ? 'bg-rose-400' 
+                                            : cap.id === 'medium' 
+                                              ? 'bg-amber-400' 
+                                              : 'bg-emerald-400'
+                                        }`} />
+                                        <span>{cap.label}</span>
+                                      </span>
+                                      <span className={`text-[10px] font-mono uppercase tracking-wider ${
+                                        isCapActive ? 'text-slate-950 font-black' : 'text-slate-500'
+                                      }`}>
+                                        {cap.id}
+                                      </span>
                                     </button>
                                   );
                                 })}
                               </div>
-                            </div>
+                            )}
                           </div>
                         );
                       })}
