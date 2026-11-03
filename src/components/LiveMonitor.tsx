@@ -54,15 +54,15 @@ export const LiveMonitor: React.FC<LiveMonitorProps> = ({ darkMode, project, set
         darkMode ? 'bg-dark-surface/40 border-dark-border' : 'bg-light-surface/60 border-light-border'
       } backdrop-blur-xl`}>
         <div className="flex items-center space-x-3">
-          <div className="flex items-center space-x-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+          <div className="flex items-center space-x-2 px-3.5 py-1.5 rounded-full text-xs font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
             <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-            <span>Remotion GPU WebCodecs</span>
+            <span>Remotion GPU Metal</span>
           </div>
 
           <span className="text-slate-500">·</span>
 
-          <span className="text-xs text-slate-400 font-medium">
-            Escena 02 / 06: <strong className="text-slate-200">«El Núcleo y la Memoria»</strong>
+          <span className="text-sm text-slate-300 font-medium">
+            Escena 02 / 06: <strong className="text-slate-100">«El Núcleo y la Memoria»</strong>
           </span>
         </div>
 
@@ -131,8 +131,8 @@ export const LiveMonitor: React.FC<LiveMonitorProps> = ({ darkMode, project, set
               </div>
 
               {/* Subtítulo Palabra por Palabra (Sincronía Whisper) */}
-              <div className="mt-6 px-4 py-1.5 rounded-full bg-black/80 backdrop-blur-md border border-white/15 text-center max-w-sm">
-                <p className="text-xs font-medium text-slate-200">
+              <div className="mt-8 px-6 py-2 rounded-full bg-black/85 backdrop-blur-md border border-white/20 text-center max-w-md shadow-2xl">
+                <p className="text-sm font-semibold text-slate-100">
                   «...y guardamos el <span className="text-amber-400 font-bold underline">premio seguro</span> en la bóveda.»
                 </p>
               </div>

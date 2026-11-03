@@ -81,31 +81,31 @@ export const VoiceStudio: React.FC<VoiceStudioProps> = ({
               >
                 <div>
                   <div className="flex items-center justify-between mb-2">
-                    <div className="flex items-center space-x-2.5">
-                      <div className={`w-8 h-8 rounded-xl flex items-center justify-center font-bold text-xs ${
+                    <div className="flex items-center space-x-3">
+                      <div className={`w-9 h-9 rounded-xl flex items-center justify-center font-bold text-sm ${
                         isSelected ? 'bg-amber-500 text-slate-950' : 'bg-slate-800 text-slate-300'
                       }`}>
                         {v.nombre[0]}
                       </div>
                       <div>
-                        <h4 className="text-sm font-bold flex items-center space-x-2">
+                        <h4 className="text-base font-bold flex items-center space-x-2">
                           <span>{v.nombre}</span>
-                          <span className="text-[10px] px-1.5 py-0.5 rounded-md font-mono bg-slate-800 text-slate-400">
+                          <span className="text-xs px-2 py-0.5 rounded-md font-mono bg-slate-800 text-slate-300">
                             {v.genero === 'M' ? 'Masc' : 'Fem'} · {v.idioma}
                           </span>
                         </h4>
-                        <span className="text-[10px] text-amber-400 font-semibold">{v.grupo}</span>
+                        <span className="text-xs text-amber-400 font-semibold">{v.grupo}</span>
                       </div>
                     </div>
 
                     {isSelected && (
-                      <span className="p-1 rounded-full bg-amber-500 text-slate-950">
-                        <Check className="w-3.5 h-3.5" />
+                      <span className="p-1.5 rounded-full bg-amber-500 text-slate-950 shadow-sm">
+                        <Check className="w-4 h-4" />
                       </span>
                     )}
                   </div>
 
-                  <p className="text-xs text-slate-400 line-clamp-2 mt-1">
+                  <p className="text-sm text-slate-300 line-clamp-2 mt-2 leading-relaxed">
                     {v.descripcion}
                   </p>
                 </div>

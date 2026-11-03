@@ -137,11 +137,11 @@ export const NewsRadar: React.FC<NewsRadarProps> = ({ darkMode, onSelectTopic })
                 </div>
               </div>
 
-              <h3 className="text-sm font-bold text-slate-100 mb-1.5">
+              <h3 className="text-base font-bold text-slate-100 mb-2 leading-snug">
                 {item.titulo}
               </h3>
 
-              <p className="text-xs text-slate-400 leading-relaxed mb-4">
+              <p className="text-sm text-slate-300 leading-relaxed mb-4">
                 {item.resumen}
               </p>
 
@@ -150,19 +150,19 @@ export const NewsRadar: React.FC<NewsRadarProps> = ({ darkMode, onSelectTopic })
                   href={item.url}
                   target="_blank"
                   rel="noreferrer"
-                  className="text-[11px] text-slate-400 hover:text-slate-200 flex items-center space-x-1 transition-colors"
+                  className="text-xs text-slate-400 hover:text-slate-200 flex items-center space-x-1.5 transition-colors"
                 >
-                  <ExternalLink className="w-3 h-3" />
+                  <ExternalLink className="w-3.5 h-3.5" />
                   <span>Ver fuente original</span>
                 </a>
 
                 <button
                   onClick={() => onSelectTopic(item.titulo, item.fuente)}
-                  className="px-3.5 py-1.5 rounded-xl text-xs font-bold bg-amber-500 hover:bg-amber-400 text-slate-950 flex items-center space-x-1.5 transition-transform active:scale-95 shadow-sm"
+                  className="px-4 py-2 rounded-xl text-xs font-bold bg-amber-500 hover:bg-amber-400 text-slate-950 flex items-center space-x-1.5 transition-transform active:scale-95 shadow-sm"
                 >
-                  <Sparkles className="w-3 h-3" />
+                  <Sparkles className="w-3.5 h-3.5" />
                   <span>Crear Video con este Tema</span>
-                  <ArrowRight className="w-3 h-3 ml-0.5" />
+                  <ArrowRight className="w-3.5 h-3.5 ml-0.5" />
                 </button>
               </div>
             </div>
