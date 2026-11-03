@@ -101,22 +101,26 @@ export const App: React.FC = () => {
   // Enviar mensaje al director IA en el proyecto activo (CONEXIÓN REAL CON ANTIGRAVITY - REA STREAMING)
   const handleSendMessage = async (
     text: string, 
-    options?: { model?: string; capacity?: 'low' | 'medium' | 'high' }
+    options?: { model?: string; capacity?: 'low' | 'medium' | 'high'; attachments?: string[] }
   ) => {
+    const attachmentsToSave = options?.attachments || activeProject.imagenesAdjuntas || [];
+
     const userMsg: ChatMessage = {
       id: `msg_${Date.now()}`,
       sender: 'user',
       timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
-      text
+      text,
+      attachments: attachmentsToSave.length > 0 ? attachmentsToSave : undefined
     };
 
-    // Si es el primer mensaje, asignar el texto como título del proyecto
+    // Si es el primer mensaje, asignar el texto como título del proyecto y vaciar adjuntos de la barra
     updateActiveProject(prev => {
       const isFirst = !prev.messages || prev.messages.length === 0;
       return {
         ...prev,
         titulo: isFirst ? (text.length > 36 ? text.substring(0, 36) + '...' : text) : prev.titulo,
         etapaActual: 'idea',
+        imagenesAdjuntas: [],
         messages: [...(prev.messages || []), userMsg]
       };
     });
@@ -133,6 +137,7 @@ export const App: React.FC = () => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           topic: text,
+          attachments: attachmentsToSave,
           model: modelToUse,
           effort: effortToUse,
           style: activeProject.estilo,

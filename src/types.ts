@@ -171,6 +171,7 @@ export interface ChatMessage {
   sender: 'user' | 'agent' | 'system';
   timestamp: string;
   text: string;
+  attachments?: string[];
   thinking?: string; // Extended Thinking / Thought Chunk
   isThinkingExpanded?: boolean;
   tools?: ToolCall[];

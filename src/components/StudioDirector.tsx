@@ -259,7 +259,7 @@ interface StudioDirectorProps {
   darkMode: boolean;
   project: VideoProject;
   setProject: React.Dispatch<React.SetStateAction<VideoProject>>;
-  onSendMessage: (text: string, options?: { model?: string; capacity?: 'low' | 'medium' | 'high' }) => void;
+  onSendMessage: (text: string, options?: { model?: string; capacity?: 'low' | 'medium' | 'high'; attachments?: string[] }) => void;
   onTriggerRender: () => void;
   onStartPipeline?: (voice?: string) => void;
   isGenerating: boolean;
@@ -420,16 +420,23 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
 
   const handleSend = (textToSend?: string) => {
     const text = textToSend || inputText;
-    if (!text.trim()) return;
+    const currentAttachments = [...(project.imagenesAdjuntas || [])];
+    if (!text.trim() && currentAttachments.length === 0) return;
 
     if (tripoModeActive && tripoConfig.enabled) {
       handleGenerateTripo3D(text);
       setInputText('');
+      setProject(prev => ({ ...prev, imagenesAdjuntas: [] }));
       return;
     }
 
-    onSendMessage(text, { model: selectedModel, capacity: aiCapacity });
+    onSendMessage(text, { 
+      model: selectedModel, 
+      capacity: aiCapacity,
+      attachments: currentAttachments 
+    });
     setInputText('');
+    setProject(prev => ({ ...prev, imagenesAdjuntas: [] }));
   };
 
   const handleGenerateTripo3D = async (customPrompt?: string) => {
@@ -900,7 +907,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
         <button
           type="button"
           onClick={() => handleSend()}
-          disabled={!inputText.trim() || isGenerating}
+          disabled={(!inputText.trim() && (!project.imagenesAdjuntas || project.imagenesAdjuntas.length === 0)) || isGenerating}
           className="p-2 rounded-xl bg-amber-500 text-slate-950 disabled:opacity-40 hover:bg-amber-400 transition-colors flex-shrink-0 shadow-md font-bold"
           title="Enviar al Director"
         >
@@ -908,10 +915,11 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
         </button>
       </div>
 
-      {/* Fila Inferior: 3D Tripo + Formato + Duración + Voz */}
-      <div className={`flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-800/80 text-[11px]`}>
-        {/* Selector de Modo 3D Tripo */}
-        <div className="relative" ref={tripoDropdownRef}>
+      {/* Fila Inferior: 3D Tripo + Formato + Duración + Voz (SOLO en pantalla inicial central, NUNCA en el sidebar derecho) */}
+      {!isSidebar && (
+        <div className={`flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-800/80 text-[11px]`}>
+          {/* Selector de Modo 3D Tripo */}
+          <div className="relative" ref={tripoDropdownRef}>
           <button
             type="button"
             onClick={() => setTripoDropdownOpen(!tripoDropdownOpen)}
@@ -1049,6 +1057,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
           </select>
         </div>
       </div>
+      )}
     </div>
   );
 
@@ -1267,6 +1276,37 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                             {msg.thinking}
                           </div>
                         )}
+                      </div>
+                    )}
+
+                    {/* Adjuntos del mensaje (Imágenes, videos o documentos) */}
+                    {msg.attachments && msg.attachments.length > 0 && (
+                      <div className="mb-2.5 flex flex-wrap gap-2">
+                        {msg.attachments.map((att, attIdx) => {
+                          const isVid = att.startsWith('video:');
+                          const isDoc = att.startsWith('doc:');
+                          const isImg = !isVid && !isDoc;
+
+                          if (isImg) {
+                            return (
+                              <div key={attIdx} className="relative rounded-xl overflow-hidden border border-slate-700/80 bg-slate-900 shadow max-w-[240px]">
+                                <img
+                                  src={att}
+                                  alt={`Adjunto ${attIdx + 1}`}
+                                  className="w-full max-h-[180px] object-cover rounded-xl"
+                                />
+                              </div>
+                            );
+                          }
+                          return (
+                            <div key={attIdx} className="flex items-center space-x-1.5 px-2.5 py-1.5 rounded-lg bg-slate-900/90 border border-slate-700 text-xs text-slate-200">
+                              {isVid ? <Film className="w-3.5 h-3.5 text-slate-300" /> : <FileText className="w-3.5 h-3.5 text-slate-300" />}
+                              <span className="font-mono text-[11px] truncate max-w-[180px]">
+                                {isVid ? att.replace('video:', '') : att.replace('doc:', '')}
+                              </span>
+                            </div>
+                          );
+                        })}
                       </div>
                     )}
 
