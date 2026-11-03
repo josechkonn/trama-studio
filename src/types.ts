@@ -63,6 +63,7 @@ export interface VideoProject {
   duracionSegundos: number;
   palabras: number;
   etapaActual: StageFase;
+  seccionActiva?: StageFase;
   panelActivo?: StudioPanelId;
   etapas: Stage[];
   ideaData?: ProjectIdea;
@@ -138,6 +139,7 @@ export interface TripoConfig {
 export interface TripoTaskData {
   taskId: string;
   prompt: string;
+  type?: 'text-to-model' | 'image-to-model' | string;
   status: 'queued' | 'running' | 'success' | 'failed';
   progress?: number;
   modelUrl?: string;
@@ -150,6 +152,8 @@ export interface TripoTaskData {
 export interface ToolCall {
   id: string;
   name: string;
+  operation?: 'read' | 'write' | 'exec' | 'ai';
+  target?: string;
   input: Record<string, any>;
   output?: string;
   status: 'running' | 'completed' | 'failed';
@@ -170,7 +174,7 @@ export interface ChatMessage {
 export interface VoiceOption {
   nombre: string;
   descripcion: string;
-  grupo: 'Podcast' | 'Storyteller' | 'News' | 'Casual' | 'Deep';
+  grupo: 'Podcast' | 'Storyteller' | 'News' | 'Casual' | 'Deep' | string;
   genero: 'M' | 'F';
   idioma: string;
 }

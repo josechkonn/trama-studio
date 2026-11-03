@@ -55,16 +55,16 @@ export const PanelGuion: React.FC<PanelGuionProps> = ({
   };
 
   return (
-    <div className="flex-1 flex flex-col h-full overflow-y-auto p-6 md:p-8 select-none animate-fadeIn">
-      <div className="max-w-4xl mx-auto w-full space-y-6">
+    <div className="flex-1 flex flex-col h-full overflow-y-auto p-4 sm:p-6 md:p-8 select-none animate-fadeIn min-w-0">
+      <div className="w-full max-w-5xl mx-auto space-y-6 min-w-0">
         {/* Encabezado del Panel de Guion */}
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-slate-800/80">
-          <div>
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-800/80">
+          <div className="min-w-0">
             <div className="flex items-center space-x-2 text-xs font-bold text-amber-400 uppercase tracking-widest mb-1">
-              <FileText className="w-4 h-4" />
+              <FileText className="w-4 h-4 flex-shrink-0" />
               <span>Etapa 2 · Estructura Escénica</span>
             </div>
-            <h2 className="text-xl md:text-2xl font-black tracking-tight text-slate-100 flex items-center space-x-3">
+            <h2 className="text-xl sm:text-2xl font-black tracking-tight text-slate-100 flex flex-wrap items-center gap-2">
               <span>Guion & Desglose de Escenas</span>
               {guion && guion.escenas && (
                 <span className="text-xs px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 font-semibold">
@@ -77,7 +77,7 @@ export const PanelGuion: React.FC<PanelGuionProps> = ({
             </p>
           </div>
 
-          <div className="flex items-center space-x-2 flex-shrink-0">
+          <div className="flex items-center space-x-2 flex-shrink-0 flex-wrap gap-2">
             {/* Selector de Vista: Tarjetas vs Markdown */}
             <div className={`p-1 rounded-xl border flex items-center space-x-1 ${
               darkMode ? 'bg-slate-900 border-slate-800' : 'bg-slate-100 border-slate-200'
@@ -167,7 +167,7 @@ export const PanelGuion: React.FC<PanelGuionProps> = ({
           /* Vista de Tarjetas de Escena */
           <div className="space-y-4">
             {/* Barra de Métricas del Guion */}
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
               <div className={`p-3.5 rounded-2xl border ${
                 darkMode ? 'bg-slate-900/50 border-slate-800' : 'bg-white border-slate-200'
               }`}>

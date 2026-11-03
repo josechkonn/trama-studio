@@ -1,14 +1,14 @@
 import React from 'react';
-import { Sun, Moon, Sparkles, Settings2, Plus, Check, MessageSquare } from 'lucide-react';
-import { StageFase, StudioPanelId } from '../types';
+import { Sun, Moon, Sparkles, Settings2, Plus, Check } from 'lucide-react';
+import { StageFase } from '../types';
 
 interface TitleBarProps {
   darkMode: boolean;
   setDarkMode: (val: boolean) => void;
   activeProjectTitle: string;
   etapaActual: StageFase;
-  activePanel?: StudioPanelId;
-  onSelectPanel?: (panel: StudioPanelId) => void;
+  activeStage?: StageFase;
+  onSelectStage?: (stage: StageFase) => void;
   hasStarted: boolean;
   onOpenSettings: () => void;
   onNewProject: () => void;
@@ -19,8 +19,8 @@ export const TitleBar: React.FC<TitleBarProps> = ({
   setDarkMode, 
   activeProjectTitle,
   etapaActual,
-  activePanel = 'chat',
-  onSelectPanel,
+  activeStage,
+  onSelectStage,
   hasStarted,
   onOpenSettings,
   onNewProject
@@ -35,6 +35,7 @@ export const TitleBar: React.FC<TitleBarProps> = ({
   ];
 
   const currentStageIndex = sequenceStages.findIndex(s => s.id === etapaActual);
+  const selectedStage = activeStage || etapaActual;
 
   return (
     <header className={`h-14 px-5 flex items-center justify-between border-b select-none transition-colors duration-200 z-40 ${
@@ -58,39 +59,23 @@ export const TitleBar: React.FC<TitleBarProps> = ({
         </button>
       </div>
 
-      {/* Centro: Barra de Secuencia Humana y Navegación entre Paneles */}
+      {/* Centro: Barra de Secuencia Humana y Navegación entre Etapas */}
       {hasStarted ? (
         <div className="flex items-center justify-center flex-1 max-w-2xl no-drag animate-fadeIn">
-          <div className={`p-1 rounded-full border flex items-center space-x-1 ${
+          <div className={`px-3 py-1 rounded-full border flex items-center space-x-2 ${
             darkMode 
               ? 'bg-slate-900/90 border-slate-800 text-slate-200' 
               : 'bg-slate-100 border-slate-200 text-slate-800'
           }`}>
-            {/* Botón rápido para volver al Chat Director */}
-            <button
-              onClick={() => onSelectPanel && onSelectPanel('chat')}
-              className={`px-3 py-1 rounded-full text-xs font-bold flex items-center space-x-1.5 transition-all ${
-                activePanel === 'chat'
-                  ? 'bg-amber-500 text-slate-950 shadow-md shadow-amber-500/20'
-                  : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/40'
-              }`}
-              title="Volver al Chat del Director"
-            >
-              <MessageSquare className="w-3.5 h-3.5" />
-              <span>Director</span>
-            </button>
-
-            <span className="text-slate-700 font-bold text-xs select-none">|</span>
-
             {sequenceStages.map((stage, idx) => {
               const isCompleted = idx < currentStageIndex;
-              const isCurrent = idx === currentStageIndex;
-              const isSelected = activePanel === stage.id;
+              const isCurrent = stage.id === etapaActual;
+              const isSelected = stage.id === selectedStage;
               return (
                 <React.Fragment key={stage.id}>
                   <button
-                    onClick={() => onSelectPanel && onSelectPanel(stage.id)}
-                    className={`flex items-center space-x-1.5 px-2.5 py-1 rounded-full transition-all group ${
+                    onClick={() => onSelectStage && onSelectStage(stage.id)}
+                    className={`flex items-center space-x-1.5 px-3 py-1 rounded-full transition-all group ${
                       isSelected
                         ? 'bg-amber-500 text-slate-950 font-bold shadow-md shadow-amber-500/20'
                         : isCurrent

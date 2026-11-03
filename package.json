@@ -9,7 +9,7 @@
     "build": "tsc && vite build",
     "preview": "vite preview",
     "server": "node server.mjs",
-    "package:mac": "npm run build && electron-builder --mac dir"
+    "package:mac": "npm run build && CSC_IDENTITY_AUTO_DISCOVERY=false electron-builder --mac dir"
   },
   "build": {
     "appId": "com.focal.studio",
@@ -24,6 +24,7 @@
     "files": [
       "dist/**/*",
       "electron/**/*",
+      "scripts/**/*",
       "server.mjs",
       "package.json"
     ],
