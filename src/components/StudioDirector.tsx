@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { 
   Sparkles, 
   Tv, 
@@ -53,6 +53,23 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
   const [inputText, setInputText] = useState('');
   const [expandedThinking, setExpandedThinking] = useState<Record<string, boolean>>({});
   const [aiSpeed, setAiSpeed] = useState<AISpeed>('fast');
+  const [aiDropdownOpen, setAiDropdownOpen] = useState(false);
+  const [aiCapacity, setAiCapacity] = useState<'low' | 'medium' | 'high'>('medium');
+  const aiDropdownRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (aiDropdownRef.current && !aiDropdownRef.current.contains(e.target as Node)) {
+        setAiDropdownOpen(false);
+      }
+    };
+    if (aiDropdownOpen) {
+      document.addEventListener('mousedown', handleClickOutside);
+    }
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+    };
+  }, [aiDropdownOpen]);
 
   // Arrastre y soltado para el carrusel de sugerencias
   const scrollContainerRef = useRef<HTMLDivElement>(null);
@@ -183,50 +200,68 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
     { nombre: 'Fenrir', desc: 'Grave de cine, misterio e impacto', genero: 'Masc', grupo: 'Deep' }
   ];
 
-  // Modelos de Antigravity disponibles
-  const availableModels = [
-    { id: 'gemini-3.8-flash', name: 'Flash 3.8 (Gemini Flash Multimodal)' },
-    { id: 'claude-opus-5-5', name: 'Opus 5.5 (Claude 3.7 Thinking)' },
-    { id: 'gemini-4-argon', name: 'Argon (Gemini 4 Deep Reasoning)' },
-    { id: 'claude-sonnet-5-5', name: 'Sonnet 5.5 (Claude Adaptive)' },
-    { id: 'gpt-oss-120b', name: 'OpenCode 120B (Three.js Shaders)' }
+  // Modelos de Antigravity con ramificación de capacidades (Low, Medium, High)
+  const aiModelsDetailed = [
+    { 
+      id: 'gemini-3.8-flash', 
+      name: 'Gemini 3.8 Flash', 
+      shortName: 'Flash 3.8',
+      provider: 'Google AI · Antigravity',
+      desc: 'Multimodal de ultra baja latencia con síntesis directa en Google AI Studio.',
+      capacities: [
+        { id: 'low' as const, label: 'Low', desc: 'Streaming ultrarrápido <85ms' },
+        { id: 'medium' as const, label: 'Medium', desc: 'Equilibrado multimodal' }
+      ]
+    },
+    { 
+      id: 'claude-opus-5-5', 
+      name: 'Claude Opus 5.5', 
+      shortName: 'Opus 5.5',
+      provider: 'Anthropic · Antigravity',
+      desc: 'Dirección audiovisual maestra y razonamiento extendido.',
+      capacities: [
+        { id: 'low' as const, label: 'Low', desc: 'Respuesta ágil' },
+        { id: 'medium' as const, label: 'Medium', desc: 'Adaptive Thinking' },
+        { id: 'high' as const, label: 'High', desc: 'Deep Reasoning máximo' }
+      ]
+    },
+    { 
+      id: 'gemini-4-argon', 
+      name: 'Gemini 4 Argon', 
+      shortName: 'Argon',
+      provider: 'Google AI · Antigravity',
+      desc: 'Investigación técnica, ingesta de documentación y análisis forense web.',
+      capacities: [
+        { id: 'medium' as const, label: 'Medium', desc: 'Investigación equilibrada' },
+        { id: 'high' as const, label: 'High', desc: 'Análisis forense exhaustivo' }
+      ]
+    },
+    { 
+      id: 'claude-sonnet-5-5', 
+      name: 'Claude Sonnet 5.5', 
+      shortName: 'Sonnet 5.5',
+      provider: 'Anthropic · Antigravity',
+      desc: 'Pensamiento adaptativo para guiones dinámicos y sátira noticiosa El Diff.',
+      capacities: [
+        { id: 'low' as const, label: 'Low', desc: 'Guion dinámico ágil' },
+        { id: 'medium' as const, label: 'Medium', desc: 'Adaptive Thinking' },
+        { id: 'high' as const, label: 'High', desc: 'Estructura multicapa' }
+      ]
+    },
+    { 
+      id: 'gpt-oss-120b', 
+      name: 'OpenCode 120B', 
+      shortName: 'OpenCode',
+      provider: 'Local / OpenAI',
+      desc: 'Generación de código procedural Three.js y shaders Metal.',
+      capacities: [
+        { id: 'low' as const, label: 'Low', desc: 'Shaders rápidos' },
+        { id: 'high' as const, label: 'High', desc: 'Síntesis procedural 3D' }
+      ]
+    }
   ];
 
-  // Velocidades / Niveles de Razonamiento dinámicos según el modelo
-  const getSpeedOptions = (modelId: string) => {
-    if (modelId === 'gemini-3.8-flash') {
-      return [
-        { id: 'fast', label: '⚡ Fast (Streaming <100ms)' },
-        { id: 'medium', label: '⚖️ Balanced (Alta fidelidad)' }
-      ];
-    } else if (modelId === 'claude-opus-5-5' || modelId === 'claude-sonnet-5-5') {
-      return [
-        { id: 'fast', label: '⚡ Fast (Pensamiento ágil)' },
-        { id: 'medium', label: '⚖️ Medium (Adaptive Thinking)' },
-        { id: 'deep', label: '🧠 Deep (Razonamiento extendido)' }
-      ];
-    } else if (modelId === 'gemini-4-argon') {
-      return [
-        { id: 'medium', label: '⚖️ Balanced (Investigación)' },
-        { id: 'deep', label: '🧠 Deep (Análisis forense web)' }
-      ];
-    } else {
-      return [
-        { id: 'fast', label: '⚡ Fast (Shaders Metal)' },
-        { id: 'deep', label: '🧠 Deep (Código procedural)' }
-      ];
-    }
-  };
-
-  const handleModelChange = (modelId: string) => {
-    if (setSelectedModel) {
-      setSelectedModel(modelId);
-    }
-    const speeds = getSpeedOptions(modelId);
-    if (!speeds.some(s => s.id === aiSpeed)) {
-      setAiSpeed(speeds[0].id as AISpeed);
-    }
-  };
+  const currentModelObj = aiModelsDetailed.find(m => m.id === selectedModel) || aiModelsDetailed[0];
 
   // Lista minimalista de sugerencias para desplazamiento horizontal
   const minimalistRecommendations = [
@@ -665,25 +700,9 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
               </button>
             </div>
 
-            {/* Fila Inferior: Todas las opciones plasmadas como <select> en esa misma zona */}
+            {/* Fila Inferior: Opciones plasmadas como <select> en esa misma zona */}
             <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-800/80 text-xs">
-              {/* Select 1: Estilo Audiovisual */}
-              <div className="flex items-center space-x-1.5 bg-slate-900/80 border border-slate-800 rounded-xl px-2.5 py-1 text-slate-300">
-                <Tv className="w-3.5 h-3.5 text-amber-400 flex-shrink-0" />
-                <span className="text-[11px] font-semibold text-slate-400">Estilo:</span>
-                <select
-                  value={project.estilo}
-                  onChange={(e) => setProject(prev => ({ ...prev, estilo: e.target.value as any }))}
-                  className="bg-transparent text-xs font-bold text-slate-200 outline-none cursor-pointer pr-1"
-                >
-                  <option value="el-diff" className="bg-slate-900 text-slate-200">El Diff (Noticiero Satírico)</option>
-                  <option value="explicativo-3d" className="bg-slate-900 text-slate-200">3D Explicativo (Cámara Orbital)</option>
-                  <option value="reel-collage" className="bg-slate-900 text-slate-200">Reel Collage (Viral Stickers)</option>
-                  <option value="documental-ev1" className="bg-slate-900 text-slate-200">Documental Rápido (Archivo)</option>
-                </select>
-              </div>
-
-              {/* Select 2: Formato */}
+              {/* Select 1: Formato */}
               <div className="flex items-center space-x-1.5 bg-slate-900/80 border border-slate-800 rounded-xl px-2.5 py-1 text-slate-300">
                 {project.formato === 'horizontal' ? (
                   <Monitor className="w-3.5 h-3.5 text-amber-400 flex-shrink-0" />
@@ -701,7 +720,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                 </select>
               </div>
 
-              {/* Select 3: Duración */}
+              {/* Select 2: Duración */}
               <div className="flex items-center space-x-1.5 bg-slate-900/80 border border-slate-800 rounded-xl px-2.5 py-1 text-slate-300">
                 <Clock className="w-3.5 h-3.5 text-amber-400 flex-shrink-0" />
                 <span className="text-[11px] font-semibold text-slate-400">Duración:</span>
@@ -722,7 +741,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                 </select>
               </div>
 
-              {/* Select 4: Voz (Estrictamente 2 opciones: Generar con IA o Subir Propia) */}
+              {/* Select 3: Voz (Estrictamente 2 opciones: Generar con IA o Subir Propia) */}
               <div className="flex items-center space-x-1.5 bg-slate-900/80 border border-slate-800 rounded-xl px-2.5 py-1 text-slate-300">
                 <Mic className="w-3.5 h-3.5 text-amber-400 flex-shrink-0" />
                 <span className="text-[11px] font-semibold text-slate-400">Voz:</span>
@@ -736,38 +755,117 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                 </select>
               </div>
 
-              {/* Select 5: Modelo de IA */}
-              <div className="flex items-center space-x-1.5 bg-slate-900/80 border border-slate-800 rounded-xl px-2.5 py-1 text-slate-300">
-                <Cpu className="w-3.5 h-3.5 text-amber-400 flex-shrink-0" />
-                <span className="text-[11px] font-semibold text-slate-400">IA:</span>
-                <select
-                  value={selectedModel}
-                  onChange={(e) => handleModelChange(e.target.value)}
-                  className="bg-transparent text-xs font-bold text-slate-200 outline-none cursor-pointer pr-1"
+              {/* Selector Destacado de IA con Ramificación de Capacidad (Low, Medium, High) */}
+              <div className="relative" ref={aiDropdownRef}>
+                <button
+                  type="button"
+                  onClick={() => setAiDropdownOpen(!aiDropdownOpen)}
+                  className={`px-3 py-1.5 rounded-xl border flex items-center space-x-2 transition-all text-xs font-bold ${
+                    aiDropdownOpen
+                      ? 'bg-amber-500 text-slate-950 border-amber-400 shadow-md ring-2 ring-amber-400/40'
+                      : 'bg-slate-900/90 border-slate-700 text-slate-200 hover:border-amber-400/80 hover:bg-slate-800'
+                  }`}
+                  title="Cambiar Motor de IA y Capacidad de Razonamiento"
                 >
-                  {availableModels.map(m => (
-                    <option key={m.id} value={m.id} className="bg-slate-900 text-slate-200">
-                      {m.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
+                  <Cpu className={`w-3.5 h-3.5 ${aiDropdownOpen ? 'text-slate-950' : 'text-amber-400'}`} />
+                  <span className="font-extrabold">{currentModelObj.shortName}</span>
+                  <span className={`${aiDropdownOpen ? 'text-slate-950/60' : 'text-slate-600'}`}>·</span>
+                  <span className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-black uppercase tracking-wider ${
+                    aiDropdownOpen
+                      ? 'bg-slate-950 text-amber-400'
+                      : aiCapacity === 'high'
+                        ? 'bg-rose-500/20 text-rose-300 border border-rose-500/30'
+                        : aiCapacity === 'medium'
+                          ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
+                          : 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
+                  }`}>
+                    {aiCapacity}
+                  </span>
+                  <ChevronDown className={`w-3.5 h-3.5 transition-transform ${aiDropdownOpen ? 'rotate-180' : 'text-slate-400'}`} />
+                </button>
 
-              {/* Select 6: Velocidad / Modo de Razonamiento */}
-              <div className="flex items-center space-x-1.5 bg-slate-900/80 border border-slate-800 rounded-xl px-2.5 py-1 text-slate-300">
-                <Sparkles className="w-3.5 h-3.5 text-amber-400 flex-shrink-0" />
-                <span className="text-[11px] font-semibold text-slate-400">Velocidad:</span>
-                <select
-                  value={aiSpeed}
-                  onChange={(e) => setAiSpeed(e.target.value as AISpeed)}
-                  className="bg-transparent text-xs font-bold text-slate-200 outline-none cursor-pointer pr-1"
-                >
-                  {getSpeedOptions(selectedModel).map(sp => (
-                    <option key={sp.id} value={sp.id} className="bg-slate-900 text-slate-200">
-                      {sp.label}
-                    </option>
-                  ))}
-                </select>
+                {/* Popover con Ramificación de IA y Capacidad */}
+                {aiDropdownOpen && (
+                  <div className="absolute bottom-full left-0 mb-2 w-80 sm:w-96 rounded-2xl bg-[#0B0F19]/95 border border-slate-700/80 shadow-2xl backdrop-blur-2xl p-3 z-50 animate-fadeIn space-y-2 select-none">
+                    <div className="flex items-center justify-between pb-2 border-b border-slate-800 px-1">
+                      <span className="text-[11px] font-bold text-slate-300 uppercase tracking-wider flex items-center space-x-1.5">
+                        <Cpu className="w-3.5 h-3.5 text-amber-400" />
+                        <span>Motor de IA y Capacidad</span>
+                      </span>
+                      <span className="text-[10px] text-amber-400 font-mono">Antigravity ACP</span>
+                    </div>
+
+                    <div className="space-y-1.5 max-h-72 overflow-y-auto pr-1">
+                      {aiModelsDetailed.map((m) => {
+                        const isSelected = selectedModel === m.id;
+                        return (
+                          <div
+                            key={m.id}
+                            className={`p-2.5 rounded-xl border transition-all ${
+                              isSelected
+                                ? 'bg-amber-500/15 border-amber-400/80 shadow-md ring-1 ring-amber-400/40'
+                                : 'bg-slate-900/50 border-slate-800/80 hover:border-slate-700 hover:bg-slate-800/40'
+                            }`}
+                          >
+                            <div 
+                              onClick={() => {
+                                if (setSelectedModel) setSelectedModel(m.id);
+                                if (!m.capacities.some(c => c.id === aiCapacity)) {
+                                  setAiCapacity(m.capacities[0].id);
+                                }
+                              }}
+                              className="cursor-pointer"
+                            >
+                              <div className="flex items-center justify-between">
+                                <span className={`text-xs font-extrabold ${isSelected ? 'text-amber-400' : 'text-slate-200'}`}>
+                                  {m.name}
+                                </span>
+                                <span className="text-[10px] px-1.5 py-0.2 rounded bg-slate-800 text-slate-400 font-mono">
+                                  {m.provider}
+                                </span>
+                              </div>
+                              <p className="text-[11px] text-slate-400 mt-0.5 leading-snug">
+                                {m.desc}
+                              </p>
+                            </div>
+
+                            {/* Ramificación de Capacidad (Low, Medium, High) para este modelo */}
+                            <div className="mt-2 pt-2 border-t border-slate-800/60 flex items-center justify-between">
+                              <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
+                                Capacidad:
+                              </span>
+                              <div className="flex items-center space-x-1.5">
+                                {m.capacities.map((cap) => {
+                                  const isCapActive = isSelected && aiCapacity === cap.id;
+                                  return (
+                                    <button
+                                      key={cap.id}
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        if (setSelectedModel) setSelectedModel(m.id);
+                                        setAiCapacity(cap.id);
+                                        setAiDropdownOpen(false);
+                                      }}
+                                      className={`px-2 py-0.5 rounded-lg text-[10px] font-bold transition-all uppercase tracking-wider border ${
+                                        isCapActive
+                                          ? 'bg-amber-500 text-slate-950 border-amber-400 shadow-sm ring-1 ring-amber-400/50'
+                                          : 'bg-slate-800/80 text-slate-300 border-slate-700 hover:text-white hover:border-slate-600'
+                                      }`}
+                                      title={cap.desc}
+                                    >
+                                      {cap.label}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
           </div>
