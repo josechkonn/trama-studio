@@ -3,7 +3,6 @@ import {
   Sparkles, 
   Settings2, 
   Plus, 
-  Camera, 
   FolderGit2,
   Trash2,
   MessageSquare,
@@ -12,6 +11,7 @@ import {
   Box
 } from 'lucide-react';
 import { VideoProject } from '../types';
+import { FocalLogo } from './FocalLogo';
 
 export type TabId = 'director' | 'gallery' | 'models3d';
 
@@ -19,8 +19,8 @@ interface NavigationRailProps {
   darkMode: boolean;
   activeTab: TabId;
   setActiveTab: (tab: TabId) => void;
-  radarCount?: number;
   galleryCount?: number;
+  modelsCount?: number;
   projects: VideoProject[];
   activeProjectId: string;
   onSelectProject: (id: string) => void;
@@ -33,7 +33,8 @@ export const NavigationRail: React.FC<NavigationRailProps> = ({
   darkMode, 
   activeTab, 
   setActiveTab,
-  galleryCount = 8,
+  galleryCount = 0,
+  modelsCount = 0,
   projects,
   activeProjectId,
   onSelectProject,
@@ -60,7 +61,7 @@ export const NavigationRail: React.FC<NavigationRailProps> = ({
       label: 'Modelos 3D',
       subtext: 'Vitrina & Shaders Metal',
       icon: Box,
-      badge: '5'
+      badge: modelsCount > 0 ? `${modelsCount}` : null
     }
   ];
 
@@ -72,13 +73,11 @@ export const NavigationRail: React.FC<NavigationRailProps> = ({
     } backdrop-blur-2xl`}>
       {/* Parte Superior: Branding + Herramientas */}
       <div className="p-4 space-y-6 flex-1 overflow-y-auto">
-        {/* Brand Header */}
+        {/* Brand Header con el Logo Oficial FOCAL Studio */}
         <div className="px-2 pt-1 flex items-center justify-between">
           <div className="flex items-center space-x-3">
-            <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-amber-500 via-amber-400 to-amber-600 p-0.5 shadow-md shadow-amber-500/20 flex items-center justify-center">
-              <div className="w-full h-full bg-[#0B0F19] rounded-[10px] flex items-center justify-center">
-                <Camera className="w-5 h-5 text-amber-400" />
-              </div>
+            <div className="flex-shrink-0 shadow-lg shadow-amber-500/10">
+              <FocalLogo className="w-9 h-9" />
             </div>
             <div>
               <h1 className="text-sm font-extrabold tracking-wider flex items-center space-x-1.5">
