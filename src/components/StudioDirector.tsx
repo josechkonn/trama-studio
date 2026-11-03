@@ -39,6 +39,7 @@ import { PanelIdea } from './panels/PanelIdea';
 import { PanelGuion } from './panels/PanelGuion';
 import { PanelVoz } from './panels/PanelVoz';
 import { PanelEntrega } from './panels/PanelEntrega';
+import { FormattedChatMessage } from './FormattedChatMessage';
 
 // Canvas 3D Interactivo para la previsualización directa de Tripo 3D en el chat
 const ChatMessage3DCanvas: React.FC<{
@@ -192,11 +193,11 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
   };
 
   const sectionTitles: Record<StageFase, string> = {
-    idea: 'Etapa 1 · Idea, Premisa & Retención (Primeros 3s)',
-    guion: 'Etapa 2 · Guion & Estructura Escénica a 224 PPM',
-    voz: 'Etapa 3 · Estación de Voces & Normalización cifras.py',
-    video: 'Etapa 4 · Monitor de Video GPU Metal en Vivo',
-    entrega: 'Etapa 5 · Masterización MP4 1080p & Entrega Final'
+    idea: 'Etapa 1 · Idea',
+    guion: 'Etapa 2 · Guion',
+    voz: 'Etapa 3 · Voces',
+    video: 'Etapa 4 · Video',
+    entrega: 'Etapa 5 · Entrega Final'
   };
 
   // Ancho y Estado Colapsable del Chat Director
@@ -1110,9 +1111,13 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                       </div>
                     )}
 
-                    <div className="whitespace-pre-line">
-                      {msg.text}
-                    </div>
+                    {msg.sender === 'user' ? (
+                      <div className="whitespace-pre-line">
+                        {msg.text}
+                      </div>
+                    ) : (
+                      <FormattedChatMessage text={msg.text} darkMode={darkMode} />
+                    )}
 
                     {/* Previsualización 3D si hay tarea de Tripo */}
                     {msg.tripoTask && (

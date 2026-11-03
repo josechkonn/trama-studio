@@ -170,18 +170,11 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
           <div className="min-w-0">
             <div className="flex items-center space-x-2 text-xs font-bold text-amber-400 uppercase tracking-widest mb-1">
               <Mic className="w-4 h-4 flex-shrink-0" />
-              <span>Etapa 3 · Acústica & Locución</span>
+              <span>Etapa 3 · Voces</span>
             </div>
-            <h2 className="text-xl sm:text-2xl font-black tracking-tight text-slate-100 flex flex-wrap items-center gap-2">
-              <span>Estación de Voces & Síntesis TTS</span>
-              <span className="text-xs px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 font-semibold flex items-center space-x-1">
-                <Radio className="w-3 h-3 animate-pulse" />
-                <span>Gemini 3.8 Flash TTS · 24 kHz Mono</span>
-              </span>
+            <h2 className="text-xl sm:text-2xl font-black tracking-tight text-slate-100">
+              Voces
             </h2>
-            <p className="text-xs text-slate-400 mt-1">
-              Normalización fonética con cifras.py y calibración broadcast a −16.0 LUFS y &le; −1.5 dBTP.
-            </p>
           </div>
 
           <div className="flex items-center space-x-2 flex-shrink-0">

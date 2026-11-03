@@ -38,20 +38,11 @@ export const PanelIdea: React.FC<PanelIdeaProps> = ({
           <div className="min-w-0">
             <div className="flex items-center space-x-2 text-xs font-bold text-amber-400 uppercase tracking-widest mb-1">
               <Lightbulb className="w-4 h-4 flex-shrink-0" />
-              <span>Etapa 1 · Núcleo Narrativo</span>
+              <span>Etapa 1 · Idea</span>
             </div>
-            <h2 className="text-xl sm:text-2xl font-black tracking-tight text-slate-100 flex flex-wrap items-center gap-2">
-              <span>Idea, Premisa & Retención</span>
-              {idea && (
-                <span className="text-xs px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 font-semibold flex items-center space-x-1">
-                  <CheckCircle2 className="w-3 h-3" />
-                  <span>Estructurada por IA</span>
-                </span>
-              )}
+            <h2 className="text-xl sm:text-2xl font-black tracking-tight text-slate-100">
+              Idea & Premisa
             </h2>
-            <p className="text-xs text-slate-400 mt-1">
-              Planteamiento conceptual, hook de los primeros 3 segundos y ángulo según la Regla del Foco Único.
-            </p>
           </div>
 
           <div className="flex items-center space-x-2 flex-shrink-0 flex-wrap gap-2">

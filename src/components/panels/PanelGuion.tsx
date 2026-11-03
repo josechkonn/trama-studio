@@ -31,8 +31,18 @@ export const PanelGuion: React.FC<PanelGuionProps> = ({
 }) => {
   const [viewMode, setViewMode] = useState<'cards' | 'raw'>('cards');
   const [copied, setCopied] = useState(false);
+  const [copiedScript, setCopiedScript] = useState(false);
 
   const guion = project.guionData;
+
+  const continuousScript = guion?.escenas ? guion.escenas.map(e => e.locucion).join(' ') : (guion?.textoCompletoMd || '');
+
+  const handleCopyContinuousScript = () => {
+    if (!continuousScript) return;
+    navigator.clipboard.writeText(continuousScript);
+    setCopiedScript(true);
+    setTimeout(() => setCopiedScript(false), 2000);
+  };
 
   const handleCopyMarkdown = () => {
     if (!guion) return;
@@ -62,19 +72,11 @@ export const PanelGuion: React.FC<PanelGuionProps> = ({
           <div className="min-w-0">
             <div className="flex items-center space-x-2 text-xs font-bold text-amber-400 uppercase tracking-widest mb-1">
               <FileText className="w-4 h-4 flex-shrink-0" />
-              <span>Etapa 2 · Estructura Escénica</span>
+              <span>Etapa 2 · Guion</span>
             </div>
-            <h2 className="text-xl sm:text-2xl font-black tracking-tight text-slate-100 flex flex-wrap items-center gap-2">
-              <span>Guion & Desglose de Escenas</span>
-              {guion && guion.escenas && (
-                <span className="text-xs px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 font-semibold">
-                  {guion.escenas.length} Escenas · {guion.palabrasTotales} Palabras
-                </span>
-              )}
+            <h2 className="text-xl sm:text-2xl font-black tracking-tight text-slate-100">
+              Guion
             </h2>
-            <p className="text-xs text-slate-400 mt-1">
-              Guion escrito para decirse en voz alta a 224 ppm (~3.7 palabras/s), sincronizado con dirección de cámara y elementos 3D.
-            </p>
           </div>
 
           <div className="flex items-center space-x-2 flex-shrink-0 flex-wrap gap-2">
@@ -164,8 +166,48 @@ export const PanelGuion: React.FC<PanelGuionProps> = ({
             <pre className="whitespace-pre-wrap">{guion.textoCompletoMd || JSON.stringify(guion.escenas, null, 2)}</pre>
           </div>
         ) : (
-          /* Vista de Tarjetas de Escena */
+          /* Vista de Guion Continuo y Tarjetas de Escena */
           <div className="space-y-4">
+            {/* Cuadro de Guion Completo / Lectura Continua con Botón Copiar */}
+            <div className={`p-4 sm:p-5 rounded-2xl border transition-all ${
+              darkMode ? 'bg-slate-900/60 border-slate-800' : 'bg-white border-slate-200 shadow-sm'
+            }`}>
+              <div className="flex items-center justify-between pb-3 mb-3 border-b border-slate-800/60">
+                <div className="flex items-center space-x-2.5">
+                  <div className="w-8 h-8 rounded-xl bg-amber-500/15 text-amber-400 flex items-center justify-center flex-shrink-0">
+                    <FileText className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <h3 className="text-sm font-bold text-slate-100">Guion Continuo</h3>
+                    <span className="text-[11px] text-slate-400">
+                      {guion.escenas.length} escenas · ~{guion.palabrasTotales} palabras
+                    </span>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handleCopyContinuousScript}
+                  className={`px-3.5 py-1.5 rounded-xl text-xs font-extrabold flex items-center space-x-1.5 transition-all shadow-sm ${
+                    copiedScript
+                      ? 'bg-emerald-500 text-slate-950 shadow-emerald-500/20'
+                      : 'bg-amber-500 hover:bg-amber-400 text-slate-950 shadow-amber-500/20 active:scale-95'
+                  }`}
+                  title="Copiar todo el guion continuo al portapapeles"
+                >
+                  {copiedScript ? <Check className="w-3.5 h-3.5 stroke-[3]" /> : <Copy className="w-3.5 h-3.5" />}
+                  <span>{copiedScript ? '¡Copiado!' : 'Copiar Guion'}</span>
+                </button>
+              </div>
+
+              {/* Texto corrido y limpio del guion */}
+              <div className="p-4 rounded-xl bg-slate-950/70 border border-slate-800/80 font-sans text-xs sm:text-sm text-slate-200 leading-relaxed max-h-60 overflow-y-auto select-text">
+                <p className="whitespace-pre-line leading-relaxed">
+                  {continuousScript}
+                </p>
+              </div>
+            </div>
+
             {/* Barra de Métricas del Guion */}
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
               <div className={`p-3.5 rounded-2xl border ${

@@ -53,24 +53,14 @@ export const PanelEntrega: React.FC<PanelEntregaProps> = ({
       <div className="w-full max-w-5xl mx-auto space-y-6 min-w-0">
         {/* Encabezado del Panel de Entrega */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-800/80">
-          <div>
+          <div className="min-w-0">
             <div className="flex items-center space-x-2 text-xs font-bold text-amber-400 uppercase tracking-widest mb-1">
-              <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-              <span>Etapa 5 · Entrega & Postproducción</span>
+              <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0" />
+              <span>Etapa 5 · Entrega</span>
             </div>
-            <h2 className="text-xl md:text-2xl font-black tracking-tight text-slate-100 flex items-center space-x-3">
-              <span>Masterización & Archivos Finales</span>
-              <span className={`text-xs px-2.5 py-0.5 rounded-full font-semibold ${
-                isComplete 
-                  ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30' 
-                  : 'bg-amber-500/15 text-amber-400 border border-amber-500/30'
-              }`}>
-                {isComplete ? 'Master Renderizado' : 'En Proceso de Masterización'}
-              </span>
+            <h2 className="text-xl sm:text-2xl font-black tracking-tight text-slate-100">
+              Entrega Final
             </h2>
-            <p className="text-xs text-slate-400 mt-1">
-              Exportación en 1080p 60 FPS acelerada por GPU Metal con portada inyectada en fotograma 0 y compatibilidad DaVinci Resolve.
-            </p>
           </div>
 
           <div className="flex items-center space-x-2 flex-shrink-0">
