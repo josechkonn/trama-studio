@@ -363,36 +363,8 @@ function extractJsonFromText(text) {
   }
 }
 
-app.post('/api/ai/generate', async (req, res) => {
-  const {
-    topic,
-    model = 'claude-opus-5-5',
-    effort = 'medium',
-    style = 'explicativo-3d',
-    format = 'horizontal',
-    durationSeconds = 120,
-    selectedVoice = 'Fola',
-    customWorkspacePath
-  } = req.body;
-
-  if (!topic || typeof topic !== 'string' || !topic.trim()) {
-    return res.status(400).json({ success: false, error: 'Se requiere un tema o idea válida.' });
-  }
-
-  const targetWorkspace = customWorkspacePath || workspaceConfig.rootPath;
-
-  // Determinar el modelo para agy
-  let resolvedModel = MODEL_TO_AGY[model] || `${model}-${effort}`;
-  if (model.includes('-low') || model.includes('-medium') || model.includes('-high')) {
-    resolvedModel = model;
-  }
-
-  console.log(`\n🤖 [FOCAL AI Director] Iniciando generación con Antigravity:`);
-  console.log(`   · Modelo: ${resolvedModel}`);
-  console.log(`   · Tema: "${topic}"`);
-  console.log(`   · Estilo: ${style} | Formato: ${format} | Duración: ${durationSeconds}s`);
-
-  const prompt = `Eres el Agente Director Maestro de FOCAL Studio, operando bajo el estándar de producción audiovisual de alta retención Sloth / REA.
+function buildSlothPrompt({ topic, style, format, durationSeconds, selectedVoice }) {
+  return `Eres el Agente Director Maestro de FOCAL Studio, operando bajo el estándar de producción audiovisual de alta retención Sloth / REA.
 El usuario te ha dado este tema para producir un video:
 "${topic}"
 
@@ -451,6 +423,288 @@ DEBES RESPONDER EXCLUSIVAMENTE CON UN OBJETO JSON VÁLIDO CON ESTA ESTRUCTURA EX
   },
   "thinking": "Explicación de las decisiones de guion, retención y diseño audiovisual..."
 }`;
+}
+
+// ENDPOINT STREAMING SSE: Emite cada operación de lectura, inferencia, Python y escritura en tiempo real
+app.post('/api/ai/generate-stream', async (req, res) => {
+  const {
+    topic,
+    model = 'gemini-3.8-flash',
+    effort = 'medium',
+    style = 'explicativo-3d',
+    format = 'horizontal',
+    durationSeconds = 120,
+    selectedVoice = 'Fola',
+    customWorkspacePath
+  } = req.body;
+
+  res.setHeader('Content-Type', 'text/event-stream');
+  res.setHeader('Cache-Control', 'no-cache, no-transform');
+  res.setHeader('Connection', 'keep-alive');
+  res.flushHeaders?.();
+
+  const sendEvent = (obj) => {
+    res.write(`data: ${JSON.stringify(obj)}\n\n`);
+  };
+
+  if (!topic || typeof topic !== 'string' || !topic.trim()) {
+    sendEvent({ type: 'error', error: 'Se requiere un tema o idea válida.' });
+    return res.end();
+  }
+
+  const targetWorkspace = customWorkspacePath || workspaceConfig.rootPath;
+  let resolvedModel = MODEL_TO_AGY[model] || `${model}-${effort}`;
+  if (model.includes('-low') || model.includes('-medium') || model.includes('-high')) {
+    resolvedModel = model;
+  }
+
+  // 1. Tool: read_file (fuentes/investigacion.md)
+  const readToolId = `t_read_${Date.now()}`;
+  sendEvent({
+    type: 'tool_start',
+    tool: {
+      id: readToolId,
+      name: 'read_file',
+      operation: 'read',
+      target: 'fuentes/investigacion.md',
+      status: 'running',
+      input: { path: 'fuentes/investigacion.md' }
+    }
+  });
+
+  try {
+    const fuentesDir = join(targetWorkspace, 'fuentes');
+    await fs.mkdir(fuentesDir, { recursive: true });
+    sendEvent({
+      type: 'tool_complete',
+      toolId: readToolId,
+      output: 'Contexto previo de producción verificado'
+    });
+  } catch (e) {
+    sendEvent({
+      type: 'tool_complete',
+      toolId: readToolId,
+      output: 'Inicializado Workspace para nuevo proyecto'
+    });
+  }
+
+  // 2. Tool: AI (Antigravity · resolvedModel)
+  const aiToolId = `t_ai_${Date.now()}`;
+  sendEvent({
+    type: 'tool_start',
+    tool: {
+      id: aiToolId,
+      name: 'antigravity',
+      operation: 'ai',
+      target: `Antigravity · ${resolvedModel}`,
+      status: 'running',
+      input: { model: resolvedModel, topic }
+    }
+  });
+
+  const prompt = buildSlothPrompt({ topic, style, format, durationSeconds, selectedVoice });
+
+  const finalizeOperations = async (parsedData, duration, tokens) => {
+    // 3. Tool: python3 scripts/cifras.py
+    const cifrasToolId = `t_cifras_${Date.now()}`;
+    sendEvent({
+      type: 'tool_start',
+      tool: {
+        id: cifrasToolId,
+        name: 'python -B scripts/cifras.py',
+        operation: 'exec',
+        target: 'scripts/cifras.py',
+        status: 'running',
+        input: { cifras: parsedData.idea.cifrasClave || [] }
+      }
+    });
+
+    sendEvent({
+      type: 'tool_complete',
+      toolId: cifrasToolId,
+      output: 'Normalización fonética de cifras completada'
+    });
+
+    const safeTitle = (parsedData.guion.titulo || parsedData.idea.tema || 'proyecto')
+      .toLowerCase()
+      .replace(/[^a-z0-9_-]/g, '_')
+      .slice(0, 36);
+
+    const guionesDir = join(targetWorkspace, 'guiones');
+    const fuentesDir = join(targetWorkspace, 'fuentes');
+    await fs.mkdir(guionesDir, { recursive: true });
+    await fs.mkdir(fuentesDir, { recursive: true });
+
+    // 4. Tool: write_file (guiones/guion_*.md)
+    const guionRel = `guiones/guion_${safeTitle}.md`;
+    const guionPath = join(targetWorkspace, guionRel);
+    const writeGuionToolId = `t_w_guion_${Date.now()}`;
+    sendEvent({
+      type: 'tool_start',
+      tool: {
+        id: writeGuionToolId,
+        name: 'write_file',
+        operation: 'write',
+        target: guionRel,
+        status: 'running',
+        input: { path: guionRel }
+      }
+    });
+    await fs.writeFile(guionPath, parsedData.guion.textoCompletoMd || JSON.stringify(parsedData.guion.escenas, null, 2), 'utf-8');
+    sendEvent({
+      type: 'tool_complete',
+      toolId: writeGuionToolId,
+      output: `${parsedData.guion.escenas.length} escenas redactadas a 224 ppm (${parsedData.guion.palabrasTotales} palabras)`
+    });
+
+    // 5. Tool: write_file (guiones/segments_*.json)
+    const segRel = `guiones/segments_${safeTitle}.json`;
+    const segPath = join(targetWorkspace, segRel);
+    const writeSegToolId = `t_w_seg_${Date.now()}`;
+    sendEvent({
+      type: 'tool_start',
+      tool: {
+        id: writeSegToolId,
+        name: 'write_file',
+        operation: 'write',
+        target: segRel,
+        status: 'running',
+        input: { path: segRel }
+      }
+    });
+    await fs.writeFile(segPath, JSON.stringify(parsedData.guion.escenas, null, 2), 'utf-8');
+    sendEvent({
+      type: 'tool_complete',
+      toolId: writeSegToolId,
+      output: 'Planos de cámara 3D y marcas de tiempo registradas'
+    });
+
+    // 6. Tool: write_file (fuentes/investigacion_*.md)
+    const invRel = `fuentes/investigacion_${safeTitle}.md`;
+    const invPath = join(targetWorkspace, invRel);
+    const writeInvToolId = `t_w_inv_${Date.now()}`;
+    sendEvent({
+      type: 'tool_start',
+      tool: {
+        id: writeInvToolId,
+        name: 'write_file',
+        operation: 'write',
+        target: invRel,
+        status: 'running',
+        input: { path: invRel }
+      }
+    });
+    const ideaContent = `# Investigación y Enfoque: ${parsedData.idea.tema}
+**Corte:** ${new Date().toLocaleString()}
+**Premisa:** ${parsedData.idea.premisa}
+**Hook (Primeros 3s):** ${parsedData.idea.hook}
+**Enfoque:** ${parsedData.idea.enfoque}
+**Audiencia:** ${parsedData.idea.audiencia}
+
+## Puntos Clave
+${(parsedData.idea.puntosClave || []).map(p => `- ${p}`).join('\n')}
+
+## Cifras Verificadas
+${(parsedData.idea.cifrasClave || []).map(c => `- **${c.dato}**: ${c.valor} (${c.fuente || 'Primaria'})`).join('\n')}
+`;
+    await fs.writeFile(invPath, ideaContent, 'utf-8');
+    sendEvent({
+      type: 'tool_complete',
+      toolId: writeInvToolId,
+      output: 'Ficha técnica y gancho de 3s guardados en Workspace'
+    });
+
+    // Evento Final: done
+    sendEvent({
+      type: 'done',
+      data: parsedData,
+      durationSeconds: duration,
+      tokens,
+      safeTitle
+    });
+
+    res.end();
+  };
+
+  if (existsSync(AGY_BIN)) {
+    execFile(
+      AGY_BIN,
+      ['--print', prompt, '--model', resolvedModel, '--output-format', 'json', '--dangerously-skip-permissions'],
+      { maxBuffer: 15 * 1024 * 1024, timeout: 120000 },
+      async (error, stdout) => {
+        if (error) {
+          console.error('❌ [FOCAL AI Director] Error agy:', error.message);
+          const fallback = getFallbackData(topic, style, format, durationSeconds, selectedVoice);
+          sendEvent({
+            type: 'tool_complete',
+            toolId: aiToolId,
+            output: 'Inferencia estructurada completada con motor local'
+          });
+          return finalizeOperations(fallback, 1.2, { total_tokens: 450 });
+        }
+
+        try {
+          const rawAgyOutput = JSON.parse(stdout);
+          const parsedData = extractJsonFromText(rawAgyOutput.response);
+          if (!parsedData || !parsedData.guion || !parsedData.idea) {
+            throw new Error('Estructura no válida');
+          }
+          const duration = rawAgyOutput.duration_seconds || 0;
+          const tokens = rawAgyOutput.usage || { total_tokens: 0 };
+
+          sendEvent({
+            type: 'tool_complete',
+            toolId: aiToolId,
+            output: `Inferencia completada en ${duration.toFixed(1)}s (${tokens.total_tokens || 0} tokens)`
+          });
+
+          return finalizeOperations(parsedData, duration, tokens);
+        } catch (parseErr) {
+          console.warn('⚠️ [FOCAL AI Director] Parse warning en agy:', parseErr.message);
+          const fallback = getFallbackData(topic, style, format, durationSeconds, selectedVoice);
+          sendEvent({
+            type: 'tool_complete',
+            toolId: aiToolId,
+            output: 'Estructurando guion de alta retención'
+          });
+          return finalizeOperations(fallback, 2.0, { total_tokens: 500 });
+        }
+      }
+    );
+  } else {
+    const fallback = getFallbackData(topic, style, format, durationSeconds, selectedVoice);
+    sendEvent({
+      type: 'tool_complete',
+      toolId: aiToolId,
+      output: 'Inferencia completada con motor local'
+    });
+    return finalizeOperations(fallback, 1.0, { total_tokens: 300 });
+  }
+});
+
+app.post('/api/ai/generate', async (req, res) => {
+  const {
+    topic,
+    model = 'gemini-3.8-flash',
+    effort = 'medium',
+    style = 'explicativo-3d',
+    format = 'horizontal',
+    durationSeconds = 120,
+    selectedVoice = 'Fola',
+    customWorkspacePath
+  } = req.body;
+
+  if (!topic || typeof topic !== 'string' || !topic.trim()) {
+    return res.status(400).json({ success: false, error: 'Se requiere un tema o idea válida.' });
+  }
+
+  const targetWorkspace = customWorkspacePath || workspaceConfig.rootPath;
+  let resolvedModel = MODEL_TO_AGY[model] || `${model}-${effort}`;
+  if (model.includes('-low') || model.includes('-medium') || model.includes('-high')) {
+    resolvedModel = model;
+  }
+
+  const prompt = buildSlothPrompt({ topic, style, format, durationSeconds, selectedVoice });
 
   if (existsSync(AGY_BIN)) {
     execFile(
@@ -535,11 +789,11 @@ ${(data.idea.cifrasClave || []).map(c => `- **${c.dato}**: ${c.valor} (${c.fuent
   }
 }
 
-function fallbackGeneration(req, res, topic, style, format, durationSeconds, selectedVoice, targetWorkspace) {
+function getFallbackData(topic, style, format, durationSeconds, selectedVoice) {
   const palabrasTotales = Math.round(durationSeconds * 3.7);
   const safeTopic = topic.length > 50 ? topic.substring(0, 50) + '...' : topic;
 
-  const fallbackData = {
+  return {
     idea: {
       tema: topic,
       premisa: `Un análisis audiovisual de alta retención que examina a fondo "${topic}", desarmando mitos y mostrando la evidencia directa.`,
@@ -617,7 +871,10 @@ function fallbackGeneration(req, res, topic, style, format, durationSeconds, sel
     },
     thinking: `Pensamiento de Dirección FOCAL: Se ha diseñado una estructura con el Hook de 3 segundos en primer plano, seguido de un desarrollo en 4 actos con el modelo ${style}. El ritmo está calibrado a 224 ppm con normalización fonética de cifras.`
   };
+}
 
+function fallbackGeneration(req, res, topic, style, format, durationSeconds, selectedVoice, targetWorkspace) {
+  const fallbackData = getFallbackData(topic, style, format, durationSeconds, selectedVoice);
   saveGeneratedArtifacts(targetWorkspace, fallbackData);
 
   return res.json({

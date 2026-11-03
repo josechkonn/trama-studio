@@ -33,7 +33,7 @@ import {
   FileCode,
   Compass
 } from 'lucide-react';
-import { ChatMessage, VideoProject, VideoStyleId, VoiceMode, AISpeed, TripoConfig, TripoTaskData, Model3DItem, StageFase } from '../types';
+import { ChatMessage, VideoProject, VideoStyleId, VoiceMode, AISpeed, TripoConfig, TripoTaskData, Model3DItem, StageFase, ToolCall } from '../types';
 import { LiveMonitor } from './LiveMonitor';
 import { PanelIdea } from './panels/PanelIdea';
 import { PanelGuion } from './panels/PanelGuion';
@@ -150,6 +150,75 @@ const ChatMessage3DCanvas: React.FC<{
   );
 };
 
+interface ToolCallItemProps {
+  tool: ToolCall;
+  darkMode?: boolean;
+}
+
+export const ToolCallItem: React.FC<ToolCallItemProps> = ({ tool, darkMode = true }) => {
+  const isRead = tool.operation === 'read' || tool.name.includes('read');
+  const isWrite = tool.operation === 'write' || tool.name.includes('write');
+  const isExec = tool.operation === 'exec' || tool.name.includes('cifras') || tool.name.includes('python');
+  const isRunning = tool.status === 'running';
+
+  const typeConfig = isRead
+    ? { label: 'READ', color: 'text-blue-400 bg-blue-500/15 border-blue-500/30' }
+    : isWrite
+      ? { label: 'WRITE', color: 'text-amber-400 bg-amber-500/15 border-amber-500/30' }
+      : isExec
+        ? { label: 'EXEC', color: 'text-purple-400 bg-purple-500/15 border-purple-500/30' }
+        : { label: 'AI', color: 'text-emerald-400 bg-emerald-500/15 border-emerald-500/30' };
+
+  return (
+    <div className={`p-2.5 rounded-xl border transition-all duration-150 ${
+      darkMode 
+        ? 'bg-[#0E131F]/90 border-slate-800/80 shadow-sm' 
+        : 'bg-white border-slate-200 shadow-xs'
+    }`}>
+      {/* Fila Principal: Badge de Operación + Target Truncado + Badge de Estado fijo */}
+      <div className="flex items-center justify-between gap-2 min-w-0">
+        <div className="flex items-center space-x-2 min-w-0 flex-1">
+          <span className={`px-2 py-0.5 rounded-md text-[10px] font-mono font-bold tracking-wider border flex-shrink-0 ${typeConfig.color}`}>
+            {typeConfig.label}
+          </span>
+          <span className={`font-mono text-xs font-medium truncate min-w-0 ${
+            darkMode ? 'text-slate-200' : 'text-slate-800'
+          }`} title={tool.target || tool.name}>
+            {tool.target || tool.name}
+          </span>
+        </div>
+
+        {/* Badge de Estado: Garantizado en una sola línea sin rotura */}
+        <div className="flex-shrink-0">
+          {isRunning ? (
+            <span className="inline-flex items-center space-x-1.5 px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold bg-amber-500/15 text-amber-300 border border-amber-500/30 whitespace-nowrap">
+              <RotateCw className="w-2.5 h-2.5 animate-spin flex-shrink-0" />
+              <span>Ejecutando</span>
+            </span>
+          ) : tool.status === 'failed' ? (
+            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold bg-red-500/15 text-red-300 border border-red-500/30 whitespace-nowrap">
+              ✕ Fallido
+            </span>
+          ) : (
+            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 whitespace-nowrap">
+              ✓ Completado
+            </span>
+          )}
+        </div>
+      </div>
+
+      {/* Fila Secundaria: Output descriptivo */}
+      {tool.output && (
+        <div className={`mt-1.5 pt-1.5 border-t text-[11px] font-sans truncate ${
+          darkMode ? 'border-slate-800/60 text-slate-400' : 'border-slate-100 text-slate-500'
+        }`} title={tool.output}>
+          {tool.output}
+        </div>
+      )}
+    </div>
+  );
+};
+
 interface StudioDirectorProps {
   darkMode: boolean;
   project: VideoProject;
@@ -157,6 +226,7 @@ interface StudioDirectorProps {
   onSendMessage: (text: string) => void;
   onTriggerRender: () => void;
   isGenerating: boolean;
+  liveTools?: ToolCall[];
   selectedModel?: string;
   setSelectedModel?: (m: string) => void;
   isMonitorOpen?: boolean;
@@ -172,6 +242,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
   onSendMessage,
   onTriggerRender,
   isGenerating,
+  liveTools = [],
   selectedModel = 'gemini-3.8-flash',
   setSelectedModel,
   onAdd3DModel,
@@ -1078,7 +1149,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                   key={msg.id}
                   className={`flex flex-col ${msg.sender === 'user' ? 'items-end' : 'items-start'}`}
                 >
-                  <div className={`w-full p-4 rounded-2xl text-xs md:text-sm leading-relaxed ${
+                  <div className={`w-full max-w-full break-words min-w-0 overflow-hidden p-4 rounded-2xl text-xs md:text-sm leading-relaxed ${
                     msg.sender === 'user'
                       ? 'bg-amber-500 text-slate-950 font-medium rounded-br-none shadow-md'
                       : darkMode
@@ -1104,7 +1175,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                         </button>
 
                         {expandedThinking[msg.id] && (
-                          <div className="mt-2 text-xs text-slate-300 bg-slate-950/80 p-3 rounded-xl border border-slate-800 font-mono whitespace-pre-line leading-relaxed">
+                          <div className="mt-2 text-xs text-slate-300 bg-slate-950/80 p-3 rounded-xl border border-slate-800 font-mono whitespace-pre-line leading-relaxed break-words">
                             {msg.thinking}
                           </div>
                         )}
@@ -1112,11 +1183,13 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                     )}
 
                     {msg.sender === 'user' ? (
-                      <div className="whitespace-pre-line">
+                      <div className="whitespace-pre-line break-words">
                         {msg.text}
                       </div>
                     ) : (
-                      <FormattedChatMessage text={msg.text} darkMode={darkMode} />
+                      <div className="break-words min-w-0 overflow-hidden">
+                        <FormattedChatMessage text={msg.text} darkMode={darkMode} />
+                      </div>
                     )}
 
                     {/* Previsualización 3D si hay tarea de Tripo */}
@@ -1144,47 +1217,15 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                     {/* FEED DE OPERACIONES DE LECTURA, ESCRITURA Y EJECUCIÓN */}
                     {msg.tools && msg.tools.length > 0 && (
                       <div className="mt-3 pt-2.5 border-t border-slate-800/80 space-y-1.5">
-                        <div className="text-[10px] font-bold text-slate-400 uppercase tracking-widest flex items-center space-x-1.5 mb-1">
+                        <div className="text-[10px] font-bold text-slate-400 uppercase tracking-widest flex items-center space-x-1.5 mb-1.5">
                           <Activity className="w-3 h-3 text-amber-400" />
                           <span>Operaciones Ejecutadas ({msg.tools.length})</span>
                         </div>
-                        {msg.tools.map((t) => {
-                          const isRead = t.operation === 'read' || t.name.includes('read');
-                          const isWrite = t.operation === 'write' || t.name.includes('write');
-                          const isExec = t.operation === 'exec' || t.name.includes('cifras') || t.name.includes('python');
-                          const isAi = t.operation === 'ai' || t.name.includes('antigravity') || t.name.includes('agy');
-
-                          return (
-                            <div 
-                              key={t.id} 
-                              className={`p-2 rounded-xl border flex flex-col space-y-1 text-xs font-mono transition-all ${
-                                isRead 
-                                  ? 'bg-blue-500/10 border-blue-500/30 text-blue-300'
-                                  : isWrite
-                                    ? 'bg-amber-500/10 border-amber-500/30 text-amber-300'
-                                    : isExec
-                                      ? 'bg-purple-500/10 border-purple-500/30 text-purple-300'
-                                      : 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
-                              }`}
-                            >
-                              <div className="flex items-center justify-between">
-                                <span className="flex items-center space-x-1.5 font-bold">
-                                  {isRead ? '📖 LECTURA' : isWrite ? '📝 ESCRITURA' : isExec ? '⚙️ EJECUCIÓN' : '⚡ INFERENCIA'}
-                                  <span className="text-slate-400 font-normal">·</span>
-                                  <span className="text-slate-200">{t.target || t.name}</span>
-                                </span>
-                                <span className="text-[10px] px-1.5 py-0.5 rounded bg-black/40 text-emerald-400 font-semibold">
-                                  ✓ Completado
-                                </span>
-                              </div>
-                              {t.output && (
-                                <span className="text-[11px] text-slate-400 font-sans truncate">
-                                  {t.output}
-                                </span>
-                              )}
-                            </div>
-                          );
-                        })}
+                        <div className="space-y-1.5">
+                          {msg.tools.map((t) => (
+                            <ToolCallItem key={t.id} tool={t} darkMode={darkMode} />
+                          ))}
+                        </div>
                       </div>
                     )}
                   </div>
@@ -1195,20 +1236,31 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                 </div>
               ))}
 
-              {/* Tarjeta animada de operaciones en tiempo real durante la generación */}
-              {isGenerating && (
-                <div className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/30 space-y-2 animate-pulse">
-                  <div className="flex items-center space-x-2 text-xs font-bold text-amber-400">
-                    <RotateCw className="w-3.5 h-3.5 animate-spin" />
-                    <span>Ejecutando operaciones con Antigravity...</span>
+              {/* OPERACIONES EN VIVO (Streaming Real con Antigravity / Sloth REA) */}
+              {(isGenerating || (liveTools && liveTools.length > 0)) && (
+                <div className="space-y-2 animate-fadeIn">
+                  <div className="flex items-center justify-between text-xs font-mono font-semibold text-amber-400 px-1">
+                    <span className="flex items-center space-x-1.5">
+                      <RotateCw className="w-3.5 h-3.5 animate-spin text-amber-400" />
+                      <span>Antigravity en ejecución</span>
+                    </span>
+                    <span className="text-[10px] text-slate-400 font-mono">
+                      {liveTools.filter(t => t.status === 'completed').length}/{liveTools.length || 1} op
+                    </span>
                   </div>
-                  <div className="text-[11px] font-mono text-slate-300 space-y-1">
-                    <p>• 📖 Leyendo premisas y fuentes verificadas...</p>
-                    <p>• ⚡ Razonando hook de retención (primeros 3s)...</p>
-                    <p>• 📝 Redactando guion a 224 ppm con dirección 3D...</p>
-                    <p>• ⚙️ Normalizando fonética con cifras.py...</p>
-                    <p>• 💾 Guardando guion.md y segments.json en Workspace...</p>
-                  </div>
+
+                  {liveTools && liveTools.length > 0 ? (
+                    <div className="space-y-1.5">
+                      {liveTools.map(t => (
+                        <ToolCallItem key={t.id} tool={t} darkMode={darkMode} />
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/20 text-xs font-mono text-slate-300 flex items-center space-x-2">
+                      <RotateCw className="w-3.5 h-3.5 animate-spin text-amber-400 flex-shrink-0" />
+                      <span className="truncate">Iniciando sesión con Antigravity ({selectedModel})...</span>
+                    </div>
+                  )}
                 </div>
               )}
             </div>
