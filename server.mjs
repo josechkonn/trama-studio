@@ -1,8 +1,11 @@
 import express from 'express';
 import cors from 'cors';
-import { spawn } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { dirname, join } from 'node:path';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = dirname(__filename);
 
 const app = express();
 const PORT = process.env.PORT || 4949;
@@ -84,10 +87,13 @@ app.post('/api/render', (req, res) => {
 });
 
 // Servir frontend compilado de Vite
-const distPath = join(process.cwd(), 'dist');
+const distPath = existsSync(join(__dirname, 'dist')) 
+  ? join(__dirname, 'dist') 
+  : join(process.cwd(), 'dist');
+
 if (existsSync(distPath)) {
   app.use(express.static(distPath));
-  app.get('*', (req, res, next) => {
+  app.use((req, res, next) => {
     if (req.path.startsWith('/api')) return next();
     res.sendFile(join(distPath, 'index.html'));
   });
