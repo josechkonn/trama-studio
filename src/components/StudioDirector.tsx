@@ -54,6 +54,46 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
   const [expandedThinking, setExpandedThinking] = useState<Record<string, boolean>>({});
   const [aiSpeed, setAiSpeed] = useState<AISpeed>('fast');
 
+  // Arrastre y soltado para el carrusel de sugerencias
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const [isDragging, setIsDragging] = useState(false);
+  const [startX, setStartX] = useState(0);
+  const [scrollLeftState, setScrollLeftState] = useState(0);
+  const hasMovedRef = useRef(false);
+
+  const handleMouseDown = (e: React.MouseEvent) => {
+    if (!scrollContainerRef.current) return;
+    setIsDragging(true);
+    hasMovedRef.current = false;
+    setStartX(e.pageX - scrollContainerRef.current.offsetLeft);
+    setScrollLeftState(scrollContainerRef.current.scrollLeft);
+  };
+
+  const handleMouseLeave = () => {
+    setIsDragging(false);
+  };
+
+  const handleMouseUp = () => {
+    setIsDragging(false);
+  };
+
+  const handleMouseMove = (e: React.MouseEvent) => {
+    if (!isDragging || !scrollContainerRef.current) return;
+    e.preventDefault();
+    const x = e.pageX - scrollContainerRef.current.offsetLeft;
+    const walk = (x - startX) * 1.6; // factor de sensibilidad de arrastre
+    if (Math.abs(walk) > 4) {
+      hasMovedRef.current = true;
+    }
+    scrollContainerRef.current.scrollLeft = scrollLeftState - walk;
+  };
+
+  const handleCardClick = (rec: string) => {
+    // Si el usuario estaba arrastrando, evitar clic accidental
+    if (hasMovedRef.current) return;
+    setInputText(rec);
+  };
+
   const fileInputRef = useRef<HTMLInputElement>(null);
   const audioInputRef = useRef<HTMLInputElement>(null);
 
@@ -398,17 +438,35 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
       </div>
 
       {/* ======================================================== */}
-      {/* SUGERENCIAS MINIMALISTAS DESPLAZABLES HORIZONTALMENTE     */}
+      {/* SUGERENCIAS MINIMALISTAS: ARRASTRAR Y SOLTAR (SIN SCROLLBAR) */}
       {/* ======================================================== */}
       {!hasMessages && (
-        <div className="w-full max-w-5xl mx-auto px-6 mb-2">
-          <div className="flex items-center space-x-2 overflow-x-auto no-scrollbar py-1.5 cursor-grab active:cursor-grabbing select-none">
+        <div className="w-full max-w-5xl mx-auto px-6 mb-2 relative group">
+          {/* Fades sutiles laterales para acentuar el arrastre horizontal */}
+          <div className="absolute left-6 top-0 bottom-0 w-8 bg-gradient-to-r from-[#07090E] to-transparent pointer-events-none z-10" />
+          <div className="absolute right-6 top-0 bottom-0 w-8 bg-gradient-to-l from-[#07090E] to-transparent pointer-events-none z-10" />
+
+          <div 
+            ref={scrollContainerRef}
+            onMouseDown={handleMouseDown}
+            onMouseLeave={handleMouseLeave}
+            onMouseUp={handleMouseUp}
+            onMouseMove={handleMouseMove}
+            onWheel={(e) => {
+              if (scrollContainerRef.current) {
+                scrollContainerRef.current.scrollLeft += e.deltaY;
+              }
+            }}
+            className={`flex items-center space-x-2.5 overflow-x-auto no-scrollbar py-2 px-3 select-none ${
+              isDragging ? 'cursor-grabbing' : 'cursor-grab'
+            }`}
+          >
             {minimalistRecommendations.map((rec, idx) => (
               <button
                 key={idx}
                 type="button"
-                onClick={() => setInputText(rec)}
-                className="flex-shrink-0 px-3.5 py-1.5 rounded-full text-xs font-medium border transition-all text-slate-300 hover:text-white bg-slate-900/80 hover:bg-slate-800 border-slate-800 hover:border-amber-400/70 shadow-sm"
+                onClick={() => handleCardClick(rec)}
+                className="flex-shrink-0 px-4 py-1.5 rounded-full text-xs font-medium border transition-all text-slate-300 hover:text-white bg-slate-900/80 hover:bg-slate-800 border-slate-800 hover:border-amber-400/80 shadow-sm active:scale-95"
               >
                 {rec}
               </button>
