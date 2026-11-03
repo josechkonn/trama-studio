@@ -52,9 +52,9 @@ export const TitleBar: React.FC<TitleBarProps> = ({
         </button>
       </div>
 
-      {/* Centro: Barra de Secuencia Humana con Tipografía Legible */}
-      <div className="flex items-center justify-center flex-1 max-w-xl no-drag">
-        <div className={`px-5 py-2 rounded-full border flex items-center space-x-4 ${
+      {/* Centro: Barra de Secuencia Humana con Tipografía Legible y Espaciado Óptimo */}
+      <div className="flex items-center justify-center flex-1 max-w-2xl no-drag">
+        <div className={`px-4.5 py-1.5 rounded-full border flex items-center space-x-3.5 ${
           darkMode 
             ? 'bg-slate-900/80 border-slate-800 text-slate-200' 
             : 'bg-slate-100 border-slate-200 text-slate-800'
@@ -65,7 +65,7 @@ export const TitleBar: React.FC<TitleBarProps> = ({
             return (
               <React.Fragment key={stage.id}>
                 <div className="flex items-center space-x-2">
-                  <div className={`w-5 h-5 rounded-full flex items-center justify-center text-xs font-black transition-all ${
+                  <div className={`w-5 h-5 rounded-full flex items-center justify-center text-[11px] font-black transition-all ${
                     isCompleted
                       ? 'bg-emerald-500 text-slate-950'
                       : isCurrent
@@ -74,7 +74,7 @@ export const TitleBar: React.FC<TitleBarProps> = ({
                   }`}>
                     {isCompleted ? <Check className="w-3 h-3 stroke-[3]" /> : idx + 1}
                   </div>
-                  <span className={`text-sm font-bold tracking-tight ${
+                  <span className={`text-xs font-bold tracking-tight ${
                     isCurrent 
                       ? 'text-amber-400' 
                       : isCompleted ? 'text-slate-200' : 'text-slate-500'

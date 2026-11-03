@@ -154,9 +154,38 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
   const isVoiceCheckpoint = project.etapaActual === 'voz';
 
   const quickIdeas = [
-    'Cómo funciona la memoria en bucle de los agentes en 2026',
-    'Por qué WebCodecs y GPU Metal cambiaron el video web',
-    'El nuevo estándar de audio broadcast a -16 LUFS'
+    {
+      id: 'memoria-agentes',
+      icon: Cpu,
+      tag: 'Arquitectura IA',
+      title: 'Memoria en bucle de agentes en 2026',
+      desc: 'Cómo los agentes gestionan contexto extendido y auto-reflexión continua sin perder coherencia.',
+      prompt: 'Cómo funciona la memoria en bucle y contexto extendido de los agentes en 2026'
+    },
+    {
+      id: 'gpu-webcodecs',
+      icon: Sparkles,
+      tag: 'GPU Metal & Web',
+      title: 'Aceleración WebCodecs y Canvas GPU',
+      desc: 'El salto de rendimiento que reemplazó a ffmpeg por renderizado GPU acelerado en el navegador.',
+      prompt: 'Por qué WebCodecs y GPU Metal cambiaron el renderizado de video en suites modernas'
+    },
+    {
+      id: 'audio-master',
+      icon: Volume2,
+      tag: 'Audio Broadcast',
+      title: 'Estándar EBU R128 a −16 LUFS',
+      desc: 'Pipeline de masterización acústica con normalización True Peak a −1.5 dBTP y prosodia TTS.',
+      prompt: 'El nuevo estándar de audio broadcast a -16 LUFS y control acústico de prosodia'
+    },
+    {
+      id: 'mundo-3d',
+      icon: Box,
+      tag: 'Escena 3D Continua',
+      title: 'Orquestación orbital Three.js / R3F',
+      desc: 'Técnicas de cámara orbital continua con shaders procedurales y transiciones sin corte de cámara.',
+      prompt: 'Cómo diseñar un mundo orbital 3D continuo sin cortes de cámara con React Three Fiber'
+    }
   ];
 
   return (
@@ -343,9 +372,9 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
           /* ======================================================== */
           /* PANTALLA DE INICIO HERO Y CONFIGURACIÓN PREVIA AL CHAT    */
           /* ======================================================== */
-          <div className="flex-1 flex flex-col items-center justify-center p-8 max-w-4xl mx-auto w-full">
-            {/* Título Principal */}
-            <div className="text-center mb-6 max-w-2xl">
+          <div className="flex-1 flex flex-col items-center justify-start py-8 px-6 max-w-5xl mx-auto w-full space-y-7 animate-fadeIn">
+            {/* Título Principal y Subtítulo Despejado */}
+            <div className="text-center max-w-2xl mb-1">
               <h2 className="text-3xl font-extrabold tracking-tight text-slate-100 mb-2 leading-snug">
                 {project.titulo}
               </h2>
@@ -354,12 +383,18 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
               </p>
             </div>
 
-            {/* Selector de Estilo: 4 Tarjetas Grandes */}
-            <div className="w-full mb-6">
-              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400 mb-3 text-center">
-                1. Selecciona el Estilo Audiovisual
-              </h3>
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+            {/* Selector de Estilo: 4 Tarjetas Grandes y Espaciosas */}
+            <div className="w-full">
+              <div className="flex items-center justify-between mb-3 px-1">
+                <span className="text-xs font-bold uppercase tracking-wider text-slate-400">
+                  1. Selecciona el Estilo Audiovisual
+                </span>
+                <span className="text-xs text-amber-400 font-semibold font-mono">
+                  {currentStyleObj.title} ({currentStyleObj.tag})
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                 {styles.map((s) => {
                   const isSelected = project.estilo === s.id;
                   const Icon = s.icon;
@@ -367,22 +402,32 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                     <button
                       key={s.id}
                       onClick={() => setProject(prev => ({ ...prev, estilo: s.id }))}
-                      className={`p-4 rounded-2xl text-left border transition-all flex flex-col justify-between ${
+                      className={`p-5 rounded-2xl text-left border transition-all duration-200 flex flex-col justify-between min-h-[160px] ${
                         isSelected
-                          ? 'bg-amber-500/15 border-amber-400 shadow-lg shadow-amber-500/10 ring-1 ring-amber-400/50'
+                          ? 'bg-amber-500/15 border-amber-400 shadow-xl shadow-amber-500/10 ring-1 ring-amber-400/50'
                           : darkMode
                             ? 'bg-slate-900/60 border-slate-800 hover:border-slate-700 hover:bg-slate-800/40'
                             : 'bg-white border-slate-200 hover:border-slate-300 hover:bg-slate-50'
                       }`}
                     >
                       <div>
-                        <div className="flex items-center justify-between mb-2">
-                          <Icon className={`w-5 h-5 ${isSelected ? 'text-amber-400' : 'text-slate-400'}`} />
+                        <div className="flex items-center justify-between mb-3">
+                          <div className={`p-2 rounded-xl transition-colors ${
+                            isSelected 
+                              ? 'bg-amber-500 text-slate-950 shadow-md' 
+                              : 'bg-slate-800/80 text-amber-400 border border-slate-700'
+                          }`}>
+                            <Icon className="w-4 h-4" />
+                          </div>
                           {isSelected && (
-                            <span className="w-2 h-2 rounded-full bg-amber-400" />
+                            <span className="w-2.5 h-2.5 rounded-full bg-amber-400 ring-4 ring-amber-400/20" />
                           )}
                         </div>
-                        <h4 className="text-sm font-bold text-slate-100 mb-0.5">
+
+                        <span className="text-[10px] font-bold text-amber-400 uppercase tracking-wider block mb-1">
+                          {s.tag}
+                        </span>
+                        <h4 className="text-sm font-extrabold text-slate-100 mb-1.5 leading-snug">
                           {s.title}
                         </h4>
                         <p className="text-xs text-slate-400 leading-relaxed">
@@ -395,113 +440,159 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
               </div>
             </div>
 
-            {/* CONTROLES INICIALES SOLICITADOS: PROPORCIÓN, DURACIÓN Y TIPO DE VOZ */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 w-full mb-6">
+            {/* CONTROLES INICIALES CON ESPACIO GENEROSO: PROPORCIÓN, DURACIÓN Y VOZ */}
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-5 w-full">
               {/* Proporción / Formato */}
-              <div className="p-4 rounded-2xl bg-slate-900/60 border border-slate-800">
-                <span className="text-xs font-bold uppercase tracking-wider text-slate-400 mb-2 block">
-                  2. Proporción / Aspect Ratio
-                </span>
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    onClick={() => setProject(prev => ({ ...prev, formato: 'horizontal' }))}
-                    className={`py-2 px-3 rounded-xl text-xs font-bold flex items-center justify-center space-x-1.5 border transition-all ${
-                      project.formato === 'horizontal'
-                        ? 'bg-amber-500 text-slate-950 border-amber-400'
-                        : 'bg-slate-800/60 border-slate-700 text-slate-300 hover:text-white'
-                    }`}
-                  >
-                    <Monitor className="w-3.5 h-3.5" />
-                    <span>16:9 YouTube</span>
-                  </button>
+              <div className="p-5 rounded-2xl bg-slate-900/60 border border-slate-800 flex flex-col justify-between">
+                <div>
+                  <div className="flex items-center justify-between mb-3">
+                    <span className="text-xs font-bold uppercase tracking-wider text-slate-400">
+                      2. Formato de Lienzo
+                    </span>
+                    <span className="text-xs font-mono font-bold text-amber-400">
+                      {project.formato === 'horizontal' ? '16:9' : '9:16'}
+                    </span>
+                  </div>
+                  
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <button
+                      onClick={() => setProject(prev => ({ ...prev, formato: 'horizontal' }))}
+                      className={`py-3 px-2 rounded-xl text-xs font-bold flex flex-col items-center justify-center space-y-1.5 border transition-all ${
+                        project.formato === 'horizontal'
+                          ? 'bg-amber-500 text-slate-950 border-amber-400 shadow-md ring-1 ring-amber-400/50'
+                          : 'bg-slate-800/70 border-slate-700 text-slate-300 hover:text-white hover:bg-slate-700/60'
+                      }`}
+                    >
+                      <Monitor className="w-4 h-4" />
+                      <span>16:9 YouTube</span>
+                      <span className={`text-[10px] font-normal ${project.formato === 'horizontal' ? 'text-slate-900 font-semibold' : 'text-slate-400'}`}>
+                        1920 × 1080
+                      </span>
+                    </button>
 
-                  <button
-                    onClick={() => setProject(prev => ({ ...prev, formato: 'vertical' }))}
-                    className={`py-2 px-3 rounded-xl text-xs font-bold flex items-center justify-center space-x-1.5 border transition-all ${
-                      project.formato === 'vertical'
-                        ? 'bg-amber-500 text-slate-950 border-amber-400'
-                        : 'bg-slate-800/60 border-slate-700 text-slate-300 hover:text-white'
-                    }`}
-                  >
-                    <Smartphone className="w-3.5 h-3.5" />
-                    <span>9:16 Shorts</span>
-                  </button>
+                    <button
+                      onClick={() => setProject(prev => ({ ...prev, formato: 'vertical' }))}
+                      className={`py-3 px-2 rounded-xl text-xs font-bold flex flex-col items-center justify-center space-y-1.5 border transition-all ${
+                        project.formato === 'vertical'
+                          ? 'bg-amber-500 text-slate-950 border-amber-400 shadow-md ring-1 ring-amber-400/50'
+                          : 'bg-slate-800/70 border-slate-700 text-slate-300 hover:text-white hover:bg-slate-700/60'
+                      }`}
+                    >
+                      <Smartphone className="w-4 h-4" />
+                      <span>9:16 Shorts</span>
+                      <span className={`text-[10px] font-normal ${project.formato === 'vertical' ? 'text-slate-900 font-semibold' : 'text-slate-400'}`}>
+                        1080 × 1920
+                      </span>
+                    </button>
+                  </div>
                 </div>
               </div>
 
               {/* Duración */}
-              <div className="p-4 rounded-2xl bg-slate-900/60 border border-slate-800">
-                <div className="flex items-center justify-between mb-2">
-                  <span className="text-xs font-bold uppercase tracking-wider text-slate-400">
-                    3. Duración del Video
-                  </span>
-                  <span className="text-xs font-mono font-bold text-amber-400">
-                    {Math.floor(project.duracionSegundos / 60)}m {project.duracionSegundos % 60}s
-                  </span>
-                </div>
-                <div className="grid grid-cols-3 gap-1.5">
-                  {durationPresets.map(preset => (
-                    <button
-                      key={preset.secs}
-                      onClick={() => setProject(prev => ({ ...prev, duracionSegundos: preset.secs, palabras: Math.round(preset.secs * 3.7) }))}
-                      className={`py-1.5 rounded-lg text-xs font-semibold border transition-all ${
-                        project.duracionSegundos === preset.secs
-                          ? 'bg-amber-500 text-slate-950 border-amber-400'
-                          : 'bg-slate-800/60 border-slate-700 text-slate-300 hover:text-white'
-                      }`}
-                    >
-                      {preset.label}
-                    </button>
-                  ))}
+              <div className="p-5 rounded-2xl bg-slate-900/60 border border-slate-800 flex flex-col justify-between">
+                <div>
+                  <div className="flex items-center justify-between mb-3">
+                    <span className="text-xs font-bold uppercase tracking-wider text-slate-400">
+                      3. Duración del Video
+                    </span>
+                    <span className="text-xs font-mono font-bold text-amber-400">
+                      {Math.floor(project.duracionSegundos / 60)}m {project.duracionSegundos % 60}s · ~{project.palabras} pal
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-2">
+                    {durationPresets.map(preset => (
+                      <button
+                        key={preset.secs}
+                        onClick={() => setProject(prev => ({ 
+                          ...prev, 
+                          duracionSegundos: preset.secs, 
+                          palabras: Math.round(preset.secs * 3.7) 
+                        }))}
+                        className={`py-2 rounded-xl text-xs font-bold border transition-all ${
+                          project.duracionSegundos === preset.secs
+                            ? 'bg-amber-500 text-slate-950 border-amber-400 shadow-md ring-1 ring-amber-400/50'
+                            : 'bg-slate-800/70 border-slate-700 text-slate-300 hover:text-white hover:bg-slate-700/60'
+                        }`}
+                      >
+                        {preset.label}
+                      </button>
+                    ))}
+                  </div>
                 </div>
               </div>
 
               {/* Fuente de la Voz */}
-              <div className="p-4 rounded-2xl bg-slate-900/60 border border-slate-800">
-                <span className="text-xs font-bold uppercase tracking-wider text-slate-400 mb-2 block">
-                  4. Fuente de la Voz
-                </span>
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    onClick={() => setProject(prev => ({ ...prev, vozModo: 'ai-studio' }))}
-                    className={`py-2 px-2 rounded-xl text-[11px] font-bold flex flex-col items-center justify-center border transition-all ${
-                      project.vozModo === 'ai-studio'
-                        ? 'bg-amber-500 text-slate-950 border-amber-400'
-                        : 'bg-slate-800/60 border-slate-700 text-slate-300 hover:text-white'
-                    }`}
-                  >
-                    <Mic className="w-3.5 h-3.5 mb-1" />
-                    <span>Google AI Studio</span>
-                  </button>
+              <div className="p-5 rounded-2xl bg-slate-900/60 border border-slate-800 flex flex-col justify-between">
+                <div>
+                  <div className="flex items-center justify-between mb-3">
+                    <span className="text-xs font-bold uppercase tracking-wider text-slate-400">
+                      4. Fuente de la Voz
+                    </span>
+                    <span className="text-xs font-mono font-bold text-amber-400">
+                      {project.vozModo === 'ai-studio' ? project.vozSeleccionada : 'Archivo WAV'}
+                    </span>
+                  </div>
 
-                  <button
-                    onClick={() => setProject(prev => ({ ...prev, vozModo: 'custom-upload' }))}
-                    className={`py-2 px-2 rounded-xl text-[11px] font-bold flex flex-col items-center justify-center border transition-all ${
-                      project.vozModo === 'custom-upload'
-                        ? 'bg-amber-500 text-slate-950 border-amber-400'
-                        : 'bg-slate-800/60 border-slate-700 text-slate-300 hover:text-white'
-                    }`}
-                  >
-                    <Upload className="w-3.5 h-3.5 mb-1" />
-                    <span>Subir Locución</span>
-                  </button>
+                  <div className="space-y-2">
+                    <button
+                      onClick={() => setProject(prev => ({ ...prev, vozModo: 'ai-studio' }))}
+                      className={`w-full py-2.5 px-3 rounded-xl text-xs font-bold flex items-center justify-between border transition-all ${
+                        project.vozModo === 'ai-studio'
+                          ? 'bg-amber-500 text-slate-950 border-amber-400 shadow-md ring-1 ring-amber-400/50'
+                          : 'bg-slate-800/70 border-slate-700 text-slate-300 hover:text-white hover:bg-slate-700/60'
+                      }`}
+                    >
+                      <div className="flex items-center space-x-2">
+                        <Mic className="w-4 h-4" />
+                        <span>Google AI Studio</span>
+                      </div>
+                      <span className={`text-[10px] ${project.vozModo === 'ai-studio' ? 'text-slate-900 font-bold' : 'text-slate-400'}`}>
+                        Gemini 3.8 Flash
+                      </span>
+                    </button>
+
+                    <button
+                      onClick={() => setProject(prev => ({ ...prev, vozModo: 'custom-upload' }))}
+                      className={`w-full py-2.5 px-3 rounded-xl text-xs font-bold flex items-center justify-between border transition-all ${
+                        project.vozModo === 'custom-upload'
+                          ? 'bg-amber-500 text-slate-950 border-amber-400 shadow-md ring-1 ring-amber-400/50'
+                          : 'bg-slate-800/70 border-slate-700 text-slate-300 hover:text-white hover:bg-slate-700/60'
+                      }`}
+                    >
+                      <div className="flex items-center space-x-2">
+                        <Upload className="w-4 h-4" />
+                        <span>Subir Locución Propia</span>
+                      </div>
+                      <span className={`text-[10px] ${project.vozModo === 'custom-upload' ? 'text-slate-900 font-bold' : 'text-slate-400'}`}>
+                        WAV / MP3
+                      </span>
+                    </button>
+                  </div>
                 </div>
               </div>
             </div>
 
             {/* VISTA PREVIA DE IMÁGENES ASOCIADAS */}
             {project.imagenesAdjuntas && project.imagenesAdjuntas.length > 0 && (
-              <div className="w-full max-w-xl mb-4 p-3 rounded-2xl bg-slate-900/60 border border-slate-800">
-                <span className="text-xs font-bold text-slate-400 mb-2 block">
-                  Imágenes de Referencia Asociadas ({project.imagenesAdjuntas.length})
-                </span>
-                <div className="flex items-center space-x-2 overflow-x-auto py-1">
+              <div className="w-full max-w-3xl p-4 rounded-2xl bg-slate-900/60 border border-slate-800">
+                <div className="flex items-center justify-between mb-2.5">
+                  <span className="text-xs font-bold text-slate-300 flex items-center space-x-2">
+                    <ImageIcon className="w-4 h-4 text-amber-400" />
+                    <span>Imágenes de Referencia Asociadas al Proyecto ({project.imagenesAdjuntas.length})</span>
+                  </span>
+                  <span className="text-[11px] text-slate-400">
+                    Se usarán en la composición y estilos visuales
+                  </span>
+                </div>
+                <div className="flex items-center space-x-3 overflow-x-auto py-1">
                   {project.imagenesAdjuntas.map((img, idx) => (
-                    <div key={idx} className="relative w-16 h-16 rounded-xl overflow-hidden border border-slate-700 flex-shrink-0 group">
+                    <div key={idx} className="relative w-18 h-18 rounded-xl overflow-hidden border border-slate-700 flex-shrink-0 group shadow-md">
                       <img src={img} alt="Referencia" className="w-full h-full object-cover" />
                       <button
                         onClick={() => removeImage(idx)}
-                        className="absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 flex items-center justify-center text-white transition-opacity"
+                        className="absolute inset-0 bg-black/70 opacity-0 group-hover:opacity-100 flex items-center justify-center text-white transition-opacity"
+                        title="Eliminar imagen"
                       >
                         <X className="w-4 h-4" />
                       </button>
@@ -511,9 +602,9 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
               </div>
             )}
 
-            {/* Campo de Entrada de Idea con Botón de Adjuntar Imágenes */}
+            {/* Campo de Entrada de Idea Amplio y Despejado */}
             {!hasMessages && (
-              <div className="w-full max-w-xl mb-6">
+              <div className="w-full max-w-3xl">
                 <form onSubmit={handleSend} className="relative flex items-center">
                   <input
                     type="file"
@@ -527,68 +618,118 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                   <button
                     type="button"
                     onClick={() => fileInputRef.current?.click()}
-                    className="absolute left-2.5 p-2 rounded-xl text-slate-400 hover:text-amber-400 hover:bg-slate-800 transition-colors"
-                    title="Asociar imágenes al proyecto"
+                    className="absolute left-3 p-2.5 rounded-xl text-slate-400 hover:text-amber-400 hover:bg-slate-800 transition-colors"
+                    title="Asociar imágenes de referencia al proyecto"
                   >
                     <ImageIcon className="w-5 h-5" />
+                    {project.imagenesAdjuntas && project.imagenesAdjuntas.length > 0 && (
+                      <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-amber-500 text-slate-950 text-[10px] font-black flex items-center justify-center">
+                        {project.imagenesAdjuntas.length}
+                      </span>
+                    )}
                   </button>
 
                   <input
                     type="text"
                     value={inputText}
                     onChange={(e) => setInputText(e.target.value)}
-                    placeholder="Escribe la idea de tu video..."
-                    className={`w-full pl-12 pr-14 py-3.5 rounded-2xl text-sm outline-none border transition-all shadow-xl ${
+                    placeholder="Describe la idea o premisa de tu video para el Director IA..."
+                    className={`w-full pl-14 pr-16 py-4 rounded-2xl text-sm font-medium outline-none border transition-all shadow-2xl ${
                       darkMode
-                        ? 'bg-slate-900/90 border-slate-700 text-slate-100 placeholder-slate-500 focus:border-amber-400'
-                        : 'bg-white border-slate-300 text-slate-900 placeholder-slate-400 focus:border-amber-400'
+                        ? 'bg-slate-900/90 border-slate-700 text-slate-100 placeholder-slate-500 focus:border-amber-400 focus:ring-1 focus:ring-amber-400/50'
+                        : 'bg-white border-slate-300 text-slate-900 placeholder-slate-400 focus:border-amber-400 focus:ring-1 focus:ring-amber-400/50'
                     }`}
                   />
 
                   <button
                     type="submit"
                     disabled={!inputText.trim()}
-                    className="absolute right-2 p-2.5 rounded-xl bg-amber-500 text-slate-950 disabled:opacity-40 hover:bg-amber-400 transition-colors shadow-md"
+                    className="absolute right-2.5 p-3 rounded-xl bg-amber-500 text-slate-950 disabled:opacity-40 hover:bg-amber-400 transition-colors shadow-md"
                     title="Enviar idea al Director"
                   >
                     <Send className="w-4 h-4" />
                   </button>
                 </form>
 
-                {/* Ideas Rápidas */}
-                <div className="mt-3.5 flex flex-wrap items-center justify-center gap-2">
-                  <span className="text-xs text-slate-400 font-semibold flex items-center space-x-1 mr-1">
-                    <Lightbulb className="w-3.5 h-3.5 text-amber-400" />
-                    <span>Sugerencias:</span>
-                  </span>
-                  {quickIdeas.map((idea, idx) => (
-                    <button
-                      key={idx}
-                      onClick={() => onSendMessage(idea)}
-                      className="text-xs px-3 py-1.5 rounded-full bg-slate-800/80 hover:bg-slate-700 text-slate-300 border border-slate-700 transition-colors"
-                    >
-                      {idea}
-                    </button>
-                  ))}
+                {/* ======================================================== */}
+                {/* SUGERENCIAS DE PROYECTOS ORGANIZADAS EN CUADRÍCULA 2x2  */}
+                {/* ======================================================== */}
+                <div className="mt-6 w-full">
+                  <div className="flex items-center justify-between mb-3 px-1">
+                    <div className="flex items-center space-x-2">
+                      <Sparkles className="w-4 h-4 text-amber-400" />
+                      <span className="text-xs font-bold uppercase tracking-wider text-slate-300">
+                        Ideas y Sugerencias de Producción
+                      </span>
+                    </div>
+                    <span className="text-[11px] text-slate-400 font-medium">
+                      Haz clic en una idea para cargarla al director
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                    {quickIdeas.map((idea) => {
+                      const Icon = idea.icon;
+                      return (
+                        <div
+                          key={idea.id}
+                          onClick={() => {
+                            setInputText(idea.prompt);
+                            setProject(prev => ({
+                              ...prev,
+                              titulo: idea.title
+                            }));
+                          }}
+                          className={`p-4 rounded-2xl border text-left cursor-pointer transition-all duration-200 group flex items-start space-x-3.5 ${
+                            darkMode
+                              ? 'bg-slate-900/60 border-slate-800/90 hover:border-amber-400/80 hover:bg-slate-800/60 hover:shadow-lg hover:shadow-amber-500/5'
+                              : 'bg-white border-slate-200 hover:border-amber-400 hover:shadow-md'
+                          }`}
+                        >
+                          <div className="p-2.5 rounded-xl bg-amber-500/10 text-amber-400 border border-amber-500/20 group-hover:bg-amber-500 group-hover:text-slate-950 transition-colors flex-shrink-0 mt-0.5">
+                            <Icon className="w-4 h-4" />
+                          </div>
+
+                          <div className="flex-1 min-w-0">
+                            <div className="flex items-center justify-between mb-1">
+                              <span className="text-[10px] font-bold text-amber-400 uppercase tracking-wider">
+                                {idea.tag}
+                              </span>
+                              <span className="text-slate-500 group-hover:text-amber-400 transition-colors text-xs">
+                                ↗
+                              </span>
+                            </div>
+                            <h5 className="text-xs font-bold text-slate-200 group-hover:text-white transition-colors leading-snug">
+                              {idea.title}
+                            </h5>
+                            <p className="text-[11px] text-slate-400 leading-relaxed mt-1 line-clamp-2">
+                              {idea.desc}
+                            </p>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
                 </div>
               </div>
             )}
 
-            {/* BOTÓN MAESTRO FLOTANTE */}
-            <button
-              onClick={onTriggerRender}
-              disabled={isGenerating}
-              className={`px-10 py-4 rounded-full text-sm font-black tracking-wider uppercase flex items-center space-x-3 shadow-2xl transition-all duration-300 transform active:scale-95 ${
-                isGenerating
-                  ? 'bg-amber-600/50 text-slate-300 cursor-not-allowed border border-amber-500/40'
-                  : 'bg-gradient-to-r from-amber-500 via-amber-400 to-amber-500 text-slate-950 hover:brightness-110 shadow-amber-500/30 border border-amber-300 hover:shadow-amber-500/50'
-              }`}
-            >
-              {isGenerating ? (
-                <>
-                  <RotateCw className="w-5 h-5 animate-spin" />
-                  <span>RENDERIZANDO PIPELINE MAESTRO...</span>
-                </>
+            {/* BOTÓN MAESTRO FLOTANTE CON ESPACIADO PROPORCIONADO */}
+            <div className="pt-2 pb-6">
+              <button
+                onClick={onTriggerRender}
+                disabled={isGenerating}
+                className={`px-10 py-4 rounded-full text-xs font-black tracking-wider uppercase flex items-center space-x-3 shadow-2xl transition-all duration-300 transform active:scale-95 ${
+                  isGenerating
+                    ? 'bg-amber-600/50 text-slate-300 cursor-not-allowed border border-amber-500/40'
+                    : 'bg-gradient-to-r from-amber-500 via-amber-400 to-amber-500 text-slate-950 hover:brightness-110 shadow-amber-500/30 border border-amber-300 hover:shadow-amber-500/50'
+                }`}
+              >
+                {isGenerating ? (
+                  <>
+                    <RotateCw className="w-5 h-5 animate-spin" />
+                    <span>RENDERIZANDO PIPELINE MAESTRO...</span>
+                  </>
               ) : (
                 <>
                   <Sparkles className="w-5 h-5" />
@@ -597,8 +738,9 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
               )}
             </button>
           </div>
-        )}
-      </div>
+        </div>
+      )}
+    </div>
 
       {/* ======================================================== */}
       {/* COPILOTO DE DIRECCIÓN LATERAL (Drawer / Split View)      */}
