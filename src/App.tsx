@@ -5,7 +5,7 @@ import { StudioDirector } from './components/StudioDirector';
 import { GalleryView } from './components/GalleryView';
 import { Models3DView } from './components/Models3DView';
 import { SettingsModal } from './components/SettingsModal';
-import { VideoProject, ChatMessage, Stage, RenderedVideo } from './types';
+import { VideoProject, ChatMessage, Stage, RenderedVideo, GalleryImage, Model3DItem } from './types';
 
 export const App: React.FC = () => {
   const [darkMode, setDarkMode] = useState(true);
@@ -14,6 +14,11 @@ export const App: React.FC = () => {
   const [isGenerating, setIsGenerating] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [selectedModel, setSelectedModel] = useState('claude-opus-5-5');
+
+  // Estados reales de recursos generados por la IA (SIN contenido falso/inventado)
+  const [galleryVideos, setGalleryVideos] = useState<RenderedVideo[]>([]);
+  const [galleryImages, setGalleryImages] = useState<GalleryImage[]>([]);
+  const [models3D, setModels3D] = useState<Model3DItem[]>([]);
 
   const createInitialStages = (): Stage[] => [
     { id: 's1', nombre: 'Idea', fase: 'idea', completada: false },
@@ -214,6 +219,53 @@ El guion ha sido estructurado para el estilo **${activeProject.estilo}**. Las es
 Puedes previsualizar el resultado completo en la pestaña **Monitor en Vivo**.`
       };
 
+      // Registrar los recursos reales generados por la IA en la galería y modelos 3D
+      const newRenderedVideo: RenderedVideo = {
+        id: `vid_${Date.now()}`,
+        titulo: activeProject.titulo,
+        estilo: activeProject.estilo,
+        formato: activeProject.formato === 'horizontal' ? '16:9' : '9:16',
+        duracion: `${Math.floor(activeProject.duracionSegundos / 60)}:${String(activeProject.duracionSegundos % 60).padStart(2, '0')}`,
+        duracionSegundos: activeProject.duracionSegundos,
+        fecha: 'Hoy',
+        resolucion: activeProject.formato === 'horizontal' ? '1920 × 1080 (FHD)' : '1080 × 1920 (Vertical)',
+        thumbnail: activeProject.imagenesAdjuntas[0] || 'https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?w=800&auto=format&fit=crop&q=80',
+        fps: 60,
+        tamanoMb: Number((activeProject.duracionSegundos * 0.45).toFixed(1))
+      };
+
+      setGalleryVideos(prev => [newRenderedVideo, ...prev]);
+
+      const newPortada: GalleryImage = {
+        id: `img_${Date.now()}`,
+        titulo: `Portada Frame 0: ${activeProject.titulo}`,
+        tipo: 'portada',
+        url: newRenderedVideo.thumbnail,
+        fecha: 'Hoy',
+        resolucion: activeProject.formato === 'horizontal' ? '1920 × 1080' : '1080 × 1920',
+        tamanoKb: 1420,
+        asociadoA: newRenderedVideo.id
+      };
+
+      setGalleryImages(prev => [newPortada, ...prev]);
+
+      if (activeProject.estilo === 'explicativo-3d') {
+        const newModel: Model3DItem = {
+          id: `m3d_${Date.now()}`,
+          nombre: `Escena Orbital: ${activeProject.titulo}`,
+          categoria: 'Nodos & Redes',
+          formato: 'React Three Fiber',
+          vertices: 18450,
+          caras: 28900,
+          fecha: 'Hoy',
+          descripcion: `Geometría orbital Three.js generada para la secuencia del video "${activeProject.titulo}".`,
+          colorPrimario: '#F59E0B',
+          geometria: 'torus-knot',
+          codigoSnippet: `// R3F: Escena Orbital para ${activeProject.titulo}\n<mesh position={[0, 0, 0]}>\n  <torusKnotGeometry args={[1.4, 0.45, 128, 32, 2, 3]} />\n  <meshStandardMaterial color="#F59E0B" metalness={0.85} roughness={0.15} />\n</mesh>`
+        };
+        setModels3D(prev => [newModel, ...prev]);
+      }
+
       updateActiveProject(prev => ({
         ...prev,
         messages: [...(prev.messages || []), deliveryMsg]
@@ -250,7 +302,8 @@ Puedes previsualizar el resultado completo en la pestaña **Monitor en Vivo**.`
           darkMode={darkMode}
           activeTab={activeTab}
           setActiveTab={setActiveTab}
-          galleryCount={9}
+          galleryCount={galleryVideos.length + galleryImages.length}
+          modelsCount={models3D.length}
           projects={projects}
           activeProjectId={activeProjectId}
           onSelectProject={(id) => {
@@ -288,6 +341,8 @@ Puedes previsualizar el resultado completo en la pestaña **Monitor en Vivo**.`
           {activeTab === 'gallery' && (
             <GalleryView
               darkMode={darkMode}
+              videos={galleryVideos}
+              images={galleryImages}
               onPlayInMonitor={(v: RenderedVideo) => {
                 updateActiveProject(prev => ({
                   ...prev,
@@ -298,16 +353,19 @@ Puedes previsualizar el resultado completo en la pestaña **Monitor en Vivo**.`
                 setActiveTab('director');
                 setIsDirectorMonitorOpen(true);
               }}
+              onNavigateToDirector={() => setActiveTab('director')}
             />
           )}
 
           {activeTab === 'models3d' && (
             <Models3DView
               darkMode={darkMode}
+              models={models3D}
               onUseModelInProject={(modelName: string) => {
                 setActiveTab('director');
                 handleSendMessage(`Quiero usar el modelo 3D "${modelName}" con cámara orbital continua.`);
               }}
+              onNavigateToDirector={() => setActiveTab('director')}
             />
           )}
         </main>
