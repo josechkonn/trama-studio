@@ -700,8 +700,113 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
               </button>
             </div>
 
-            {/* Fila Inferior: Opciones plasmadas como <select> en esa misma zona */}
+            {/* Fila Inferior: Selector de IA (Izquierda) + Formato + Duración + Voz */}
             <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-800/80 text-xs">
+              {/* Selector Destacado de IA con Ramificación de Capacidad (A la Izquierda) */}
+              <div className="relative" ref={aiDropdownRef}>
+                <button
+                  type="button"
+                  onClick={() => setAiDropdownOpen(!aiDropdownOpen)}
+                  className={`px-3 py-1.5 rounded-xl border flex items-center space-x-2 transition-all text-xs font-bold ${
+                    aiDropdownOpen
+                      ? 'bg-amber-500 text-slate-950 border-amber-400 shadow-md ring-2 ring-amber-400/40'
+                      : 'bg-slate-900/90 border-slate-700 text-slate-200 hover:border-amber-400/80 hover:bg-slate-800'
+                  }`}
+                  title="Cambiar Motor de IA y Capacidad de Razonamiento"
+                >
+                  <Cpu className={`w-3.5 h-3.5 ${aiDropdownOpen ? 'text-slate-950' : 'text-amber-400'}`} />
+                  <span className="font-extrabold">{currentModelObj.shortName}</span>
+                  <span className={`${aiDropdownOpen ? 'text-slate-950/60' : 'text-slate-600'}`}>·</span>
+                  <span className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-black uppercase tracking-wider ${
+                    aiDropdownOpen
+                      ? 'bg-slate-950 text-amber-400'
+                      : aiCapacity === 'high'
+                        ? 'bg-rose-500/20 text-rose-300 border border-rose-500/30'
+                        : aiCapacity === 'medium'
+                          ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
+                          : 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
+                  }`}>
+                    {aiCapacity}
+                  </span>
+                  <ChevronDown className={`w-3.5 h-3.5 transition-transform ${aiDropdownOpen ? 'rotate-180' : 'text-slate-400'}`} />
+                </button>
+
+                {/* Popover con Ramificación de IA y Capacidad (Sin descripciones, ultra limpio) */}
+                {aiDropdownOpen && (
+                  <div className="absolute bottom-full left-0 mb-2 w-80 sm:w-[390px] rounded-2xl bg-[#0B0F19]/95 border border-slate-700/80 shadow-2xl backdrop-blur-2xl p-2.5 z-50 animate-fadeIn space-y-2 select-none">
+                    <div className="flex items-center justify-between pb-1.5 border-b border-slate-800 px-1">
+                      <span className="text-[11px] font-bold text-slate-300 uppercase tracking-wider flex items-center space-x-1.5">
+                        <Cpu className="w-3.5 h-3.5 text-amber-400" />
+                        <span>Motor de IA y Capacidad</span>
+                      </span>
+                      <span className="text-[10px] text-amber-400 font-mono">Antigravity ACP</span>
+                    </div>
+
+                    <div className="space-y-1 max-h-72 overflow-y-auto pr-1">
+                      {aiModelsDetailed.map((m) => {
+                        const isSelected = selectedModel === m.id;
+                        return (
+                          <div
+                            key={m.id}
+                            className={`p-2 rounded-xl border transition-all ${
+                              isSelected
+                                ? 'bg-amber-500/15 border-amber-400/80 shadow-md ring-1 ring-amber-400/40'
+                                : 'bg-slate-900/50 border-slate-800/80 hover:border-slate-700 hover:bg-slate-800/40'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <div 
+                                onClick={() => {
+                                  if (setSelectedModel) setSelectedModel(m.id);
+                                  if (!m.capacities.some(c => c.id === aiCapacity)) {
+                                    setAiCapacity(m.capacities[0].id);
+                                  }
+                                }}
+                                className="cursor-pointer flex items-center space-x-1.5 min-w-0 flex-1"
+                              >
+                                <span className={`text-xs font-bold truncate ${isSelected ? 'text-amber-400' : 'text-slate-200'}`}>
+                                  {m.name}
+                                </span>
+                                <span className="text-[9px] px-1.5 py-0.5 rounded bg-slate-800/90 text-slate-400 font-mono flex-shrink-0">
+                                  {m.provider}
+                                </span>
+                              </div>
+
+                              {/* Ramificación de Capacidad (Low, Medium, High) para este modelo */}
+                              <div className="flex items-center space-x-1 flex-shrink-0">
+                                {m.capacities.map((cap) => {
+                                  const isCapActive = isSelected && aiCapacity === cap.id;
+                                  return (
+                                    <button
+                                      key={cap.id}
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        if (setSelectedModel) setSelectedModel(m.id);
+                                        setAiCapacity(cap.id);
+                                        setAiDropdownOpen(false);
+                                      }}
+                                      className={`px-2 py-0.5 rounded-lg text-[10px] font-bold transition-all uppercase tracking-wider border ${
+                                        isCapActive
+                                          ? 'bg-amber-500 text-slate-950 border-amber-400 shadow-sm ring-1 ring-amber-400/50'
+                                          : 'bg-slate-800/80 text-slate-300 border-slate-700 hover:text-white hover:border-slate-600'
+                                      }`}
+                                      title={cap.desc}
+                                    >
+                                      {cap.label}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
+
               {/* Select 1: Formato */}
               <div className="flex items-center space-x-1.5 bg-slate-900/80 border border-slate-800 rounded-xl px-2.5 py-1 text-slate-300">
                 {project.formato === 'horizontal' ? (
@@ -753,119 +858,6 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                   <option value="ai-studio" className="bg-slate-900 text-slate-200">✨ Generar con IA</option>
                   <option value="custom-upload" className="bg-slate-900 text-slate-200">📁 Subir propia</option>
                 </select>
-              </div>
-
-              {/* Selector Destacado de IA con Ramificación de Capacidad (Low, Medium, High) */}
-              <div className="relative" ref={aiDropdownRef}>
-                <button
-                  type="button"
-                  onClick={() => setAiDropdownOpen(!aiDropdownOpen)}
-                  className={`px-3 py-1.5 rounded-xl border flex items-center space-x-2 transition-all text-xs font-bold ${
-                    aiDropdownOpen
-                      ? 'bg-amber-500 text-slate-950 border-amber-400 shadow-md ring-2 ring-amber-400/40'
-                      : 'bg-slate-900/90 border-slate-700 text-slate-200 hover:border-amber-400/80 hover:bg-slate-800'
-                  }`}
-                  title="Cambiar Motor de IA y Capacidad de Razonamiento"
-                >
-                  <Cpu className={`w-3.5 h-3.5 ${aiDropdownOpen ? 'text-slate-950' : 'text-amber-400'}`} />
-                  <span className="font-extrabold">{currentModelObj.shortName}</span>
-                  <span className={`${aiDropdownOpen ? 'text-slate-950/60' : 'text-slate-600'}`}>·</span>
-                  <span className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-black uppercase tracking-wider ${
-                    aiDropdownOpen
-                      ? 'bg-slate-950 text-amber-400'
-                      : aiCapacity === 'high'
-                        ? 'bg-rose-500/20 text-rose-300 border border-rose-500/30'
-                        : aiCapacity === 'medium'
-                          ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
-                          : 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
-                  }`}>
-                    {aiCapacity}
-                  </span>
-                  <ChevronDown className={`w-3.5 h-3.5 transition-transform ${aiDropdownOpen ? 'rotate-180' : 'text-slate-400'}`} />
-                </button>
-
-                {/* Popover con Ramificación de IA y Capacidad */}
-                {aiDropdownOpen && (
-                  <div className="absolute bottom-full left-0 mb-2 w-80 sm:w-96 rounded-2xl bg-[#0B0F19]/95 border border-slate-700/80 shadow-2xl backdrop-blur-2xl p-3 z-50 animate-fadeIn space-y-2 select-none">
-                    <div className="flex items-center justify-between pb-2 border-b border-slate-800 px-1">
-                      <span className="text-[11px] font-bold text-slate-300 uppercase tracking-wider flex items-center space-x-1.5">
-                        <Cpu className="w-3.5 h-3.5 text-amber-400" />
-                        <span>Motor de IA y Capacidad</span>
-                      </span>
-                      <span className="text-[10px] text-amber-400 font-mono">Antigravity ACP</span>
-                    </div>
-
-                    <div className="space-y-1.5 max-h-72 overflow-y-auto pr-1">
-                      {aiModelsDetailed.map((m) => {
-                        const isSelected = selectedModel === m.id;
-                        return (
-                          <div
-                            key={m.id}
-                            className={`p-2.5 rounded-xl border transition-all ${
-                              isSelected
-                                ? 'bg-amber-500/15 border-amber-400/80 shadow-md ring-1 ring-amber-400/40'
-                                : 'bg-slate-900/50 border-slate-800/80 hover:border-slate-700 hover:bg-slate-800/40'
-                            }`}
-                          >
-                            <div 
-                              onClick={() => {
-                                if (setSelectedModel) setSelectedModel(m.id);
-                                if (!m.capacities.some(c => c.id === aiCapacity)) {
-                                  setAiCapacity(m.capacities[0].id);
-                                }
-                              }}
-                              className="cursor-pointer"
-                            >
-                              <div className="flex items-center justify-between">
-                                <span className={`text-xs font-extrabold ${isSelected ? 'text-amber-400' : 'text-slate-200'}`}>
-                                  {m.name}
-                                </span>
-                                <span className="text-[10px] px-1.5 py-0.2 rounded bg-slate-800 text-slate-400 font-mono">
-                                  {m.provider}
-                                </span>
-                              </div>
-                              <p className="text-[11px] text-slate-400 mt-0.5 leading-snug">
-                                {m.desc}
-                              </p>
-                            </div>
-
-                            {/* Ramificación de Capacidad (Low, Medium, High) para este modelo */}
-                            <div className="mt-2 pt-2 border-t border-slate-800/60 flex items-center justify-between">
-                              <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
-                                Capacidad:
-                              </span>
-                              <div className="flex items-center space-x-1.5">
-                                {m.capacities.map((cap) => {
-                                  const isCapActive = isSelected && aiCapacity === cap.id;
-                                  return (
-                                    <button
-                                      key={cap.id}
-                                      type="button"
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        if (setSelectedModel) setSelectedModel(m.id);
-                                        setAiCapacity(cap.id);
-                                        setAiDropdownOpen(false);
-                                      }}
-                                      className={`px-2 py-0.5 rounded-lg text-[10px] font-bold transition-all uppercase tracking-wider border ${
-                                        isCapActive
-                                          ? 'bg-amber-500 text-slate-950 border-amber-400 shadow-sm ring-1 ring-amber-400/50'
-                                          : 'bg-slate-800/80 text-slate-300 border-slate-700 hover:text-white hover:border-slate-600'
-                                      }`}
-                                      title={cap.desc}
-                                    >
-                                      {cap.label}
-                                    </button>
-                                  );
-                                })}
-                              </div>
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
               </div>
             </div>
           </div>
