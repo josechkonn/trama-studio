@@ -141,7 +141,7 @@ He sintetizado la voz con **Fola** (Google AI Studio) a −16.0 LUFS. ¿Deseas r
 
   return (
     <div className={`h-screen w-screen flex flex-col font-sans transition-colors duration-200 overflow-hidden ${
-      darkMode ? 'bg-dark-base text-slate-100' : 'bg-light-base text-slate-800'
+      darkMode ? 'bg-[#07090E] text-slate-100' : 'bg-[#F8FAFC] text-slate-900'
     }`}>
       {/* Title Bar macOS con Tráfico y Estado */}
       <TitleBar 
