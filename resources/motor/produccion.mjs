@@ -5,6 +5,11 @@ import {createHash, randomUUID} from 'node:crypto';
 import {createRequire} from 'node:module';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
+import os from 'node:os';
+import {readFileSync} from 'node:fs';
+import {fileURLToPath} from 'node:url';
+import {alignScenes, masterVideo, crearTranscriptor} from './medicion.mjs';
+import {LAYOUTS, heuristicPlan, sanitizePlan} from './visual.mjs';
 const exec = promisify(execFile);
 const failure = (message, status=400) => Object.assign(new Error(message), {status});
 const hash = value => createHash('sha256').update(value).digest('hex').slice(0,20);
@@ -62,6 +67,15 @@ export function registrarProduccion(app,{workspaceRoot,runtimeRoot,motorDir}) {
   if (typeof id!=='string' || !id || id.length>200) throw failure('ID de proyecto inválido.');
   return join(rootFor(workspace),'video-projects',hash(id));
  };
+ const resolvedMotorDir = motorDir ? resolve(motorDir) : resolve('resources/motor');
+ const procesosDir = resolve(resolvedMotorDir, '..', 'python', 'procesos');
+ const templateFile = join(resolvedMotorDir, 'plantilla-video.tsx');
+ const getCompositionSource = async () => {
+  try {
+   if (existsSync(templateFile)) return await fs.readFile(templateFile, 'utf8');
+  } catch {}
+  return compositionSource;
+ };
  const read = async dir => JSON.parse(await fs.readFile(join(dir,'manifest.json'),'utf8'));
  const result = manifest => ({success:true,manifest,projectDir:manifest.projectDir});
  const route = fn => async(req,res) => {try {await fn(req,res);} catch(e) {if(!res.headersSent)res.status(e.status || 500).json({success:false,error:e.message});}};
@@ -93,6 +107,11 @@ export function registrarProduccion(app,{workspaceRoot,runtimeRoot,motorDir}) {
    if(item.transition&&!['fade','slide','none'].includes(item.transition))throw failure('Transición inválida.');scene.transition=item.transition||'fade';
    if(item.color){if(!color(item.color))throw failure('Color de escena inválido.');scene.color=item.color;}
    if(item.media){if(!['image','video'].includes(item.media.type))throw failure('Tipo multimedia inválido.');scene.media=await copyMedia(dir,item.media,item.media.type==='image'?['.png','.jpg','.jpeg','.webp']:['.mp4','.mov','.webm']);}
+   if(item.layout&&LAYOUTS.includes(item.layout))scene.layout=item.layout;
+   if(Array.isArray(item.emphasis))scene.emphasis=item.emphasis.map(s=>safeText(s,50)).filter(Boolean).slice(0,8);
+   if(Array.isArray(item.items))scene.items=item.items.map(s=>safeText(s,100)).filter(Boolean).slice(0,10);
+   if(item.stat&&typeof item.stat==='object')scene.stat={value:safeText(item.stat.value,30),label:safeText(item.stat.label,150)};
+   if(item.quote)scene.quote=safeText(item.quote,300);
    output.push(scene);
   }
   if(output.reduce((sum,s)=>sum+s.duration,0)>7200)throw failure('El proyecto supera dos horas.');
@@ -101,7 +120,8 @@ export function registrarProduccion(app,{workspaceRoot,runtimeRoot,motorDir}) {
  async function writeProject(dir,manifest) {
   manifest.duration=manifest.scenes.reduce((sum,s)=>sum+Math.max(1,Math.round(s.duration*manifest.fps)),0)/manifest.fps;
   manifest.updatedAt=new Date().toISOString();
-  await fs.writeFile(join(dir,'src','index.tsx'),compositionSource);
+  const source = await getCompositionSource();
+  await fs.writeFile(join(dir,'src','index.tsx'),source);
   await atomic(join(dir,'manifest.json'),manifest);
  }
  app.post('/api/video/projects/prepare',route(async(req,res)=>{
@@ -127,7 +147,45 @@ export function registrarProduccion(app,{workspaceRoot,runtimeRoot,motorDir}) {
    const format=body.format==='vertical'?'vertical':'horizontal';
    const accents={'el-diff':'#F59E0B','explicativo-3d':'#38BDF8','reel-collage':'#F472B6','documental-ev1':'#EF4444'};
    const styles=['el-diff','explicativo-3d','reel-collage','documental-ev1'];
-   const manifest={schema:1,sourceSignature,style:styles.includes(body.style)?body.style:'el-diff',projectId:body.projectId,revision:(prior?.revision||0)+1,projectDir:dir,title:safeText(body.title||'Video FOCAL',200),format,fps:30,width:format==='vertical'?1080:1920,height:format==='vertical'?1920:1080,audio:{path:audioName,duration:audio.duration},timing:'proportional-estimate',scenes:input.map((s,i)=>({id:randomUUID(),title:safeText(s.nombre||s.title||`Escena ${i+1}`,200),text:safeText(s.locucion||s.text,12000),visual:safeText(s.direccionVisual||s.visual,4000),duration:Math.max(.1,audio.duration*weight[i]/total)})),theme:{background:'#0B1020',foreground:'#FFFFFF',accent:accents[body.style]||'#F59E0B'}};
+   let words = null;
+   let timing = 'proportional-estimate';
+   let sceneDurations = null;
+   if (existsSync(procesosDir)) {
+     try {
+       const transcribir = crearTranscriptor({procesosDir});
+       words = await transcribir(body.audioPath);
+       if (words && words.length > 0) {
+         const sceneTexts = input.map(s => safeText(s.locucion || s.text || '', 12000));
+         const aligned = alignScenes(sceneTexts, words, audio.duration);
+         if (aligned?.durations?.length === input.length) {
+           sceneDurations = aligned.durations;
+           timing = 'measured-alignment';
+         }
+       }
+     } catch (e) {
+       /* Si no se puede transcribir (sin modelos o audio sintetizado de test), se usa estimación proporcional */
+     }
+   }
+   const scenes = input.map((s, i) => {
+     const duration = sceneDurations ? sceneDurations[i] : Math.max(.1, audio.duration * weight[i] / total);
+     const sceneData = {
+       id: randomUUID(),
+       title: safeText(s.nombre || s.title || `Escena ${i+1}`, 200),
+       text: safeText(s.locucion || s.text, 12000),
+       visual: safeText(s.direccionVisual || s.visual, 4000),
+       duration
+     };
+     const plan = heuristicPlan(sceneData, i, input.length, body.style);
+     return {
+       ...sceneData,
+       layout: plan.layout,
+       emphasis: plan.emphasis,
+       stat: plan.stat,
+       items: plan.items,
+       quote: plan.quote
+     };
+   });
+   const manifest={schema:1,sourceSignature,style:styles.includes(body.style)?body.style:'el-diff',projectId:body.projectId,revision:(prior?.revision||0)+1,projectDir:dir,title:safeText(body.title||'Video FOCAL',200),format,fps:30,width:format==='vertical'?1080:1920,height:format==='vertical'?1920:1080,audio:{path:audioName,duration:audio.duration},timing,words:words||[],scenes,theme:{background:'#0B1020',foreground:'#FFFFFF',accent:accents[body.style]||'#F59E0B'}};
    const frames=manifest.scenes.reduce((sum,scene)=>sum+Math.max(1,Math.round(scene.duration*manifest.fps)),0);const missing=Math.ceil(audio.duration*manifest.fps)-frames;if(missing>0)manifest.scenes[manifest.scenes.length-1].duration+=missing/manifest.fps;
    if(prior?.render)manifest.render=prior.render;
    if(prior){await fs.mkdir(join(dir,'history'),{recursive:true});await atomic(join(dir,'history',`manifest-r${prior.revision}-${Date.now()}.json`),prior);}
@@ -171,15 +229,28 @@ export function registrarProduccion(app,{workspaceRoot,runtimeRoot,motorDir}) {
    if(job.cancelled)throw new Error('Render cancelado.');
    const videoPath=join(temp,'video.mp4');
    let last=0;
-   await renderMedia({serveUrl,composition,browserExecutable,codec:'h264',outputLocation:videoPath,concurrency:1,cancelSignal,onProgress:({progress})=>{if(Date.now()-last>200){last=Date.now();send({type:'progress',stage:'render',progress});}}});
+   const concurrency=Math.max(1,Math.min(4,Math.floor(os.cpus().length/2)));
+   await renderMedia({serveUrl,composition,browserExecutable,codec:'h264',outputLocation:videoPath,concurrency,cancelSignal,onProgress:({progress})=>{if(Date.now()-last>200){last=Date.now();send({type:'progress',stage:'render',progress});}}});
    const media=await probeMedia(videoPath);const video=media.data.streams.find(s=>s.codec_type==='video');if(!video||!media.data.streams.some(s=>s.codec_type==='audio'))throw new Error('El render no produjo video y audio.');
+   if(job.cancelled)throw new Error('Render cancelado.');
+   send({type:'progress',stage:'master',progress:0.92});
+   let masteredLoudness=null;
+   const rawVideoPath=join(temp,'video-raw.mp4');
+   try {
+    await fs.rename(videoPath,rawVideoPath);
+    masteredLoudness=await masterVideo(rawVideoPath,videoPath,{lufs:-14,peak:-1.5,signal:cancelSignal});
+   } catch(masterErr) {
+    if(existsSync(rawVideoPath))await fs.rename(rawVideoPath,videoPath).catch(()=>{});
+   }
+   if(job.cancelled)throw new Error('Render cancelado.');
+   send({type:'progress',stage:'cover',progress:0.96});
    await renderStill({serveUrl,composition,browserExecutable,output:join(temp,'portada.png'),imageFormat:'png',frame:Math.min(composition.durationInFrames-1,Math.floor(composition.fps*.5)),cancelSignal});
    if(job.cancelled)throw new Error('Render cancelado.');
    job.committing=true;
    const output=join(dir,`render-r${manifest.revision}-${Date.now()}`);await fs.mkdir(output);const finalVideo=join(output,'video.mp4'),cover=join(output,'portada.png');await fs.rename(videoPath,finalVideo);await fs.rename(join(temp,'portada.png'),cover);
    const sizeBytes=(await fs.stat(finalVideo)).size;
    const rate=String(video.avg_frame_rate||'').split('/').map(Number);const measuredFps=rate[1]?rate[0]/rate[1]:manifest.fps;
-   const data={videoPath:finalVideo,videoUrl:`/api/workspace/file?path=${encodeURIComponent(finalVideo)}`,portadaPath:cover,duration:media.duration,fps:measuredFps,width:video.width,height:video.height,sizeBytes,revision:manifest.revision,exportedAt:new Date().toISOString()};manifest.render=data;await atomic(join(dir,'manifest.json'),manifest);send({type:'done',...data});res.end();
+   const data={videoPath:finalVideo,videoUrl:`/api/workspace/file?path=${encodeURIComponent(finalVideo)}`,portadaPath:cover,duration:media.duration,fps:measuredFps,width:video.width,height:video.height,sizeBytes,revision:manifest.revision,exportedAt:new Date().toISOString(),loudness:masteredLoudness||undefined};manifest.render=data;await atomic(join(dir,'manifest.json'),manifest);send({type:'done',...data});res.end();
   }catch(e){if(res.headersSent){send({type:'error',message:e.message,cancelled:job.cancelled});res.end();}else throw e;}
   finally{if(temp)await fs.rm(temp,{recursive:true,force:true}).catch(()=>{});locks.delete(dir);if(rendering===job)rendering=null;}
  }));

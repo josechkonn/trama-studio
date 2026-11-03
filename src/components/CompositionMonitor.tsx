@@ -7,6 +7,11 @@ interface Scene {
   id: string; title: string; text: string; visual: string; duration: number;
   media?: {path: string; type: 'image' | 'video'}; color?: string;
   x?: number; y?: number; scale?: number; textSize?: number; transition?: 'fade' | 'slide' | 'none';
+  layout?: 'portada' | 'titular' | 'cifra' | 'lista' | 'cita' | 'palabras' | 'diagrama' | 'medio';
+  emphasis?: string[];
+  items?: string[];
+  stat?: {value: string; label?: string};
+  quote?: string;
 }
 interface RenderResult extends VideoMetadata { videoPath: string; videoUrl: string }
 interface Manifest {
@@ -203,8 +208,9 @@ export function CompositionMonitor(props: Props) {
 
   const change = (next: Draft) => {
     if (!draft) return;
-    send({vivo:'pausa'}); setHistory(items => [...items.slice(-49), structuredClone(draft)]);
+    setHistory(items => [...items.slice(-49), structuredClone(draft)]);
     setFuture([]); setDraft(next); setDirty(true); persistDraft(next);
+    send({vivo:'props', props:{scenes:next.scenes, theme:next.theme, music:next.music}});
   };
   const patchScene = (patch: Partial<Scene>) => {
     if (draft && selected) change({...draft, scenes:draft.scenes.map(s => s.id === selected.id ? {...s,...patch} : s)});
@@ -269,7 +275,7 @@ export function CompositionMonitor(props: Props) {
         if (!text || token !== generation.current) return;
         const data = JSON.parse(text);
         const type = data.type || block.split('\n').find(line=>line.startsWith('event:'))?.slice(6).trim();
-        if (type === 'progress') setProgress({stage:({bundle:'Preparando composición',render:'Renderizando video',cover:'Generando portada'} as Record<string,string>)[data.stage] || 'Exportando video',progress:Math.min(100,Math.max(0,(Number(data.progress)||0)*100))});
+        if (type === 'progress') setProgress({stage:({bundle:'Preparando composición',render:'Renderizando video',master:'Masterizando sonoridad (-14 LUFS)',cover:'Generando portada'} as Record<string,string>)[data.stage] || 'Exportando video',progress:Math.min(100,Math.max(0,(Number(data.progress)||0)*100))});
         if (type === 'error') throw new Error(data.error || data.message || 'La exportación falló.');
         if (type === 'cancelled') throw new Error('Exportación cancelada.');
         if (type === 'done') {
@@ -370,6 +376,7 @@ export function CompositionMonitor(props: Props) {
           {props.project.videoUrl && <button className={button} onClick={()=>{send({vivo:'pausa'});setShowFile(!showFile);}}>{showFile?'Volver a composición':'Ver video exportado'}</button>}
           <div className="flex items-center gap-2 text-xs text-slate-400"><span>{draft?.scenes.length} escenas · {total.toFixed(1)} s · Revisión {manifest.revision}</span><span className="ml-auto">{manifest.width} × {manifest.height} · {manifest.fps} fps</span></div>
           {manifest.timing === 'proportional-estimate' && <p className="text-[11px] text-slate-500">Tiempos de escena estimados a partir de la duración de la voz; ajusta los cortes escuchando la composición.</p>}
+          {manifest.timing === 'measured-alignment' && <p className="text-[11px] text-emerald-400">✓ Sincronización exacta: tiempos de escena medidos con precisión sobre la voz real.</p>}
           <div className="flex gap-1 overflow-x-auto pb-1">{draft?.scenes.map((scene,index)=><button key={scene.id} style={{flexBasis:`${Math.max(70,scene.duration/total*600)}px`}} className={`flex-shrink-0 min-w-20 rounded-lg border px-2 py-2 text-left text-xs ${selectedId===scene.id?'border-amber-500 bg-amber-500/10':'border-slate-700 bg-slate-900'}`} onClick={()=>{setSelectedId(scene.id);if (!dirty) send({vivo:'ir',t:startOf(scene.id)});}}><span className="block truncate max-w-40">{index+1}. {scene.title}</span><span className="text-slate-500">{scene.duration.toFixed(1)} s</span></button>)}</div>
           <div className="flex gap-2"><button className={button} disabled={!!busy || rendering} onClick={()=>{if (!draft)return; const scene:Scene={id:crypto.randomUUID(),title:'Nueva escena',text:'',visual:'',duration:3};change({...draft,scenes:[...draft.scenes,scene]});setSelectedId(scene.id);}}>Añadir escena</button><button className={button} disabled={!selected || !!busy || rendering || draft!.scenes.length<=1} onClick={()=>{if (!draft || !selected)return;const scenes=draft.scenes.filter(s=>s.id!==selected.id);change({...draft,scenes});setSelectedId(scenes[0]?.id || '');}}>Eliminar escena</button><button className={button} disabled={!selected || !!busy || rendering} onClick={()=>move(-1)} aria-label="Mover escena antes">←</button><button className={button} disabled={!selected || !!busy || rendering} onClick={()=>move(1)} aria-label="Mover escena después">→</button></div>
         </div>
@@ -377,6 +384,42 @@ export function CompositionMonitor(props: Props) {
           <div className="grid grid-cols-2 gap-3"><label className="text-xs space-y-1"><span>Título de escena</span><input className={input} value={selected.title} onChange={e=>patchScene({title:e.target.value})}/></label><label className="text-xs space-y-1"><span>Duración (segundos)</span><input type="number" min={0.1} max={3600} step={0.1} className={input} value={selected.duration} onChange={e=>{const value=Number(e.target.value);if(value>=0.1&&value<=3600)patchScene({duration:value});}}/></label></div>
           <label className="block text-xs space-y-1"><span>Texto de escena</span><textarea className={input} rows={2} value={selected.text} onChange={e=>patchScene({text:e.target.value})}/><span className="text-slate-500 block">Este texto aparece en la composición. Editarlo no vuelve a grabar la locución.</span></label>
           <label className="block text-xs space-y-1"><span>Notas de dirección visual</span><textarea className={input} rows={2} value={selected.visual} onChange={e=>patchScene({visual:e.target.value})}/></label>
+          <div className="grid grid-cols-2 gap-3">
+            <label className="text-xs space-y-1"><span>Maqueta visual</span>
+              <select className={input} value={selected.layout || 'titular'} onChange={e=>patchScene({layout: e.target.value as Scene['layout']})}>
+                <option value="titular">Titular (título + texto)</option>
+                <option value="portada">Portada (título grande de apertura)</option>
+                <option value="cifra">Cifra destacada (contador animado)</option>
+                <option value="lista">Lista de puntos numerados</option>
+                <option value="cita">Cita textual destacada</option>
+                <option value="palabras">Palabras clave cinéticas</option>
+                <option value="diagrama">Diagrama 3D abstracto</option>
+                <option value="medio">Fondo multimedia completo</option>
+              </select>
+            </label>
+            {(selected.layout === 'palabras' || selected.layout === 'diagrama') && (
+              <label className="text-xs space-y-1"><span>Palabras clave (separadas por comas)</span>
+                <input className={input} placeholder="Energía, Paneles, Luz" value={(selected.emphasis || []).join(', ')} onChange={e=>patchScene({emphasis: e.target.value.split(/,\s*/).map(s=>s.trim()).filter(Boolean)})}/>
+              </label>
+            )}
+            {selected.layout === 'cita' && (
+              <label className="text-xs space-y-1"><span>Frase de cita</span>
+                <input className={input} placeholder="Frase textual" value={selected.quote || ''} onChange={e=>patchScene({quote: e.target.value})}/>
+              </label>
+            )}
+          </div>
+          {selected.layout === 'cifra' && (
+            <div className="grid grid-cols-2 gap-3 p-2 bg-slate-900/60 rounded-lg border border-slate-800">
+              <label className="text-xs space-y-1"><span>Número o cifra destacada</span><input className={input} placeholder="ej: 99.2%, 10.000, 3×" value={selected.stat?.value || ''} onChange={e=>patchScene({stat: {...selected.stat, value: e.target.value}})}/></label>
+              <label className="text-xs space-y-1"><span>Etiqueta descriptiva</span><input className={input} placeholder="Eficiencia energética" value={selected.stat?.label || ''} onChange={e=>patchScene({stat: {...selected.stat, value: selected.stat?.value || '', label: e.target.value}})}/></label>
+            </div>
+          )}
+          {selected.layout === 'lista' && (
+            <label className="block text-xs space-y-1 p-2 bg-slate-900/60 rounded-lg border border-slate-800">
+              <span>Elementos de lista (uno por línea o separados por comas)</span>
+              <textarea className={input} rows={2} placeholder="Punto 1&#10;Punto 2&#10;Punto 3" value={(selected.items || []).join('\n')} onChange={e=>patchScene({items: e.target.value.split(/[\n,]+/).map(s=>s.trim()).filter(Boolean)})}/>
+            </label>
+          )}
           <label className="block text-xs space-y-1"><span>Imagen o video local (opcional)</span><div className="flex gap-2"><input className={input} placeholder="Ruta absoluta del archivo que quieras usar" value={selected.media?.path || ''} onChange={e=>patchScene({media:e.target.value?{path:e.target.value,type:mediaKind}:undefined})}/><select className={button} aria-label="Tipo de medio" value={mediaKind} onChange={e=>{setMediaKind(e.target.value as 'image'|'video');if(selected.media)patchScene({media:{...selected.media,type:e.target.value as 'image'|'video'}});}}><option value="image">Imagen</option><option value="video">Video</option></select>{nativeMedia && <button type="button" className={button+' whitespace-nowrap'} onClick={()=>void chooseFile(mediaKind)}>Elegir archivo</button>}</div>{selected.media?.path && <span className="block text-slate-400">{selected.media.path.split(/[\\/]/).pop()}</span>}</label>
           <div className="grid grid-cols-2 gap-3"><label className="text-xs space-y-1"><span>Música local (opcional)</span><input className={input} placeholder="Ruta absoluta del archivo de música" value={draft.music?.path || ''} onChange={e=>change({...draft,music:e.target.value?{path:e.target.value,volume:draft.music?.volume ?? 0.15}:undefined})}/>{nativeMedia && <button type="button" className={button} onClick={()=>void chooseFile('audio')}>Elegir archivo</button>}{draft.music?.path && <span className="block text-slate-400">{draft.music.path.split(/[\\/]/).pop()}</span>}</label><label className="text-xs space-y-1"><span>Volumen de música ({Math.round((draft.music?.volume ?? 0.15)*100)}%)</span><input type="range" min="0" max="1" step="0.01" disabled={!draft.music} value={draft.music?.volume ?? 0.15} onChange={e=>{if(draft.music)change({...draft,music:{...draft.music,volume:Number(e.target.value)}});}} className="w-full accent-amber-500"/></label></div>
           <div className="grid grid-cols-3 gap-3">{([
