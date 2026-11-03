@@ -1,0 +1,84 @@
+import { existsSync, readFileSync, watch } from 'node:fs';
+import { resolve, join, sep } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { randomUUID } from 'node:crypto';
+
+// The preview compiles the selected project's actual Composition and dependencies.
+export function registrarMotor(app, motorDir) {
+  const sessions = new Map();
+  const discard = id => {
+    for (const watcher of sessions.get(id)?.watchers || []) watcher.close();
+    sessions.delete(id);
+  };
+  app.post('/api/video/preview', async (req, res) => {
+    try {
+      const folder = resolve(String(req.body.folder || ''));
+      if (!req.body.folder || !req.body.projectId) return res.status(400).json({ error: 'Selecciona la carpeta de composición de este proyecto.' });
+      const entry = ['src/index.ts', 'src/index.tsx', 'src/index.js', 'src/index.jsx'].map(p => join(folder, p)).find(existsSync);
+      if (!entry) return res.status(422).json({ error: 'La carpeta no contiene una entrada Remotion src/index.ts(x) o src/index.js(x).' });
+      const esbuildPath = join(folder, 'node_modules/esbuild/lib/main.js');
+      for (const dependency of ['esbuild', 'remotion', '@remotion/player', 'react', 'react-dom']) {
+        if (!existsSync(join(folder, 'node_modules', dependency))) return res.status(422).json({ error: `Falta ${dependency} en el proyecto de video. Instala sus dependencias antes de abrirlo.` });
+      }
+      const esbuild = await import(pathToFileURL(esbuildPath).href);
+      const bridge = `export * from 'remotion';
+export const registerRoot = r => { globalThis.__slothRaiz = r };
+export const Composition = p => { (globalThis.__slothComposiciones ??= []).push(p); return null };
+export const Still = p => { (globalThis.__slothComposiciones ??= []).push({...p, durationInFrames:1, fps:30, still:true}); return null };
+export const Folder = ({children}) => children;`;
+      const result = await esbuild.build({
+        stdin: { contents: readFileSync(join(motorDir, 'motor-pagina.jsx'), 'utf8'), resolveDir: folder, loader: 'jsx' },
+        absWorkingDir: folder, bundle: true, write: false, format: 'iife', platform: 'browser', jsx: 'automatic',
+        define: { 'process.env.NODE_ENV': '"production"' }, logLevel: 'silent',
+        loader: Object.fromEntries(['.png','.jpg','.jpeg','.webp','.gif','.svg','.woff','.woff2','.ttf','.otf'].map(x => [x,'dataurl'])),
+        plugins: [{ name:'focal-composition', setup(b) {
+          b.onResolve({filter:/^sloth:raiz$/}, () => ({path:entry}));
+          b.onResolve({filter:/^remotion$/}, a => a.namespace === 'focal' || /[\\/]node_modules[\\/]/.test(a.importer) ? undefined : {path:'remotion',namespace:'focal'});
+          b.onLoad({filter:/.*/,namespace:'focal'}, () => ({contents:bridge,resolveDir:folder,loader:'js'}));
+        }}],
+      });
+      const id = randomUUID();
+      // Bound memory: reopening a project replaces its prior compiled preview.
+      for (const [key, value] of sessions) if (value.projectId === req.body.projectId) discard(key);
+      if (sessions.size >= 6) discard(sessions.keys().next().value);
+      const session = { folder, projectId:req.body.projectId, js:result.outputFiles[0].text, changed:false, watchers:[] };
+      for (const directory of ['src','public']) {
+        if (!existsSync(join(folder,directory))) continue;
+        try {
+          const watcher = watch(join(folder,directory),{recursive:true},()=>{session.changed=true;});
+          watcher.on('error',()=>{session.changed=true;}); watcher.unref(); session.watchers.push(watcher);
+        } catch { /* Manual reload remains available on hosts without file watching. */ }
+      }
+      try {
+        const watcher = watch(folder,(_event,file)=>{if(file==='manifest.json')session.changed=true;});
+        watcher.on('error',()=>{}); watcher.unref(); session.watchers.push(watcher);
+      } catch {}
+      sessions.set(id, session);
+      res.json({ url:`/api/video/preview/${id}/`, folder });
+    } catch (error) { res.status(422).json({error:error.message}); }
+  });
+  app.get('/api/video/preview/:id/status', (req,res) => {
+    const session=sessions.get(req.params.id);
+    res.set('Cache-Control','no-store');
+    if(!session)return res.sendStatus(404);
+    res.json({changed:session.changed});
+  });
+  app.get('/api/video/preview/:id/motor.js', (req,res) => {
+    const s=sessions.get(req.params.id);
+    if (!s) return res.sendStatus(404);
+    res.set('Cache-Control','no-store').type('js').send(s.js);
+  });
+  app.get('/api/video/preview/:id/public/*file', (req,res) => {
+    const s=sessions.get(req.params.id);
+    if (!s) return res.sendStatus(404);
+    const root=resolve(s.folder,'public');
+    const file=resolve(root,...req.params.file);
+    if (!file.startsWith(root+sep)) return res.sendStatus(403);
+    res.sendFile(file);
+  });
+  app.get('/api/video/preview/:id/', (req,res) => {
+    if (!sessions.has(req.params.id)) return res.sendStatus(404);
+    const base=`/api/video/preview/${req.params.id}`;
+    res.set('Cache-Control','no-store').type('html').send(`<!doctype html><html><meta charset="utf-8"><style>html,body,#raiz{margin:0;height:100%;background:#000;overflow:hidden}</style><div id="raiz"></div><script>window.remotion_staticBase=${JSON.stringify(base+'/public')};const report=e=>parent.postMessage({vivo:'error',mensaje:String(e?.message??e).slice(0,400)},'*');addEventListener('error',e=>report(e.error??e.message));addEventListener('unhandledrejection',e=>report(e.reason));</script><script src="${base}/motor.js"></script></html>`);
+  });
+}

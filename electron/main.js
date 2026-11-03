@@ -1,6 +1,8 @@
 import { app, BrowserWindow, shell, ipcMain, dialog } from 'electron';
+import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
+import { iniciarNavegadorVoz, vincularVentanaNavegadorVoz } from './navegador-voz.js';
 
 // Asegurar instancia única para evitar bucles de apertura
 const gotTheLock = app.requestSingleInstanceLock();
@@ -33,8 +35,6 @@ function createWindow() {
     backgroundColor: '#07090E',
     titleBarStyle: 'hiddenInset',
     trafficLightPosition: { x: 18, y: 18 },
-    vibrancy: 'under-window',
-    visualEffectState: 'active',
     webPreferences: {
       preload: join(__dirname, 'preload.cjs'),
       nodeIntegration: false,
@@ -66,6 +66,8 @@ function createWindow() {
   mainWindow.on('closed', () => {
     mainWindow = null;
   });
+
+  vincularVentanaNavegadorVoz(mainWindow);
 }
 
 // IPC para selección nativa de carpetas en macOS
@@ -81,6 +83,13 @@ ipcMain.handle('select-directory', async (event, defaultPath) => {
     return result.filePaths[0];
   }
   return null;
+});
+
+ipcMain.handle('select-media', async (_event, kind) => {
+  if (!mainWindow) return null;
+  const extensions = kind === 'audio' ? ['wav','mp3','m4a','aac','ogg'] : kind === 'video' ? ['mp4','mov','webm'] : ['png','jpg','jpeg','webp'];
+  const result = await dialog.showOpenDialog(mainWindow, { properties:['openFile'], title:'Añadir archivo al montaje', filters:[{name:kind === 'audio' ? 'Audio' : kind === 'video' ? 'Video' : 'Imagen', extensions}] });
+  return result.canceled ? null : result.filePaths[0] || null;
 });
 
 // IPC para abrir cualquier carpeta o archivo en Finder
@@ -99,7 +108,12 @@ app.on('second-instance', () => {
   }
 });
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
+  const appSupportDir = join(os.homedir(), 'Library', 'Application Support', 'FOCAL Studio');
+  await iniciarNavegadorVoz(appSupportDir).catch((e) => {
+    console.error('Error iniciando navegador integrado de voz:', e);
+  });
+
   createWindow();
 
   app.on('activate', () => {

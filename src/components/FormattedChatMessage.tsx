@@ -5,6 +5,40 @@ interface FormattedChatMessageProps {
   darkMode?: boolean;
 }
 
+/**
+ * Parser del formato de los mensajes del chat:
+ * Extrae el bloque final `<opciones>...</opciones>` en un arreglo de opciones
+ * y oculta etiquetas parciales (`<opci`, `</opci`) durante el streaming.
+ */
+export function parseSlothOpciones(rawText: string): { limpio: string; opciones: string[] } {
+  if (!rawText) return { limpio: '', opciones: [] };
+  const normalized = rawText.replace(/\r\n/g, '\n');
+
+  const closedMatch = normalized.match(/\n*<opciones>[ \t]*\n([\s\S]*?)\n[ \t]*<\/opciones>[ \t]*$/);
+  if (closedMatch && closedMatch.index !== undefined) {
+    const clean = normalized.slice(0, closedMatch.index).trimEnd();
+    const opts = closedMatch[1]
+      .split('\n')
+      .map((s) => s.replace(/^[-*•\d.)\s]+/, '').trim())
+      .filter(Boolean);
+    if (opts.length >= 2) {
+      return { limpio: clean, opciones: opts };
+    }
+  }
+
+  const openIdx = normalized.search(/<opciones\b/i);
+  if (openIdx !== -1) {
+    return { limpio: normalized.slice(0, openIdx).trimEnd(), opciones: [] };
+  }
+
+  const partialTag = normalized.match(/<\/?[a-zA-Z]*$/);
+  if (partialTag && partialTag.index !== undefined && '<opciones>'.startsWith(partialTag[0].toLowerCase())) {
+    return { limpio: normalized.slice(0, partialTag.index).trimEnd(), opciones: [] };
+  }
+
+  return { limpio: normalized, opciones: [] };
+}
+
 // Renderiza spans de texto con soporte para **negrita**, *cursiva*, `código` (100% monocromático, sin colores artificiales)
 function renderInlineFormatting(line: string, keyPrefix: string): React.ReactNode {
   const tokenRegex = /(\*\*[^*]+\*\*|\*[^*]+\*|`[^`]+`)/g;
@@ -40,7 +74,10 @@ function renderInlineFormatting(line: string, keyPrefix: string): React.ReactNod
 export const FormattedChatMessage: React.FC<FormattedChatMessageProps> = ({ text, darkMode = true }) => {
   if (!text) return null;
 
-  const lines = text.split('\n');
+  const { limpio } = parseSlothOpciones(text);
+  if (!limpio) return null;
+
+  const lines = limpio.split('\n');
   const elements: React.ReactNode[] = [];
 
   for (let i = 0; i < lines.length; i++) {

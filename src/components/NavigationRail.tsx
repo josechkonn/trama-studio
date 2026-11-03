@@ -210,7 +210,7 @@ export const NavigationRail: React.FC<NavigationRailProps> = ({
               <p className="text-xs text-slate-400 leading-tight mt-0.5">Antigravity · CDP · GPU</p>
             </div>
           </div>
-          <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse" />
+          <span className="w-2.5 h-2.5 rounded-full bg-emerald-400" />
         </button>
       </div>
     </aside>

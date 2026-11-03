@@ -9,17 +9,23 @@ import sys
 import json
 import argparse
 import subprocess
+import math
+
+def probe_media(path):
+    return json.loads(subprocess.check_output([
+        "ffprobe", "-v", "error", "-show_streams", "-show_format", "-of", "json", path
+    ], text=True))
+
 
 def get_audio_duration(audio_path):
-    cmd = [
-        "ffprobe", "-v", "error", "-show_entries", "format=duration",
-        "-of", "default=noprint_wrappers=1:nokey=1", audio_path
-    ]
-    try:
-        out = subprocess.check_output(cmd, text=True).strip()
-        return max(1.0, float(out))
-    except Exception:
-        return 30.0
+    data = probe_media(audio_path)
+    if not any(stream.get("codec_type") == "audio" for stream in data.get("streams", [])):
+        raise ValueError("El archivo de locución no contiene audio.")
+    duration = float(data.get("format", {}).get("duration", 0))
+    if not math.isfinite(duration) or duration <= 0:
+        raise ValueError("No se pudo medir una duración válida de la locución.")
+    return duration
+
 
 def main():
     parser = argparse.ArgumentParser(description="FOCAL Studio Video Master Renderer")
@@ -39,14 +45,6 @@ def main():
     is_vertical = args.format == "vertical"
     width, height = (1080, 1920) if is_vertical else (1920, 1080)
     portada_path = args.portada or os.path.splitext(output_path)[0] + "_portada.png"
-
-    # Generar thumbnail estático
-    thumb_cmd = [
-        "ffmpeg", "-y", "-f", "lavfi",
-        "-i", f"color=c=0x0B0F19:s={width}x{height}:d=1",
-        "-frames:v", "1", portada_path
-    ]
-    subprocess.run(thumb_cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
     # Renderizar video maestro a 60 fps con forma de onda sincronizada
     wave_h = int(height * 0.18)
@@ -78,9 +76,18 @@ def main():
     ]
 
     subprocess.run(render_cmd, check=True)
+    output = probe_media(output_path)
+    types = {stream.get("codec_type") for stream in output.get("streams", [])}
+    if not {"video", "audio"}.issubset(types):
+        raise ValueError("La vista previa renderizada no contiene video y audio.")
+    # The cover is an actual frame of the generated preview.
+    subprocess.run([
+        "ffmpeg", "-y", "-i", output_path, "-frames:v", "1", portada_path
+    ], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
 
     print(json.dumps({
         "success": True,
+        "previewOnly": True,
         "videoPath": output_path,
         "portadaPath": portada_path,
         "duration": duration,

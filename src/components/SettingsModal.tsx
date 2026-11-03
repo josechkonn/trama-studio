@@ -21,7 +21,7 @@ import {
   EyeOff,
   AlertCircle
 } from 'lucide-react';
-import { TripoConfig } from '../types';
+import { TripoConfig, AIStudioStatus } from '../types';
 
 interface SettingsModalProps {
   isOpen: boolean;
@@ -67,10 +67,42 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [testingTripo, setTestingTripo] = useState(false);
   const [tripoTestResult, setTripoTestResult] = useState<{ success: boolean; message: string } | null>(null);
 
+  // Estado real de cuenta de Google AI Studio (/api/voz)
+  const [aiStudioStatus, setAiStudioStatus] = useState<AIStudioStatus>({
+    cuenta: null,
+    conectando: false,
+    tieneApiKey: false,
+    voces: [],
+    enFila: 0
+  });
+  const [geminiApiKeyInput, setGeminiApiKeyInput] = useState('');
+  const [showGeminiKey, setShowGeminiKey] = useState(false);
+  const [savingGeminiKey, setSavingGeminiKey] = useState(false);
+
   // Ruta raíz de almacenamiento configurada
   const [workspacePath, setWorkspacePath] = useState<string>(() => {
     return localStorage.getItem('focal_workspace_path') || '/Volumes/Externo/FOCAL Studio Workspace';
   });
+
+  const refreshVozStatus = () => {
+    fetch('http://localhost:4949/api/voz')
+      .then((r) => r.json())
+      .then((data) => {
+        if (data) setAiStudioStatus((prev) => ({ ...prev, ...data }));
+      })
+      .catch(() => {});
+  };
+
+  useEffect(() => {
+    if (!isOpen) return;
+    refreshVozStatus();
+  }, [isOpen]);
+
+  useEffect(() => {
+    if (!aiStudioStatus.conectando) return;
+    const t = setInterval(refreshVozStatus, 1500);
+    return () => clearInterval(t);
+  }, [aiStudioStatus.conectando]);
 
   useEffect(() => {
     // Consultar ruta configurada en el backend
@@ -377,7 +409,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             <Box className="w-3.5 h-3.5" />
             <span>Modelado 3D (Tripo)</span>
             {tripoConfig.enabled && (
-              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse ml-1" />
+              <span className="w-2 h-2 rounded-full bg-emerald-400 ml-1" />
             )}
           </button>
         </div>
@@ -560,19 +592,158 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           )}
 
           {/* ======================================================== */}
-          {/* TAB 3: GOOGLE AI STUDIO (TTS)                            */}
+          {/* TAB 3: GOOGLE AI STUDIO (TTS REAL CON TU CUENTA GOOGLE)  */}
           {/* ======================================================== */}
           {activeTab === 'aistudio' && (
             <div className="space-y-4 animate-fadeIn">
-              <div className="p-4 rounded-2xl bg-[#0D121F] border border-slate-800 space-y-2">
-                <span className="text-xs font-bold text-slate-200">Sincronización Gemini 3.8 Flash TTS</span>
-                <p className="text-xs text-slate-400">
-                  El audio se genera a 24 kHz y se masteriza con cifras.py y pre-normalización fonética a -16.0 LUFS.
-                </p>
-                <div className="pt-2 flex items-center space-x-3 text-xs font-mono text-amber-400">
-                  <span>Puerto CDP: {cdpPort}</span>
+              <div className="p-4 rounded-2xl bg-[#0D121F] border border-slate-700/80 space-y-4 shadow-md">
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <span className="text-xs font-extrabold text-slate-100 block">
+                      Cuenta de Google conectada a AI Studio (Método Sloth)
+                    </span>
+                    <p className="text-[11px] text-slate-400 mt-0.5">
+                      FOCAL Studio abre <span className="font-mono text-slate-300">aistudio.google.com/generate-speech</span> en tu cuenta de Google vía Playwright CDP y descarga el WAV original de 24 kHz (con Achird, Kore, Fola y +2.000 voces reales).
+                    </p>
+                  </div>
+                  {aiStudioStatus.cuenta ? (
+                    <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 text-[10px] font-bold flex-shrink-0">
+                      Conectada
+                    </span>
+                  ) : (
+                    <span className="px-2.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30 text-[10px] font-bold flex-shrink-0">
+                      Sin conectar
+                    </span>
+                  )}
+                </div>
+
+                {aiStudioStatus.conectando ? (
+                  <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-xs text-amber-300 flex items-center space-x-2.5">
+                    <RefreshCw className="w-4 h-4 animate-spin flex-shrink-0" />
+                    <span>
+                      Inicia sesión con Google en la ventana de Chrome que se abrió; se cerrará sola al guardar tu sesión…
+                    </span>
+                  </div>
+                ) : aiStudioStatus.cuenta ? (
+                  <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div className="flex items-center space-x-2">
+                      <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+                      <span className="font-mono font-bold text-emerald-300">{aiStudioStatus.cuenta}</span>
+                      <span className="text-slate-400">· {aiStudioStatus.voces?.length || 60} voces listas</span>
+                    </div>
+                    <div className="flex items-center space-x-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          fetch('http://localhost:4949/api/voz/voces', { method: 'POST' })
+                            .then((r) => r.json())
+                            .then((d) => {
+                              setAiStudioStatus((prev) => ({ ...prev, ...d }));
+                              window.dispatchEvent(new CustomEvent('focal_voz_updated'));
+                            });
+                        }}
+                        className="px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-700 text-[11px] font-bold text-slate-200 hover:bg-slate-800"
+                      >
+                        Actualizar voces
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          fetch('http://localhost:4949/api/voz/desconectar', { method: 'POST' })
+                            .then((r) => r.json())
+                            .then((d) => {
+                              setAiStudioStatus((prev) => ({ ...prev, ...d }));
+                              window.dispatchEvent(new CustomEvent('focal_voz_updated'));
+                            });
+                        }}
+                        className="px-2.5 py-1 rounded-lg bg-red-950/50 border border-red-500/30 text-[11px] font-bold text-red-300 hover:bg-red-900/50"
+                      >
+                        Desconectar
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAiStudioStatus((prev) => ({ ...prev, conectando: true, error: undefined }));
+                      fetch('http://localhost:4949/api/voz/conectar', { method: 'POST' })
+                        .then((r) => r.json())
+                        .then((d) => setAiStudioStatus((prev) => ({ ...prev, ...d, conectando: true })));
+                    }}
+                    className="w-full py-2.5 px-4 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold text-xs flex items-center justify-center space-x-2 shadow-md transition-all active:scale-95"
+                  >
+                    <Sparkles className="w-4 h-4" />
+                    <span>Conectar cuenta de Google en Chrome (Gratis)</span>
+                  </button>
+                )}
+
+                {aiStudioStatus.error && (
+                  <p className="text-xs text-red-400 font-semibold">{aiStudioStatus.error}</p>
+                )}
+
+                <div className="pt-2 border-t border-slate-800 flex flex-wrap items-center gap-3 text-[11px] font-mono text-amber-400">
+                  <span>Navegador: {aiStudioStatus.navegadorDetectado || 'Google Chrome'}</span>
                   <span>·</span>
-                  <span>True Peak: ≤ -1.5 dBTP</span>
+                  <span>Puerto CDP: {aiStudioStatus.puertoCDP || cdpPort}</span>
+                  <span>·</span>
+                  <span>Masterización: −16.0 LUFS / ≤ −1.5 dBTP</span>
+                </div>
+              </div>
+
+              {/* Opción alternativa: API Key de Gemini */}
+              <div className="p-4 rounded-2xl bg-[#0D121F] border border-slate-800 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold text-slate-200">
+                    Alternativa opcional: Gemini API Key (gemini-3.8-flash-tts)
+                  </span>
+                  {aiStudioStatus.tieneApiKey && (
+                    <span className="text-[10px] font-bold text-emerald-400">API Key guardada</span>
+                  )}
+                </div>
+                <p className="text-[11px] text-slate-400">
+                  No es necesaria si conectas tu cuenta de Google arriba, pero también puedes guardar una clave de AI Studio si prefieres generar por REST API directa.
+                </p>
+                <div className="flex items-center space-x-2">
+                  <div className="relative flex-1">
+                    <input
+                      type={showGeminiKey ? 'text' : 'password'}
+                      value={geminiApiKeyInput}
+                      onChange={(e) => setGeminiApiKeyInput(e.target.value)}
+                      placeholder={aiStudioStatus.tieneApiKey ? '•••••••••••••••••••• (API Key configurada)' : 'AIzaSy...'}
+                      className="w-full bg-slate-950/80 border border-slate-800 rounded-xl px-3 py-2 pr-9 text-xs font-mono text-slate-200 outline-none focus:border-amber-400"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowGeminiKey(!showGeminiKey)}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-200"
+                    >
+                      {showGeminiKey ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={savingGeminiKey}
+                    onClick={async () => {
+                      setSavingGeminiKey(true);
+                      try {
+                        const r = await fetch('http://localhost:4949/api/voz/apikey', {
+                          method: 'POST',
+                          headers: { 'Content-Type': 'application/json' },
+                          body: JSON.stringify({ apiKey: geminiApiKeyInput })
+                        });
+                        const d = await r.json();
+                        setAiStudioStatus((prev) => ({ ...prev, ...d }));
+                        setGeminiApiKeyInput('');
+                        window.dispatchEvent(new CustomEvent('focal_voz_updated'));
+                      } finally {
+                        setSavingGeminiKey(false);
+                      }
+                    }}
+                    className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-bold text-slate-200"
+                  >
+                    {geminiApiKeyInput ? 'Guardar Key' : aiStudioStatus.tieneApiKey ? 'Borrar Key' : 'Guardar'}
+                  </button>
                 </div>
               </div>
             </div>

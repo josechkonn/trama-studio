@@ -1,18 +1,5 @@
-import React from 'react';
-import { 
-  CheckCircle2, 
-  Film, 
-  Folder, 
-  Download, 
-  Sparkles, 
-  Monitor, 
-  Volume2, 
-  Plus,
-  ArrowRight,
-  MessageSquare,
-  Clock,
-  Layers
-} from 'lucide-react';
+import React, { useState } from 'react';
+import { CheckCircle2, Film, Folder, Download, ArrowRight, MessageSquare, AlertCircle } from 'lucide-react';
 import { VideoProject, StudioPanelId } from '../../types';
 
 interface PanelEntregaProps {
@@ -24,182 +11,86 @@ interface PanelEntregaProps {
   onNavigateToChat: () => void;
 }
 
-export const PanelEntrega: React.FC<PanelEntregaProps> = ({
-  darkMode,
-  project,
-  onNavigateToPanel,
-  onNavigateToGallery,
-  onNewProject,
-  onNavigateToChat
-}) => {
-  const isVideoReady = Boolean(project.videoGenerado || (project.etapas?.find(e => e.id === 'entrega')?.completada && project.videoUrl));
-  const focalNative = (window as any).focalNative;
+const fileUrl = (path: string) => `http://localhost:4949/api/workspace/file?path=${encodeURIComponent(path)}`;
+const downloadUrl = (url: string) => `${url}${url.includes('?') ? '&' : '?'}download=1`;
+const mediaUrl = (value?: string) => value?.startsWith('/') ? `http://localhost:4949${value}` : value;
+const durationText = (value?: number) => Number.isFinite(value) ? `${Math.floor(value! / 60)}:${String(Math.floor(value! % 60)).padStart(2, '0')}` : 'Sin medir';
 
-  const handleOpenFolder = () => {
-    const workspacePath = localStorage.getItem('focal_workspace_path') || '/Volumes/Externo/FOCAL Studio Workspace';
-    if (focalNative && focalNative.openPath) {
-      focalNative.openPath(workspacePath);
-    } else {
-      fetch('http://localhost:4949/api/workspace/open', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ subfolder: 'videos_16_9' })
-      }).catch(() => {});
+export const PanelEntrega: React.FC<PanelEntregaProps> = ({
+  darkMode, project, onNavigateToPanel, onNavigateToChat
+}) => {
+  const [error, setError] = useState('');
+  const [mediaError, setMediaError] = useState(false);
+  const focalNative = (window as any).focalNative;
+  const metadata = project.videoMetadata;
+  const videoUrl = mediaUrl(project.videoUrl) || (project.renderPath ? fileUrl(project.renderPath) : undefined);
+  const isVideoReady = Boolean(project.videoGenerado && videoUrl && metadata);
+  const stale = metadata && project.videoRevision != null && metadata.revision !== project.videoRevision;
+  const folder = project.renderPath?.replace(/[\\/][^\\/]+$/, '');
+  const filename = project.renderPath?.split(/[\\/]/).pop() || 'video.mp4';
+
+  const openPath = async (path: string) => {
+    setError('');
+    try {
+      await focalNative.openPath(path);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'No se pudo abrir el archivo.');
     }
   };
 
   return (
     <div className="flex-1 flex flex-col h-full overflow-y-auto p-4 sm:p-6 md:p-8 select-none animate-fadeIn min-w-0">
       <div className="w-full max-w-5xl mx-auto space-y-6 min-w-0">
-        {/* Encabezado del Panel de Entrega */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-800/80">
-          <div className="min-w-0">
-            <div className="flex items-center space-x-2 text-xs font-bold text-amber-400 uppercase tracking-widest mb-1">
-              <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0" />
+        <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-slate-800/80">
+          <div>
+            <div className="flex items-center gap-2 text-xs font-bold text-amber-400 uppercase tracking-widest mb-1">
+              <CheckCircle2 className="w-4 h-4" />
               <span>Etapa 5 · Entrega</span>
             </div>
-            <h2 className="text-xl sm:text-2xl font-black tracking-tight text-slate-100">
-              Entrega Final
-            </h2>
+            <h2 className="text-2xl font-black tracking-tight text-slate-100">Video exportado</h2>
           </div>
-
-          <div className="flex items-center space-x-2 flex-shrink-0">
-            <button
-              onClick={onNavigateToChat}
-              className={`px-3.5 py-1.5 rounded-xl text-xs font-bold border flex items-center space-x-1.5 transition-all shadow-sm ${
-                darkMode
-                  ? 'bg-slate-900 border-slate-700 text-slate-300 hover:text-white hover:bg-slate-800'
-                  : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-100'
-              }`}
-            >
-              <MessageSquare className="w-3.5 h-3.5 text-amber-400" />
-              <span>Chat Director</span>
-            </button>
-            <button
-              onClick={onNewProject}
-              className="px-4 py-1.5 rounded-xl text-xs font-bold bg-amber-500 hover:bg-amber-400 text-slate-950 flex items-center space-x-1.5 shadow-md shadow-amber-500/20 active:scale-95 transition-all"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>Nuevo Proyecto</span>
-            </button>
-          </div>
+          <button onClick={onNavigateToChat} className="px-3 py-2 rounded-xl text-xs font-bold border border-slate-700 text-slate-300 flex items-center gap-2">
+            <MessageSquare className="w-4 h-4" /> Chat Director
+          </button>
         </div>
 
         {!isVideoReady ? (
-          /* Estado Vacío: No mostrar nada hasta que el video esté realmente terminado */
-          <div className={`p-12 md:p-16 rounded-3xl border text-center flex flex-col items-center justify-center space-y-5 ${
-            darkMode ? 'bg-slate-900/40 border-slate-800/80' : 'bg-white border-slate-200'
-          }`}>
-            <div className="w-16 h-16 rounded-3xl bg-slate-800/50 border border-slate-700/60 flex items-center justify-center text-slate-400 shadow-xl">
-              <Film className="w-8 h-8 opacity-40 text-amber-400" />
-            </div>
-
+          <div className={`p-12 rounded-3xl border text-center flex flex-col items-center gap-5 ${darkMode ? 'bg-slate-900/40 border-slate-800' : 'bg-white border-slate-200'}`}>
+            <Film className="w-10 h-10 text-amber-400" />
             <div className="max-w-md space-y-2">
-              <h3 className="text-base sm:text-lg font-bold text-slate-200">
-                Aún no hay ningún video generado
-              </h3>
-              <p className="text-xs text-slate-400 leading-relaxed">
-                El master final, las métricas broadcast de audio y las opciones de exportación aparecerán aquí automáticamente una vez finalice el renderizado del video.
-              </p>
+              <h3 className="text-base font-bold text-slate-200">Todavía no hay una exportación verificada</h3>
+              <p className="text-xs text-slate-400 leading-relaxed">Revisa la composición en Video y expórtala. Aquí aparecerán el archivo final y las propiedades medidas de esa exportación.</p>
             </div>
-
-            <div className="pt-2 flex items-center space-x-3">
-              <button
-                onClick={() => onNavigateToPanel(project.etapaActual)}
-                className="px-4 py-2 rounded-xl text-xs font-bold bg-amber-500 hover:bg-amber-400 text-slate-950 transition-all flex items-center space-x-2 shadow-lg shadow-amber-500/10 active:scale-95"
-              >
-                <span>Ir a la Etapa Actual ({project.etapaActual.toUpperCase()})</span>
-                <ArrowRight className="w-3.5 h-3.5" />
-              </button>
-            </div>
+            <button onClick={() => onNavigateToPanel('video')} className="px-4 py-2 rounded-xl text-xs font-bold bg-amber-500 text-slate-950 flex items-center gap-2">
+              Ir al editor de video <ArrowRight className="w-4 h-4" />
+            </button>
           </div>
         ) : (
-          /* Ficha Técnica del Master cuando el video está verdaderamente listo */
-          <div className={`p-6 rounded-3xl border space-y-6 ${
-            darkMode ? 'bg-slate-900/60 border-slate-800' : 'bg-white border-slate-200'
-          }`}>
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-              <div className="flex items-center space-x-4">
-                <div className="w-14 h-14 rounded-2xl bg-amber-500/15 text-amber-400 flex items-center justify-center flex-shrink-0 border border-amber-500/30">
-                  <Film className="w-7 h-7" />
-                </div>
-                <div>
-                  <h3 className="text-base md:text-lg font-black text-slate-100">
-                    {project.titulo || 'Video Maestro FOCAL'}
-                  </h3>
-                  <p className="text-xs text-slate-400 font-mono mt-0.5">
-                    out/focal_master_1080p_{project.formato === 'horizontal' ? '16x9' : '9x16'}.mp4
-                  </p>
-                </div>
-              </div>
-
-              <div className="flex items-center space-x-2">
-                <button
-                  onClick={handleOpenFolder}
-                  className="px-3.5 py-2 rounded-xl text-xs font-bold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 flex items-center space-x-1.5 shadow-sm transition-all"
-                >
-                  <Folder className="w-4 h-4 text-amber-400" />
-                  <span>Abrir en Finder</span>
-                </button>
-                <button
-                  onClick={onNavigateToGallery}
-                  className="px-4 py-2 rounded-xl text-xs font-bold bg-amber-500 hover:bg-amber-400 text-slate-950 flex items-center space-x-1.5 shadow-md shadow-amber-500/20 active:scale-95 transition-all"
-                >
-                  <Film className="w-4 h-4" />
-                  <span>Ver en Galería</span>
-                </button>
-              </div>
+          <div className={`p-5 rounded-3xl border space-y-5 ${darkMode ? 'bg-slate-900/60 border-slate-800' : 'bg-white border-slate-200'}`}>
+            {stale && <div role="status" className="rounded-xl p-3 bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs flex gap-2"><AlertCircle className="w-4 h-4 shrink-0" />La composición tiene cambios posteriores a esta exportación. Exporta otra vez desde Video para incluirlos.</div>}
+            <div className="space-y-1 min-w-0">
+              <h3 className="text-lg font-bold text-slate-100">{project.titulo}</h3>
+              <p className="text-xs text-slate-400 font-mono break-all">{project.renderPath || filename}</p>
             </div>
-
-            {/* Métricas Técnicas */}
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-              <div className="p-3.5 rounded-xl bg-slate-950/60 border border-slate-800/80">
-                <span className="text-[11px] text-slate-400 block font-semibold">Resolución</span>
-                <span className="text-sm font-bold text-slate-200 font-mono">
-                  {project.formato === 'horizontal' ? '1920 × 1080' : '1080 × 1920'}
-                </span>
-              </div>
-              <div className="p-3.5 rounded-xl bg-slate-950/60 border border-slate-800/80">
-                <span className="text-[11px] text-slate-400 block font-semibold">Tasa de Cuadros</span>
-                <span className="text-sm font-bold text-emerald-400 font-mono">
-                  60.0 FPS
-                </span>
-              </div>
-              <div className="p-3.5 rounded-xl bg-slate-950/60 border border-slate-800/80">
-                <span className="text-[11px] text-slate-400 block font-semibold">Sonoridad Master</span>
-                <span className="text-sm font-bold text-amber-400 font-mono">
-                  −16.0 LUFS (&le; −1.5 dBTP)
-                </span>
-              </div>
-              <div className="p-3.5 rounded-xl bg-slate-950/60 border border-slate-800/80">
-                <span className="text-[11px] text-slate-400 block font-semibold">Inyección Portada</span>
-                <span className="text-sm font-bold text-slate-200 font-mono">
-                  Frame 0 Atómico
-                </span>
-              </div>
+            <video key={videoUrl} controls preload="metadata" src={videoUrl} onError={() => setMediaError(true)} onLoadedMetadata={() => setMediaError(false)} className="w-full max-h-[52vh] rounded-xl bg-black" />
+            {mediaError && <p role="alert" className="text-xs text-red-400">El archivo no se puede reproducir. Comprueba que sigue en la carpeta de exportación o vuelve a exportar el proyecto.</p>}
+            {error && <p role="alert" className="text-xs text-red-400">{error}</p>}
+            <div className="flex flex-wrap gap-2">
+              <a href={downloadUrl(videoUrl!)} download={filename} className="px-4 py-2 rounded-xl text-xs font-bold bg-amber-500 text-slate-950 flex items-center gap-2"><Download className="w-4 h-4" />Descargar MP4</a>
+              {focalNative?.openPath && folder && <button onClick={() => openPath(folder)} className="px-4 py-2 rounded-xl text-xs font-bold bg-slate-800 text-slate-200 flex items-center gap-2"><Folder className="w-4 h-4" />Abrir carpeta</button>}
+              <button onClick={() => onNavigateToPanel('video')} className="px-4 py-2 rounded-xl text-xs font-bold bg-slate-800 text-slate-200 flex items-center gap-2"><Film className="w-4 h-4" />Volver al editor</button>
+              {project.portadaPath && <a href={downloadUrl(fileUrl(project.portadaPath))} download="portada.png" className="px-4 py-2 rounded-xl text-xs font-bold bg-slate-800 text-slate-200 flex items-center gap-2"><Download className="w-4 h-4" />Descargar portada</a>}
+              {focalNative?.openPath && project.videoProjectPath && <button onClick={() => openPath(project.videoProjectPath!)} className="px-4 py-2 rounded-xl text-xs font-bold bg-slate-800 text-slate-200 flex items-center gap-2"><Folder className="w-4 h-4" />Archivos del proyecto</button>}
             </div>
-
-            {/* Exportación NLE DaVinci Resolve */}
-            <div className="p-4 rounded-2xl bg-amber-500/5 border border-amber-500/20 flex flex-col md:flex-row md:items-center justify-between gap-3">
-              <div className="space-y-1">
-                <h4 className="text-xs font-bold text-amber-300 flex items-center space-x-1.5 uppercase tracking-wider">
-                  <Sparkles className="w-3.5 h-3.5 text-amber-400" />
-                  <span>Exportación Profesional a DaVinci Resolve</span>
-                </h4>
-                <p className="text-xs text-slate-400">
-                  Línea de tiempo con marcadores de escenas, pistas de audio separadas y cortes listos para etalonaje o mezcla final.
-                </p>
-              </div>
-              <button
-                onClick={() => {
-                  alert('Archivo FCPXML generado y guardado en la carpeta del proyecto para DaVinci Resolve.');
-                }}
-                className="px-3.5 py-1.5 rounded-xl text-xs font-bold bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/40 flex items-center space-x-1.5 flex-shrink-0 transition-all"
-              >
-                <Download className="w-3.5 h-3.5" />
-                <span>Exportar FCPXML / EDL</span>
-              </button>
-            </div>
+            <dl className="grid grid-cols-2 md:grid-cols-4 gap-3">
+              {[
+                ['Resolución', metadata?.width && metadata?.height ? `${metadata.width} × ${metadata.height}` : 'Sin medir'],
+                ['Fotogramas por segundo', metadata?.fps ? `${Number(metadata.fps.toFixed(3))} FPS` : 'Sin medir'],
+                ['Duración', durationText(metadata?.duration)],
+                ['Tamaño del archivo', metadata?.sizeBytes != null ? `${(metadata.sizeBytes / 1048576).toFixed(2)} MB` : 'Sin medir'],
+              ].map(([label, value]) => <div key={label} className="p-3 rounded-xl bg-slate-950/60 border border-slate-800"><dt className="text-[11px] text-slate-400">{label}</dt><dd className="text-sm font-bold text-slate-200 font-mono mt-1">{value}</dd></div>)}
+            </dl>
+            <p className="text-xs text-slate-500">Revisión exportada: {metadata?.revision}{metadata?.exportedAt ? ` · ${new Date(metadata.exportedAt).toLocaleString()}` : ''}</p>
           </div>
         )}
       </div>
