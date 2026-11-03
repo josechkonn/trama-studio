@@ -593,9 +593,9 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
       name: 'Gemini 3.8 Flash', 
       shortName: 'Flash 3.8',
       capacities: [
-        { id: 'low', label: 'Flash Rápido (Baja)', desc: 'Respuesta inmediata' },
-        { id: 'medium', label: 'Flash Balanceado (Media)', desc: 'Equilibrio ideal' },
-        { id: 'high', label: 'Flash Profundo (Alta)', desc: 'Máxima coherencia' }
+        { id: 'low', label: 'Baja', desc: 'Respuesta inmediata' },
+        { id: 'medium', label: 'Media', desc: 'Equilibrio ideal' },
+        { id: 'high', label: 'Alta', desc: 'Máxima coherencia' }
       ]
     },
     { 
@@ -603,9 +603,9 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
       name: 'Gemini 4 Argon', 
       shortName: 'Argon 4',
       capacities: [
-        { id: 'low', label: 'Argon Ágil (Baja)', desc: 'Alta velocidad' },
-        { id: 'medium', label: 'Argon Studio (Media)', desc: 'Análisis detallado' },
-        { id: 'high', label: 'Argon Máximo (Alta)', desc: 'Razonamiento profundo' }
+        { id: 'low', label: 'Baja', desc: 'Alta velocidad' },
+        { id: 'medium', label: 'Media', desc: 'Análisis detallado' },
+        { id: 'high', label: 'Alta', desc: 'Razonamiento profundo' }
       ]
     },
     { 
@@ -613,9 +613,9 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
       name: 'Claude Opus 5.5', 
       shortName: 'Opus 5.5',
       capacities: [
-        { id: 'low', label: 'Opus Rápido (Baja)', desc: 'Generación ágil' },
-        { id: 'medium', label: 'Opus Director (Media)', desc: 'Pensamiento adaptativo' },
-        { id: 'high', label: 'Opus Máximo (Alta)', desc: 'Narrativa documental densa' }
+        { id: 'low', label: 'Baja', desc: 'Generación ágil' },
+        { id: 'medium', label: 'Media', desc: 'Pensamiento adaptativo' },
+        { id: 'high', label: 'Alta', desc: 'Narrativa documental densa' }
       ]
     },
     { 
@@ -623,9 +623,9 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
       name: 'Claude Sonnet 5.5', 
       shortName: 'Sonnet 5.5',
       capacities: [
-        { id: 'low', label: 'Sonnet Ágil (Baja)', desc: 'Guiones rápidos' },
-        { id: 'medium', label: 'Sonnet Equilibrado (Media)', desc: 'Sátira y ritmo' },
-        { id: 'high', label: 'Sonnet Profundo (Alta)', desc: 'Desglose exhaustivo' }
+        { id: 'low', label: 'Baja', desc: 'Guiones rápidos' },
+        { id: 'medium', label: 'Media', desc: 'Sátira y ritmo' },
+        { id: 'high', label: 'Alta', desc: 'Desglose exhaustivo' }
       ]
     },
     { 
@@ -633,7 +633,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
       name: 'GPT-OSS 120B', 
       shortName: 'GPT-OSS',
       capacities: [
-        { id: 'medium', label: 'Estándar 120B (Media)', desc: 'Modelo de código abierto' }
+        { id: 'medium', label: 'Media', desc: 'Modelo de código abierto' }
       ]
     }
   ];
@@ -729,10 +729,10 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
             <Cpu className={`w-3.5 h-3.5 ${aiDropdownOpen ? 'text-slate-950' : 'text-amber-400'}`} />
             <span className="font-extrabold text-[11px]">{currentModelObj.shortName}</span>
             <span className="text-slate-600">·</span>
-            <span className={`px-1 py-0.2 rounded text-[9px] font-mono font-black uppercase ${
+            <span className={`px-1.5 py-0.5 rounded text-[10px] font-semibold ${
               aiDropdownOpen ? 'bg-slate-950 text-amber-400' : 'bg-amber-500/20 text-amber-300'
             }`}>
-              {aiCapacity}
+              {aiCapacity === 'low' ? 'Baja' : aiCapacity === 'high' ? 'Alta' : 'Media'}
             </span>
             <ChevronDown className={`w-3 h-3 ${aiDropdownOpen ? 'rotate-180 text-slate-950' : 'text-slate-400'}`} />
           </button>
@@ -784,9 +784,9 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
 
                       {/* Submenú de Capacidad al Hover */}
                       {isHovered && (
-                        <div className="absolute left-full top-0 ml-1.5 w-44 rounded-2xl bg-[#0D121F] border border-slate-600/90 shadow-[0_25px_60px_-15px_rgba(0,0,0,0.95)] p-1.5 z-50 space-y-1 animate-fadeIn select-none">
+                        <div className="absolute left-full top-0 ml-1.5 w-32 rounded-2xl bg-[#0D121F] border border-slate-600/90 shadow-[0_25px_60px_-15px_rgba(0,0,0,0.95)] p-1.5 z-50 space-y-1 animate-fadeIn select-none">
                           <div className="px-2 py-1 text-[9px] font-bold text-slate-400 uppercase tracking-wider border-b border-slate-800">
-                            Capacidad ({m.name})
+                            Velocidad
                           </div>
                           {m.capacities.map((cap) => {
                             const isCapActive = isSelected && aiCapacity === cap.id;
@@ -801,14 +801,14 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                                   setAiDropdownOpen(false);
                                   setHoveredModelId(null);
                                 }}
-                                className={`w-full flex items-center justify-between px-2 py-1.5 rounded-xl text-xs font-semibold transition-all border ${
+                                className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-xl text-xs font-semibold transition-all border ${
                                   isCapActive
                                     ? 'bg-amber-500 text-slate-950 font-bold border-amber-400'
                                     : 'bg-[#111726] border-slate-800 text-slate-200 hover:bg-[#1A2236] hover:text-white'
                                 }`}
                               >
                                 <span>{cap.label}</span>
-                                <span className="text-[9px] font-mono uppercase">{cap.id}</span>
+                                {isCapActive && <Check className="w-3.5 h-3.5 flex-shrink-0" />}
                               </button>
                             );
                           })}
