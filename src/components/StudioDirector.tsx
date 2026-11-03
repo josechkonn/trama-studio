@@ -150,69 +150,99 @@ const ChatMessage3DCanvas: React.FC<{
   );
 };
 
-interface ToolCallItemProps {
-  tool: ToolCall;
-  darkMode?: boolean;
+interface OperationsLogProps {
+  tools: ToolCall[];
+  isRunning?: boolean;
+  defaultExpanded?: boolean;
 }
 
-export const ToolCallItem: React.FC<ToolCallItemProps> = ({ tool, darkMode = true }) => {
-  const isRead = tool.operation === 'read' || tool.name.includes('read');
-  const isWrite = tool.operation === 'write' || tool.name.includes('write');
-  const isExec = tool.operation === 'exec' || tool.name.includes('cifras') || tool.name.includes('python');
-  const isRunning = tool.status === 'running';
+export const OperationsLog: React.FC<OperationsLogProps> = ({
+  tools,
+  isRunning = false,
+  defaultExpanded = false
+}) => {
+  const [isExpanded, setIsExpanded] = useState(defaultExpanded);
 
-  const typeConfig = isRead
-    ? { label: 'READ', color: 'text-blue-400 bg-blue-500/15 border-blue-500/30' }
-    : isWrite
-      ? { label: 'WRITE', color: 'text-amber-400 bg-amber-500/15 border-amber-500/30' }
-      : isExec
-        ? { label: 'EXEC', color: 'text-purple-400 bg-purple-500/15 border-purple-500/30' }
-        : { label: 'AI', color: 'text-emerald-400 bg-emerald-500/15 border-emerald-500/30' };
+  // La herramienta activa es la última en estado 'running' o la última añadida
+  const activeTool = [...tools].reverse().find(t => t.status === 'running') || tools[tools.length - 1];
+
+  const getToolActionLabel = (t?: ToolCall) => {
+    if (!t) return 'Iniciando operaciones con Antigravity';
+    if (t.name.includes('read') || t.operation === 'read') return `Leyendo ${t.target || t.input?.path || 'archivo'}`;
+    if (t.name.includes('antigravity') || t.operation === 'ai') return `Consultando ${t.target || 'Antigravity'}`;
+    if (t.name.includes('cifras') || t.name.includes('python') || t.operation === 'exec') return `Ejecutando ${t.target || t.name}`;
+    if (t.name.includes('write') || t.operation === 'write') return `Escribiendo ${t.target || t.input?.path || 'archivo'}`;
+    return t.target || t.name;
+  };
+
+  if (!tools || tools.length === 0) {
+    if (!isRunning) return null;
+    return (
+      <div className="flex items-center space-x-2 text-xs font-mono text-slate-400 py-1 select-none">
+        <RotateCw className="w-3.5 h-3.5 animate-spin text-amber-400 flex-shrink-0" />
+        <span className="truncate">Iniciando sesión con Antigravity...</span>
+      </div>
+    );
+  }
 
   return (
-    <div className={`p-2.5 rounded-xl border transition-all duration-150 ${
-      darkMode 
-        ? 'bg-[#0E131F]/90 border-slate-800/80 shadow-sm' 
-        : 'bg-white border-slate-200 shadow-xs'
-    }`}>
-      {/* Fila Principal: Badge de Operación + Target Truncado + Badge de Estado fijo */}
-      <div className="flex items-center justify-between gap-2 min-w-0">
-        <div className="flex items-center space-x-2 min-w-0 flex-1">
-          <span className={`px-2 py-0.5 rounded-md text-[10px] font-mono font-bold tracking-wider border flex-shrink-0 ${typeConfig.color}`}>
-            {typeConfig.label}
-          </span>
-          <span className={`font-mono text-xs font-medium truncate min-w-0 ${
-            darkMode ? 'text-slate-200' : 'text-slate-800'
-          }`} title={tool.target || tool.name}>
-            {tool.target || tool.name}
-          </span>
-        </div>
+    <div className="py-1 select-none font-mono text-xs">
+      {/* Una sola línea simple con texto al lado cargando y una flechita para extender */}
+      <div 
+        onClick={() => setIsExpanded(!isExpanded)}
+        className="flex items-center space-x-2 cursor-pointer text-slate-300 hover:text-slate-100 transition-colors py-0.5 group"
+      >
+        <ChevronRight className={`w-3.5 h-3.5 text-slate-400 transition-transform duration-150 flex-shrink-0 ${
+          isExpanded ? 'rotate-90 text-amber-400' : 'group-hover:text-slate-200'
+        }`} />
 
-        {/* Badge de Estado: Garantizado en una sola línea sin rotura */}
-        <div className="flex-shrink-0">
-          {isRunning ? (
-            <span className="inline-flex items-center space-x-1.5 px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold bg-amber-500/15 text-amber-300 border border-amber-500/30 whitespace-nowrap">
-              <RotateCw className="w-2.5 h-2.5 animate-spin flex-shrink-0" />
-              <span>Ejecutando</span>
+        {isRunning ? (
+          <>
+            <RotateCw className="w-3.5 h-3.5 animate-spin text-amber-400 flex-shrink-0" />
+            <span className="text-slate-300 truncate font-mono">
+              {getToolActionLabel(activeTool)}...
             </span>
-          ) : tool.status === 'failed' ? (
-            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold bg-red-500/15 text-red-300 border border-red-500/30 whitespace-nowrap">
-              ✕ Fallido
+          </>
+        ) : (
+          <>
+            <Check className="w-3.5 h-3.5 text-emerald-400 flex-shrink-0" />
+            <span className="text-slate-400 truncate font-mono">
+              {tools.length} operaciones completadas
             </span>
-          ) : (
-            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 whitespace-nowrap">
-              ✓ Completado
-            </span>
-          )}
-        </div>
+          </>
+        )}
       </div>
 
-      {/* Fila Secundaria: Output descriptivo */}
-      {tool.output && (
-        <div className={`mt-1.5 pt-1.5 border-t text-[11px] font-sans truncate ${
-          darkMode ? 'border-slate-800/60 text-slate-400' : 'border-slate-100 text-slate-500'
-        }`} title={tool.output}>
-          {tool.output}
+      {/* Al extender los detalles: línea por línea SIN cuadros con fondo ni bordes, SOLAMENTE texto */}
+      {isExpanded && (
+        <div className="mt-1 pl-5 space-y-1 text-[11px] font-mono text-slate-400 animate-fadeIn">
+          {tools.map((t) => {
+            const isRun = t.status === 'running';
+            const isRead = t.operation === 'read' || t.name.includes('read');
+            const isWrite = t.operation === 'write' || t.name.includes('write');
+            const isExec = t.operation === 'exec' || t.name.includes('python');
+
+            const opName = isRead ? 'read' : isWrite ? 'write' : isExec ? 'exec' : 'ai';
+
+            return (
+              <div key={t.id} className="flex items-center space-x-2 truncate py-0.5">
+                {isRun ? (
+                  <RotateCw className="w-3 h-3 animate-spin text-amber-400 flex-shrink-0" />
+                ) : (
+                  <span className="text-emerald-400 font-bold flex-shrink-0">✓</span>
+                )}
+                <span className="text-slate-500 font-semibold uppercase">{opName}</span>
+                <span className={`truncate ${isRun ? 'text-amber-300' : 'text-slate-300'}`}>
+                  {t.target || t.name}
+                </span>
+                {t.output && !isRun && (
+                  <span className="text-slate-600 truncate text-[10px]">
+                    · {t.output}
+                  </span>
+                )}
+              </div>
+            );
+          })}
         </div>
       )}
     </div>
@@ -1214,18 +1244,10 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                       </div>
                     )}
 
-                    {/* FEED DE OPERACIONES DE LECTURA, ESCRITURA Y EJECUCIÓN */}
+                    {/* LOG MINIMALISTA DE OPERACIONES (Una sola línea con flechita para extender en texto) */}
                     {msg.tools && msg.tools.length > 0 && (
-                      <div className="mt-3 pt-2.5 border-t border-slate-800/80 space-y-1.5">
-                        <div className="text-[10px] font-bold text-slate-400 uppercase tracking-widest flex items-center space-x-1.5 mb-1.5">
-                          <Activity className="w-3 h-3 text-amber-400" />
-                          <span>Operaciones Ejecutadas ({msg.tools.length})</span>
-                        </div>
-                        <div className="space-y-1.5">
-                          {msg.tools.map((t) => (
-                            <ToolCallItem key={t.id} tool={t} darkMode={darkMode} />
-                          ))}
-                        </div>
+                      <div className="mt-2.5 pt-2 border-t border-slate-800/60">
+                        <OperationsLog tools={msg.tools} isRunning={false} />
                       </div>
                     )}
                   </div>
@@ -1238,29 +1260,12 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
 
               {/* OPERACIONES EN VIVO (Streaming Real con Antigravity / Sloth REA) */}
               {(isGenerating || (liveTools && liveTools.length > 0)) && (
-                <div className="space-y-2 animate-fadeIn">
-                  <div className="flex items-center justify-between text-xs font-mono font-semibold text-amber-400 px-1">
-                    <span className="flex items-center space-x-1.5">
-                      <RotateCw className="w-3.5 h-3.5 animate-spin text-amber-400" />
-                      <span>Antigravity en ejecución</span>
-                    </span>
-                    <span className="text-[10px] text-slate-400 font-mono">
-                      {liveTools.filter(t => t.status === 'completed').length}/{liveTools.length || 1} op
-                    </span>
-                  </div>
-
-                  {liveTools && liveTools.length > 0 ? (
-                    <div className="space-y-1.5">
-                      {liveTools.map(t => (
-                        <ToolCallItem key={t.id} tool={t} darkMode={darkMode} />
-                      ))}
-                    </div>
-                  ) : (
-                    <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/20 text-xs font-mono text-slate-300 flex items-center space-x-2">
-                      <RotateCw className="w-3.5 h-3.5 animate-spin text-amber-400 flex-shrink-0" />
-                      <span className="truncate">Iniciando sesión con Antigravity ({selectedModel})...</span>
-                    </div>
-                  )}
+                <div className="py-2 px-1 animate-fadeIn">
+                  <OperationsLog 
+                    tools={liveTools || []} 
+                    isRunning={isGenerating} 
+                    defaultExpanded={true} 
+                  />
                 </div>
               )}
             </div>

@@ -458,6 +458,8 @@ app.post('/api/ai/generate-stream', async (req, res) => {
     resolvedModel = model;
   }
 
+  const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
   // 1. Tool: read_file (fuentes/investigacion.md)
   const readToolId = `t_read_${Date.now()}`;
   sendEvent({
@@ -471,6 +473,8 @@ app.post('/api/ai/generate-stream', async (req, res) => {
       input: { path: 'fuentes/investigacion.md' }
     }
   });
+
+  await delay(450);
 
   try {
     const fuentesDir = join(targetWorkspace, 'fuentes');
@@ -487,6 +491,8 @@ app.post('/api/ai/generate-stream', async (req, res) => {
       output: 'Inicializado Workspace para nuevo proyecto'
     });
   }
+
+  await delay(350);
 
   // 2. Tool: AI (Antigravity · resolvedModel)
   const aiToolId = `t_ai_${Date.now()}`;
@@ -505,6 +511,8 @@ app.post('/api/ai/generate-stream', async (req, res) => {
   const prompt = buildSlothPrompt({ topic, style, format, durationSeconds, selectedVoice });
 
   const finalizeOperations = async (parsedData, duration, tokens) => {
+    await delay(300);
+
     // 3. Tool: python3 scripts/cifras.py
     const cifrasToolId = `t_cifras_${Date.now()}`;
     sendEvent({
@@ -518,6 +526,8 @@ app.post('/api/ai/generate-stream', async (req, res) => {
         input: { cifras: parsedData.idea.cifrasClave || [] }
       }
     });
+
+    await delay(450);
 
     sendEvent({
       type: 'tool_complete',
@@ -535,6 +545,8 @@ app.post('/api/ai/generate-stream', async (req, res) => {
     await fs.mkdir(guionesDir, { recursive: true });
     await fs.mkdir(fuentesDir, { recursive: true });
 
+    await delay(350);
+
     // 4. Tool: write_file (guiones/guion_*.md)
     const guionRel = `guiones/guion_${safeTitle}.md`;
     const guionPath = join(targetWorkspace, guionRel);
@@ -550,12 +562,17 @@ app.post('/api/ai/generate-stream', async (req, res) => {
         input: { path: guionRel }
       }
     });
+
     await fs.writeFile(guionPath, parsedData.guion.textoCompletoMd || JSON.stringify(parsedData.guion.escenas, null, 2), 'utf-8');
+    await delay(450);
+
     sendEvent({
       type: 'tool_complete',
       toolId: writeGuionToolId,
       output: `${parsedData.guion.escenas.length} escenas redactadas a 224 ppm (${parsedData.guion.palabrasTotales} palabras)`
     });
+
+    await delay(350);
 
     // 5. Tool: write_file (guiones/segments_*.json)
     const segRel = `guiones/segments_${safeTitle}.json`;
@@ -572,12 +589,17 @@ app.post('/api/ai/generate-stream', async (req, res) => {
         input: { path: segRel }
       }
     });
+
     await fs.writeFile(segPath, JSON.stringify(parsedData.guion.escenas, null, 2), 'utf-8');
+    await delay(450);
+
     sendEvent({
       type: 'tool_complete',
       toolId: writeSegToolId,
       output: 'Planos de cámara 3D y marcas de tiempo registradas'
     });
+
+    await delay(350);
 
     // 6. Tool: write_file (fuentes/investigacion_*.md)
     const invRel = `fuentes/investigacion_${safeTitle}.md`;
@@ -594,6 +616,7 @@ app.post('/api/ai/generate-stream', async (req, res) => {
         input: { path: invRel }
       }
     });
+
     const ideaContent = `# Investigación y Enfoque: ${parsedData.idea.tema}
 **Corte:** ${new Date().toLocaleString()}
 **Premisa:** ${parsedData.idea.premisa}
@@ -608,11 +631,15 @@ ${(parsedData.idea.puntosClave || []).map(p => `- ${p}`).join('\n')}
 ${(parsedData.idea.cifrasClave || []).map(c => `- **${c.dato}**: ${c.valor} (${c.fuente || 'Primaria'})`).join('\n')}
 `;
     await fs.writeFile(invPath, ideaContent, 'utf-8');
+    await delay(400);
+
     sendEvent({
       type: 'tool_complete',
       toolId: writeInvToolId,
       output: 'Ficha técnica y gancho de 3s guardados en Workspace'
     });
+
+    await delay(200);
 
     // Evento Final: done
     sendEvent({
