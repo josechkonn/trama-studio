@@ -168,6 +168,7 @@ export const OperationsLog: React.FC<OperationsLogProps> = ({
 
   const getToolActionLabel = (t?: ToolCall) => {
     if (!t) return 'Iniciando operaciones con Antigravity';
+    if (t.progressText) return t.progressText;
     if (t.name.includes('read') || t.operation === 'read') return `Leyendo ${t.target || t.input?.path || 'archivo'}`;
     if (t.name.includes('antigravity') || t.operation === 'ai') return `Consultando ${t.target || 'Antigravity'}`;
     if (t.name.includes('cifras') || t.name.includes('python') || t.operation === 'exec') return `Ejecutando ${t.target || t.name}`;
@@ -235,6 +236,11 @@ export const OperationsLog: React.FC<OperationsLogProps> = ({
                 <span className={`truncate ${isRun ? 'text-amber-300' : 'text-slate-300'}`}>
                   {t.target || t.name}
                 </span>
+                {isRun && t.progressText && (
+                  <span className="text-amber-400/90 text-[10px] truncate">
+                    · {t.progressText}
+                  </span>
+                )}
                 {t.output && !isRun && (
                   <span className="text-slate-600 truncate text-[10px]">
                     · {t.output}
@@ -253,7 +259,7 @@ interface StudioDirectorProps {
   darkMode: boolean;
   project: VideoProject;
   setProject: React.Dispatch<React.SetStateAction<VideoProject>>;
-  onSendMessage: (text: string) => void;
+  onSendMessage: (text: string, options?: { model?: string; capacity?: 'low' | 'medium' | 'high' }) => void;
   onTriggerRender: () => void;
   isGenerating: boolean;
   liveTools?: ToolCall[];
@@ -420,7 +426,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
       return;
     }
 
-    onSendMessage(text);
+    onSendMessage(text, { model: selectedModel, capacity: aiCapacity });
     setInputText('');
   };
 

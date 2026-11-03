@@ -99,7 +99,10 @@ export const App: React.FC = () => {
   };
 
   // Enviar mensaje al director IA en el proyecto activo (CONEXIÓN REAL CON ANTIGRAVITY - REA STREAMING)
-  const handleSendMessage = async (text: string) => {
+  const handleSendMessage = async (
+    text: string, 
+    options?: { model?: string; capacity?: 'low' | 'medium' | 'high' }
+  ) => {
     const userMsg: ChatMessage = {
       id: `msg_${Date.now()}`,
       sender: 'user',
@@ -122,12 +125,16 @@ export const App: React.FC = () => {
     setIsGenerating(true);
 
     try {
+      const modelToUse = options?.model || selectedModel;
+      const effortToUse = options?.capacity || 'medium';
+
       const response = await fetch('http://localhost:4949/api/ai/generate-stream', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           topic: text,
-          model: selectedModel,
+          model: modelToUse,
+          effort: effortToUse,
           style: activeProject.estilo,
           format: activeProject.formato,
           durationSeconds: activeProject.duracionSegundos,
@@ -174,9 +181,14 @@ export const App: React.FC = () => {
               };
               accumulatedTools = [...accumulatedTools.filter(t => t.id !== newTool.id), newTool];
               setLiveTools([...accumulatedTools]);
+            } else if (ev.type === 'tool_progress') {
+              accumulatedTools = accumulatedTools.map(t =>
+                t.id === ev.toolId ? { ...t, progressText: ev.message } : t
+              );
+              setLiveTools([...accumulatedTools]);
             } else if (ev.type === 'tool_complete') {
               accumulatedTools = accumulatedTools.map(t =>
-                t.id === ev.toolId ? { ...t, status: 'completed' as const, output: ev.output } : t
+                t.id === ev.toolId ? { ...t, status: 'completed' as const, output: ev.output, progressText: undefined } : t
               );
               setLiveTools([...accumulatedTools]);
             } else if (ev.type === 'done') {

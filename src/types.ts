@@ -154,6 +154,7 @@ export interface ToolCall {
   name: string;
   operation?: 'read' | 'write' | 'exec' | 'ai';
   target?: string;
+  progressText?: string;
   input: Record<string, any>;
   output?: string;
   status: 'running' | 'completed' | 'failed';

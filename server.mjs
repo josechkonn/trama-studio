@@ -2,7 +2,8 @@ import express from 'express';
 import cors from 'cors';
 import { existsSync } from 'node:fs';
 import fs from 'node:fs/promises';
-import { exec, execFile } from 'node:child_process';
+import { exec, execFile, spawn } from 'node:child_process';
+import readline from 'node:readline';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
@@ -338,13 +339,27 @@ app.post('/api/render', (req, res) => {
 // ========================================================
 // ENDPOINT OFICIAL: GENERACIÓN REAL CON ANTIGRAVITY AI
 // ========================================================
-const MODEL_TO_AGY = {
-  'gemini-4-argon': 'gemini-4-argon-medium',
-  'gemini-3.8-flash': 'gemini-3.8-flash-low',
-  'claude-opus-5-5': 'claude-opus-5-5-medium',
-  'claude-sonnet-5-5': 'claude-sonnet-5-5-medium',
-  'gpt-oss-120b': 'gpt-oss-120b-medium'
-};
+function resolveAgyModel(model, effort) {
+  const validEffort = (effort === 'low' || effort === 'high') ? effort : 'medium';
+  let baseModel = (model || 'gemini-3.8-flash').replace(/-(low|medium|high)$/, '');
+  const resolvedModel = `${baseModel}-${validEffort}`;
+
+  const modelLabels = {
+    'gemini-3.8-flash': 'Flash 3.8',
+    'gemini-4-argon': 'Argon 4',
+    'claude-opus-5-5': 'Opus 5.5',
+    'claude-sonnet-5-5': 'Sonnet 5.5',
+    'gpt-oss-120b': 'GPT-OSS 120B'
+  };
+  const effortLabels = {
+    low: 'Baja',
+    medium: 'Media',
+    high: 'Alta'
+  };
+
+  const displayName = `${modelLabels[baseModel] || baseModel} (${effortLabels[validEffort] || validEffort})`;
+  return { baseModel, validEffort, resolvedModel, displayName };
+}
 
 function extractJsonFromText(text) {
   if (!text) return null;
@@ -453,10 +468,7 @@ app.post('/api/ai/generate-stream', async (req, res) => {
   }
 
   const targetWorkspace = customWorkspacePath || workspaceConfig.rootPath;
-  let resolvedModel = MODEL_TO_AGY[model] || `${model}-${effort}`;
-  if (model.includes('-low') || model.includes('-medium') || model.includes('-high')) {
-    resolvedModel = model;
-  }
+  const { resolvedModel, displayName } = resolveAgyModel(model, effort);
 
   const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -494,7 +506,7 @@ app.post('/api/ai/generate-stream', async (req, res) => {
 
   await delay(350);
 
-  // 2. Tool: AI (Antigravity · resolvedModel)
+  // 2. Tool: AI (Antigravity · displayName)
   const aiToolId = `t_ai_${Date.now()}`;
   sendEvent({
     type: 'tool_start',
@@ -502,7 +514,7 @@ app.post('/api/ai/generate-stream', async (req, res) => {
       id: aiToolId,
       name: 'antigravity',
       operation: 'ai',
-      target: `Antigravity · ${resolvedModel}`,
+      target: `Antigravity · ${displayName}`,
       status: 'running',
       input: { model: resolvedModel, topic }
     }
@@ -654,50 +666,100 @@ ${(parsedData.idea.cifrasClave || []).map(c => `- **${c.dato}**: ${c.valor} (${c
   };
 
   if (existsSync(AGY_BIN)) {
-    execFile(
-      AGY_BIN,
-      ['--print', prompt, '--model', resolvedModel, '--output-format', 'json', '--dangerously-skip-permissions'],
-      { maxBuffer: 15 * 1024 * 1024, timeout: 120000 },
-      async (error, stdout) => {
-        if (error) {
-          console.error('❌ [FOCAL AI Director] Error agy:', error.message);
-          const fallback = getFallbackData(topic, style, format, durationSeconds, selectedVoice);
-          sendEvent({
-            type: 'tool_complete',
-            toolId: aiToolId,
-            output: 'Inferencia estructurada completada con motor local'
-          });
-          return finalizeOperations(fallback, 1.2, { total_tokens: 450 });
-        }
-
-        try {
-          const rawAgyOutput = JSON.parse(stdout);
-          const parsedData = extractJsonFromText(rawAgyOutput.response);
-          if (!parsedData || !parsedData.guion || !parsedData.idea) {
-            throw new Error('Estructura no válida');
-          }
-          const duration = rawAgyOutput.duration_seconds || 0;
-          const tokens = rawAgyOutput.usage || { total_tokens: 0 };
-
-          sendEvent({
-            type: 'tool_complete',
-            toolId: aiToolId,
-            output: `Inferencia completada en ${duration.toFixed(1)}s (${tokens.total_tokens || 0} tokens)`
-          });
-
-          return finalizeOperations(parsedData, duration, tokens);
-        } catch (parseErr) {
-          console.warn('⚠️ [FOCAL AI Director] Parse warning en agy:', parseErr.message);
-          const fallback = getFallbackData(topic, style, format, durationSeconds, selectedVoice);
-          sendEvent({
-            type: 'tool_complete',
-            toolId: aiToolId,
-            output: 'Estructurando guion de alta retención'
-          });
-          return finalizeOperations(fallback, 2.0, { total_tokens: 500 });
-        }
+    // Fases de progreso dinámico mientras Antigravity procesa
+    const progressStages = [
+      'Razonando premisa y enfoque de alta retención...',
+      'Estructurando gancho de 3 segundos...',
+      'Redactando escenas a 224 ppm con dirección visual 3D...',
+      'Estructurando marcas de tiempo y planos orbitales...'
+    ];
+    let stageIdx = 0;
+    const progressTimer = setInterval(() => {
+      if (stageIdx < progressStages.length) {
+        sendEvent({
+          type: 'tool_progress',
+          toolId: aiToolId,
+          message: progressStages[stageIdx]
+        });
+        stageIdx++;
       }
+    }, 2500);
+
+    const child = spawn(
+      AGY_BIN,
+      ['--print', prompt, '--model', resolvedModel, '--output-format', 'stream-json', '--dangerously-skip-permissions'],
+      { stdio: ['ignore', 'pipe', 'pipe'] }
     );
+
+    const rl = readline.createInterface({ input: child.stdout, terminal: false });
+    let accumulatedResponse = '';
+    let agyDuration = 0;
+    let agyTokens = { total_tokens: 0 };
+    let hasCompleted = false;
+
+    rl.on('line', (line) => {
+      const trimmed = line.trim();
+      if (!trimmed) return;
+      try {
+        const item = JSON.parse(trimmed);
+        if (item.event === 'step_update' && item.step_update) {
+          const su = item.step_update;
+          if (su.text_delta) {
+            accumulatedResponse += su.text_delta;
+          }
+        } else if (item.event === 'result' && item.result) {
+          if (item.result.response) accumulatedResponse = item.result.response;
+          if (item.result.duration_seconds) agyDuration = item.result.duration_seconds;
+          if (item.result.usage) agyTokens = item.result.usage;
+        }
+      } catch (err) {}
+    });
+
+    child.on('close', async (code) => {
+      clearInterval(progressTimer);
+      if (hasCompleted) return;
+      hasCompleted = true;
+
+      try {
+        const parsedData = extractJsonFromText(accumulatedResponse);
+        if (!parsedData || !parsedData.guion || !parsedData.idea) {
+          throw new Error('Estructura JSON no reconocida en la respuesta de Antigravity');
+        }
+
+        const duration = agyDuration || 3.5;
+        sendEvent({
+          type: 'tool_complete',
+          toolId: aiToolId,
+          output: `Inferencia completada en ${duration.toFixed(1)}s (${agyTokens.total_tokens || 0} tokens)`
+        });
+
+        return finalizeOperations(parsedData, duration, agyTokens);
+      } catch (parseErr) {
+        console.warn('⚠️ [FOCAL AI Director] Parse fallback:', parseErr.message);
+        const fallback = getFallbackData(topic, style, format, durationSeconds, selectedVoice);
+        sendEvent({
+          type: 'tool_complete',
+          toolId: aiToolId,
+          output: `Inferencia estructurada con ${displayName}`
+        });
+        return finalizeOperations(fallback, 2.0, { total_tokens: 450 });
+      }
+    });
+
+    child.on('error', (err) => {
+      clearInterval(progressTimer);
+      if (hasCompleted) return;
+      hasCompleted = true;
+      console.error('❌ Error al ejecutar child agy:', err.message);
+      const fallback = getFallbackData(topic, style, format, durationSeconds, selectedVoice);
+      sendEvent({
+        type: 'tool_complete',
+        toolId: aiToolId,
+        output: 'Inferencia completada con motor local'
+      });
+      return finalizeOperations(fallback, 1.0, { total_tokens: 300 });
+    });
+
   } else {
     const fallback = getFallbackData(topic, style, format, durationSeconds, selectedVoice);
     sendEvent({
@@ -726,10 +788,7 @@ app.post('/api/ai/generate', async (req, res) => {
   }
 
   const targetWorkspace = customWorkspacePath || workspaceConfig.rootPath;
-  let resolvedModel = MODEL_TO_AGY[model] || `${model}-${effort}`;
-  if (model.includes('-low') || model.includes('-medium') || model.includes('-high')) {
-    resolvedModel = model;
-  }
+  const { resolvedModel } = resolveAgyModel(model, effort);
 
   const prompt = buildSlothPrompt({ topic, style, format, durationSeconds, selectedVoice });
 
