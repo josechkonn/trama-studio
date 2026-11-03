@@ -9,17 +9,19 @@ import {
   Camera, 
   FolderGit2,
   Trash2,
-  MessageSquare
+  MessageSquare,
+  Film
 } from 'lucide-react';
 import { VideoProject } from '../types';
 
-export type TabId = 'director' | 'monitor' | 'voices' | 'radar';
+export type TabId = 'director' | 'monitor' | 'voices' | 'radar' | 'gallery';
 
 interface NavigationRailProps {
   darkMode: boolean;
   activeTab: TabId;
   setActiveTab: (tab: TabId) => void;
   radarCount: number;
+  galleryCount?: number;
   projects: VideoProject[];
   activeProjectId: string;
   onSelectProject: (id: string) => void;
@@ -33,6 +35,7 @@ export const NavigationRail: React.FC<NavigationRailProps> = ({
   activeTab, 
   setActiveTab,
   radarCount,
+  galleryCount = 3,
   projects,
   activeProjectId,
   onSelectProject,
@@ -46,6 +49,13 @@ export const NavigationRail: React.FC<NavigationRailProps> = ({
       label: 'Studio Director',
       subtext: 'Dirección & Guion IA',
       icon: Sparkles
+    },
+    {
+      id: 'gallery' as TabId,
+      label: 'Mis Videos',
+      subtext: 'Galería de Renders',
+      icon: Film,
+      badge: galleryCount > 0 ? `${galleryCount}` : null
     },
     {
       id: 'monitor' as TabId,
