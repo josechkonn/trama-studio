@@ -1,75 +1,120 @@
 import React from 'react';
-import { Sun, Moon, Cpu, Radio, Film, Sparkles, Layers } from 'lucide-react';
+import { Sun, Moon, Cpu, Radio, Film, Sparkles, Settings2, Plus, Check } from 'lucide-react';
+import { StageFase } from '../types';
 
 interface TitleBarProps {
   darkMode: boolean;
   setDarkMode: (val: boolean) => void;
   activeProjectTitle: string;
+  etapaActual: StageFase;
+  onOpenSettings: () => void;
+  onNewProject: () => void;
 }
 
-export const TitleBar: React.FC<TitleBarProps> = ({ darkMode, setDarkMode, activeProjectTitle }) => {
+export const TitleBar: React.FC<TitleBarProps> = ({ 
+  darkMode, 
+  setDarkMode, 
+  activeProjectTitle,
+  etapaActual,
+  onOpenSettings,
+  onNewProject
+}) => {
+  // Las 5 etapas humanas solicitadas: Idea -> Guion -> Voz -> Video -> Entrega
+  const sequenceStages: { id: StageFase; label: string }[] = [
+    { id: 'idea', label: 'Idea' },
+    { id: 'guion', label: 'Guion' },
+    { id: 'voz', label: 'Voz' },
+    { id: 'video', label: 'Video' },
+    { id: 'entrega', label: 'Entrega' },
+  ];
+
+  const currentStageIndex = sequenceStages.findIndex(s => s.id === etapaActual);
+
   return (
-    <header className={`h-11 px-4 flex items-center justify-between border-b select-none transition-colors duration-200 z-50 ${
+    <header className={`h-12 px-4 flex items-center justify-between border-b select-none transition-colors duration-200 z-40 ${
       darkMode 
-        ? 'bg-[#080B12]/85 border-dark-border text-slate-200' 
-        : 'bg-[#FFFFFF]/90 border-light-border text-slate-800'
-    } backdrop-blur-2xl`}>
-      {/* Tráfico de macOS + Brand Pill */}
-      <div className="flex items-center space-x-2.5 w-52">
-        <div className="flex items-center space-x-2 mr-2">
-          <span className="traffic-dot bg-[#FF5F56] border border-[#E0443E]" />
-          <span className="traffic-dot bg-[#FFBD2E] border border-[#DEA123]" />
-          <span className="traffic-dot bg-[#27C93F] border border-[#1AAB29]" />
-        </div>
-        <span className="text-[11px] font-extrabold tracking-wider text-amber-400 uppercase flex items-center space-x-1">
-          <Sparkles className="w-3 h-3 text-amber-400" />
-          <span>FOCAL STUDIO</span>
-        </span>
+        ? 'bg-[#080B12]/90 border-slate-800 text-slate-200' 
+        : 'bg-[#FFFFFF]/95 border-slate-200 text-slate-800'
+    } backdrop-blur-2xl app-drag`}>
+      {/* Spacer izquierdo para los semáforos NATIVOS de macOS (Sin dibujar círculos falsos) */}
+      <div className="flex items-center space-x-3 w-56 flex-shrink-0 no-drag">
+        {/* Espacio reservado para los semáforos de macOS */}
+        <div className="w-16 h-full flex-shrink-0" />
+
+        {/* Botón Nuevo Proyecto / Nuevo Chat */}
+        <button
+          onClick={onNewProject}
+          className="px-2.5 py-1 rounded-xl text-xs font-bold bg-amber-500/15 hover:bg-amber-500/25 text-amber-400 border border-amber-500/30 flex items-center space-x-1.5 transition-all active:scale-95 shadow-sm"
+          title="Crear un nuevo proyecto / chat independiente"
+        >
+          <Plus className="w-3.5 h-3.5" />
+          <span>Nuevo Proyecto</span>
+        </button>
       </div>
 
-      {/* Centro Visual: Proyecto Activo (Ley Anti-Rotura de Texto) */}
-      <div className="flex items-center justify-center flex-1 max-w-lg">
-        <div className={`px-3 py-1 rounded-full text-xs font-medium border flex items-center space-x-2 truncate ${
+      {/* Centro: Barra de Secuencia Humana (Idea -> Guion -> Voz -> Video -> Entrega) */}
+      <div className="flex items-center justify-center flex-1 max-w-xl no-drag">
+        <div className={`px-4 py-1.5 rounded-full text-xs font-medium border flex items-center space-x-3 ${
           darkMode 
-            ? 'bg-dark-card/60 border-dark-border text-slate-300' 
-            : 'bg-light-card border-light-border text-slate-700'
+            ? 'bg-slate-900/60 border-slate-800 text-slate-300' 
+            : 'bg-slate-100/80 border-slate-200 text-slate-700'
         }`}>
-          <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-          <span className="font-bold text-amber-400 truncate max-w-[200px]">{activeProjectTitle}</span>
-          <span className="text-slate-500">·</span>
-          <span className="text-slate-400 text-[11px] whitespace-nowrap">Remotion 60fps</span>
-          <span className="text-slate-500">·</span>
-          <span className="text-emerald-400 font-mono text-[11px] whitespace-nowrap">-16.0 LUFS</span>
+          {sequenceStages.map((stage, idx) => {
+            const isCompleted = idx < currentStageIndex;
+            const isCurrent = idx === currentStageIndex;
+            return (
+              <React.Fragment key={stage.id}>
+                <div className="flex items-center space-x-1.5">
+                  <div className={`w-4 h-4 rounded-full flex items-center justify-center text-[9px] font-bold transition-all ${
+                    isCompleted
+                      ? 'bg-emerald-500 text-slate-950'
+                      : isCurrent
+                        ? 'bg-amber-500 text-slate-950 ring-2 ring-amber-400/50 animate-pulse'
+                        : darkMode ? 'bg-slate-800 text-slate-500' : 'bg-slate-200 text-slate-500'
+                  }`}>
+                    {isCompleted ? <Check className="w-2.5 h-2.5" /> : idx + 1}
+                  </div>
+                  <span className={`font-semibold tracking-wide ${
+                    isCurrent 
+                      ? 'text-amber-400 font-bold' 
+                      : isCompleted ? 'text-slate-200' : 'text-slate-500'
+                  }`}>
+                    {stage.label}
+                  </span>
+                </div>
+
+                {idx < sequenceStages.length - 1 && (
+                  <span className="text-slate-600 font-mono text-[10px]">→</span>
+                )}
+              </React.Fragment>
+            );
+          })}
         </div>
       </div>
 
-      {/* Indicadores de Núcleo y Switch Día/Noche */}
-      <div className="flex items-center space-x-2.5 w-60 justify-end">
-        {/* Antigravity Status */}
-        <div className="flex items-center space-x-1 text-[11px] text-slate-400 font-semibold px-2 py-0.5 rounded-lg border border-transparent hover:border-slate-700" title="Antigravity ACP (Spoofing Zed 0.0.0 Activo)">
-          <Cpu className="w-3.5 h-3.5 text-cyan-400" />
-          <span className="hidden sm:inline">ACP</span>
-        </div>
+      {/* Acciones Derecha: Botón de Opciones & Settings + Switch Día/Noche */}
+      <div className="flex items-center space-x-2.5 w-56 justify-end flex-shrink-0 no-drag">
+        {/* Botón de Opciones y Settings Completo */}
+        <button
+          onClick={onOpenSettings}
+          className={`px-3 py-1.5 rounded-xl text-xs font-semibold border flex items-center space-x-1.5 transition-all ${
+            darkMode 
+              ? 'bg-slate-800/80 hover:bg-slate-700/80 border-slate-700 text-slate-200 hover:text-white' 
+              : 'bg-slate-100 hover:bg-slate-200 border-slate-300 text-slate-700 hover:text-black'
+          }`}
+          title="Abrir Opciones, Modelos de Antigravity y Conexiones"
+        >
+          <Settings2 className="w-3.5 h-3.5 text-amber-400" />
+          <span>Opciones</span>
+        </button>
 
-        {/* AI Studio Voice Status */}
-        <div className="flex items-center space-x-1 text-[11px] text-slate-400 font-semibold px-2 py-0.5 rounded-lg border border-transparent hover:border-slate-700" title="Google AI Studio CDP Port 9336 Conectado">
-          <Radio className="w-3.5 h-3.5 text-indigo-400" />
-          <span className="hidden sm:inline">TTS</span>
-        </div>
-
-        {/* Remotion GPU Status */}
-        <div className="flex items-center space-x-1 text-[11px] text-slate-400 font-semibold px-2 py-0.5 rounded-lg border border-transparent hover:border-slate-700" title="Remotion WebCodecs GPU H.264 Activo">
-          <Film className="w-3.5 h-3.5 text-emerald-400" />
-          <span className="hidden sm:inline">GPU</span>
-        </div>
-
-        {/* Day/Night Toggle Button */}
+        {/* Selector Modo Día / Noche */}
         <button
           onClick={() => setDarkMode(!darkMode)}
-          className={`p-1.5 rounded-lg border transition-all ${
+          className={`p-1.5 rounded-xl border transition-all ${
             darkMode 
-              ? 'bg-dark-card border-dark-border text-amber-400 hover:bg-slate-800' 
-              : 'bg-light-card border-light-border text-slate-600 hover:bg-slate-200'
+              ? 'bg-slate-800/80 border-slate-700 text-amber-400 hover:bg-slate-700' 
+              : 'bg-slate-100 border-slate-300 text-slate-600 hover:bg-slate-200'
           }`}
           title={darkMode ? "Cambiar a Modo Día" : "Cambiar a Modo Noche"}
         >
