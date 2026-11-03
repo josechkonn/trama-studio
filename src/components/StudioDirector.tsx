@@ -261,6 +261,7 @@ interface StudioDirectorProps {
   setProject: React.Dispatch<React.SetStateAction<VideoProject>>;
   onSendMessage: (text: string, options?: { model?: string; capacity?: 'low' | 'medium' | 'high' }) => void;
   onTriggerRender: () => void;
+  onStartPipeline?: (voice?: string) => void;
   isGenerating: boolean;
   liveTools?: ToolCall[];
   selectedModel?: string;
@@ -277,6 +278,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
   setProject,
   onSendMessage,
   onTriggerRender,
+  onStartPipeline,
   isGenerating,
   liveTools = [],
   selectedModel = 'gemini-3.8-flash',
@@ -1128,6 +1130,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                   setProject={setProject} 
                   onNavigateToPanel={(s) => handleSelectSection(s as StageFase)} 
                   onNavigateToChat={() => setIsChatCollapsed(false)} 
+                  onStartPipeline={onStartPipeline}
                 />
               )}
               {activeSection === 'video' && (
