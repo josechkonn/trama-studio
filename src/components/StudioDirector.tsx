@@ -143,6 +143,46 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
     }
   };
 
+  const styles = [
+    { 
+      id: 'el-diff' as VideoStyleId, 
+      title: 'El Diff', 
+      tag: 'Noticiero Satírico', 
+      desc: 'Humor seco, 2 presentadores y pruebas reales de código.',
+      icon: Tv,
+    },
+    { 
+      id: 'explicativo-3d' as VideoStyleId, 
+      title: '3D Explicativo', 
+      tag: 'Un Solo Mundo 3D', 
+      desc: 'Cámara orbital continua, nodo de razonamiento y cero cortes.',
+      icon: Box,
+    },
+    { 
+      id: 'reel-collage' as VideoStyleId, 
+      title: 'Reel Collage', 
+      tag: 'Viral & Stickers', 
+      desc: 'Sketch absurdo con poses recortadas y ritmo acelerado.',
+      icon: Smile,
+    },
+    { 
+      id: 'documental-ev1' as VideoStyleId, 
+      title: 'Documental Rápido', 
+      tag: 'Montaje de Archivo', 
+      desc: 'Ritmo vertiginoso (60-180 fotos/min) con impacto sonoro.',
+      icon: FileText,
+    },
+  ];
+
+  const aiVoices = [
+    { nombre: 'Fola', desc: 'Profunda, autoritaria y madura (El Diff / Noticiero)', genero: 'Masc', grupo: 'News' },
+    { nombre: 'Kore', desc: 'Serena, institucional y documental (3D Explicativo)', genero: 'Fem', grupo: 'Podcast' },
+    { nombre: 'Orus', desc: 'Técnica, pedagógica y nítida (Software Web)', genero: 'Masc', grupo: 'Storyteller' },
+    { nombre: 'Zephyr', desc: 'Enérgica, moderna y rápida (Reels & Shorts)', genero: 'Fem', grupo: 'Casual' },
+    { nombre: 'Puck', desc: 'Sarcástica, seca y paródica (Comedia)', genero: 'Masc', grupo: 'Casual' },
+    { nombre: 'Fenrir', desc: 'Grave de cine, misterio e impacto', genero: 'Masc', grupo: 'Deep' }
+  ];
+
   // Modelos de Antigravity disponibles
   const availableModels = [
     { id: 'gemini-3.8-flash', name: 'Flash 3.8 (Gemini Flash Multimodal)' },
@@ -320,18 +360,47 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                   </div>
                 </div>
               ) : (
-                <div className="space-y-5 py-3">
-                  <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-between">
-                    <div className="flex items-center space-x-3">
-                      <Mic className="w-5 h-5 text-amber-400" />
-                      <div>
-                        <p className="text-sm font-bold text-slate-100">Voz Activa: {project.vozSeleccionada}</p>
-                        <p className="text-xs text-slate-400 font-mono">Google AI Studio CDP · 24 kHz WAV (−16 LUFS)</p>
-                      </div>
-                    </div>
-                    <span className="text-xs font-bold text-amber-400 px-2 py-0.5 rounded bg-amber-500/20">
-                      Gemini TTS
+                <div className="space-y-4 py-3">
+                  <div className="flex items-center justify-between mb-1">
+                    <p className="text-xs font-bold text-slate-200">
+                      Selecciona la voz para la síntesis en Google AI Studio (24 kHz · -16 LUFS):
+                    </p>
+                    <span className="text-[11px] font-mono text-amber-400 font-bold">
+                      Activa: {project.vozSeleccionada}
                     </span>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 max-h-60 overflow-y-auto pr-1">
+                    {aiVoices.map((v) => {
+                      const isSelected = project.vozSeleccionada === v.nombre;
+                      return (
+                        <div
+                          key={v.nombre}
+                          onClick={() => setProject(prev => ({ ...prev, vozSeleccionada: v.nombre }))}
+                          className={`p-3 rounded-xl border cursor-pointer transition-all flex items-center justify-between ${
+                            isSelected
+                              ? 'bg-amber-500/15 border-amber-400 shadow-md ring-1 ring-amber-400/50'
+                              : 'bg-slate-900/60 border-slate-800 hover:border-slate-700'
+                          }`}
+                        >
+                          <div>
+                            <div className="flex items-center space-x-2">
+                              <span className="text-sm font-bold text-slate-100">{v.nombre}</span>
+                              <span className="text-[10px] px-1.5 py-0.2 rounded bg-slate-800 text-slate-400 font-medium">
+                                {v.genero} · {v.grupo}
+                              </span>
+                            </div>
+                            <p className="text-[11px] text-slate-400 mt-0.5 line-clamp-1">{v.desc}</p>
+                          </div>
+
+                          {isSelected && (
+                            <span className="p-1 rounded-full bg-amber-500 text-slate-950 flex-shrink-0">
+                              <Check className="w-3.5 h-3.5 stroke-[3]" />
+                            </span>
+                          )}
+                        </div>
+                      );
+                    })}
                   </div>
 
                   <div className="flex items-center justify-between pt-3 border-t border-slate-800">
@@ -346,7 +415,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                       onClick={onTriggerRender}
                       className="px-6 py-2.5 rounded-full text-xs font-bold bg-amber-500 hover:bg-amber-400 text-slate-950 flex items-center space-x-2 transition-all shadow-md shadow-amber-500/20"
                     >
-                      <span>Confirmar Voz y Renderizar</span>
+                      <span>Confirmar Voz ({project.vozSeleccionada}) y Renderizar</span>
                       <ArrowRight className="w-4 h-4" />
                     </button>
                   </div>
@@ -419,20 +488,63 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
             ))}
           </div>
         ) : (
-          /* ESTADO HERO VACÍO: Ultra minimalista, sin saturación */
-          <div className="flex-1 flex flex-col items-center justify-center p-8 max-w-3xl mx-auto w-full text-center">
-            <div className="w-14 h-14 rounded-2xl bg-gradient-to-tr from-amber-500 via-amber-400 to-amber-600 p-0.5 shadow-2xl shadow-amber-500/20 mb-4 flex items-center justify-center animate-pulse">
-              <div className="w-full h-full bg-[#0B0F19] rounded-[14px] flex items-center justify-center">
-                <Sparkles className="w-7 h-7 text-amber-400" />
-              </div>
+          /* ESTADO INICIAL: 4 CARDS GRANDES DE ESTILO PARA CLICKEAR RÁPIDAMENTE */
+          <div className="flex-1 flex flex-col items-center justify-center p-6 max-w-5xl mx-auto w-full animate-fadeIn">
+            <div className="text-center mb-6 max-w-xl">
+              <h2 className="text-2xl font-extrabold tracking-tight text-slate-100 mb-1.5">
+                Selecciona el Estilo Audiovisual
+              </h2>
+              <p className="text-xs text-slate-400 font-medium">
+                Haz clic en el formato que deseas producir para comenzar
+              </p>
             </div>
 
-            <h2 className="text-2xl font-extrabold tracking-tight text-slate-100 mb-2">
-              ¿Qué video deseas crear hoy?
-            </h2>
-            <p className="text-xs text-slate-400 max-w-md font-medium leading-relaxed">
-              Configura los parámetros directamente en la barra inferior o escribe tu idea para que el Director IA genere el guion y pipeline audiovisual.
-            </p>
+            {/* Las 4 Cards Grandes */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 w-full">
+              {styles.map((s) => {
+                const isSelected = project.estilo === s.id;
+                const Icon = s.icon;
+                return (
+                  <button
+                    key={s.id}
+                    type="button"
+                    onClick={() => setProject(prev => ({ ...prev, estilo: s.id }))}
+                    className={`p-5 rounded-2xl text-left border transition-all duration-200 flex flex-col justify-between min-h-[160px] ${
+                      isSelected
+                        ? 'bg-amber-500/15 border-amber-400 shadow-xl shadow-amber-500/10 ring-1 ring-amber-400/50'
+                        : darkMode
+                          ? 'bg-slate-900/60 border-slate-800 hover:border-slate-700 hover:bg-slate-800/40'
+                          : 'bg-white border-slate-200 hover:border-slate-300 hover:bg-slate-50'
+                    }`}
+                  >
+                    <div>
+                      <div className="flex items-center justify-between mb-3">
+                        <div className={`p-2.5 rounded-xl transition-colors ${
+                          isSelected 
+                            ? 'bg-amber-500 text-slate-950 shadow-md' 
+                            : 'bg-slate-800/80 text-amber-400 border border-slate-700'
+                        }`}>
+                          <Icon className="w-5 h-5" />
+                        </div>
+                        {isSelected && (
+                          <span className="w-2.5 h-2.5 rounded-full bg-amber-400 ring-4 ring-amber-400/20" />
+                        )}
+                      </div>
+
+                      <span className="text-[10px] font-bold text-amber-400 uppercase tracking-wider block mb-1">
+                        {s.tag}
+                      </span>
+                      <h4 className="text-sm font-extrabold text-slate-100 mb-1 leading-snug">
+                        {s.title}
+                      </h4>
+                      <p className="text-xs text-slate-400 leading-relaxed">
+                        {s.desc}
+                      </p>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
           </div>
         )}
       </div>
@@ -610,32 +722,17 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                 </select>
               </div>
 
-              {/* Select 4: Voz */}
+              {/* Select 4: Voz (Estrictamente 2 opciones: Generar con IA o Subir Propia) */}
               <div className="flex items-center space-x-1.5 bg-slate-900/80 border border-slate-800 rounded-xl px-2.5 py-1 text-slate-300">
                 <Mic className="w-3.5 h-3.5 text-amber-400 flex-shrink-0" />
                 <span className="text-[11px] font-semibold text-slate-400">Voz:</span>
                 <select
-                  value={project.vozModo === 'custom-upload' ? 'custom' : project.vozSeleccionada}
-                  onChange={(e) => {
-                    if (e.target.value === 'custom') {
-                      setProject(prev => ({ ...prev, vozModo: 'custom-upload' }));
-                    } else {
-                      setProject(prev => ({ ...prev, vozModo: 'ai-studio', vozSeleccionada: e.target.value }));
-                    }
-                  }}
+                  value={project.vozModo}
+                  onChange={(e) => setProject(prev => ({ ...prev, vozModo: e.target.value as VoiceMode }))}
                   className="bg-transparent text-xs font-bold text-slate-200 outline-none cursor-pointer pr-1"
                 >
-                  <optgroup label="Google AI Studio (Gemini Flash TTS)">
-                    <option value="Fola" className="bg-slate-900 text-slate-200">Fola (Noticiero / Grave)</option>
-                    <option value="Kore" className="bg-slate-900 text-slate-200">Kore (Documental / Serena)</option>
-                    <option value="Orus" className="bg-slate-900 text-slate-200">Orus (Técnica / Pedagógica)</option>
-                    <option value="Zephyr" className="bg-slate-900 text-slate-200">Zephyr (Reels / Enérgica)</option>
-                    <option value="Puck" className="bg-slate-900 text-slate-200">Puck (Sarcástica / Parodia)</option>
-                    <option value="Fenrir" className="bg-slate-900 text-slate-200">Fenrir (Cine / Impacto)</option>
-                  </optgroup>
-                  <optgroup label="Locución Propia">
-                    <option value="custom" className="bg-slate-900 text-slate-200">📁 Subir mi propia locución</option>
-                  </optgroup>
+                  <option value="ai-studio" className="bg-slate-900 text-slate-200">✨ Generar con IA</option>
+                  <option value="custom-upload" className="bg-slate-900 text-slate-200">📁 Subir propia</option>
                 </select>
               </div>
 
