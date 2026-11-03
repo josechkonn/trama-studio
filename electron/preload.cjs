@@ -1,7 +1,9 @@
-const { contextBridge } = require('electron');
+const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('focalNative', {
   platform: process.platform,
   version: '1.0.0',
-  isMac: process.platform === 'darwin'
+  isMac: process.platform === 'darwin',
+  selectDirectory: (defaultPath) => ipcRenderer.invoke('select-directory', defaultPath),
+  openPath: (folderPath) => ipcRenderer.invoke('open-path', folderPath)
 });
