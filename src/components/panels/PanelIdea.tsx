@@ -47,17 +47,6 @@ export const PanelIdea: React.FC<PanelIdeaProps> = ({
 
           <div className="flex items-center space-x-2 flex-shrink-0 flex-wrap gap-2">
             <button
-              onClick={onNavigateToChat}
-              className={`px-3.5 py-1.5 rounded-xl text-xs font-bold border flex items-center space-x-1.5 transition-all shadow-sm ${
-                darkMode
-                  ? 'bg-slate-900 border-slate-700 text-slate-300 hover:text-white hover:bg-slate-800'
-                  : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-100'
-              }`}
-            >
-              <MessageSquare className="w-3.5 h-3.5 text-amber-400" />
-              <span>Ajustar en Chat</span>
-            </button>
-            <button
               onClick={() => onNavigateToPanel('guion')}
               className="px-4 py-1.5 rounded-xl text-xs font-bold bg-amber-500 hover:bg-amber-400 text-slate-950 flex items-center space-x-1.5 shadow-md shadow-amber-500/20 active:scale-95 transition-all"
             >

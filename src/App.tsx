@@ -5,13 +5,14 @@ import { StudioDirector } from './components/StudioDirector';
 import { GalleryView } from './components/GalleryView';
 import { Models3DView } from './components/Models3DView';
 import { SettingsModal } from './components/SettingsModal';
-import { VideoProject, ChatMessage, Stage, RenderedVideo, GalleryImage, Model3DItem } from './types';
+import { VideoProject, ChatMessage, Stage, RenderedVideo, GalleryImage, Model3DItem, ToolCall } from './types';
 
 export const App: React.FC = () => {
   const [darkMode, setDarkMode] = useState(true);
   const [activeTab, setActiveTab] = useState<TabId>('director');
   const [isDirectorMonitorOpen, setIsDirectorMonitorOpen] = useState(false);
   const [isGenerating, setIsGenerating] = useState(false);
+  const [liveTools, setLiveTools] = useState<ToolCall[]>([]);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [selectedModel, setSelectedModel] = useState(() => {
     try {
@@ -97,7 +98,7 @@ export const App: React.FC = () => {
     setProjects(prev => prev.map(p => p.id === activeProjectId ? updater(p) : p));
   };
 
-  // Enviar mensaje al director IA en el proyecto activo (CONEXIÓN REAL CON ANTIGRAVITY)
+  // Enviar mensaje al director IA en el proyecto activo (CONEXIÓN REAL CON ANTIGRAVITY - REA STREAMING)
   const handleSendMessage = async (text: string) => {
     const userMsg: ChatMessage = {
       id: `msg_${Date.now()}`,
@@ -117,10 +118,11 @@ export const App: React.FC = () => {
       };
     });
 
+    setLiveTools([]);
     setIsGenerating(true);
 
     try {
-      const res = await fetch('http://localhost:4949/api/ai/generate', {
+      const response = await fetch('http://localhost:4949/api/ai/generate-stream', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -134,13 +136,63 @@ export const App: React.FC = () => {
         })
       });
 
-      const resData = await res.json();
-
-      if (!resData.success) {
-        throw new Error(resData.error || 'Error al conectar con Antigravity.');
+      if (!response.ok || !response.body) {
+        throw new Error(`Error en el servidor de IA (${response.status})`);
       }
 
-      const { idea, guion, voz, thinking } = resData.data;
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+      let accumulatedTools: ToolCall[] = [];
+      let finalData: any = null;
+
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split('\n');
+        buffer = lines.pop() || '';
+
+        for (const line of lines) {
+          const trimmed = line.trim();
+          if (!trimmed.startsWith('data:')) continue;
+          const jsonStr = trimmed.slice(5).trim();
+          if (!jsonStr) continue;
+
+          try {
+            const ev = JSON.parse(jsonStr);
+
+            if (ev.type === 'tool_start') {
+              const newTool: ToolCall = {
+                id: ev.tool.id,
+                name: ev.tool.name,
+                operation: ev.tool.operation,
+                target: ev.tool.target,
+                status: 'running',
+                input: ev.tool.input || {}
+              };
+              accumulatedTools = [...accumulatedTools.filter(t => t.id !== newTool.id), newTool];
+              setLiveTools([...accumulatedTools]);
+            } else if (ev.type === 'tool_complete') {
+              accumulatedTools = accumulatedTools.map(t =>
+                t.id === ev.toolId ? { ...t, status: 'completed' as const, output: ev.output } : t
+              );
+              setLiveTools([...accumulatedTools]);
+            } else if (ev.type === 'done') {
+              finalData = ev.data;
+            }
+          } catch (pErr) {
+            console.warn('SSE Parse error:', pErr);
+          }
+        }
+      }
+
+      if (!finalData || !finalData.idea || !finalData.guion) {
+        throw new Error('No se recibió la estructura completa del guion');
+      }
+
+      const { idea, guion, voz, thinking } = finalData;
       const safeTitle = (guion.titulo || idea.tema || 'proyecto')
         .toLowerCase()
         .replace(/[^a-z0-9_-]/g, '_')
@@ -154,62 +206,7 @@ export const App: React.FC = () => {
 1. Estructurado Hook de 3 segundos para el foco único.
 2. Generado guion con ${guion.escenas.length} escenas a 224 ppm (${guion.palabrasTotales} palabras).
 3. Pre-normalización fonética aplicada a cifras con cifras.py.`,
-        tools: [
-          {
-            id: `t_read_${Date.now()}`,
-            name: 'read_file',
-            operation: 'read',
-            target: 'fuentes/investigacion.md',
-            input: { path: 'fuentes/investigacion.md' },
-            output: 'Leyendo premisa y fuentes primarias',
-            status: 'completed'
-          },
-          {
-            id: `t_agy_${Date.now()}`,
-            name: 'agy_acp_server',
-            operation: 'ai',
-            target: `Antigravity · ${selectedModel}`,
-            input: { model: selectedModel, topic: text },
-            output: `Inferencia y razonamiento (${resData.durationSeconds ? resData.durationSeconds.toFixed(1) + 's' : 'OK'})`,
-            status: 'completed'
-          },
-          {
-            id: `t_cifras_${Date.now()}`,
-            name: 'python -B scripts/cifras.py',
-            operation: 'exec',
-            target: 'scripts/cifras.py',
-            input: { cifras: idea.cifrasClave || [] },
-            output: 'Normalización fonética de cifras en letra',
-            status: 'completed'
-          },
-          {
-            id: `t_write_guion_${Date.now()}`,
-            name: 'write_file',
-            operation: 'write',
-            target: `guiones/guion_${safeTitle}.md`,
-            input: { path: `guiones/guion_${safeTitle}.md` },
-            output: `${guion.escenas.length} escenas redactadas a 224 ppm (${guion.palabrasTotales} pal)`,
-            status: 'completed'
-          },
-          {
-            id: `t_write_seg_${Date.now()}`,
-            name: 'write_file',
-            operation: 'write',
-            target: `guiones/segments_${safeTitle}.json`,
-            input: { path: `guiones/segments_${safeTitle}.json` },
-            output: 'Estructurando marcas de tiempo y planos de cámara 3D',
-            status: 'completed'
-          },
-          {
-            id: `t_write_inv_${Date.now()}`,
-            name: 'write_file',
-            operation: 'write',
-            target: `fuentes/investigacion_${safeTitle}.md`,
-            input: { path: `fuentes/investigacion_${safeTitle}.md` },
-            output: 'Guardando ficha y pruebas en Workspace',
-            status: 'completed'
-          }
-        ],
+        tools: accumulatedTools,
         text: `🎬 **¡Planteamiento y Guion Estructurados con Éxito!**
 
 **Hook de Retención (Primeros 3s):**
@@ -236,6 +233,8 @@ Puedes revisar el desglose en el panel central y continuar interactuando en este
         messages: [...(prev.messages || []), agentMsg]
       }));
 
+      setLiveTools([]);
+
     } catch (err: any) {
       console.error('Error al generar:', err);
       const errMsg: ChatMessage = {
@@ -248,6 +247,7 @@ Puedes revisar el desglose en el panel central y continuar interactuando en este
         ...prev,
         messages: [...(prev.messages || []), errMsg]
       }));
+      setLiveTools([]);
     } finally {
       setIsGenerating(false);
     }
@@ -440,6 +440,7 @@ Puedes previsualizar el resultado completo en la pestaña **Monitor en Vivo**.`
               onSendMessage={handleSendMessage}
               onTriggerRender={handleTriggerRender}
               isGenerating={isGenerating}
+              liveTools={liveTools}
               selectedModel={selectedModel}
               setSelectedModel={handleSetSelectedModel}
               isMonitorOpen={isDirectorMonitorOpen}
