@@ -690,6 +690,124 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
 
   const hasMessages = Boolean(project.messages && project.messages.length > 0);
 
+  // Renderizador del Selector de Motor de IA con Capacidad
+  const renderAiSelector = (inHeader: boolean = false) => (
+    <div className="relative flex-shrink-0" ref={aiDropdownRef}>
+      <button
+        type="button"
+        onClick={() => setAiDropdownOpen(!aiDropdownOpen)}
+        className={`rounded-xl border flex items-center space-x-1.5 transition-all font-bold ${
+          inHeader 
+            ? 'px-2 py-1 text-xs' 
+            : 'px-2.5 py-1.5 text-xs'
+        } ${
+          aiDropdownOpen
+            ? 'bg-amber-500 text-slate-950 border-amber-400 shadow-md ring-2 ring-amber-400/40'
+            : 'bg-[#111625] border-slate-700 text-slate-200 hover:border-amber-400/80 hover:bg-slate-800'
+        }`}
+        title="Cambiar Motor de IA y Capacidad de Razonamiento"
+      >
+        <Cpu className={`w-3.5 h-3.5 ${aiDropdownOpen ? 'text-slate-950' : 'text-amber-400'}`} />
+        <span className="font-extrabold text-[11px]">{currentModelObj.shortName}</span>
+        <span className="text-slate-600">·</span>
+        <span className={`px-1.5 py-0.2 rounded text-[10px] font-semibold ${
+          aiDropdownOpen ? 'bg-slate-950 text-amber-400' : 'bg-amber-500/20 text-amber-300'
+        }`}>
+          {aiCapacity === 'low' ? 'Baja' : aiCapacity === 'high' ? 'Alta' : 'Media'}
+        </span>
+        <ChevronDown className={`w-3 h-3 ${aiDropdownOpen ? 'rotate-180 text-slate-950' : 'text-slate-400'}`} />
+      </button>
+
+      {/* Popover de Modelos */}
+      {aiDropdownOpen && (
+        <div 
+          onMouseLeave={() => setHoveredModelId(null)}
+          className={`absolute ${
+            inHeader ? 'top-full right-0 mt-2' : 'bottom-full left-0 mb-2'
+          } w-64 rounded-2xl bg-[#0D121F] border border-slate-600/90 shadow-[0_25px_60px_-15px_rgba(0,0,0,0.95)] ring-1 ring-white/10 p-2 z-50 animate-fadeIn space-y-1.5 select-none`}
+        >
+          <div className="flex items-center justify-between pb-1.5 border-b border-slate-700/80 px-2 pt-1">
+            <span className="text-[10px] font-bold text-slate-300 uppercase tracking-wider flex items-center space-x-1.5">
+              <Cpu className="w-3.5 h-3.5 text-amber-400" />
+              <span>Motor de IA</span>
+            </span>
+            <span className="text-[9px] text-amber-400 font-mono font-bold">Antigravity</span>
+          </div>
+
+          <div className="space-y-1">
+            {aiModelsDetailed.map((m) => {
+              const isSelected = selectedModel === m.id;
+              const isHovered = hoveredModelId === m.id;
+              return (
+                <div
+                  key={m.id}
+                  onMouseEnter={() => setHoveredModelId(m.id)}
+                  onClick={() => {
+                    if (setSelectedModel) setSelectedModel(m.id);
+                    if (!m.capacities.some(c => c.id === aiCapacity)) {
+                      setAiCapacity(m.capacities[0].id as any);
+                    }
+                  }}
+                  className={`relative flex items-center justify-between px-2.5 py-1.5 rounded-xl border cursor-pointer transition-all ${
+                    isSelected
+                      ? 'bg-amber-500/20 border-amber-400 text-amber-300 font-semibold'
+                      : isHovered
+                        ? 'bg-[#1A2236] border-slate-600 text-white'
+                        : 'bg-[#111726] border-slate-800 text-slate-200'
+                  }`}
+                >
+                  <div className="flex items-center space-x-2">
+                    <span className="w-2 h-2 rounded-full bg-amber-400" />
+                    <span className="text-xs font-bold text-slate-100">{m.name}</span>
+                  </div>
+                  <div className="flex items-center space-x-1">
+                    {isSelected && <Check className="w-3.5 h-3.5 text-amber-400 mr-1" />}
+                    <ChevronRight className="w-3 h-3 text-slate-500" />
+                  </div>
+
+                  {/* Submenú de Capacidad al Hover */}
+                  {isHovered && (
+                    <div className={`absolute ${
+                      inHeader ? 'right-full top-0 mr-1.5' : 'left-full top-0 ml-1.5'
+                    } w-32 rounded-2xl bg-[#0D121F] border border-slate-600/90 shadow-[0_25px_60px_-15px_rgba(0,0,0,0.95)] p-1.5 z-50 space-y-1 animate-fadeIn select-none`}>
+                      <div className="px-2 py-1 text-[9px] font-bold text-slate-400 uppercase tracking-wider border-b border-slate-800">
+                        Velocidad
+                      </div>
+                      {m.capacities.map((cap) => {
+                        const isCapActive = isSelected && aiCapacity === cap.id;
+                        return (
+                          <button
+                            key={cap.id}
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              if (setSelectedModel) setSelectedModel(m.id);
+                              setAiCapacity(cap.id as any);
+                              setAiDropdownOpen(false);
+                              setHoveredModelId(null);
+                            }}
+                            className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-xl text-xs font-semibold transition-all border ${
+                              isCapActive
+                                ? 'bg-amber-500 text-slate-950 font-bold border-amber-400'
+                                : 'bg-[#111726] border-slate-800 text-slate-200 hover:bg-[#1A2236] hover:text-white'
+                            }`}
+                          >
+                            <span>{cap.label}</span>
+                            {isCapActive && <Check className="w-3.5 h-3.5 flex-shrink-0" />}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+
   // Renderizador unificado y reutilizable de la cápsula de prompt input
   const renderInputCapsule = (isSidebar: boolean = false) => (
     <div className={`w-full rounded-2xl border transition-all shadow-2xl p-3 flex flex-col space-y-2.5 ${
@@ -724,7 +842,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
         </div>
       )}
 
-      {/* Fila Superior: Adjuntar + Selector IA + Input Texto + Enviar */}
+      {/* Fila Superior: Adjuntar + [Selector IA si NO es sidebar] + Input Texto + Enviar */}
       <div className="flex items-center space-x-2 w-full">
         <input
           type="file"
@@ -750,113 +868,8 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
           )}
         </button>
 
-        {/* Selector de IA con Capacidad */}
-        <div className="relative flex-shrink-0" ref={aiDropdownRef}>
-          <button
-            type="button"
-            onClick={() => setAiDropdownOpen(!aiDropdownOpen)}
-            className={`px-2 py-1.5 rounded-xl border flex items-center space-x-1.5 transition-all text-xs font-bold ${
-              aiDropdownOpen
-                ? 'bg-amber-500 text-slate-950 border-amber-400 shadow-md ring-2 ring-amber-400/40'
-                : 'bg-[#111625] border-slate-700 text-slate-200 hover:border-amber-400/80 hover:bg-slate-800'
-            }`}
-            title="Cambiar Motor de IA y Capacidad de Razonamiento"
-          >
-            <Cpu className={`w-3.5 h-3.5 ${aiDropdownOpen ? 'text-slate-950' : 'text-amber-400'}`} />
-            <span className="font-extrabold text-[11px]">{currentModelObj.shortName}</span>
-            <span className="text-slate-600">·</span>
-            <span className={`px-1.5 py-0.5 rounded text-[10px] font-semibold ${
-              aiDropdownOpen ? 'bg-slate-950 text-amber-400' : 'bg-amber-500/20 text-amber-300'
-            }`}>
-              {aiCapacity === 'low' ? 'Baja' : aiCapacity === 'high' ? 'Alta' : 'Media'}
-            </span>
-            <ChevronDown className={`w-3 h-3 ${aiDropdownOpen ? 'rotate-180 text-slate-950' : 'text-slate-400'}`} />
-          </button>
-
-          {/* Popover de Modelo */}
-          {aiDropdownOpen && (
-            <div 
-              onMouseLeave={() => setHoveredModelId(null)}
-              className="absolute bottom-full left-0 mb-2 w-64 rounded-2xl bg-[#0D121F] border border-slate-600/90 shadow-[0_25px_60px_-15px_rgba(0,0,0,0.95)] ring-1 ring-white/10 p-2 z-50 animate-fadeIn space-y-1.5 select-none"
-            >
-              <div className="flex items-center justify-between pb-1.5 border-b border-slate-700/80 px-2 pt-1">
-                <span className="text-[10px] font-bold text-slate-300 uppercase tracking-wider flex items-center space-x-1.5">
-                  <Cpu className="w-3.5 h-3.5 text-amber-400" />
-                  <span>Motor de IA</span>
-                </span>
-                <span className="text-[9px] text-amber-400 font-mono font-bold">Antigravity</span>
-              </div>
-
-              <div className="space-y-1">
-                {aiModelsDetailed.map((m) => {
-                  const isSelected = selectedModel === m.id;
-                  const isHovered = hoveredModelId === m.id;
-                  return (
-                    <div
-                      key={m.id}
-                      onMouseEnter={() => setHoveredModelId(m.id)}
-                      onClick={() => {
-                        if (setSelectedModel) setSelectedModel(m.id);
-                        if (!m.capacities.some(c => c.id === aiCapacity)) {
-                          setAiCapacity(m.capacities[0].id as any);
-                        }
-                      }}
-                      className={`relative flex items-center justify-between px-2.5 py-1.5 rounded-xl border cursor-pointer transition-all ${
-                        isSelected
-                          ? 'bg-amber-500/20 border-amber-400 text-amber-300 font-semibold'
-                          : isHovered
-                            ? 'bg-[#1A2236] border-slate-600 text-white'
-                            : 'bg-[#111726] border-slate-800 text-slate-200'
-                      }`}
-                    >
-                      <div className="flex items-center space-x-2">
-                        <span className="w-2 h-2 rounded-full bg-amber-400" />
-                        <span className="text-xs font-bold text-slate-100">{m.name}</span>
-                      </div>
-                      <div className="flex items-center space-x-1">
-                        {isSelected && <Check className="w-3.5 h-3.5 text-amber-400 mr-1" />}
-                        <ChevronRight className="w-3 h-3 text-slate-500" />
-                      </div>
-
-                      {/* Submenú de Capacidad al Hover */}
-                      {isHovered && (
-                        <div className="absolute left-full top-0 ml-1.5 w-32 rounded-2xl bg-[#0D121F] border border-slate-600/90 shadow-[0_25px_60px_-15px_rgba(0,0,0,0.95)] p-1.5 z-50 space-y-1 animate-fadeIn select-none">
-                          <div className="px-2 py-1 text-[9px] font-bold text-slate-400 uppercase tracking-wider border-b border-slate-800">
-                            Velocidad
-                          </div>
-                          {m.capacities.map((cap) => {
-                            const isCapActive = isSelected && aiCapacity === cap.id;
-                            return (
-                              <button
-                                key={cap.id}
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  if (setSelectedModel) setSelectedModel(m.id);
-                                  setAiCapacity(cap.id as any);
-                                  setAiDropdownOpen(false);
-                                  setHoveredModelId(null);
-                                }}
-                                className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-xl text-xs font-semibold transition-all border ${
-                                  isCapActive
-                                    ? 'bg-amber-500 text-slate-950 font-bold border-amber-400'
-                                    : 'bg-[#111726] border-slate-800 text-slate-200 hover:bg-[#1A2236] hover:text-white'
-                                }`}
-                              >
-                                <span>{cap.label}</span>
-                                {isCapActive && <Check className="w-3.5 h-3.5 flex-shrink-0" />}
-                              </button>
-                            );
-                          })}
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-        </div>
+        {/* Selector de IA solo en el Hero central; en el chat lateral se ubica en el header superior */}
+        {!isSidebar && renderAiSelector(false)}
 
         {/* Input de Texto */}
         <input
@@ -869,7 +882,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
               handleSend();
             }
           }}
-          placeholder={isSidebar ? "Instrucción al Director..." : "Escribe la idea, premisa o tema para tu video..."}
+          placeholder={isSidebar ? "Escribe una instrucción al Director..." : "Escribe la idea, premisa o tema para tu video..."}
           className="flex-1 bg-transparent border-none text-xs md:text-sm text-slate-100 placeholder-slate-400 focus:outline-none px-2 min-w-0"
         />
 
@@ -1164,13 +1177,13 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                   </h3>
                 </div>
                 <div className="flex items-center space-x-2 flex-shrink-0">
-                  <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-amber-500/10 text-amber-400 border border-amber-500/20">
-                    {currentModelObj.shortName}
-                  </span>
+                  {/* Selector de IA compacto en el header del chat */}
+                  {renderAiSelector(true)}
+
                   <button
                     type="button"
                     onClick={() => setIsChatCollapsed(true)}
-                    className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
+                    className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
                     title="Ocultar Chat (Modo Pantalla Completa)"
                   >
                     <ChevronRight className="w-4 h-4" />
