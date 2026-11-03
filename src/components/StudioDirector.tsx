@@ -1132,7 +1132,13 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
               )}
               {activeSection === 'video' && (
                 <div className="flex-1 flex flex-col h-full overflow-hidden">
-                  <LiveMonitor darkMode={darkMode} project={project} setProject={setProject} />
+                  <LiveMonitor 
+                    darkMode={darkMode} 
+                    project={project} 
+                    setProject={setProject} 
+                    onNavigateToChat={() => setIsChatCollapsed(false)}
+                    onNavigateToPanel={(s) => handleSelectSection(s as StageFase)}
+                  />
                 </div>
               )}
               {activeSection === 'entrega' && (
