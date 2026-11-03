@@ -33,7 +33,9 @@ export const App: React.FC = () => {
       duracionSegundos: 120,
       palabras: 260,
       etapaActual: 'idea', // Inicia limpiamente en IDEA
+      vozModo: 'ai-studio',
       vozSeleccionada: 'Fola',
+      imagenesAdjuntas: [],
       messages: [], // 100% LIMPIO: Sin chats falsos precargados
       etapas: createInitialStages()
     }
@@ -54,7 +56,9 @@ export const App: React.FC = () => {
       duracionSegundos: 120,
       palabras: 260,
       etapaActual: 'idea',
+      vozModo: 'ai-studio',
       vozSeleccionada: 'Fola',
+      imagenesAdjuntas: [],
       messages: [], // Chat limpio
       etapas: createInitialStages()
     };
@@ -141,6 +145,33 @@ El guion ha sido estructurado para el estilo **${activeProject.estilo}**. Las es
   };
 
   const handleTriggerRender = () => {
+    // Si estamos en idea o guion, avanzar y detenerse en el punto de control de VOZ
+    if (activeProject.etapaActual === 'idea' || activeProject.etapaActual === 'guion') {
+      setIsGenerating(true);
+      setTimeout(() => {
+        setIsGenerating(false);
+        updateActiveProject(prev => ({
+          ...prev,
+          etapaActual: 'voz',
+          messages: [
+            ...(prev.messages || []),
+            {
+              id: `msg_step_voice_${Date.now()}`,
+              sender: 'agent',
+              timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
+              text: `🎙️ **Punto de control de Voz**: El guion y la estructura visual están listos. ${
+                prev.vozModo === 'custom-upload'
+                  ? 'Por favor, sube tu archivo de locución (WAV/MP3) para continuar.'
+                  : `Se utilizará la voz de síntesis **${prev.vozSeleccionada}** (o puedes cambiarla en pantalla antes de continuar).`
+              }`
+            }
+          ]
+        }));
+      }, 1000);
+      return;
+    }
+
+    // Si ya estamos en la etapa de voz y confirmamos, avanzar a VIDEO y ENTREGA
     setIsGenerating(true);
     updateActiveProject(prev => ({
       ...prev,
@@ -163,7 +194,7 @@ El guion ha sido estructurado para el estilo **${activeProject.estilo}**. Las es
             id: `t_render_${Date.now()}`,
             name: 'remotion_gpu_render.mjs',
             input: { format: activeProject.formato, resolution: '1080p' },
-            output: 'out/master_render.mp4 generado (60 fps WebCodecs)',
+            output: 'out/master_render.mp4 generado (60 fps WebCodecs Metal)',
             status: 'completed'
           },
           {
@@ -177,7 +208,7 @@ El guion ha sido estructurado para el estilo **${activeProject.estilo}**. Las es
         text: `🎬 **¡El video maestro ha sido generado y masterizado con éxito!**
 - Archivo: \`out/focal_master_1080p.mp4\`
 - Formato: ${activeProject.formato === 'horizontal' ? '16:9 YouTube' : '9:16 TikTok'}
-- Audio: EBU R128 (-16.0 LUFS, -1.5 dBTP)
+- Audio: ${activeProject.vozModo === 'custom-upload' ? `Locución propia (${activeProject.archivoVozPropio || 'Audio cargado'})` : `Gemini 3.8 Flash TTS (${activeProject.vozSeleccionada} a -16.0 LUFS)`}
 - Portada: Inyectada en el fotograma 0 sin recodificación.
 
 Puedes previsualizar el resultado completo en la pestaña **Monitor en Vivo**.`
