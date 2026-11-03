@@ -5,10 +5,12 @@ import {AbsoluteFill, Audio, Video, Img, Sequence, Composition, registerRoot, st
 import manifest from '../manifest.json';
 
 type Media = {path: string; type: 'image' | 'video'};
+type Model3D = {type: 'coin' | 'badge' | 'diagram' | 'mesh'; brand?: string; logo?: string; spin?: 'clockwise' | 'counter'; wireframe?: boolean};
 type Scene = {
   id: string; title: string; text: string; visual?: string; duration: number; media?: Media; color?: string;
-  x?: number; y?: number; scale?: number; textSize?: number; transition?: 'fade' | 'slide' | 'none';
+  x?: number; y?: number; scale?: number; textSize?: number; transition?: 'fade' | 'slide' | 'zoom' | 'parallax' | 'none';
   layout?: string; emphasis?: string[]; items?: string[]; stat?: {value: string; label?: string}; quote?: string;
+  model3d?: Model3D; logo?: string;
 };
 type Word = {text: string; start: number; end: number};
 type Props = {
@@ -29,6 +31,66 @@ const MediaFill = ({media, style = {}}: {media?: Media; style?: React.CSSPropert
   return media.type === 'video' ? <Video src={staticFile(media.path)} loop muted style={css}/> : <Img src={staticFile(media.path)} style={css}/>;
 };
 
+/** Moneda / Insignia 3D con rotación continua, reflejos metálicos y relieve beveled (equivalente a Disco/Moneda de Berachain). */
+const ThreeDCoin = ({frame, fps, logo, accent, vertical}: {frame: number; fps: number; logo?: string; accent: string; vertical: boolean}) => {
+  const size = vertical ? 260 : 300;
+  const rotateY = (frame * 1.8) % 360;
+  const bobbing = Math.sin(frame / 26) * 12;
+  const pulse = spring({frame, fps, config: {damping: 14}});
+  return (
+    <div style={{
+      width: size, height: size,
+      position: 'relative',
+      perspective: 1200,
+      transformStyle: 'preserve-3d',
+      transform: `scale(${pulse}) translateY(${bobbing}px) rotateX(14deg) rotateY(${rotateY}deg)`,
+      margin: '0 auto 28px auto'
+    }}>
+      {/* Cara Frontal */}
+      <div style={{
+        position: 'absolute', inset: 0, borderRadius: '50%',
+        background: `radial-gradient(circle at 35% 35%, #fde047, #ca8a04 70%, #713f12)`,
+        boxShadow: `0 24px 60px rgba(0,0,0,0.65), inset 0 0 24px rgba(255,255,255,0.45)`,
+        border: `7px solid ${accent}`,
+        display: 'flex', alignItems: 'center', justifyContent: 'center',
+        backfaceVisibility: 'hidden',
+        transform: 'translateZ(10px)'
+      }}>
+        {logo && usable(logo) ? (
+          <Img src={staticFile(logo)} style={{width: '68%', height: '68%', objectFit: 'contain', filter: 'drop-shadow(0 4px 12px rgba(0,0,0,0.6))'}} />
+        ) : (
+          <div style={{fontSize: 76, fontWeight: 900, color: '#422006', textShadow: '0 2px 4px rgba(255,255,255,0.4)'}}>★</div>
+        )}
+      </div>
+      {/* Cara Trasera */}
+      <div style={{
+        position: 'absolute', inset: 0, borderRadius: '50%',
+        background: `radial-gradient(circle at 65% 35%, #eab308, #a16207 70%, #451a03)`,
+        boxShadow: `0 24px 60px rgba(0,0,0,0.65), inset 0 0 24px rgba(255,255,255,0.35)`,
+        border: `7px solid ${accent}`,
+        display: 'flex', alignItems: 'center', justifyContent: 'center',
+        backfaceVisibility: 'hidden',
+        transform: 'rotateY(180deg) translateZ(10px)'
+      }}>
+        {logo && usable(logo) ? (
+          <Img src={staticFile(logo)} style={{width: '68%', height: '68%', objectFit: 'contain', filter: 'drop-shadow(0 4px 12px rgba(0,0,0,0.6))'}} />
+        ) : (
+          <div style={{fontSize: 56, fontWeight: 900, color: '#422006', letterSpacing: 2}}>FOCAL</div>
+        )}
+      </div>
+      {/* Capas metálicas de grosor 3D */}
+      {[...Array(5)].map((_, i) => (
+        <div key={i} style={{
+          position: 'absolute', inset: 0, borderRadius: '50%',
+          border: '7px solid #854d0e',
+          transform: `translateZ(${i * 4 - 8}px)`,
+          pointerEvents: 'none'
+        }} />
+      ))}
+    </div>
+  );
+};
+
 const Diagram = ({frame, accent, words, vertical}: {frame: number; accent: string; words: string[]; vertical: boolean}) => {
   const size = vertical ? 300 : 340;
   return <AbsoluteFill style={{alignItems: 'center', justifyContent: 'center', paddingBottom: vertical ? 300 : 120, perspective: 1100}}>
@@ -43,7 +105,7 @@ const Diagram = ({frame, accent, words, vertical}: {frame: number; accent: strin
   </AbsoluteFill>;
 };
 
-/** Cifra que se cuenta hasta su valor (solo si es un número limpio; si no, aparece tal cual). */
+/** Cifra que se cuenta hasta su valor con animación de resortes (spring). */
 const Counter = ({value, frame, fps}: {value: string; frame: number; fps: number}) => {
   const match = value.match(/^([^\d]*)(\d[\d.,]*)(.*)$/);
   const digits = match?.[2] || '';
@@ -70,12 +132,19 @@ function Layout({scene, frame, frames, p, index}: {scene: Scene; frame: number; 
   const box = (children: React.ReactNode, justify: React.CSSProperties['justifyContent'] = 'center') =>
     <AbsoluteFill style={{padding: pad, justifyContent: justify, transform: `translate(${scene.x || 0}px, ${(scene.y || 0) + lift}px) scale(${scene.scale || 1})`, opacity: enter}}>{children}</AbsoluteFill>;
 
+  // Elemento 3D si la escena tiene model3d configurado
+  const render3D = scene.model3d ? (
+    <ThreeDCoin frame={frame} fps={p.fps} logo={scene.model3d.logo || scene.logo} accent={accent} vertical={vertical} />
+  ) : null;
+
   if (layout === 'portada') return box(<>
+    {render3D}
     <div style={{width: interpolate(frame, [0, 20], [0, vertical ? 260 : 380], clamp), height: 10, background: accent, marginBottom: 40}}/>
     <div style={{...titleStyle, fontSize: vertical ? 92 : 124}}>{scene.title || p.title}</div>
     {scene.title && scene.title !== p.title ? <div style={{fontSize: vertical ? 34 : 40, marginTop: 30, color: accent, fontWeight: 700, letterSpacing: 2}}>{p.title}</div> : null}
   </>);
   if (layout === 'cifra' && scene.stat?.value) return box(<>
+    {render3D}
     <div style={{fontSize: vertical ? 190 : 260, fontWeight: 900, color: accent, lineHeight: .95, letterSpacing: -6, fontVariantNumeric: 'tabular-nums'}}><Counter value={scene.stat.value} frame={frame} fps={p.fps}/></div>
     <div style={{fontSize: vertical ? 44 : 52, fontWeight: 700, marginTop: 30, maxWidth: 1400, lineHeight: 1.2, opacity: interpolate(frame, [12, 26], [0, 1], clamp)}}>{scene.stat.label || scene.title}</div>
   </>);
@@ -106,13 +175,16 @@ function Layout({scene, frame, frames, p, index}: {scene: Scene; frame: number; 
       })}
     </div>);
   }
-  if (layout === 'diagrama') return <Diagram frame={frame} accent={accent} words={emphasis.length ? emphasis : [scene.title]} vertical={vertical}/>;
+  if (layout === 'diagrama') {
+    return render3D ? box(<>{render3D}<div style={{...titleStyle, fontSize: titleSize * .75, textAlign: 'center'}}>{scene.title}</div></>) : <Diagram frame={frame} accent={accent} words={emphasis.length ? emphasis : [scene.title]} vertical={vertical}/>;
+  }
   // titular y medio
   const showText = !(p.words?.length) && p.captions !== false;
   const words = scene.text.split(/\s+/).filter(Boolean);
   const chunks = Array.from({length: Math.max(1, Math.ceil(words.length / 14))}, (_, i) => words.slice(i * 14, (i + 1) * 14).join(' '));
   const caption = chunks[Math.min(chunks.length - 1, Math.floor(frame / frames * chunks.length))];
   return box(<>
+    {render3D}
     {p.style !== 'el-diff' ? <div style={{fontSize: vertical ? 24 : 26, color: accent, marginBottom: 20, fontWeight: 700, letterSpacing: 3}}>{String(index + 1).padStart(2, '0')} · {p.title}</div> : null}
     <div style={{...titleStyle, marginBottom: 26}}>{scene.title}</div>
     {showText ? <div style={{fontSize: scene.textSize || (vertical ? 38 : 40), lineHeight: 1.4, maxWidth: vertical ? '100%' : 1450}}>{caption}</div> : null}
@@ -127,9 +199,22 @@ function SceneView({scene, frames, index, p}: {scene: Scene; frames: number; ind
   const documentary = style === 'documental-ev1', collage = style === 'reel-collage', news = style === 'el-diff';
   const edge = Math.min(10, frames / 3);
   const fade = scene.transition === 'none' ? 1 : interpolate(frame, [0, edge, Math.max(frames - edge, edge + 1), frames], [0, 1, 1, 0], clamp);
-  const slide = scene.transition === 'slide' ? interpolate(frame, [0, 14], [120, 0], clamp) : 0;
+  
+  // Transiciones cinemáticas: zoom, slide, parallax, fade
+  let transitionStyle: React.CSSProperties = {opacity: fade};
+  if (scene.transition === 'slide') {
+    const slide = interpolate(frame, [0, 14], [120, 0], clamp);
+    transitionStyle = {opacity: fade, transform: `translateX(${slide}px)`};
+  } else if (scene.transition === 'zoom') {
+    const zoom = interpolate(frame, [0, frames], [1.14, 1.0], clamp);
+    transitionStyle = {opacity: fade, transform: `scale(${zoom})`};
+  } else if (scene.transition === 'parallax') {
+    const pan = interpolate(frame, [0, frames], [-50, 50], clamp);
+    transitionStyle = {opacity: fade, transform: `translateX(${pan}px)`};
+  }
+
   const hasMedia = scene.media && usable(scene.media.path);
-  return <AbsoluteFill style={{backgroundColor: scene.color || p.theme.background, color: p.theme.foreground, opacity: fade, transform: `translateX(${slide}px)`, fontFamily: 'Inter, Arial, sans-serif', overflow: 'hidden'}}>
+  return <AbsoluteFill style={{backgroundColor: scene.color || p.theme.background, color: p.theme.foreground, ...transitionStyle, fontFamily: 'Inter, Arial, sans-serif', overflow: 'hidden'}}>
     {hasMedia ? <AbsoluteFill style={{transform: `scale(${1 + frame / Math.max(1, frames) * .06})`}}><MediaFill media={scene.media} style={documentary ? {filter: 'grayscale(1) contrast(1.25)'} : {}}/></AbsoluteFill> : null}
     {hasMedia ? <AbsoluteFill style={{background: 'linear-gradient(180deg, rgba(0,0,0,.25) 0%, rgba(0,0,0,.15) 40%, rgba(0,0,0,.9) 100%)'}}/> : null}
     {!hasMedia ? <AbsoluteFill style={{background: collage ? `radial-gradient(ellipse at 30% 30%, ${accent}55, transparent 65%)` : documentary ? 'radial-gradient(ellipse at 75% 35%, #31575977, transparent 65%)' : `linear-gradient(125deg, transparent 45%, ${accent}22 45%, ${accent}22 46%, transparent 46%)`}}/> : null}

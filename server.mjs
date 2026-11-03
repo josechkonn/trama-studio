@@ -529,9 +529,37 @@ app.post('/api/pipeline/start', async (req, res) => {
     sendEvent({
       type: 'tool_complete',
       toolId: renderToolId,
-      output: `Vista previa de audio FFmpeg generada (${renderOutput.duration.toFixed(1)}s). La composición del video sigue pendiente.`
+      output: `Vista previa de audio FFmpeg generada (${renderOutput.duration.toFixed(1)}s). Preparando composición visual 3D...`
     });
     await delay(250);
+
+    // Preparar automáticamente la composición real con búsqueda de recursos y elementos 3D
+    let compositionData = null;
+    try {
+      const prepRes = await fetch(`http://localhost:${PORT}/api/video/projects/prepare`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          projectId,
+          title: projectTitle,
+          format: videoFormat,
+          style: activeProject.estilo || 'el-diff',
+          audioPath: audioOut,
+          guionEscenas: Array.isArray(guionEscenas) && guionEscenas.length > 0 ? guionEscenas : activeProject.guionData?.escenas,
+          guionMd: guionMd || activeProject.guionData?.textoCompletoMd,
+          workspace: workspaceRoot
+        })
+      });
+      if (prepRes.ok) {
+        compositionData = await prepRes.json();
+        if (compositionData?.manifest) {
+          activeProject.videoProjectPath = compositionData.projectDir;
+          activeProject.videoRevision = compositionData.manifest.revision;
+        }
+      }
+    } catch (prepErr) {
+      console.warn('Preparación automática de composición visual:', prepErr.message);
+    }
 
     // Preserve the video stage: an audio visualization is not the final video.
     activeProject.audioLocucionUrl = `/api/workspace/file?path=${encodeURIComponent(audioOut)}`;
@@ -547,7 +575,9 @@ app.post('/api/pipeline/start', async (req, res) => {
       audioPath: audioOut,
       portadaPath: portadaOut,
       duration: renderOutput.duration,
-      title: projectTitle
+      title: projectTitle,
+      compositionProjectDir: compositionData?.projectDir,
+      compositionManifest: compositionData?.manifest
     });
 
     res.end();
