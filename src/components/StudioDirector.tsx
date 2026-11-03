@@ -26,7 +26,8 @@ import {
   Sliders,
   Check,
   MonitorPlay,
-  FolderOpen
+  FolderOpen,
+  Paperclip
 } from 'lucide-react';
 import { ChatMessage, VideoProject, VideoStyleId, VoiceMode, AISpeed, TripoConfig, TripoTaskData, Model3DItem } from '../types';
 import { LiveMonitor } from './LiveMonitor';
@@ -422,21 +423,32 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
     onSendMessage(textToSend);
   };
 
-  const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
     if (!files || files.length === 0) return;
 
     Array.from(files).forEach(file => {
       const reader = new FileReader();
-      reader.onload = (event) => {
-        if (event.target?.result) {
+      if (file.type.startsWith('image/')) {
+        reader.onload = (event) => {
+          if (event.target?.result) {
+            setProject(prev => ({
+              ...prev,
+              imagenesAdjuntas: [...(prev.imagenesAdjuntas || []), event.target!.result as string]
+            }));
+          }
+        };
+        reader.readAsDataURL(file);
+      } else {
+        // Documentos o archivos
+        reader.onload = () => {
           setProject(prev => ({
             ...prev,
-            imagenesAdjuntas: [...(prev.imagenesAdjuntas || []), event.target!.result as string]
+            imagenesAdjuntas: [...(prev.imagenesAdjuntas || []), `doc:${file.name}`]
           }));
-        }
-      };
-      reader.readAsDataURL(file);
+        };
+        reader.readAsText(file.slice(0, 5000));
+      }
     });
   };
 
@@ -1094,15 +1106,25 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
       {/* ======================================================== */}
       <div className="w-full p-4 border-t border-slate-800 bg-[#07090E] shadow-[0_-10px_30px_rgba(0,0,0,0.6)] z-20">
         <div className="w-full max-w-5xl mx-auto">
-          {/* Vista previa de imágenes adjuntas */}
+          {/* Vista previa de imágenes o archivos adjuntos */}
           {project.imagenesAdjuntas && project.imagenesAdjuntas.length > 0 && (
             <div className="flex items-center space-x-2 mb-2 px-1 overflow-x-auto py-1">
-              {project.imagenesAdjuntas.map((img, idx) => (
-                <div key={idx} className="relative w-12 h-12 rounded-xl overflow-hidden border border-slate-700 flex-shrink-0 group shadow-md">
-                  <img src={img} alt="Referencia" className="w-full h-full object-cover" />
+              {project.imagenesAdjuntas.map((item, idx) => (
+                <div key={idx} className="relative h-11 rounded-xl overflow-hidden border border-slate-700 flex-shrink-0 group shadow-md flex items-center bg-[#0D121F] px-2.5 space-x-2">
+                  {item.startsWith('data:image') ? (
+                    <img src={item} alt="Adjunto" className="w-7 h-7 object-cover rounded-lg flex-shrink-0" />
+                  ) : (
+                    <div className="w-7 h-7 rounded-lg bg-amber-500/20 text-amber-400 flex items-center justify-center flex-shrink-0">
+                      <FileText className="w-4 h-4" />
+                    </div>
+                  )}
+                  <span className="text-xs text-slate-200 max-w-[130px] truncate font-medium">
+                    {item.startsWith('doc:') ? item.replace('doc:', '') : (item.startsWith('data:') ? `Imagen ${idx + 1}` : item)}
+                  </span>
                   <button
                     onClick={() => removeImage(idx)}
-                    className="absolute inset-0 bg-black/70 opacity-0 group-hover:opacity-100 flex items-center justify-center text-white transition-opacity"
+                    className="p-1 rounded-lg text-slate-400 hover:text-rose-400 hover:bg-slate-800 transition-colors flex-shrink-0"
+                    title="Eliminar adjunto"
                   >
                     <X className="w-3.5 h-3.5" />
                   </button>
@@ -1117,24 +1139,25 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
               ? 'bg-[#0B0F19] border-slate-700 focus-within:border-amber-400 focus-within:ring-1 focus-within:ring-amber-400/40' 
               : 'bg-white border-slate-300 focus-within:border-amber-400'
           }`}>
-            {/* Fila Superior: Adjuntar + Input Texto + Botón Enviar */}
-            <div className="flex items-center space-x-3 w-full">
+            {/* Fila Superior: Adjuntar (Imágenes o Archivos) + Selector de IA + Input Texto + Botón Enviar */}
+            <div className="flex items-center space-x-2.5 w-full">
               <input
                 type="file"
                 ref={fileInputRef}
-                onChange={handleImageUpload}
-                accept="image/*"
+                onChange={handleFileUpload}
+                accept="image/*,.pdf,.txt,.md,.json,.doc,.docx"
                 multiple
                 className="hidden"
               />
 
+              {/* Botón de Adjuntar Imágenes o Archivos */}
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
                 className="p-2 rounded-xl text-slate-400 hover:text-amber-400 hover:bg-slate-800/80 transition-colors flex-shrink-0 relative"
-                title="Adjuntar imágenes de referencia"
+                title="Adjuntar imágenes o archivos (fotos, guiones, documentos)"
               >
-                <ImageIcon className="w-5 h-5" />
+                <Paperclip className="w-5 h-5" />
                 {project.imagenesAdjuntas && project.imagenesAdjuntas.length > 0 && (
                   <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-amber-500 text-slate-950 text-[10px] font-black flex items-center justify-center">
                     {project.imagenesAdjuntas.length}
@@ -1142,39 +1165,12 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                 )}
               </button>
 
-              <input
-                type="text"
-                value={inputText}
-                onChange={(e) => setInputText(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && !e.shiftKey) {
-                    e.preventDefault();
-                    handleSend();
-                  }
-                }}
-                placeholder="Escribe la idea, premisa o instrucciones para tu video..."
-                className="flex-1 bg-transparent text-sm font-medium outline-none text-slate-100 placeholder-slate-500"
-              />
-
-              <button
-                type="button"
-                onClick={() => handleSend()}
-                disabled={!inputText.trim()}
-                className="p-2.5 rounded-xl bg-amber-500 text-slate-950 disabled:opacity-40 hover:bg-amber-400 transition-colors flex-shrink-0 shadow-md font-bold"
-                title="Enviar al Director"
-              >
-                <Send className="w-4 h-4" />
-              </button>
-            </div>
-
-            {/* Fila Inferior: Selector de IA (Izquierda) + Formato + Duración + Voz */}
-            <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-800/80 text-xs">
-              {/* Selector Destacado de IA con Ramificación de Capacidad (A la Izquierda) */}
-              <div className="relative" ref={aiDropdownRef}>
+              {/* Selector Destacado de IA con Ramificación de Capacidad (Al lado del botón de adjuntar) */}
+              <div className="relative flex-shrink-0" ref={aiDropdownRef}>
                 <button
                   type="button"
                   onClick={() => setAiDropdownOpen(!aiDropdownOpen)}
-                  className={`px-3 py-1.5 rounded-xl border flex items-center space-x-2 transition-all text-xs font-bold ${
+                  className={`px-2.5 py-1.5 rounded-xl border flex items-center space-x-1.5 transition-all text-xs font-bold ${
                     aiDropdownOpen
                       ? 'bg-amber-500 text-slate-950 border-amber-400 shadow-md ring-2 ring-amber-400/40'
                       : 'bg-[#111625] border-slate-700 text-slate-200 hover:border-amber-400/80 hover:bg-slate-800'
@@ -1234,32 +1230,24 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                                   : 'bg-[#111726] border-slate-800 text-slate-200 hover:border-slate-700'
                             }`}
                           >
-                            <div className="flex items-center space-x-2 min-w-0">
-                              <span className="text-xs font-bold truncate">{m.name}</span>
-                              <span className="text-[9px] px-1.5 py-0.5 rounded bg-slate-900 border border-slate-700 text-slate-400 font-mono flex-shrink-0">
-                                {m.provider.split('·')[0].trim()}
-                              </span>
+                            <div className="flex items-center space-x-2">
+                              <span className="w-2 h-2 rounded-full bg-amber-400" />
+                              <span className="text-xs font-bold text-slate-100">{m.name}</span>
                             </div>
 
-                            <ChevronRight className={`w-3.5 h-3.5 flex-shrink-0 transition-transform ${
-                              isHovered ? 'text-amber-400 translate-x-0.5' : 'text-slate-500'
-                            }`} />
+                            <div className="flex items-center space-x-1">
+                              {isSelected && <Check className="w-3.5 h-3.5 text-amber-400 mr-1" />}
+                              <ChevronRight className="w-3 h-3 text-slate-500" />
+                            </div>
 
-                            {/* Sub-select de capacidad en hover: 100% sólido, opaco, con relieve y sin transparencias confusas */}
+                            {/* Submenú de Ramificación de Capacidad al hacer HOVER */}
                             {isHovered && (
-                              <div
-                                className="absolute left-full top-0 ml-2 w-52 rounded-2xl bg-[#0D121F] border border-slate-600/90 shadow-[0_25px_60px_-15px_rgba(0,0,0,0.95)] ring-1 ring-white/10 p-2 z-50 animate-fadeIn space-y-1 before:absolute before:-left-3 before:top-0 before:bottom-0 before:w-3 before:content-['']"
-                                onMouseEnter={() => setHoveredModelId(m.id)}
+                              <div 
+                                className="absolute left-full top-0 ml-1.5 w-44 rounded-2xl bg-[#0D121F] border border-slate-600/90 shadow-[0_25px_60px_-15px_rgba(0,0,0,0.95)] ring-1 ring-white/10 p-1.5 z-50 space-y-1 animate-fadeIn select-none"
                               >
-                                <div className="flex items-center justify-between pb-1 mb-1 border-b border-slate-700/80 px-2 pt-0.5">
-                                  <span className="text-[10px] font-bold text-slate-300 uppercase tracking-wider">
-                                    Capacidad
-                                  </span>
-                                  <span className="text-[9px] text-amber-400 font-mono font-bold">
-                                    {m.shortName}
-                                  </span>
+                                <div className="px-2 py-1 text-[9px] font-bold text-slate-400 uppercase tracking-wider border-b border-slate-800">
+                                  Capacidad ({m.name})
                                 </div>
-
                                 {m.capacities.map((cap) => {
                                   const isCapActive = isSelected && aiCapacity === cap.id;
                                   return (
@@ -1269,7 +1257,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                                       onClick={(e) => {
                                         e.stopPropagation();
                                         if (setSelectedModel) setSelectedModel(m.id);
-                                        setAiCapacity(cap.id);
+                                        setAiCapacity(cap.id as any);
                                         setAiDropdownOpen(false);
                                         setHoveredModelId(null);
                                       }}
@@ -1307,6 +1295,33 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                 )}
               </div>
 
+              <input
+                type="text"
+                value={inputText}
+                onChange={(e) => setInputText(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.shiftKey) {
+                    e.preventDefault();
+                    handleSend();
+                  }
+                }}
+                placeholder="Escribe la idea, premisa o instrucciones para tu video..."
+                className="flex-1 bg-transparent text-sm font-medium outline-none text-slate-100 placeholder-slate-500 min-w-0"
+              />
+
+              <button
+                type="button"
+                onClick={() => handleSend()}
+                disabled={!inputText.trim()}
+                className="p-2.5 rounded-xl bg-amber-500 text-slate-950 disabled:opacity-40 hover:bg-amber-400 transition-colors flex-shrink-0 shadow-md font-bold"
+                title="Enviar al Director"
+              >
+                <Send className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Fila Inferior: 3D Tripo + Formato + Duración + Voz */}
+            <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-800/80 text-xs">
               {/* Selector de Modo 3D Tripo (Si el módulo está activado) */}
               <div className="relative" ref={tripoDropdownRef}>
                 <button
