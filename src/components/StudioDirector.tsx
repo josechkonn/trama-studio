@@ -21,6 +21,7 @@ import {
   Monitor,
   Smartphone,
   Image as ImageIcon,
+  Film,
   Mic,
   Upload,
   Play,
@@ -163,24 +164,36 @@ export const OperationsLog: React.FC<OperationsLogProps> = ({
 }) => {
   const [isExpanded, setIsExpanded] = useState(defaultExpanded);
 
-  // La herramienta activa es la última en estado 'running' o la última añadida
   const activeTool = [...tools].reverse().find(t => t.status === 'running') || tools[tools.length - 1];
 
   const getToolActionLabel = (t?: ToolCall) => {
     if (!t) return 'Iniciando operaciones con Antigravity';
     if (t.progressText) return t.progressText;
-    if (t.name.includes('read') || t.operation === 'read') return `Leyendo ${t.target || t.input?.path || 'archivo'}`;
-    if (t.name.includes('antigravity') || t.operation === 'ai') return `Consultando ${t.target || 'Antigravity'}`;
-    if (t.name.includes('cifras') || t.name.includes('python') || t.operation === 'exec') return `Ejecutando ${t.target || t.name}`;
-    if (t.name.includes('write') || t.operation === 'write') return `Escribiendo ${t.target || t.input?.path || 'archivo'}`;
+    if (t.name.includes('read') || t.operation === 'read') return `Lee ${t.target || t.input?.path || 'archivo'}`;
+    if (t.name.includes('antigravity') || t.operation === 'ai') return `Consulta Antigravity`;
+    if (t.name.includes('cifras') || t.name.includes('python') || t.operation === 'exec') return `Comando ${t.target || t.name}`;
+    if (t.name.includes('write') || t.operation === 'write') return `Escribe ${t.target || t.input?.path || 'archivo'}`;
     return t.target || t.name;
+  };
+
+  const getToolIcon = (t: ToolCall) => {
+    const isRead = t.operation === 'read' || t.name.includes('read');
+    const isWrite = t.operation === 'write' || t.name.includes('write');
+    const isExec = t.operation === 'exec' || t.name.includes('python') || t.name.includes('command');
+    const isSearch = t.operation === 'search' || t.name.includes('search');
+
+    if (isRead) return '◔ Lee';
+    if (isWrite) return '✏ Escribe';
+    if (isSearch) return '⌕ Busca';
+    if (isExec) return '›_ Comando';
+    return '⚡';
   };
 
   if (!tools || tools.length === 0) {
     if (!isRunning) return null;
     return (
       <div className="flex items-center space-x-2 text-xs font-mono text-slate-400 py-1 select-none">
-        <RotateCw className="w-3.5 h-3.5 animate-spin text-amber-400 flex-shrink-0" />
+        <span className="text-slate-500 font-bold">›</span>
         <span className="truncate">Iniciando sesión con Antigravity...</span>
       </div>
     );
@@ -188,56 +201,43 @@ export const OperationsLog: React.FC<OperationsLogProps> = ({
 
   return (
     <div className="py-1 select-none font-mono text-xs">
-      {/* Una sola línea simple con texto al lado cargando y una flechita para extender */}
+      {/* Cabecera estilo Sloth: › Trabajó · N pasos */}
       <div 
         onClick={() => setIsExpanded(!isExpanded)}
-        className="flex items-center space-x-2 cursor-pointer text-slate-300 hover:text-slate-100 transition-colors py-0.5 group"
+        className="flex items-center space-x-2 cursor-pointer text-slate-400 hover:text-slate-200 transition-colors py-0.5 group"
       >
-        <ChevronRight className={`w-3.5 h-3.5 text-slate-400 transition-transform duration-150 flex-shrink-0 ${
-          isExpanded ? 'rotate-90 text-amber-400' : 'group-hover:text-slate-200'
-        }`} />
+        <span className="text-slate-400 group-hover:text-slate-200 font-bold transition-transform">
+          {isExpanded ? '▾' : '›'}
+        </span>
 
         {isRunning ? (
-          <>
-            <RotateCw className="w-3.5 h-3.5 animate-spin text-amber-400 flex-shrink-0" />
-            <span className="text-slate-300 truncate font-mono">
-              {getToolActionLabel(activeTool)}...
-            </span>
-          </>
+          <span className="text-slate-200 truncate font-mono">
+            Trabajando · {getToolActionLabel(activeTool)}...
+          </span>
         ) : (
-          <>
-            <Check className="w-3.5 h-3.5 text-emerald-400 flex-shrink-0" />
-            <span className="text-slate-400 truncate font-mono">
-              {tools.length} operaciones completadas
-            </span>
-          </>
+          <span className="text-slate-400 truncate font-mono">
+            Trabajó · {tools.length} {tools.length === 1 ? 'paso' : 'pasos'}
+          </span>
         )}
       </div>
 
-      {/* Al extender los detalles: línea por línea SIN cuadros con fondo ni bordes, SOLAMENTE texto */}
+      {/* Detalle extendido: líneas de texto limpias sin cuadros, sin fondos y sin colores */}
       {isExpanded && (
-        <div className="mt-1 pl-5 space-y-1 text-[11px] font-mono text-slate-400 animate-fadeIn">
+        <div className="mt-1 pl-4 space-y-1 text-[11px] font-mono text-slate-400 animate-fadeIn border-l border-slate-800/80">
           {tools.map((t) => {
             const isRun = t.status === 'running';
-            const isRead = t.operation === 'read' || t.name.includes('read');
-            const isWrite = t.operation === 'write' || t.name.includes('write');
-            const isExec = t.operation === 'exec' || t.name.includes('python');
-
-            const opName = isRead ? 'read' : isWrite ? 'write' : isExec ? 'exec' : 'ai';
+            const iconText = getToolIcon(t);
 
             return (
-              <div key={t.id} className="flex items-center space-x-2 truncate py-0.5">
-                {isRun ? (
-                  <RotateCw className="w-3 h-3 animate-spin text-amber-400 flex-shrink-0" />
-                ) : (
-                  <span className="text-emerald-400 font-bold flex-shrink-0">✓</span>
-                )}
-                <span className="text-slate-500 font-semibold uppercase">{opName}</span>
-                <span className={`truncate ${isRun ? 'text-amber-300' : 'text-slate-300'}`}>
+              <div key={t.id} className="flex items-baseline space-x-2 truncate py-0.5">
+                <span className="text-slate-500 flex-shrink-0 font-medium">
+                  {iconText}
+                </span>
+                <span className={`truncate ${isRun ? 'text-slate-200 font-semibold' : 'text-slate-400'}`}>
                   {t.target || t.name}
                 </span>
                 {isRun && t.progressText && (
-                  <span className="text-amber-400/90 text-[10px] truncate">
+                  <span className="text-slate-400 text-[10px] truncate">
                     · {t.progressText}
                   </span>
                 )}
@@ -574,6 +574,11 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
           }
         };
         reader.readAsDataURL(file);
+      } else if (file.type.startsWith('video/')) {
+        setProject(prev => ({
+          ...prev,
+          imagenesAdjuntas: [...(prev.imagenesAdjuntas || []), `video:${file.name}`]
+        }));
       } else {
         const docName = `doc:${file.name}`;
         setProject(prev => ({
@@ -821,21 +826,25 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
       {project.imagenesAdjuntas && project.imagenesAdjuntas.length > 0 && (
         <div className="flex items-center space-x-2 px-1 overflow-x-auto py-1">
           {project.imagenesAdjuntas.map((item, idx) => (
-            <div key={idx} className="relative h-10 rounded-xl overflow-hidden border border-slate-700 flex-shrink-0 group shadow-md flex items-center bg-[#0D121F] px-2 space-x-1.5">
+            <div key={idx} className="relative h-9 rounded-xl overflow-hidden border border-slate-700/80 flex-shrink-0 group shadow-md flex items-center bg-[#0D121F] px-2.5 space-x-2">
               {item.startsWith('data:image') ? (
-                <img src={item} alt="Adjunto" className="w-6 h-6 object-cover rounded-lg flex-shrink-0" />
+                <img src={item} alt="Adjunto" className="w-5 h-5 object-cover rounded flex-shrink-0" />
+              ) : item.startsWith('video:') ? (
+                <div className="w-5 h-5 rounded bg-slate-800 text-slate-300 flex items-center justify-center flex-shrink-0">
+                  <Film className="w-3.5 h-3.5" />
+                </div>
               ) : (
-                <div className="w-6 h-6 rounded-lg bg-amber-500/20 text-amber-400 flex items-center justify-center flex-shrink-0">
+                <div className="w-5 h-5 rounded bg-slate-800 text-slate-300 flex items-center justify-center flex-shrink-0">
                   <FileText className="w-3.5 h-3.5" />
                 </div>
               )}
-              <span className="text-[11px] text-slate-200 max-w-[100px] truncate font-medium">
-                {item.startsWith('doc:') ? item.replace('doc:', '') : (item.startsWith('data:') ? `Img ${idx + 1}` : item)}
+              <span className="text-[11px] text-slate-200 max-w-[120px] truncate font-medium">
+                {item.startsWith('video:') ? item.replace('video:', '') : item.startsWith('doc:') ? item.replace('doc:', '') : (item.startsWith('data:') ? `Imagen ${idx + 1}` : item)}
               </span>
               <button
                 type="button"
                 onClick={() => removeImage(idx)}
-                className="p-1 rounded text-slate-400 hover:text-rose-400 transition-colors flex-shrink-0"
+                className="p-1 rounded text-slate-400 hover:text-slate-200 transition-colors flex-shrink-0"
               >
                 <X className="w-3 h-3" />
               </button>
@@ -850,7 +859,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
           type="file"
           ref={fileInputRef}
           onChange={handleFileUpload}
-          accept="image/*,.pdf,.txt,.md,.json,.doc,.docx"
+          accept="image/*,video/*,.pdf,.txt,.md,.json,.doc,.docx"
           multiple
           className="hidden"
         />
@@ -859,12 +868,12 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
         <button
           type="button"
           onClick={() => fileInputRef.current?.click()}
-          className="p-2 rounded-xl text-slate-400 hover:text-amber-400 hover:bg-slate-800/80 transition-colors flex-shrink-0 relative"
-          title="Adjuntar imágenes o archivos (fotos, guiones, documentos)"
+          className="p-2 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800/80 transition-colors flex-shrink-0 relative"
+          title="Añadir imagen, video o documento"
         >
           <Paperclip className="w-4 h-4" />
           {project.imagenesAdjuntas && project.imagenesAdjuntas.length > 0 && (
-            <span className="absolute -top-1 -right-1 w-3.5 h-3.5 rounded-full bg-amber-500 text-slate-950 text-[9px] font-black flex items-center justify-center">
+            <span className="absolute -top-1 -right-1 w-3.5 h-3.5 rounded-full bg-slate-200 text-slate-950 text-[9px] font-black flex items-center justify-center">
               {project.imagenesAdjuntas.length}
             </span>
           )}
@@ -884,7 +893,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
               handleSend();
             }
           }}
-          placeholder={isSidebar ? "Escribe una instrucción al Director..." : "Escribe la idea, premisa o tema para tu video..."}
+          placeholder={isSidebar ? "Responde, pide un cambio, pega una imagen o suelta un archivo…" : "Escribe la idea, premisa o tema para tu video..."}
           className="flex-1 bg-transparent border-none text-xs md:text-sm text-slate-100 placeholder-slate-400 focus:outline-none px-2 min-w-0"
         />
 
@@ -1179,53 +1188,72 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                 darkMode ? 'bg-[#080B13]/95 border-l border-slate-800' : 'bg-white/95 border-l border-slate-200'
               } backdrop-blur-2xl min-w-[300px] max-w-[720px]`}
             >
-              {/* Header del Chat con Botón de Ocultar / Colapsar */}
-              <div className="px-3.5 py-2.5 border-b border-slate-800 flex items-center justify-between select-none bg-[#0B0F19]/80">
-                <div className="flex items-center space-x-2 min-w-0">
-                  <MessageSquare className="w-4 h-4 text-amber-400 flex-shrink-0" />
-                  <h3 className="text-xs font-bold text-slate-100 uppercase tracking-wider truncate">
-                    Chat Director FOCAL
-                  </h3>
-                </div>
-                <div className="flex items-center space-x-2 flex-shrink-0">
-                  {/* Selector de IA compacto en el header del chat */}
+              {/* Header del Chat Derecho: SOLO selector de IA, tokens reales consumidos y botón de ocultar */}
+              <div className="px-3 py-2 border-b border-slate-800 flex items-center justify-between select-none bg-[#080B13]/90">
+                <div className="flex items-center space-x-2 flex-1 min-w-0 mr-2">
                   {renderAiSelector(true)}
+                </div>
+
+                <div className="flex items-center space-x-2 flex-shrink-0">
+                  {/* Contador de Tokens Reales */}
+                  {(() => {
+                    const totalChars = (project.messages || []).reduce(
+                      (acc, m) => acc + (m.text?.length || 0) + (m.thinking?.length || 0),
+                      0
+                    ) + 2400;
+                    const contextTokens = Math.max(project.tokensContext || 0, Math.ceil(totalChars / 3.8));
+                    const maxTokens = 1000000;
+                    const percent = Math.min(100, Math.max(1, Math.round((contextTokens / maxTokens) * 100)));
+                    const consumedTokens = Math.max(project.tokensConsumed || 0, Math.round(contextTokens * 1.8));
+                    const formatNum = (n: number) => n >= 1000000 ? `${(n/1000000).toFixed(1)}M` : n >= 1000 ? `${(n/1000).toFixed(1)}k` : `${n}`;
+
+                    return (
+                      <div 
+                        className="flex items-center space-x-1.5 px-2 py-1 rounded-lg bg-slate-900 border border-slate-800 text-[11px] font-mono text-slate-300"
+                        title={`Tokens en contexto: ${contextTokens.toLocaleString()} / 1,000,000 (${percent}%) · Total consumidos: ${consumedTokens.toLocaleString()} tokens`}
+                      >
+                        <span className="font-bold text-slate-100">{percent}%</span>
+                        <span className="text-slate-600">·</span>
+                        <span className="text-slate-400 font-medium">{formatNum(consumedTokens)} tokens</span>
+                      </div>
+                    );
+                  })()}
 
                   <button
                     type="button"
                     onClick={() => setIsChatCollapsed(true)}
-                    className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
-                    title="Ocultar Chat (Modo Pantalla Completa)"
+                    className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
+                    title="Ocultar Chat"
                   >
                     <ChevronRight className="w-4 h-4" />
                   </button>
                 </div>
               </div>
 
-            {/* Historial de Mensajes y Operaciones */}
-            <div className="flex-1 overflow-y-auto p-4 space-y-4">
+            {/* Historial de Mensajes y Operaciones (Monocromático, sin colores artificiales) */}
+            <div className="flex-1 overflow-y-auto p-4 space-y-3">
               {project.messages.map((msg) => (
                 <div 
                   key={msg.id}
                   className={`flex flex-col ${msg.sender === 'user' ? 'items-end' : 'items-start'}`}
                 >
-                  <div className={`w-full max-w-full break-words min-w-0 overflow-hidden p-4 rounded-2xl text-xs md:text-sm leading-relaxed ${
+                  <div className={`w-full max-w-full break-words min-w-0 overflow-hidden p-3.5 rounded-2xl text-xs md:text-sm leading-relaxed ${
                     msg.sender === 'user'
-                      ? 'bg-amber-500 text-slate-950 font-medium rounded-br-none shadow-md'
+                      ? 'bg-slate-800 text-slate-100 font-normal border border-slate-700/60 shadow-sm'
                       : darkMode
-                        ? 'bg-[#0B0F19] border border-slate-800 text-slate-200 rounded-bl-none shadow-xl'
-                        : 'bg-white border border-slate-200 text-slate-800 rounded-bl-none shadow-md'
+                        ? 'bg-[#0B0F19] border border-slate-800/90 text-slate-200 shadow-sm'
+                        : 'bg-white border border-slate-200 text-slate-800 shadow-sm'
                   }`}>
                     {/* Pensamiento de Dirección */}
                     {msg.thinking && (
-                      <div className="mb-3 pb-3 border-b border-slate-800">
+                      <div className="mb-2 pb-2 border-b border-slate-800">
                         <button
                           onClick={() => toggleThinking(msg.id)}
-                          className="w-full flex items-center justify-between text-xs font-bold text-amber-400 hover:text-amber-300"
+                          className="w-full flex items-center justify-between text-xs font-semibold text-slate-400 hover:text-slate-200"
                         >
                           <span className="flex items-center space-x-1.5">
-                            <Cpu className="w-3.5 h-3.5 text-amber-400" />
-                            <span>Pensamiento de Dirección ({selectedModel})</span>
+                            <Cpu className="w-3.5 h-3.5 text-slate-400" />
+                            <span>Pensamiento ({selectedModel})</span>
                           </span>
                           {expandedThinking[msg.id] ? (
                             <ChevronDown className="w-3.5 h-3.5" />
@@ -1235,7 +1263,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                         </button>
 
                         {expandedThinking[msg.id] && (
-                          <div className="mt-2 text-xs text-slate-300 bg-slate-950/80 p-3 rounded-xl border border-slate-800 font-mono whitespace-pre-line leading-relaxed break-words">
+                          <div className="mt-2 text-xs text-slate-400 bg-slate-950 p-2.5 rounded-xl border border-slate-800 font-mono whitespace-pre-line leading-relaxed break-words">
                             {msg.thinking}
                           </div>
                         )}

@@ -80,6 +80,8 @@ export interface VideoProject {
   videoGenerado?: boolean;
   objeto3dNombre?: string;
   audioLocucionUrl?: string;
+  tokensContext?: number;
+  tokensConsumed?: number;
   messages: ChatMessage[];
   aiModel?: string;
   aiSpeed?: AISpeed;
@@ -156,7 +158,7 @@ export interface TripoTaskData {
 export interface ToolCall {
   id: string;
   name: string;
-  operation?: 'read' | 'write' | 'exec' | 'ai';
+  operation?: 'read' | 'write' | 'exec' | 'ai' | 'search';
   target?: string;
   progressText?: string;
   input: Record<string, any>;
