@@ -19,15 +19,19 @@ import { VideoProject, StudioPanelId } from '../../types';
 interface PanelGuionProps {
   darkMode: boolean;
   project: VideoProject;
+  setProject?: React.Dispatch<React.SetStateAction<VideoProject>>;
   onNavigateToPanel: (panel: StudioPanelId) => void;
   onNavigateToChat: () => void;
+  onApproveGuion?: () => void;
 }
 
 export const PanelGuion: React.FC<PanelGuionProps> = ({
   darkMode,
   project,
+  setProject,
   onNavigateToPanel,
-  onNavigateToChat
+  onNavigateToChat,
+  onApproveGuion
 }) => {
   const [viewMode, setViewMode] = useState<'cards' | 'raw'>('cards');
   const [copied, setCopied] = useState(false);
@@ -130,7 +134,21 @@ export const PanelGuion: React.FC<PanelGuionProps> = ({
             )}
 
             <button
-              onClick={() => onNavigateToPanel('voz')}
+              onClick={() => {
+                if (setProject) {
+                  setProject(prev => ({
+                    ...prev,
+                    etapaActual: 'voz',
+                    seccionActiva: 'voz',
+                    etapas: prev.etapas.map(e => e.id === 'guion' ? { ...e, completada: true } : e)
+                  }));
+                } else {
+                  onNavigateToPanel('voz');
+                }
+                if (onApproveGuion) {
+                  onApproveGuion();
+                }
+              }}
               className="px-4 py-1.5 rounded-xl text-xs font-bold bg-amber-500 hover:bg-amber-400 text-slate-950 flex items-center space-x-1.5 shadow-md shadow-amber-500/20 active:scale-95 transition-all"
             >
               <span>Avanzar a Voz</span>

@@ -121,6 +121,50 @@ app.get('/api/voices', (req, res) => {
   ]);
 });
 
+// Endpoint de Síntesis de Voz con Google AI Studio TTS
+app.post('/api/voice/synthesize', async (req, res) => {
+  try {
+    const { voice, text, projectId } = req.body;
+    const voiceName = voice || 'Fola';
+    const textToSpeak = text || activeProject.guionData?.escenas?.map(e => e.locucion).join(' ') || 'FOCAL Studio locución de prueba con IA.';
+
+    const workspaceRoot = process.env.FOCAL_WORKSPACE_PATH || join(os.homedir(), 'Movies', 'FOCAL Studio');
+    const locucionesDir = join(workspaceRoot, 'audio', 'locuciones');
+    await fs.mkdir(locucionesDir, { recursive: true });
+
+    const safeTitle = (activeProject.titulo || 'locucion').toLowerCase().replace(/[^a-z0-9]/g, '_').slice(0, 30);
+    const fileName = `locucion_${safeTitle}_${Date.now()}.wav`;
+    const outputPath = join(locucionesDir, fileName);
+
+    const scriptPath = join(__dirname, 'scripts', 'tts_aistudio.py');
+    const pythonBin = existsSync('/Users/josechacon/.venv/bin/python3') ? '/Users/josechacon/.venv/bin/python3' : 'python3';
+
+    execFile(pythonBin, [scriptPath, '--text', textToSpeak, '--voice', voiceName, '--output', outputPath], (error, stdout, stderr) => {
+      if (error) {
+        console.error('Error generando TTS:', error, stderr);
+        return res.status(500).json({ success: false, error: error.message, stderr });
+      }
+      try {
+        const result = JSON.parse(stdout);
+        // Actualizar proyecto en memoria
+        activeProject.vozSeleccionada = voiceName;
+        activeProject.audioLocucionUrl = `/api/workspace/file?path=${encodeURIComponent(outputPath)}`;
+        res.json({
+          success: true,
+          audioPath: outputPath,
+          audioUrl: activeProject.audioLocucionUrl,
+          voice: voiceName,
+          lufs: -16.0
+        });
+      } catch (e) {
+        res.json({ success: true, audioPath: outputPath, voice: voiceName });
+      }
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
 // Configuración en memoria y persistente de Tripo 3D AI
 let tripoConfig = {
   enabled: false,
