@@ -29,8 +29,12 @@ import {
   FolderOpen,
   Paperclip
 } from 'lucide-react';
-import { ChatMessage, VideoProject, VideoStyleId, VoiceMode, AISpeed, TripoConfig, TripoTaskData, Model3DItem } from '../types';
+import { ChatMessage, VideoProject, VideoStyleId, VoiceMode, AISpeed, TripoConfig, TripoTaskData, Model3DItem, StudioPanelId } from '../types';
 import { LiveMonitor } from './LiveMonitor';
+import { PanelIdea } from './panels/PanelIdea';
+import { PanelGuion } from './panels/PanelGuion';
+import { PanelVoz } from './panels/PanelVoz';
+import { PanelEntrega } from './panels/PanelEntrega';
 
 // Canvas 3D Interactivo para la previsualización directa de Tripo 3D en el chat
 const ChatMessage3DCanvas: React.FC<{
@@ -195,6 +199,19 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
     const next = val !== undefined ? val : !monitorActive;
     if (setIsMonitorOpen) setIsMonitorOpen(next);
     setInternalMonitorOpen(next);
+    setProject(prev => ({ ...prev, panelActivo: next ? 'video' : 'chat' }));
+  };
+
+  const currentPanel: StudioPanelId = project.panelActivo || (monitorActive ? 'video' : 'chat');
+  const setPanel = (p: StudioPanelId) => {
+    if (p === 'video') {
+      if (setIsMonitorOpen) setIsMonitorOpen(true);
+      setInternalMonitorOpen(true);
+    } else {
+      if (setIsMonitorOpen) setIsMonitorOpen(false);
+      setInternalMonitorOpen(false);
+    }
+    setProject(prev => ({ ...prev, panelActivo: p }));
   };
   const [copilotOpen, setCopilotOpen] = useState(false);
   const [inputText, setInputText] = useState('');
@@ -592,60 +609,138 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
   return (
     <div className="flex-1 flex flex-col h-full overflow-hidden select-none relative bg-transparent">
       {/* ======================================================== */}
-      {/* SUB-BARRA SUPERIOR: Visible siempre con acceso al Monitor */}
+      {/* SUB-BARRA SUPERIOR: Navegación de Paneles (Idea, Guion, Voz, Video, Entrega, Chat) */}
       {/* ======================================================== */}
-      <div className={`px-8 py-2.5 border-b flex items-center justify-between select-none ${
+      <div className={`px-6 py-2 border-b flex items-center justify-between select-none ${
         darkMode ? 'bg-dark-surface/40 border-slate-800' : 'bg-light-surface/60 border-slate-200'
       } backdrop-blur-xl animate-fadeIn z-20`}>
-        <div className="flex items-center space-x-3">
-          <span className={`w-2.5 h-2.5 rounded-full ${
-            isGenerating ? 'bg-amber-400 animate-ping' : 'bg-emerald-400'
-          }`} />
-          <span className="text-xs font-bold tracking-tight text-slate-200">
-            {isGenerating 
-              ? 'Generando Contenido Audiovisual...' 
-              : hasMessages 
-                ? `Etapa Activa: ${project.etapaActual.toUpperCase()}`
-                : 'Studio Director · Listo para comenzar'}
-          </span>
+        {/* Píldoras de Navegación de Paneles */}
+        <div className="flex items-center space-x-1.5 overflow-x-auto py-0.5">
+          <button
+            onClick={() => setPanel('chat')}
+            className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center space-x-1.5 border transition-all ${
+              currentPanel === 'chat'
+                ? 'bg-amber-500 text-slate-950 border-amber-400 shadow-md ring-1 ring-amber-400/40'
+                : 'bg-[#0D121F] border-slate-700/80 text-slate-300 hover:text-white hover:border-amber-400/50'
+            }`}
+          >
+            <MessageSquare className="w-3.5 h-3.5" />
+            <span>Chat Director</span>
+          </button>
+
+          <button
+            onClick={() => setPanel('idea')}
+            className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center space-x-1.5 border transition-all ${
+              currentPanel === 'idea'
+                ? 'bg-amber-500 text-slate-950 border-amber-400 shadow-md ring-1 ring-amber-400/40'
+                : 'bg-[#0D121F] border-slate-700/80 text-slate-300 hover:text-white hover:border-amber-400/50'
+            }`}
+          >
+            <Lightbulb className="w-3.5 h-3.5 text-amber-400" />
+            <span>Idea & Hook</span>
+            {project.ideaData && <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />}
+          </button>
+
+          <button
+            onClick={() => setPanel('guion')}
+            className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center space-x-1.5 border transition-all ${
+              currentPanel === 'guion'
+                ? 'bg-amber-500 text-slate-950 border-amber-400 shadow-md ring-1 ring-amber-400/40'
+                : 'bg-[#0D121F] border-slate-700/80 text-slate-300 hover:text-white hover:border-amber-400/50'
+            }`}
+          >
+            <FileText className="w-3.5 h-3.5 text-amber-400" />
+            <span>Guion & Escenas</span>
+            {project.guionData && <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />}
+          </button>
+
+          <button
+            onClick={() => setPanel('voz')}
+            className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center space-x-1.5 border transition-all ${
+              currentPanel === 'voz'
+                ? 'bg-amber-500 text-slate-950 border-amber-400 shadow-md ring-1 ring-amber-400/40'
+                : 'bg-[#0D121F] border-slate-700/80 text-slate-300 hover:text-white hover:border-amber-400/50'
+            }`}
+          >
+            <Mic className="w-3.5 h-3.5 text-amber-400" />
+            <span>Voz & Fonética</span>
+          </button>
+
+          <button
+            onClick={() => setPanel('video')}
+            className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center space-x-1.5 border transition-all ${
+              currentPanel === 'video'
+                ? 'bg-amber-500 text-slate-950 border-amber-400 shadow-md ring-1 ring-amber-400/40'
+                : 'bg-[#0D121F] border-slate-700/80 text-slate-300 hover:text-white hover:border-amber-400/50'
+            }`}
+          >
+            <MonitorPlay className="w-3.5 h-3.5 text-amber-400" />
+            <span>Monitor en Vivo</span>
+          </button>
+
+          <button
+            onClick={() => setPanel('entrega')}
+            className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center space-x-1.5 border transition-all ${
+              currentPanel === 'entrega'
+                ? 'bg-amber-500 text-slate-950 border-amber-400 shadow-md ring-1 ring-amber-400/40'
+                : 'bg-[#0D121F] border-slate-700/80 text-slate-300 hover:text-white hover:border-amber-400/50'
+            }`}
+          >
+            <CheckCircle2 className="w-3.5 h-3.5 text-amber-400" />
+            <span>Entrega & Master</span>
+          </button>
         </div>
 
-        <div className="flex items-center space-x-2">
-          {/* Botón Integrado de Monitor de Video en Vivo */}
-          <button
-            onClick={() => toggleMonitor(!monitorActive)}
-            className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center space-x-2 border transition-all ${
-              monitorActive
-                ? 'bg-amber-500 text-slate-950 border-amber-400 shadow-md ring-1 ring-amber-400/40'
-                : 'bg-[#0D121F] border-slate-700/80 text-slate-200 hover:text-white hover:border-amber-400/60'
-            }`}
-            title="Abrir Lienzo de Monitor en Vivo (GPU Metal 60 FPS)"
-          >
-            <MonitorPlay className={`w-3.5 h-3.5 ${monitorActive ? 'text-slate-950' : 'text-amber-400'}`} />
-            <span>Monitor en Vivo</span>
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-          </button>
+        {/* Estado Derecho: Indicador de IA Activa y Detalles Técnicos */}
+        <div className="flex items-center space-x-2 flex-shrink-0">
+          <div className="flex items-center space-x-2 px-2.5 py-1 rounded-full bg-slate-900 border border-slate-800 text-[11px] text-slate-300">
+            <span className={`w-2 h-2 rounded-full ${isGenerating ? 'bg-amber-400 animate-ping' : 'bg-emerald-400'}`} />
+            <span className="font-semibold">{isGenerating ? 'Generando con Antigravity...' : 'Antigravity ACP'}</span>
+          </div>
 
           {hasMessages && (
             <button
               onClick={() => setCopilotOpen(!copilotOpen)}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center space-x-2 border transition-all ${
+              className={`px-2.5 py-1 rounded-xl text-xs font-bold flex items-center space-x-1.5 border transition-all ${
                 copilotOpen
                   ? 'bg-amber-500 text-slate-950 border-amber-400 shadow-md'
-                  : 'bg-[#0D121F] border-slate-700/80 text-slate-200 hover:text-white hover:bg-slate-800'
+                  : 'bg-[#0D121F] border-slate-700/80 text-slate-300 hover:text-white'
               }`}
+              title="Panel lateral de detalles técnicos"
             >
-              <MessageSquare className="w-3.5 h-3.5 text-amber-400" />
-              <span>Detalles Técnicos</span>
+              <Sliders className="w-3 h-3 text-amber-400" />
+              <span>Copiloto</span>
             </button>
           )}
         </div>
       </div>
 
       {/* ======================================================== */}
-      {/* VISTA DEL MONITOR INTEGRADO DENTRO DE STUDIO DIRECTOR    */}
+      {/* VISTAS DE PANELES ACTIVOS O CHAT DIRECTOR                */}
       {/* ======================================================== */}
-      {monitorActive ? (
+      {currentPanel === 'idea' ? (
+        <PanelIdea 
+          darkMode={darkMode} 
+          project={project} 
+          onNavigateToPanel={setPanel} 
+          onNavigateToChat={() => setPanel('chat')} 
+        />
+      ) : currentPanel === 'guion' ? (
+        <PanelGuion 
+          darkMode={darkMode} 
+          project={project} 
+          onNavigateToPanel={setPanel} 
+          onNavigateToChat={() => setPanel('chat')} 
+        />
+      ) : currentPanel === 'voz' ? (
+        <PanelVoz 
+          darkMode={darkMode} 
+          project={project} 
+          setProject={setProject} 
+          onNavigateToPanel={setPanel} 
+          onNavigateToChat={() => setPanel('chat')} 
+        />
+      ) : currentPanel === 'video' ? (
         <div className="flex-1 flex flex-col h-full overflow-hidden relative animate-fadeIn z-30">
           <div className="px-6 py-2.5 bg-[#0B0F19] border-b border-slate-800 flex items-center justify-between">
             <div className="flex items-center space-x-2">
@@ -655,7 +750,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
               </span>
             </div>
             <button
-              onClick={() => toggleMonitor(false)}
+              onClick={() => setPanel('chat')}
               className="px-3.5 py-1.5 rounded-xl text-xs font-bold bg-amber-500 hover:bg-amber-400 text-slate-950 flex items-center space-x-1.5 shadow-md shadow-amber-500/20 active:scale-95 transition-all"
             >
               <span>Volver a la Dirección</span>
@@ -666,6 +761,15 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
             <LiveMonitor darkMode={darkMode} project={project} setProject={setProject} />
           </div>
         </div>
+      ) : currentPanel === 'entrega' ? (
+        <PanelEntrega 
+          darkMode={darkMode} 
+          project={project} 
+          onNavigateToPanel={setPanel} 
+          onNavigateToGallery={() => {}} 
+          onNewProject={() => {}} 
+          onNavigateToChat={() => setPanel('chat')} 
+        />
       ) : (
         /* ÁREA CENTRAL: Mensajes o Estado Hero Minimalista */
         <div className="flex-1 flex flex-col overflow-y-auto relative">
@@ -968,7 +1072,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                   {msg.text.includes('masterizado con éxito') && (
                     <div className="mt-3.5 pt-3 border-t border-slate-800/80 flex items-center justify-between">
                       <button
-                        onClick={() => toggleMonitor(true)}
+                        onClick={() => setPanel('video')}
                         className="px-4 py-2 rounded-xl text-xs font-bold bg-amber-500 hover:bg-amber-400 text-slate-950 flex items-center space-x-2 shadow-md shadow-amber-500/20 active:scale-95 transition-all"
                       >
                         <Play className="w-3.5 h-3.5 fill-current" />
@@ -977,6 +1081,39 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                       <span className="text-[11px] font-mono text-emerald-400 font-bold">
                         1080p @ 60fps · Metal
                       </span>
+                    </div>
+                  )}
+
+                  {msg.sender === 'agent' && (project.ideaData || project.guionData) && (
+                    <div className="mt-3 pt-2.5 border-t border-slate-800/80 flex flex-wrap items-center gap-2">
+                      {project.ideaData && (
+                        <button
+                          type="button"
+                          onClick={() => setPanel('idea')}
+                          className="px-3 py-1.5 rounded-xl text-xs font-bold bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 flex items-center space-x-1.5 transition-all shadow-sm active:scale-95"
+                        >
+                          <Lightbulb className="w-3.5 h-3.5 text-amber-400" />
+                          <span>Ver Idea & Hook</span>
+                        </button>
+                      )}
+                      {project.guionData && (
+                        <button
+                          type="button"
+                          onClick={() => setPanel('guion')}
+                          className="px-3 py-1.5 rounded-xl text-xs font-bold bg-amber-500 hover:bg-amber-400 text-slate-950 flex items-center space-x-1.5 transition-all shadow-md shadow-amber-500/20 active:scale-95"
+                        >
+                          <FileText className="w-3.5 h-3.5" />
+                          <span>Ver Guion ({project.guionData.escenas.length} Escenas)</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setPanel('voz')}
+                        className="px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 flex items-center space-x-1.5 transition-all shadow-sm active:scale-95"
+                      >
+                        <Mic className="w-3.5 h-3.5 text-amber-400" />
+                        <span>Calibrar Voz</span>
+                      </button>
                     </div>
                   )}
 

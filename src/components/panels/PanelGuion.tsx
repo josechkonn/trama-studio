@@ -1,0 +1,277 @@
+import React, { useState } from 'react';
+import { 
+  FileText, 
+  Clock, 
+  Volume2, 
+  Camera, 
+  Box, 
+  Copy, 
+  Check, 
+  Download, 
+  ArrowRight, 
+  MessageSquare, 
+  Sparkles,
+  Layers,
+  Code
+} from 'lucide-react';
+import { VideoProject, StudioPanelId } from '../../types';
+
+interface PanelGuionProps {
+  darkMode: boolean;
+  project: VideoProject;
+  onNavigateToPanel: (panel: StudioPanelId) => void;
+  onNavigateToChat: () => void;
+}
+
+export const PanelGuion: React.FC<PanelGuionProps> = ({
+  darkMode,
+  project,
+  onNavigateToPanel,
+  onNavigateToChat
+}) => {
+  const [viewMode, setViewMode] = useState<'cards' | 'raw'>('cards');
+  const [copied, setCopied] = useState(false);
+
+  const guion = project.guionData;
+
+  const handleCopyMarkdown = () => {
+    if (!guion) return;
+    const textToCopy = guion.textoCompletoMd || guion.escenas.map(e => `## Escena ${e.numero}: ${e.nombre} (${e.tiempoInicio} - ${e.tiempoFin})\n**Locución:** ${e.locucion}\n**Dirección Visual:** ${e.direccionVisual}\n`).join('\n\n');
+    navigator.clipboard.writeText(textToCopy);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  };
+
+  const handleDownloadMd = () => {
+    if (!guion) return;
+    const content = guion.textoCompletoMd || guion.escenas.map(e => `## Escena ${e.numero}: ${e.nombre} (${e.tiempoInicio} - ${e.tiempoFin})\n${e.locucion}\n`).join('\n\n');
+    const blob = new Blob([content], { type: 'text/markdown;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `guion_${(project.titulo || 'video').toLowerCase().replace(/\s+/g, '_')}.md`;
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
+  return (
+    <div className="flex-1 flex flex-col h-full overflow-y-auto p-6 md:p-8 select-none animate-fadeIn">
+      <div className="max-w-4xl mx-auto w-full space-y-6">
+        {/* Encabezado del Panel de Guion */}
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-slate-800/80">
+          <div>
+            <div className="flex items-center space-x-2 text-xs font-bold text-amber-400 uppercase tracking-widest mb-1">
+              <FileText className="w-4 h-4" />
+              <span>Etapa 2 · Estructura Escénica</span>
+            </div>
+            <h2 className="text-xl md:text-2xl font-black tracking-tight text-slate-100 flex items-center space-x-3">
+              <span>Guion & Desglose de Escenas</span>
+              {guion && guion.escenas && (
+                <span className="text-xs px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 font-semibold">
+                  {guion.escenas.length} Escenas · {guion.palabrasTotales} Palabras
+                </span>
+              )}
+            </h2>
+            <p className="text-xs text-slate-400 mt-1">
+              Guion escrito para decirse en voz alta a 224 ppm (~3.7 palabras/s), sincronizado con dirección de cámara y elementos 3D.
+            </p>
+          </div>
+
+          <div className="flex items-center space-x-2 flex-shrink-0">
+            {/* Selector de Vista: Tarjetas vs Markdown */}
+            <div className={`p-1 rounded-xl border flex items-center space-x-1 ${
+              darkMode ? 'bg-slate-900 border-slate-800' : 'bg-slate-100 border-slate-200'
+            }`}>
+              <button
+                onClick={() => setViewMode('cards')}
+                className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all ${
+                  viewMode === 'cards'
+                    ? 'bg-amber-500 text-slate-950 shadow-sm'
+                    : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                Escenas
+              </button>
+              <button
+                onClick={() => setViewMode('raw')}
+                className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all ${
+                  viewMode === 'raw'
+                    ? 'bg-amber-500 text-slate-950 shadow-sm'
+                    : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                Markdown
+              </button>
+            </div>
+
+            {guion && (
+              <>
+                <button
+                  onClick={handleCopyMarkdown}
+                  className={`p-2 rounded-xl border transition-all ${
+                    darkMode ? 'bg-slate-900 border-slate-700 text-slate-300 hover:text-white' : 'bg-white border-slate-300 text-slate-700'
+                  }`}
+                  title="Copiar guion al portapapeles"
+                >
+                  {copied ? <Check className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4" />}
+                </button>
+                <button
+                  onClick={handleDownloadMd}
+                  className={`p-2 rounded-xl border transition-all ${
+                    darkMode ? 'bg-slate-900 border-slate-700 text-slate-300 hover:text-white' : 'bg-white border-slate-300 text-slate-700'
+                  }`}
+                  title="Descargar guion.md"
+                >
+                  <Download className="w-4 h-4" />
+                </button>
+              </>
+            )}
+
+            <button
+              onClick={() => onNavigateToPanel('voz')}
+              className="px-4 py-1.5 rounded-xl text-xs font-bold bg-amber-500 hover:bg-amber-400 text-slate-950 flex items-center space-x-1.5 shadow-md shadow-amber-500/20 active:scale-95 transition-all"
+            >
+              <span>Avanzar a Voz</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+
+        {!guion || !guion.escenas || guion.escenas.length === 0 ? (
+          <div className={`p-10 rounded-3xl border text-center space-y-4 ${
+            darkMode ? 'bg-slate-900/40 border-slate-800' : 'bg-white border-slate-200'
+          }`}>
+            <div className="w-12 h-12 rounded-2xl bg-amber-500/10 text-amber-400 mx-auto flex items-center justify-center">
+              <FileText className="w-6 h-6" />
+            </div>
+            <h3 className="text-base font-bold text-slate-200">Aún no hay un guion generado</h3>
+            <p className="text-xs text-slate-400 max-w-md mx-auto">
+              Envía tu idea en el Chat del Director para que el Agente AI redacte el guion escena por escena con métricas fonéticas exactas.
+            </p>
+            <button
+              onClick={onNavigateToChat}
+              className="px-4 py-2 rounded-xl text-xs font-bold bg-amber-500 text-slate-950 hover:bg-amber-400 transition-all inline-flex items-center space-x-2 shadow-lg shadow-amber-500/20"
+            >
+              <MessageSquare className="w-4 h-4" />
+              <span>Abrir Chat del Director</span>
+            </button>
+          </div>
+        ) : viewMode === 'raw' ? (
+          /* Vista Markdown Cruda */
+          <div className={`p-6 rounded-2xl border font-mono text-xs leading-relaxed overflow-x-auto ${
+            darkMode ? 'bg-slate-950/80 border-slate-800 text-slate-300' : 'bg-slate-50 border-slate-200 text-slate-800'
+          }`}>
+            <pre className="whitespace-pre-wrap">{guion.textoCompletoMd || JSON.stringify(guion.escenas, null, 2)}</pre>
+          </div>
+        ) : (
+          /* Vista de Tarjetas de Escena */
+          <div className="space-y-4">
+            {/* Barra de Métricas del Guion */}
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+              <div className={`p-3.5 rounded-2xl border ${
+                darkMode ? 'bg-slate-900/50 border-slate-800' : 'bg-white border-slate-200'
+              }`}>
+                <span className="text-[11px] text-slate-400 block font-semibold">Duración Estimada</span>
+                <span className="text-base font-extrabold text-amber-400 font-mono">
+                  {Math.floor(guion.duracionEstimada / 60)}m {guion.duracionEstimada % 60}s
+                </span>
+              </div>
+              <div className={`p-3.5 rounded-2xl border ${
+                darkMode ? 'bg-slate-900/50 border-slate-800' : 'bg-white border-slate-200'
+              }`}>
+                <span className="text-[11px] text-slate-400 block font-semibold">Total Palabras</span>
+                <span className="text-base font-extrabold text-slate-200 font-mono">
+                  {guion.palabrasTotales} palabras
+                </span>
+              </div>
+              <div className={`p-3.5 rounded-2xl border ${
+                darkMode ? 'bg-slate-900/50 border-slate-800' : 'bg-white border-slate-200'
+              }`}>
+                <span className="text-[11px] text-slate-400 block font-semibold">Ritmo Fonético</span>
+                <span className="text-base font-extrabold text-emerald-400 font-mono">
+                  ~224 PPM (3.7 p/s)
+                </span>
+              </div>
+              <div className={`p-3.5 rounded-2xl border ${
+                darkMode ? 'bg-slate-900/50 border-slate-800' : 'bg-white border-slate-200'
+              }`}>
+                <span className="text-[11px] text-slate-400 block font-semibold">Escenas Listadas</span>
+                <span className="text-base font-extrabold text-slate-200 font-mono">
+                  {guion.escenas.length} Escenas
+                </span>
+              </div>
+            </div>
+
+            {/* Listado de Tarjetas de Escenas */}
+            <div className="space-y-3.5">
+              {guion.escenas.map((escena) => (
+                <div
+                  key={escena.numero}
+                  className={`p-5 rounded-2xl border transition-all duration-150 ${
+                    darkMode 
+                      ? 'bg-slate-900/70 border-slate-800 hover:border-slate-700' 
+                      : 'bg-white border-slate-200 hover:border-slate-300'
+                  }`}
+                >
+                  <div className="flex flex-col md:flex-row md:items-center justify-between gap-2 pb-3 mb-3 border-b border-slate-800/60">
+                    <div className="flex items-center space-x-3">
+                      <div className="w-7 h-7 rounded-lg bg-amber-500/20 text-amber-400 font-black text-xs flex items-center justify-center">
+                        {escena.numero}
+                      </div>
+                      <h4 className="text-sm font-bold text-slate-200">
+                        {escena.nombre}
+                      </h4>
+                    </div>
+
+                    <div className="flex items-center space-x-2">
+                      <span className="text-xs font-mono font-semibold px-2.5 py-0.5 rounded-md bg-slate-800 text-slate-300 border border-slate-700/60 flex items-center space-x-1">
+                        <Clock className="w-3 h-3 text-amber-400" />
+                        <span>{escena.tiempoInicio} - {escena.tiempoFin} ({escena.duracionSegundos}s)</span>
+                      </span>
+
+                      {escena.elemento3D && (
+                        <span className="text-xs font-mono font-semibold px-2 py-0.5 rounded-md bg-amber-500/10 text-amber-300 border border-amber-500/20 flex items-center space-x-1">
+                          <Box className="w-3 h-3 text-amber-400" />
+                          <span>3D: {escena.elemento3D}</span>
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    {/* Locución */}
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between text-xs font-bold text-slate-400 uppercase tracking-wider">
+                        <span className="flex items-center space-x-1.5">
+                          <Volume2 className="w-3.5 h-3.5 text-amber-400" />
+                          <span>Locución en Off</span>
+                        </span>
+                        <span className="text-[11px] font-normal text-slate-500">
+                          {escena.palabras || Math.round(escena.locucion.split(' ').length)} palabras
+                        </span>
+                      </div>
+                      <p className="text-xs md:text-sm text-slate-200 leading-relaxed italic bg-slate-800/30 p-3 rounded-xl border border-slate-800/50">
+                        «{escena.locucion}»
+                      </p>
+                    </div>
+
+                    {/* Dirección Visual */}
+                    <div className="space-y-1.5">
+                      <div className="text-xs font-bold text-slate-400 uppercase tracking-wider flex items-center space-x-1.5">
+                        <Camera className="w-3.5 h-3.5 text-emerald-400" />
+                        <span>Dirección Visual & Cámara</span>
+                      </div>
+                      <p className="text-xs md:text-sm text-slate-300 leading-relaxed bg-slate-800/30 p-3 rounded-xl border border-slate-800/50">
+                        {escena.direccionVisual}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};

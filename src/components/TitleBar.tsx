@@ -1,12 +1,14 @@
 import React from 'react';
-import { Sun, Moon, Sparkles, Settings2, Plus, Check } from 'lucide-react';
-import { StageFase } from '../types';
+import { Sun, Moon, Sparkles, Settings2, Plus, Check, MessageSquare } from 'lucide-react';
+import { StageFase, StudioPanelId } from '../types';
 
 interface TitleBarProps {
   darkMode: boolean;
   setDarkMode: (val: boolean) => void;
   activeProjectTitle: string;
   etapaActual: StageFase;
+  activePanel?: StudioPanelId;
+  onSelectPanel?: (panel: StudioPanelId) => void;
   hasStarted: boolean;
   onOpenSettings: () => void;
   onNewProject: () => void;
@@ -17,6 +19,8 @@ export const TitleBar: React.FC<TitleBarProps> = ({
   setDarkMode, 
   activeProjectTitle,
   etapaActual,
+  activePanel = 'chat',
+  onSelectPanel,
   hasStarted,
   onOpenSettings,
   onNewProject
@@ -54,40 +58,67 @@ export const TitleBar: React.FC<TitleBarProps> = ({
         </button>
       </div>
 
-      {/* Centro: Barra de Secuencia Humana solo si ha comenzado el chat */}
+      {/* Centro: Barra de Secuencia Humana y Navegación entre Paneles */}
       {hasStarted ? (
         <div className="flex items-center justify-center flex-1 max-w-2xl no-drag animate-fadeIn">
-          <div className={`px-4.5 py-1.5 rounded-full border flex items-center space-x-3.5 ${
+          <div className={`p-1 rounded-full border flex items-center space-x-1 ${
             darkMode 
-              ? 'bg-slate-900/80 border-slate-800 text-slate-200' 
+              ? 'bg-slate-900/90 border-slate-800 text-slate-200' 
               : 'bg-slate-100 border-slate-200 text-slate-800'
           }`}>
+            {/* Botón rápido para volver al Chat Director */}
+            <button
+              onClick={() => onSelectPanel && onSelectPanel('chat')}
+              className={`px-3 py-1 rounded-full text-xs font-bold flex items-center space-x-1.5 transition-all ${
+                activePanel === 'chat'
+                  ? 'bg-amber-500 text-slate-950 shadow-md shadow-amber-500/20'
+                  : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/40'
+              }`}
+              title="Volver al Chat del Director"
+            >
+              <MessageSquare className="w-3.5 h-3.5" />
+              <span>Director</span>
+            </button>
+
+            <span className="text-slate-700 font-bold text-xs select-none">|</span>
+
             {sequenceStages.map((stage, idx) => {
               const isCompleted = idx < currentStageIndex;
               const isCurrent = idx === currentStageIndex;
+              const isSelected = activePanel === stage.id;
               return (
                 <React.Fragment key={stage.id}>
-                  <div className="flex items-center space-x-2">
-                    <div className={`w-5 h-5 rounded-full flex items-center justify-center text-[11px] font-black transition-all ${
-                      isCompleted
-                        ? 'bg-emerald-500 text-slate-950'
+                  <button
+                    onClick={() => onSelectPanel && onSelectPanel(stage.id)}
+                    className={`flex items-center space-x-1.5 px-2.5 py-1 rounded-full transition-all group ${
+                      isSelected
+                        ? 'bg-amber-500 text-slate-950 font-bold shadow-md shadow-amber-500/20'
                         : isCurrent
-                          ? 'bg-amber-500 text-slate-950 ring-2 ring-amber-400/50 shadow-md'
-                          : darkMode ? 'bg-slate-800 text-slate-500' : 'bg-slate-300 text-slate-600'
+                          ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
+                          : isCompleted
+                            ? 'text-slate-200 hover:bg-slate-800/60'
+                            : 'text-slate-500 hover:text-slate-300'
+                    }`}
+                    title={`Ver qué sacó de la etapa de ${stage.label}`}
+                  >
+                    <div className={`w-4 h-4 rounded-full flex items-center justify-center text-[10px] font-black transition-all ${
+                      isSelected
+                        ? 'bg-slate-950 text-amber-400'
+                        : isCompleted
+                          ? 'bg-emerald-500 text-slate-950'
+                          : isCurrent
+                            ? 'bg-amber-500 text-slate-950 ring-2 ring-amber-400/50'
+                            : darkMode ? 'bg-slate-800 text-slate-400' : 'bg-slate-300 text-slate-600'
                     }`}>
-                      {isCompleted ? <Check className="w-3 h-3 stroke-[3]" /> : idx + 1}
+                      {isCompleted ? <Check className="w-2.5 h-2.5 stroke-[3]" /> : idx + 1}
                     </div>
-                    <span className={`text-xs font-bold tracking-tight ${
-                      isCurrent 
-                        ? 'text-amber-400' 
-                        : isCompleted ? 'text-slate-200' : 'text-slate-500'
-                    }`}>
+                    <span className="text-xs tracking-tight">
                       {stage.label}
                     </span>
-                  </div>
+                  </button>
 
                   {idx < sequenceStages.length - 1 && (
-                    <span className="text-slate-600 font-bold text-xs">→</span>
+                    <span className="text-slate-700 font-bold text-xs select-none">→</span>
                   )}
                 </React.Fragment>
               );

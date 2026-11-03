@@ -2,9 +2,49 @@ export type VideoStyleId = 'el-diff' | 'explicativo-3d' | 'reel-collage' | 'docu
 
 export type StageFase = 'idea' | 'guion' | 'voz' | 'video' | 'entrega';
 
+export type StudioPanelId = 'chat' | 'idea' | 'guion' | 'voz' | 'video' | 'entrega';
+
 export type VoiceMode = 'ai-studio' | 'custom-upload';
 
 export type AISpeed = 'fast' | 'medium' | 'deep';
+
+export interface ProjectIdea {
+  tema: string;
+  premisa: string;
+  hook: string;
+  enfoque: string;
+  audiencia: string;
+  puntosClave: string[];
+  cifrasClave?: { dato: string; valor: string; fuente?: string }[];
+}
+
+export interface ProjectScene {
+  numero: number;
+  nombre: string;
+  tiempoInicio: string;
+  tiempoFin: string;
+  duracionSegundos: number;
+  locucion: string;
+  direccionVisual: string;
+  elemento3D?: string;
+  palabras: number;
+}
+
+export interface ProjectGuion {
+  titulo: string;
+  duracionEstimada: number;
+  palabrasTotales: number;
+  ppm: number;
+  escenas: ProjectScene[];
+  textoCompletoMd: string;
+}
+
+export interface ProjectVozInfo {
+  textoFonetico: string;
+  vozRecomendada: string;
+  lufsObjetivo: number;
+  ppm: number;
+}
 
 export interface Stage {
   id: string;
@@ -23,7 +63,11 @@ export interface VideoProject {
   duracionSegundos: number;
   palabras: number;
   etapaActual: StageFase;
+  panelActivo?: StudioPanelId;
   etapas: Stage[];
+  ideaData?: ProjectIdea;
+  guionData?: ProjectGuion;
+  vozData?: ProjectVozInfo;
   guionMd?: string;
   vozModo: VoiceMode; // 'ai-studio' | 'custom-upload'
   vozSeleccionada: string;
