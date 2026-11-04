@@ -8,10 +8,11 @@ import {promisify} from 'node:util';
 import os from 'node:os';
 import {readFileSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
-import {alignScenes, masterVideo, crearTranscriptor} from './medicion.mjs';
+import {alignScenes, masterVideo, findTranscriptionPython} from './medicion.mjs';
 import {LAYOUTS, heuristicPlan, sanitizePlan} from './visual.mjs';
-import {enrichScenesWithAssets} from './recursos.mjs';
-const exec = promisify(execFile);
+import {enrichScenesWithAssets, resolveCharacterAssets} from './recursos.mjs';
+const executeFile = promisify(execFile);
+const exec = async (...args) => {try{return await executeFile(...args);}catch(error){error.message += `\n${String(error.stdout||'').slice(-6000)}`;throw error;}};
 const failure = (message, status=400) => Object.assign(new Error(message), {status});
 const hash = value => createHash('sha256').update(value).digest('hex').slice(0,20);
 const color = value => typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value);
@@ -91,7 +92,7 @@ export function registrarProduccion(app,{workspaceRoot,runtimeRoot,motorDir}) {
  };
  const read = async dir => JSON.parse(await fs.readFile(join(dir,'manifest.json'),'utf8'));
  const result = manifest => ({success:true,manifest,projectDir:manifest.projectDir});
- const route = fn => async(req,res) => {try {await fn(req,res);} catch(e) {if(!res.headersSent)res.status(e.status || 500).json({success:false,error:e.message});}};
+ const route = fn => async(req,res) => {try {await fn(req,res);} catch(e) {if(!res.headersSent)res.status(e.status || 500).json({success:false,error:e.message});else if(!res.writableEnded){res.write(`data: ${JSON.stringify({type:'error',message:e.message})}\n\n`);res.end();}}};
  const locked = async(dir,fn) => {if(locks.has(dir))throw failure('El proyecto tiene una operación en curso.',409);locks.add(dir);try{return await fn();}finally{locks.delete(dir);}};
  async function copyMedia(dir,media,allowed) {
   if(!media)return undefined;
@@ -139,50 +140,57 @@ export function registrarProduccion(app,{workspaceRoot,runtimeRoot,motorDir}) {
   await fs.writeFile(join(dir,'src','index.tsx'),source);
   await atomic(join(dir,'manifest.json'),manifest);
  }
- app.post('/api/video/projects/prepare',route(async(req,res)=>{
-  const body=req.body || {};const dir=dirFor(body.projectId,body.workspace||body.customWorkspacePath);
-  await locked(dir,async()=>{
+ async function prepare(body = {}) {const dir=dirFor(body.projectId,body.workspace||body.customWorkspacePath);
+  return locked(dir,async()=>{
    if(typeof body.audioPath!=='string'||!isAbsolute(body.audioPath))throw failure('Se requiere la ruta absoluta de la locución aprobada.');
    const runtime=resolveValidRuntime();for(const pkg of ['remotion','@remotion/renderer','@remotion/bundler','react'])if(!existsSync(join(runtime,'node_modules',pkg,'package.json')))throw failure('El runtime de video no está instalado completamente.',503);
    const audio=await probeMedia(body.audioPath);if(!audio.data.streams?.some(s=>s.codec_type==='audio'))throw failure('La locución no contiene audio.');
-   const sourceSignature=createHash('sha256').update(JSON.stringify({audio:await digestFile(body.audioPath),guionEscenas:body.guionEscenas??null,guionMd:body.guionMd??null,format:body.format,style:body.style,title:body.title})).digest('hex');
+   const sourceSignature=createHash('sha256').update(JSON.stringify({pipelineVersion:3,template:await digestFile(templateFile),audio:await digestFile(body.audioPath),guionEscenas:body.guionEscenas??null,guionMd:body.guionMd??null,format:body.format,style:body.style,title:body.title})).digest('hex');
    let prior=null;
-   if(existsSync(join(dir,'manifest.json'))){prior=await read(dir);if(!body.regenerate){if(prior.sourceSignature!==sourceSignature)throw failure('La voz o el guion aprobados cambiaron. Regenera la composición para conservar la versión anterior en el historial.',409);res.json(result(prior));return;}}
+   if(existsSync(join(dir,'manifest.json'))){prior=await read(dir);if(!body.regenerate){if(prior.sourceSignature!==sourceSignature)throw failure('La voz o el guion aprobados cambiaron. Regenera la composición para conservar la versión anterior en el historial.',409);return result(prior);}}
 
    let input=Array.isArray(body.guionEscenas)?body.guionEscenas:[];
    if(!input.length&&String(body.guionMd||'').trim())input=String(body.guionMd).split(/\n\s*\n/).filter(Boolean).map((text,i)=>({nombre:i===0?body.title:`Escena ${i+1}`,locucion:text}));
    if(!input.length)throw failure('El guion aprobado no contiene escenas.');
    if(input.length>100)throw failure('El guion supera 100 escenas.');
    if(input.some(scene=>String(scene.locucion||scene.text||'').length>12000))throw failure('Hay una escena de más de 12.000 caracteres. Divide el guion en escenas más breves.');
-   const weight=input.map(s=>Math.max(1,String(s.locucion||s.text||'').split(/\s+/).filter(Boolean).length));const total=weight.reduce((a,b)=>a+b,0);
    await fs.mkdir(join(dir,'public','assets'),{recursive:true});await fs.mkdir(join(dir,'src'),{recursive:true});
-   const audioName=`voz-${sourceSignature.slice(0,20)}${extname(body.audioPath).toLowerCase() || '.wav'}`;await fs.copyFile(body.audioPath,join(dir,'public',audioName));
+   const audioName=`voz-${sourceSignature.slice(0,20)}.wav`;await fs.copyFile(body.audioPath,join(dir,'public',audioName));
    const deps=join(runtime,'node_modules');if(!existsSync(join(dir,'node_modules')))await fs.symlink(deps,join(dir,'node_modules'),'dir');
    await fs.writeFile(join(dir,'package.json'),JSON.stringify({name:'focal-video-project',private:true,type:'module'}));
    const format=body.format==='vertical'?'vertical':'horizontal';
    const accents={'el-diff':'#F59E0B','explicativo-3d':'#38BDF8','reel-collage':'#F472B6','documental-ev1':'#EF4444'};
    const styles=['el-diff','explicativo-3d','reel-collage','documental-ev1'];
-   let words = null;
-   let timing = 'proportional-estimate';
-   let sceneDurations = null;
-   if (existsSync(procesosDir)) {
-     try {
-       const transcribir = crearTranscriptor({procesosDir});
-       words = await transcribir(body.audioPath);
-       if (words && words.length > 0) {
-         const sceneTexts = input.map(s => safeText(s.locucion || s.text || '', 12000));
-         const aligned = alignScenes(sceneTexts, words, audio.duration);
-         if (aligned?.durations?.length === input.length) {
-           sceneDurations = aligned.durations;
-           timing = 'measured-alignment';
-         }
-       }
-     } catch (e) {
-       /* Si no se puede transcribir (sin modelos o audio sintetizado de test), se usa estimación proporcional */
-     }
+   const scriptsDir = join(dir,'scripts');
+   await fs.mkdir(scriptsDir,{recursive:true});
+   await fs.mkdir(join(dir,'src','datos'),{recursive:true});
+   const skillsDir = resolve(resolvedMotorDir,'..','skills');
+   for (const name of ['alinear.py','acelerar.py']) {
+    const source=await fs.readFile(join(skillsDir,'video-explicativo','plantilla','scripts',name),'utf8');
+    const adapted=source.replaceAll('str(BASE / "masterizar.mjs")',JSON.stringify(join(resolvedMotorDir,'masterizar.mjs'))).replaceAll('str(voz)], check=True)', 'str(voz), "--lufs", "-16", "--pico", "-1.5"], check=True)');
+    await fs.writeFile(join(scriptsDir,name),adapted);
    }
+   await fs.writeFile(join(dir,'subtitulos.txt'),input.map(s=>safeText(s.locucion||s.text,12000)).join('\n'));
+   const python = process.env.FOCAL_PYTHON_BIN || findTranscriptionPython()[0] || 'python3';
+   const options = {cwd:dir,env:{...process.env,SLOTH_SKILLS:skillsDir,FOCAL_PROCESOS:procesosDir},maxBuffer:16*1024*1024};
+   await exec(python,['-B',join(scriptsDir,'alinear.py'),body.audioPath],options);
+   const slowVoice = join(dir,'fuentes','voz','lenta.wav');
+   await fs.copyFile(join(dir,'public','voz.wav'),slowVoice);
+   await exec(python,['-B',join(scriptsDir,'acelerar.py'),slowVoice,join(dir,'fuentes','voz','voz-lenta.json'),'--tempo','1.12','--pausa','0.30'],options);
+   const voiceData = JSON.parse(await fs.readFile(join(dir,'src','datos','voz.json'),'utf8'));
+   const words = voiceData.palabras?.map(p=>({text:p.w,start:p.s,end:p.e}));
+   if(!words?.length || words.some(p=>!Number.isFinite(p.start)||!Number.isFinite(p.end)||p.end<p.start))throw failure('WhisperX no produjo tiempos de palabra válidos.',422);
+   const measured = await probeMedia(join(dir,'public','voz.wav'));
+   audio.duration = measured.duration;
+   voiceData.duracion=measured.duration;voiceData.fps=30;voiceData.frames=Math.ceil(measured.duration*30);
+   await atomic(join(dir,'src','datos','voz.json'),voiceData);
+   await fs.copyFile(join(dir,'public','voz.wav'),join(dir,'public',audioName));
+   const aligned = alignScenes(input.map(s=>safeText(s.locucion||s.text,12000)),words,audio.duration);
+   if(aligned?.durations?.length!==input.length)throw failure('No se pudo alinear el guion con la voz.',422);
+   const sceneDurations = aligned.durations;
+   const timing = 'phonetic-alignment-accelerated';
    const scenes = input.map((s, i) => {
-     const duration = sceneDurations ? sceneDurations[i] : Math.max(.1, audio.duration * weight[i] / total);
+     const duration = sceneDurations[i];
      const sceneData = {
        id: randomUUID(),
        title: safeText(s.nombre || s.title || `Escena ${i+1}`, 200),
@@ -201,20 +209,28 @@ export function registrarProduccion(app,{workspaceRoot,runtimeRoot,motorDir}) {
      };
    });
    let finalScenes = scenes;
+   let character = null;
    try {
+     const charQuery = body.characterQuery || body.character?.name || body.character?.query || (body.title || '').match(/\b(bity|gato|perro|mascota|rex)\b/i)?.[0] || 'bity';
+     const charHint = body.characterPath || body.character?.sourcePath;
+     character = await resolveCharacterAssets(join(dir, 'public'), charQuery, charHint);
      finalScenes = await enrichScenesWithAssets(scenes, {
        publicDir: join(dir, 'public'),
        style: body.style,
-       format
+       format,
+       character,
+       characterQuery: charQuery,
+       characterHint: charHint
      });
-   } catch {}
-   const manifest={schema:1,sourceSignature,style:styles.includes(body.style)?body.style:'el-diff',projectId:body.projectId,revision:(prior?.revision||0)+1,projectDir:dir,title:safeText(body.title||'Video FOCAL',200),format,fps:30,width:format==='vertical'?1080:1920,height:format==='vertical'?1920:1080,audio:{path:audioName,duration:audio.duration},timing,words:words||[],scenes:finalScenes,theme:{background:'#0B1020',foreground:'#FFFFFF',accent:accents[body.style]||'#F59E0B'}};
+   } catch (e) { throw new Error(`Recursos del personaje: ${e.message}`); }
+   const manifest={schema:1,sourceSignature,style:styles.includes(body.style)?body.style:'el-diff',projectId:body.projectId,revision:(prior?.revision||0)+1,projectDir:dir,title:safeText(body.title||'Video FOCAL',200),format,fps:30,width:format==='vertical'?1080:1920,height:format==='vertical'?1920:1080,audio:{path:audioName,duration:audio.duration},timing,words:words||[],scenes:finalScenes,character:character||undefined,theme:{background:'#070A14',foreground:'#FFFFFF',accent:accents[body.style]||'#F59E0B'}};
    const frames=manifest.scenes.reduce((sum,scene)=>sum+Math.max(1,Math.round(scene.duration*manifest.fps)),0);const missing=Math.ceil(audio.duration*manifest.fps)-frames;if(missing>0)manifest.scenes[manifest.scenes.length-1].duration+=missing/manifest.fps;
    if(prior?.render)manifest.render=prior.render;
    if(prior){await fs.mkdir(join(dir,'history'),{recursive:true});await atomic(join(dir,'history',`manifest-r${prior.revision}-${Date.now()}.json`),prior);}
-   await writeProject(dir,manifest);res.json(result(manifest));
+   await writeProject(dir,manifest);return result(manifest);
   });
- }));
+ }
+ app.post('/api/video/projects/prepare',route(async(req,res)=>res.json(await prepare(req.body))));
  app.get('/api/video/projects/:id',route(async(req,res)=>{const dir=dirFor(req.params.id,req.query.workspace);try{res.json(result(await read(dir)));}catch(e){if(e.code==='ENOENT')throw failure('Todavía no hay una composición preparada.',404);throw e;}}));
  app.put('/api/video/projects/:id',route(async(req,res)=>{
   const body=req.body||{};const dir=dirFor(req.params.id,body.workspace);
@@ -222,17 +238,18 @@ export function registrarProduccion(app,{workspaceRoot,runtimeRoot,motorDir}) {
    const scenes=await validateScenes(dir,body.scenes);
    const totalFrames=scenes.reduce((sum,scene)=>sum+Math.max(1,Math.round(scene.duration*manifest.fps)),0);
    if(totalFrames<Math.ceil(manifest.audio.duration*manifest.fps))throw failure('Las escenas deben cubrir la locución completa. Amplía su duración para evitar cortar la voz.');
-   manifest.scenes=scenes;
+   manifest.scenes=scenes.map(scene=>{const prior=manifest.scenes.find(s=>s.id===scene.id);return {...scene,...(prior?.character?{character:prior.character,pose:prior.pose}:{})};});
    if(body.theme){if(!['background','foreground','accent'].every(k=>color(body.theme[k])))throw failure('Colores de tema inválidos.');manifest.theme={background:body.theme.background,foreground:body.theme.foreground,accent:body.theme.accent};}
    if(body.music){const volume=Number(body.music.volume??.15);if(!Number.isFinite(volume)||volume<0||volume>1)throw failure('Volumen de música inválido.');manifest.music=await copyMedia(dir,{path:body.music.path,volume},['.wav','.mp3','.m4a','.aac','.ogg']);}else if(body.music===null)delete manifest.music;
    manifest.revision++;await writeProject(dir,manifest);res.json(result(manifest));
   });
  }));
  app.post('/api/video/projects/:id/cancel',route(async(req,res)=>{const dir=dirFor(req.params.id,req.body?.workspace);if(rendering?.dir===dir){if(rendering.committing){res.json({success:true,cancelled:false,tooLate:true});return;}rendering.cancelled=true;rendering.cancel?.();res.json({success:true,cancelled:true});}else res.json({success:true,cancelled:false});}));
- app.post('/api/video/projects/:id/render',route(async(req,res)=>{
+ const render = route(async(req,res)=>{
   const dir=dirFor(req.params.id,req.body?.workspace);if(rendering)throw failure('Ya hay un render en curso.',409);
   if(locks.has(dir))throw failure('El proyecto está ocupado.',409);
-  locks.add(dir);const job={dir,cancelled:false,cancel:null};rendering=job;
+  locks.add(dir);const job={dir,cancelled:false,cancel:null,controller:new AbortController()};rendering=job;
+  const run=(bin,args,options={})=>exec(bin,args,{...options,signal:job.controller.signal});
   let temp;
   const send=data=>{if(!res.destroyed)res.write(`data: ${JSON.stringify(data)}\n\n`);};
   res.on('close',()=>{if(!res.writableEnded&&!job.committing){job.cancelled=true;job.cancel?.();}});
@@ -241,42 +258,122 @@ export function registrarProduccion(app,{workspaceRoot,runtimeRoot,motorDir}) {
    const runtime=resolveValidRuntime();
    const require=createRequire(join(runtime,'package.json'));
    const {bundle}=require('@remotion/bundler');const {renderMedia,selectComposition,makeCancelSignal,renderStill}=require('@remotion/renderer');
-   const {cancel,cancelSignal}=makeCancelSignal();job.cancel=cancel;
+   const {cancel,cancelSignal}=makeCancelSignal();job.cancel=()=>{cancel();job.controller.abort();};
    const browserExecutable=['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome','/Volumes/Externo/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'].find(existsSync);
    if(!browserExecutable)throw failure('Se requiere Google Chrome instalado para renderizar.',503);
-   res.setHeader('Content-Type','text/event-stream; charset=utf-8');res.setHeader('Cache-Control','no-cache');res.flushHeaders?.();
+   const chromiumOptions = { gl: 'angle' };
+   if(!res.headersSent){res.setHeader('Content-Type','text/event-stream; charset=utf-8');res.setHeader('Cache-Control','no-cache');res.flushHeaders?.();}
    temp=join(dir,`.render-${randomUUID()}`);await fs.mkdir(temp);
    send({type:'progress',stage:'bundle',progress:0});
    const serveUrl=await bundle({entryPoint:join(dir,'src','index.tsx'),rootDir:dir,publicDir:join(dir,'public'),outDir:join(temp,'bundle'),onProgress:value=>send({type:'progress',stage:'bundle',progress:value/100})});
    if(job.cancelled)throw new Error('Render cancelado.');
-   const composition=await selectComposition({serveUrl,id:'FocalVideo',browserExecutable});
+   const composition=await selectComposition({serveUrl,id:'FocalVideo',browserExecutable,chromiumOptions});
    if(job.cancelled)throw new Error('Render cancelado.');
    const videoPath=join(temp,'video.mp4');
    let last=0;
-   const concurrency=Math.max(1,Math.min(4,Math.floor(os.cpus().length/2)));
-   await renderMedia({serveUrl,composition,browserExecutable,codec:'h264',outputLocation:videoPath,concurrency,cancelSignal,onProgress:({progress})=>{if(Date.now()-last>200){last=Date.now();send({type:'progress',stage:'render',progress});}}});
+   const concurrency=Math.max(2,Math.min(os.cpus().length,8));
+   const totalFrames = composition.durationInFrames;
+   const requestedChunk=Number(process.env.FOCAL_RENDER_CHUNK_FRAMES||730);
+   if(!Number.isInteger(requestedChunk)||requestedChunk<1||requestedChunk>730)throw new Error('FOCAL_RENDER_CHUNK_FRAMES debe estar entre 1 y 730.');
+   const chunkSize = Math.min(requestedChunk,totalFrames);
+   const parts = [];
+   for(let start=0;start<totalFrames;start+=chunkSize){
+    if(job.cancelled)throw new Error('Render cancelado.');
+    const end=Math.min(totalFrames-1,start+chunkSize-1);
+    const part=join(temp,`part-${parts.length}.mp4`);
+    await renderMedia({serveUrl,composition,browserExecutable,codec:'h264',crf:16,
+     pixelFormat:'yuv420p',colorSpace:'bt709',x264Preset:'medium',muted:true,
+     outputLocation:part,concurrency,chromiumOptions,cancelSignal,frameRange:[start,end],
+     onProgress:({progress})=>{if(Date.now()-last>200){last=Date.now();send({type:'progress',stage:'render',progress:(start+progress*(end-start+1))/totalFrames});}}
+    });
+    parts.push(part);
+   }
+   const list=join(temp,'chunks.txt');
+   await fs.writeFile(list,parts.map(p=>`file '${p.replaceAll("'", "'\\''")}'`).join('\n'));
+   const silent=join(temp,'silent.mp4');
+   await run('ffmpeg',['-nostdin','-v','error','-y','-f','concat','-safe','0','-i',list,'-c','copy',silent]);
+   // Encode the full audio once: AAC padding must not accumulate at chunk boundaries.
+   const {renderMedia:renderAudio}=require('@remotion/renderer');
+   const audioMix=join(temp,'mix.wav');
+   await renderAudio({serveUrl,composition,browserExecutable,codec:'wav',outputLocation:audioMix,chromiumOptions,cancelSignal});
+   await run('ffmpeg',['-nostdin','-v','error','-y','-i',silent,'-i',audioMix,'-map','0:v:0','-map','1:a:0','-c:v','copy','-c:a','aac','-ar','48000','-ac','2','-movflags','+faststart',videoPath]);
    const media=await probeMedia(videoPath);const video=media.data.streams.find(s=>s.codec_type==='video');if(!video||!media.data.streams.some(s=>s.codec_type==='audio'))throw new Error('El render no produjo video y audio.');
    if(job.cancelled)throw new Error('Render cancelado.');
-   send({type:'progress',stage:'master',progress:0.92});
+   send({type:'progress',stage:'master',progress:0.88});
    let masteredLoudness=null;
    const rawVideoPath=join(temp,'video-raw.mp4');
+   await fs.rename(videoPath,rawVideoPath);
+   masteredLoudness=await masterVideo(rawVideoPath,videoPath,{lufs:-16,peak:-1.5,signal:job.controller.signal});
+   if(job.cancelled)throw new Error('Render cancelado.');
+   send({type:'progress',stage:'cover',progress:0.92});
+   const coverTemp=join(temp,'portada.png');
+   await renderStill({
+    serveUrl,
+    composition,
+    browserExecutable,
+    output:coverTemp,
+    imageFormat:'png',
+    frame:Math.min(composition.durationInFrames-1,Math.floor(composition.fps*.5)),
+    chromiumOptions,
+    cancelSignal
+   });
+   if(job.cancelled)throw new Error('Render cancelado.');
+   await run(process.execPath,[join(resolvedMotorDir,'portada.mjs'),videoPath,coverTemp,'--sin-recodificar']);
+   if(job.cancelled)throw new Error('Render cancelado.');
+   send({type:'progress',stage:'audit',progress:0.96});
+   const auditScript=resolve(resolvedMotorDir,'..','skills','video-base','scripts','comprobar.mjs');
+   const audit=await run(process.execPath,[auditScript,videoPath,'--duracion',String((composition.durationInFrames+1)/manifest.fps),'--fps',String(manifest.fps),'--tamano',`${manifest.width}x${manifest.height}`,'--lufs','-16','--pico','-1.5']);
+   const finalProbe=await probeMedia(videoPath);
+   const finalStream=finalProbe.data.streams.find(s=>s.codec_type==='video');
+   if(finalStream.profile!=='High'||finalStream.color_space!=='bt709')throw new Error('La auditoría requiere H.264 High y bt709.');
+   const dynamics=await run(process.env.FOCAL_PYTHON_BIN||findTranscriptionPython()[0]||'python3',[resolve(resolvedMotorDir,'..','..','scripts','medir.py'),videoPath]);
+   const auditData={technical:{passed:true,report:audit.stdout},dynamics:{passed:!dynamics.stdout.includes('✘'),report:dynamics.stdout}};
+   const hojaTemp=join(temp,'hoja.png');
+   let hasHoja=false;
    try {
-    await fs.rename(videoPath,rawVideoPath);
-    masteredLoudness=await masterVideo(rawVideoPath,videoPath,{lufs:-14,peak:-1.5,signal:cancelSignal});
-   } catch(masterErr) {
-    if(existsSync(rawVideoPath))await fs.rename(rawVideoPath,videoPath).catch(()=>{});
+    await run(process.execPath,[join(resolvedMotorDir,'hoja.mjs'),videoPath,hojaTemp,'--n','8']);
+    hasHoja=existsSync(hojaTemp);
+   } catch(hojaErr) {
+    console.warn('Aviso: generación de hoja de contactos falló:', hojaErr.message);
    }
    if(job.cancelled)throw new Error('Render cancelado.');
-   send({type:'progress',stage:'cover',progress:0.96});
-   await renderStill({serveUrl,composition,browserExecutable,output:join(temp,'portada.png'),imageFormat:'png',frame:Math.min(composition.durationInFrames-1,Math.floor(composition.fps*.5)),cancelSignal});
-   if(job.cancelled)throw new Error('Render cancelado.');
    job.committing=true;
-   const output=join(dir,`render-r${manifest.revision}-${Date.now()}`);await fs.mkdir(output);const finalVideo=join(output,'video.mp4'),cover=join(output,'portada.png');await fs.rename(videoPath,finalVideo);await fs.rename(join(temp,'portada.png'),cover);
+   const output=join(dir,`render-r${manifest.revision}-${Date.now()}`);await fs.mkdir(output);
+   const finalVideo=join(output,'video.mp4'),cover=join(output,'portada.png');
+   await fs.rename(videoPath,finalVideo);
+   if(existsSync(coverTemp)) await fs.rename(coverTemp,cover);
+   let hojaFinal=undefined;
+   if(hasHoja && existsSync(hojaTemp)) {
+    hojaFinal=join(output,'hoja.png');
+    await fs.rename(hojaTemp,hojaFinal);
+   }
    const sizeBytes=(await fs.stat(finalVideo)).size;
    const rate=String(video.avg_frame_rate||'').split('/').map(Number);const measuredFps=rate[1]?rate[0]/rate[1]:manifest.fps;
-   const data={videoPath:finalVideo,videoUrl:`/api/workspace/file?path=${encodeURIComponent(finalVideo)}`,portadaPath:cover,duration:media.duration,fps:measuredFps,width:video.width,height:video.height,sizeBytes,revision:manifest.revision,exportedAt:new Date().toISOString(),loudness:masteredLoudness||undefined};manifest.render=data;await atomic(join(dir,'manifest.json'),manifest);send({type:'done',...data});res.end();
-  }catch(e){if(res.headersSent){send({type:'error',message:e.message,cancelled:job.cancelled});res.end();}else throw e;}
+   const data={
+    videoPath:finalVideo,
+    videoUrl:`/api/workspace/file?path=${encodeURIComponent(finalVideo)}`,
+    portadaPath:cover,
+    hojaPath:hojaFinal,
+    hojaUrl:hojaFinal?`/api/workspace/file?path=${encodeURIComponent(hojaFinal)}`:undefined,
+    duration:finalProbe.duration,
+    audit:auditData,
+    audioPath:join(dir,'public',manifest.audio.path),
+    previewOnly:false,
+    fps:measuredFps,
+    width:video.width,
+    height:video.height,
+    sizeBytes,
+    revision:manifest.revision,
+    exportedAt:new Date().toISOString(),
+    loudness:masteredLoudness||undefined
+   };
+   manifest.render=data;await atomic(join(dir,'manifest.json'),manifest);send({type:'done',...data});res.end();
+  }catch(e){if(temp&&existsSync(join(temp,'video.mp4'))){const failed=join(dir,`render-failed-${Date.now()}`);await fs.mkdir(failed);await fs.copyFile(join(temp,'video.mp4'),join(failed,'video.mp4'));await fs.writeFile(join(failed,'error.txt'),e.message);}
+   if(res.headersSent){send({type:'error',message:e.message,cancelled:job.cancelled});res.end();}else throw e;}
   finally{if(temp)await fs.rm(temp,{recursive:true,force:true}).catch(()=>{});locks.delete(dir);if(rendering===job)rendering=null;}
- }));
- return {projectDirectory:dirFor};
+ });
+ app.post('/api/video/projects/:id/render',render);
+ return {projectDirectory:dirFor,prepare,render,cancel(projectId,workspace){
+  if(rendering?.dir===dirFor(projectId,workspace)&&!rendering.committing){rendering.cancelled=true;rendering.cancel?.();return true;}return false;
+ }};
 }

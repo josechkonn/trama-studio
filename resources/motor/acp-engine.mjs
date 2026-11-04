@@ -1,0 +1,552 @@
+import { spawn, spawnSync } from 'node:child_process';
+import { readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync, statSync, rmSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
+import { tmpdir, homedir } from 'node:os';
+import { dirname, join, extname, resolve } from 'node:path';
+import { randomBytes } from 'node:crypto';
+
+export class RpcLineas {
+  constructor(nombre, command, args, opciones = {}, eventos = {}) {
+    this.nombre = nombre;
+    this.eventos = eventos;
+    this.proc = spawn(command, args, { ...opciones, windowsHide: true, stdio: 'pipe' });
+    this.proc.stdout.setEncoding('utf8');
+    this.proc.stdout.on('data', (d) => this.leer(d));
+    this.proc.stderr.setEncoding('utf8');
+    this.proc.stderr.on('data', (d) => {
+      this.errores = (this.errores + d).slice(-4000);
+      for (const linea of d.split('\n')) {
+        if (linea.trim()) this.eventos.alTexto?.(linea.trim());
+      }
+    });
+    this.proc.on('error', (e) => this.finalizar(e));
+    this.proc.on('exit', (code) => {
+      this.finalizar(new Error(`${this.nombre} se cerró (código ${code})${this.ultimoError()}.`), false);
+    });
+    this.proc.stdin.on('error', (e) => this.finalizar(e));
+  }
+
+  siguiente = 0;
+  pendientes = new Map();
+  resto = '';
+  errores = '';
+  terminado = false;
+
+  ultimoError() {
+    const linea = this.errores.trim().split('\n').pop()?.trim();
+    return linea ? `: ${linea.slice(0, 300)}` : '';
+  }
+
+  leer(trozo) {
+    this.resto += trozo;
+    let i;
+    while ((i = this.resto.indexOf('\n')) >= 0) {
+      const linea = this.resto.slice(0, i).replace(/\r$/, '');
+      this.resto = this.resto.slice(i + 1);
+      if (!linea.trim()) continue;
+      let m;
+      try {
+        m = JSON.parse(linea);
+      } catch {
+        this.eventos.alTexto?.(linea.trim());
+        continue;
+      }
+      if (m.method && m.id !== undefined) {
+        this.contestar(m.id, m.method, m.params);
+      } else if (m.method) {
+        this.eventos.alAvisar?.(m.method, m.params);
+      } else if (typeof m.id === 'number') {
+        const p = this.pendientes.get(m.id);
+        if (!p) continue;
+        clearTimeout(p.reloj);
+        this.pendientes.delete(m.id);
+        if (m.error) {
+          const err = new Error(m.error.message + (typeof m.error.data === 'string' ? ` (${m.error.data})` : ''));
+          err.code = m.error.code;
+          p.mal(err);
+        } else {
+          p.ok(m.result);
+        }
+      }
+    }
+  }
+
+  async contestar(id, method, params) {
+    try {
+      const result = await this.eventos.alPedir?.(method, params);
+      this.escribir({ jsonrpc: '2.0', id, result: result ?? null });
+    } catch (e) {
+      this.escribir({ jsonrpc: '2.0', id, error: { code: -32601, message: e instanceof Error ? e.message : String(e) } });
+    }
+  }
+
+  escribir(m) {
+    if (!this.terminado) {
+      this.proc.stdin.write(JSON.stringify(m) + '\n');
+    }
+  }
+
+  request(method, params = {}, timeoutMs = 60000) {
+    if (this.terminado) return Promise.reject(new Error(`${this.nombre} ya está cerrado.`));
+    const id = ++this.siguiente;
+    return new Promise((ok, mal) => {
+      const reloj = timeoutMs ? setTimeout(() => {
+        this.pendientes.delete(id);
+        mal(new Error(`${this.nombre} no contestó a tiempo (${method}).`));
+      }, timeoutMs) : undefined;
+      this.pendientes.set(id, { ok, mal, reloj });
+      this.escribir({ jsonrpc: '2.0', id, method, params });
+    });
+  }
+
+  notify(method, params = {}) {
+    this.escribir({ jsonrpc: '2.0', method, params });
+  }
+
+  close(esperar = false) {
+    this.finalizar(undefined, true, esperar);
+  }
+
+  finalizar(error, matar = true, esperar = false) {
+    if (!this.terminado) {
+      this.terminado = true;
+      for (const p of this.pendientes.values()) {
+        clearTimeout(p.reloj);
+        p.mal(error ?? new Error(`Se cerró ${this.nombre}.`));
+      }
+      this.pendientes.clear();
+      if (matar) matarArbol(this.proc, esperar);
+      this.eventos.alCerrar?.(error);
+    }
+  }
+}
+
+function matarArbol(proc, esperar = false) {
+  if (!proc.pid || proc.exitCode !== null || proc.signalCode !== null) return;
+  if (process.platform !== 'win32') {
+    try { proc.kill('SIGTERM'); } catch {}
+    return;
+  }
+  const args = ['/PID', String(proc.pid), '/T', '/F'];
+  if (esperar) {
+    spawnSync('taskkill', args, { windowsHide: true, stdio: 'ignore', timeout: 5000 });
+  } else {
+    spawn('taskkill', args, { windowsHide: true, stdio: 'ignore' }).on('error', () => proc.kill());
+  }
+}
+
+const IMAGE_TYPES = {
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.gif': 'image/gif'
+};
+
+function normalizarHerramienta(t) {
+  const r = (t.rawInput && typeof t.rawInput === 'object') ? t.rawInput : {};
+  const ruta = t.locations?.[0]?.path ?? r.path ?? r.file_path ?? r.filePath ?? r.AbsolutePath ?? r.TargetFile;
+  const titulo = t.title ?? '';
+  if (/^mcp__/.test(titulo)) return { name: titulo.split(/\s/)[0], operation: 'mcp', target: titulo, input: r };
+  switch (t.kind) {
+    case 'execute':
+      return {
+        name: 'Bash',
+        operation: 'exec',
+        target: r.command ?? r.CommandLine ?? r.cmd ?? titulo,
+        input: { command: r.command ?? r.CommandLine ?? r.cmd ?? titulo, description: titulo }
+      };
+    case 'edit':
+    case 'delete':
+    case 'move':
+      return {
+        name: 'Edit',
+        operation: 'edit',
+        target: ruta ?? titulo,
+        input: { ...r, file_path: ruta ?? titulo }
+      };
+    case 'read':
+      return {
+        name: 'Read',
+        operation: 'read',
+        target: ruta ?? titulo,
+        input: { ...r, file_path: ruta ?? titulo }
+      };
+    case 'search':
+      return {
+        name: 'Grep',
+        operation: 'search',
+        target: ruta ?? titulo,
+        input: { pattern: r.pattern ?? r.query ?? titulo, path: ruta }
+      };
+    case 'fetch':
+      return {
+        name: 'WebFetch',
+        operation: 'search',
+        target: r.url ?? titulo,
+        input: { url: r.url ?? titulo, prompt: titulo }
+      };
+  }
+  return { name: titulo || 'Herramienta', operation: 'other', target: titulo, input: r };
+}
+
+function formatearSalida(u) {
+  const texto = (u.content ?? [])
+    .map((c) => (c.type === 'content' && c.content?.type === 'text' ? c.content.text : c.type === 'diff' ? `${c.path}` : ''))
+    .filter(Boolean)
+    .join('\n');
+  return texto || (typeof u.rawOutput === 'string' ? u.rawOutput : u.rawOutput ? JSON.stringify(u.rawOutput, null, 2) : '');
+}
+
+/**
+ * Lanza el servidor ACP de Antigravity garantizando autenticación OAuth personal
+ */
+export function lanzarAgyAcp(baseAppSupport = join(homedir(), 'Library', 'Application Support', 'FOCAL Studio'), binary = process.env.FOCAL_ACP_BIN) {
+  const exeCandidates = [
+    ...(binary ? [binary] : []),
+    join(baseAppSupport, 'piezas', 'agentes', 'antigravity', '1.4.1', 'agy_acp_server.par'),
+    join(homedir(), 'Library', 'Application Support', 'Sloth', 'piezas', 'agentes', 'antigravity', '1.4.1', 'agy_acp_server.par'),
+    '/Volumes/Externo/Applications/FOCAL Studio.app/Contents/Resources/agy_acp_server.par'
+  ];
+
+  const exe = binary || exeCandidates.find(p => existsSync(p));
+  if (!exe) {
+    throw new Error('Servidor Antigravity ACP (agy_acp_server.par) no encontrado en el sistema.');
+  }
+
+  const datosAgy = join(baseAppSupport, 'data', 'antigravity');
+  const tokenDir = join(datosAgy, 'antigravity-acp');
+  const tokenFile = join(tokenDir, 'acp_token.json');
+  const settingsFile = join(tokenDir, 'settings.json');
+
+  mkdirSync(tokenDir, { recursive: true });
+  if (!existsSync(settingsFile)) {
+    writeFileSync(settingsFile, JSON.stringify({ auth: { type: 'oauth-personal' } }, null, 2));
+  }
+
+  // Si no hay token de ACP, importarlo desde jetski o Sloth
+  if (!existsSync(tokenFile)) {
+    const slothToken = join(homedir(), 'Library', 'Application Support', 'Sloth', 'data', 'antigravity', 'antigravity-acp', 'acp_token.json');
+    if (existsSync(slothToken)) {
+      writeFileSync(tokenFile, readFileSync(slothToken));
+    } else {
+      const jetski = join(homedir(), '.gemini', 'jetski-standalone-oauth-token');
+      if (existsSync(jetski)) {
+        try {
+          const t = JSON.parse(readFileSync(jetski, 'utf8'));
+          const rf = t?.token?.refresh_token;
+          if (rf) {
+            const clientId = process.env.FOCAL_GOOGLE_OAUTH_CLIENT_ID;
+            const clientSecret = process.env.FOCAL_GOOGLE_OAUTH_CLIENT_SECRET;
+            if (clientId && clientSecret) {
+              writeFileSync(tokenFile, JSON.stringify({
+                client_id: clientId,
+                client_secret: clientSecret,
+                refresh_token: rf,
+                type: 'authorized_user'
+              }, null, 2), { mode: 0o600 });
+            }
+          }
+        } catch {}
+      }
+    }
+  }
+
+  const harnessCandidates = [
+    join(dirname(exe), 'localharness_external'),
+    join(baseAppSupport, 'piezas', 'agentes', 'antigravity', '1.4.1', 'localharness_external'),
+    join(homedir(), 'Library', 'Application Support', 'Sloth', 'piezas', 'agentes', 'antigravity', '1.4.1', 'localharness_external')
+  ];
+  const harness = harnessCandidates.find(p => existsSync(p)) || 'localharness_external';
+
+  const env = {
+    ...process.env,
+    GEMINI_HOME: datosAgy,
+    AGY_ACP_FORCE_FILE_STORAGE: '1',
+    PYTHONUNBUFFERED: '1',
+    ANTIGRAVITY_HARNESS_PATH: harness
+  };
+
+  return { command: exe, args: [], env };
+}
+
+/**
+ * Ejecuta un turno completo de Antigravity vía ACP emitiendo eventos directos al cliente SSE
+ */
+export async function runAcpSession({
+  cwd,
+  model = 'gemini-3.8-flash',
+  effort = 'medium',
+  userPrompt,
+  images = [],
+  instructions = '',
+  onEvent = () => {},
+  signal,
+  binary,
+  onReady
+}) {
+  if(signal?.aborted)throw new Error('Turno cancelado');
+  const { command, args, env } = lanzarAgyAcp(undefined,binary);
+
+  return new Promise((resolvePromise, rejectPromise) => {
+    let rpc = null;
+    let sessionId = null;
+    let turnCount = 0;
+    let toolStepCount = 0;
+    let accumulatedThinking = '';
+    let accumulatedText = '';
+    let tokens = { in: 0, out: 0, total: 0 };
+    let isEnded = false;
+    const corrections = [];
+    let abortHandler;
+
+    const cleanup = () => {
+      signal?.removeEventListener('abort',abortHandler);
+      if (rpc) {
+        try { rpc.close(false); } catch {}
+        rpc = null;
+      }
+    };
+
+    if (signal) {
+      abortHandler = () => {
+        if (!isEnded) {
+          isEnded = true;
+          if (rpc && sessionId) {
+            rpc.notify('session/cancel', { sessionId });
+          }
+          cleanup();
+          rejectPromise(new Error('Turno cancelado por el usuario'));
+        }
+      };
+      signal.addEventListener('abort',abortHandler,{once:true});
+    }
+
+    rpc = new RpcLineas(
+      'Antigravity-ACP',
+      command,
+      args,
+      { cwd, env },
+      {
+        alPedir: async (method, params) => {
+          if (method === 'session/request_permission') {
+            const ops = params?.options ?? [];
+            const elegida = ops.find(o => o.kind === 'allow_always') ?? ops.find(o => o.kind === 'allow_once') ;
+            return elegida ? { outcome: { outcome: 'selected', optionId: elegida.optionId } } : { outcome: { outcome: 'cancelled' } };
+          }
+          if (method === 'fs/read_text_file') {
+            try {
+              const lines = readFileSync(params.path, 'utf8').split('\n');
+              const from = Math.max(0, (params.line ?? 1) - 1);
+              return { content: lines.slice(from, params.limit ? from + params.limit : undefined).join('\n') };
+            } catch (err) {
+              throw new Error(`No se pudo leer el archivo: ${err.message}`);
+            }
+          }
+          if (/ask_user_question|exit_plan_mode/.test(method)) {
+            return { outcome: 'cancelled' };
+          }
+          return null;
+        },
+        alAvisar: (method, params) => {
+          if (method !== 'session/update' || params?.sessionId !== sessionId) return;
+          const u = params.update ?? {};
+
+          switch (u.sessionUpdate) {
+            case 'tool_call': {
+              toolStepCount++;
+              const h = normalizarHerramienta(u);
+              onEvent({
+                type: 'tool_start',
+                tool: {
+                  id: u.toolCallId,
+                  name: h.name,
+                  operation: h.operation,
+                  target: h.target,
+                  status: 'running',
+                  input: h.input
+                }
+              });
+              onEvent({
+                type: 'sloth_event',
+                event: { t: 'tool', id: u.toolCallId, name: h.name, input: h.input }
+              });
+              break;
+            }
+            case 'tool_call_update': {
+              if (u.status === 'completed' || u.status === 'failed') {
+                const out = formatearSalida(u);
+                onEvent({
+                  type: 'tool_complete',
+                  toolId: u.toolCallId,
+                  output: out
+                });
+                onEvent({
+                  type: 'sloth_event',
+                  event: {
+                    t: 'tool_update',
+                    id: u.toolCallId,
+                    done: true,
+                    error: u.status === 'failed',
+                    output: out
+                  }
+                });
+              }
+              break;
+            }
+            case 'agent_thought_chunk': {
+              const delta = u.content?.type === 'text' ? u.content.text : '';
+              if (delta) {
+                accumulatedThinking += delta;
+                onEvent({ type: 'thinking_delta', delta });
+                onEvent({
+                  type: 'sloth_event',
+                  event: { t: 'thinking', id: `th_${turnCount}`, delta }
+                });
+              }
+              break;
+            }
+            case 'agent_message_chunk': {
+              const delta = u.content?.type === 'text' ? u.content.text : '';
+              if (delta) {
+                accumulatedText += delta;
+                onEvent({ type: 'text_delta', delta });
+                onEvent({
+                  type: 'sloth_event',
+                  event: { t: 'text', id: `tx_${turnCount}`, delta }
+                });
+              }
+              break;
+            }
+            case 'plan': {
+              onEvent({
+                type: 'sloth_event',
+                event: {
+                  t: 'tool',
+                  id: `plan_${Date.now()}`,
+                  name: 'TodoWrite',
+                  input: { todos: u.entries ?? [] }
+                }
+              });
+              break;
+            }
+            case 'usage_update': {
+              if (typeof u.used === 'number') {
+                onEvent({
+                  type: 'sloth_event',
+                  event: { t: 'context', used: u.used, max: u.size || 1000000 }
+                });
+              }
+              break;
+            }
+          }
+        },
+        alCerrar: (error) => {
+          if (!isEnded) {
+            isEnded = true;
+            cleanup();
+            if (error) rejectPromise(error);
+          }
+        }
+      }
+    );
+
+    (async () => {
+      try {
+        // 1. initialize
+        await rpc.request('initialize', {
+          protocolVersion: 1,
+          clientCapabilities: { fs: { readTextFile: true, writeTextFile: false }, terminal: false },
+          clientInfo: { name: 'zed', version: '0.0.0' }
+        }, 180000);
+
+        // 2. authenticate
+        await rpc.request('authenticate', { methodId: 'oauth-personal' }, 180000);
+
+        // 3. session/new
+        const sessionRes = await rpc.request('session/new', { cwd, mcpServers: [] }, 120000);
+        sessionId = sessionRes.sessionId;
+        onReady?.({rpc,sessionId,steer(text){
+          if(isEnded)throw new Error('La sesión ya terminó.');
+          corrections.push(text);
+          rpc.notify('session/cancel',{sessionId});
+        }});
+
+        // 4. set model & config options
+        const configs = sessionRes.configOptions ?? [];
+        const setConfig = async (cat, val) => {
+          const opt = configs.find(c => c.category === cat || c.id === cat);
+          if (opt && val) {
+            try {
+              await rpc.request('session/set_config_option', { sessionId, configId: opt.id, value: val });
+              return true;
+            } catch (error) {
+              throw new Error(`ACP rechazó ${cat}=${val}: ${error.message}`);
+            }
+          }
+          return false;
+        };
+
+        if(!await setConfig('mode','yolo') && sessionRes.modes?.availableModes?.some(mode=>mode.id==='yolo')) {
+          await rpc.request('session/set_mode',{sessionId,modeId:'yolo'});
+        }
+        await setConfig('model', model);
+        await setConfig('thinking_level', effort);
+        await setConfig('thought_level', effort);
+
+        // 5. Build prompt with skill instructions and user text
+        const fullPromptText = instructions
+          ? `<focal>\n${instructions}\n</focal>\n\n${userPrompt}`
+          : userPrompt;
+
+        const promptBlocks = [
+          { type: 'text', text: fullPromptText },
+          ...images.map(img => ({
+            type: 'image',
+            mimeType: IMAGE_TYPES[extname(img).toLowerCase()] || 'image/png',
+            data: readFileSync(img).toString('base64')
+          }))
+        ];
+
+        turnCount++;
+        onEvent({
+          type: 'sloth_event',
+          event: { t: 'turn_start', at: Date.now() }
+        });
+
+        // 6. session/prompt (runs the autonomous agent loop!)
+        let promptRes = await rpc.request('session/prompt', { sessionId, prompt: promptBlocks }, 0);
+        while(corrections.length){
+          accumulatedText = '';
+          const text=corrections.splice(0).join('\n');
+          promptRes=await rpc.request('session/prompt',{sessionId,prompt:[{type:'text',text}]},0);
+        }
+
+        const usage = promptRes?._meta?.usage;
+        if (usage) {
+          tokens = {
+            in: usage.inputTokens || 0,
+            out: usage.outputTokens || 0,
+            total: (usage.inputTokens || 0) + (usage.outputTokens || 0)
+          };
+        }
+
+        isEnded = true;
+        cleanup();
+
+        resolvePromise({
+          sessionId,
+          toolSteps: toolStepCount,
+          thinking: accumulatedThinking,
+          chatText: accumulatedText,
+          tokens,
+          stopReason: promptRes?.stopReason || 'end_turn'
+        });
+      } catch (err) {
+        isEnded = true;
+        cleanup();
+        rejectPromise(err);
+      }
+    })();
+  });
+}
