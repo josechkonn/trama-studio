@@ -145,8 +145,11 @@ def huecos(palabras: list[dict], nivel: np.ndarray, paso: float = 0.05) -> list[
 
 def silencio(nivel: np.ndarray, desde: float, hasta: float, paso: float = 0.05) -> float:
     """El momento más callado entre dos tiempos, para cortar sin partir una palabra."""
-    desde, hasta = max(0.0, desde), min(len(nivel) * paso, hasta)
-    i, j = int(desde / paso), max(int(desde / paso) + 1, int(hasta / paso))
+    if not len(nivel):
+        return 0.0
+    desde = min(max(0.0, desde), (len(nivel) - 1) * paso)
+    hasta = min(max(desde + paso, hasta), len(nivel) * paso)
+    i, j = int(desde / paso), min(len(nivel), max(int(desde / paso) + 1, int(hasta / paso)))
     return (i + int(np.argmin(np.convolve(nivel[i:j], np.ones(6) / 6, mode="same")))) * paso
 
 
@@ -275,6 +278,8 @@ def main() -> None:
     v16.parent.mkdir(parents=True, exist_ok=True)
     wav16k(voz, v16)
     palabras = transcribir(v16)[0]
+    if not palabras:
+        raise RuntimeError("El alineador no reconoció palabras en la voz.")
     frases = leer_frases(RAIZ / "subtitulos.txt")
     if huecos(palabras, energia(v16)) or tiras(palabras):
         remendadas = remendar(v16, palabras)

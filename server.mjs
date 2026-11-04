@@ -1,11 +1,11 @@
 import express from 'express';
+import { runAcpSession } from './resources/motor/acp-engine.mjs';
 import { registrarMotor } from './resources/motor/servidor.mjs';
 import { registrarProduccion } from './resources/motor/produccion.mjs';
 import cors from 'cors';
 import { existsSync, createReadStream, statSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import { exec, execFile, spawn } from 'node:child_process';
-import readline from 'node:readline';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { dirname, join, extname, basename, resolve } from 'node:path';
@@ -14,11 +14,8 @@ import { crearMotorVozAIStudio, textoParaVoz } from './voz-aistudio.mjs';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 
-const AGY_BIN = '~/.gemini/bin/agy';
 const FOCAL_APP_SUPPORT = join(os.homedir(), 'Library', 'Application Support', 'FOCAL Studio');
-const FOCAL_ACP_BIN = join(FOCAL_APP_SUPPORT, 'piezas', 'agentes', 'antigravity', '1.4.1', 'agy_acp_server.par');
-const FOCAL_ACP_HARNESS = join(FOCAL_APP_SUPPORT, 'piezas', 'agentes', 'antigravity', '1.4.1', 'localharness_external');
-const FOCAL_ACP_HOME = join(FOCAL_APP_SUPPORT, 'data', 'antigravity');
+const FOCAL_ACP_BIN = process.env.FOCAL_ACP_BIN || join(FOCAL_APP_SUPPORT, 'piezas', 'agentes', 'antigravity', '1.4.1', 'agy_acp_server.par');
 
 function resolveExternalPath(...segments) {
   const candidates = [
@@ -55,7 +52,6 @@ function resolveVideoRuntime() {
 }
 
 const FOCAL_SKILLS_DIR = resolveExternalPath('resources', 'skills');
-const FOCAL_PYTHON_DIR = resolveExternalPath('resources', 'python');
 const FOCAL_PYTHON_BIN = join(FOCAL_APP_SUPPORT, 'python', 'venv', 'bin', 'python3');
 const FOCAL_MOTOR_DIR = resolveExternalPath('resources', 'motor');
 
@@ -79,24 +75,27 @@ const FOCAL_INSTRUCCIONES = [
 function parseFocalOpciones(rawText) {
   if (!rawText) return { limpio: '', opciones: [] };
   const text = rawText.replace(/\r\n/g, '\n');
-  const closedMatch = text.match(/\n*<opciones>[ \t]*\n([\s\S]*?)\n[ \t]*<\/opciones>[ \t]*$/);
-  if (closedMatch) {
-    const clean = text.slice(0, closedMatch.index).trimEnd();
-    const opts = closedMatch[1]
+
+  // Extraer las opciones del bloque <opciones>...</opciones>
+  const opcionesMatch = text.match(/<opciones>([\s\S]*?)<\/opciones>/i);
+  let opciones = [];
+  if (opcionesMatch) {
+    opciones = opcionesMatch[1]
       .split('\n')
       .map(s => s.replace(/^[-*•\d.)\s]+/, '').trim())
-      .filter(Boolean);
-    if (opts.length >= 2) return { limpio: clean, opciones: opts };
+      .filter(s => s && !s.toLowerCase().includes('opciones') && !s.startsWith('<') && !s.endsWith('>'));
   }
-  const openIdx = text.search(/<opciones\b/i);
-  if (openIdx !== -1) {
-    return { limpio: text.slice(0, openIdx).trimEnd(), opciones: [] };
-  }
-  const partialTag = text.match(/<\/?[a-zA-Z]*$/);
-  if (partialTag && '<opciones>'.startsWith(partialTag[0].toLowerCase())) {
-    return { limpio: text.slice(0, partialTag.index).trimEnd(), opciones: [] };
-  }
-  return { limpio: text, opciones: [] };
+
+  // Limpiar cualquier bloque o tag <opciones> del texto principal
+  let limpio = text
+    .replace(/<opciones>[\s\S]*?<\/opciones>/gi, '')
+    .replace(/<\/?[a-z]*opciones[a-z]*>/gi, '')
+    .trimEnd();
+
+  // Deduplicar manteniendo el orden y limitar a 4 opciones limpias
+  const uniqueOpts = Array.from(new Set(opciones)).slice(0, 4);
+
+  return { limpio, opciones: uniqueOpts };
 }
 
 // Registro de sesiones activas en curso para permitir steer (enviar en mitad del turno) y stop (interrumpir)
@@ -109,7 +108,7 @@ const PORT = process.env.PORT || 4949;
 app.use(cors());
 app.use(express.json({ limit: '100mb' }));
 registrarMotor(app, FOCAL_MOTOR_DIR);
-registrarProduccion(app, {
+const produccion = registrarProduccion(app, {
   workspaceRoot: () => workspaceConfig.rootPath || join(os.homedir(), 'Movies', 'FOCAL Studio'),
   runtimeRoot: () => resolveVideoRuntime(),
   motorDir: FOCAL_MOTOR_DIR
@@ -266,7 +265,7 @@ app.get('/api/workspace/file', async (req, res) => {
 // Estado en memoria de FOCAL
 let activeProject = {
   id: 'proj_01',
-  titulo: 'El Salto de la IA Agéntica en 2026',
+  titulo: 'El Salto de la IA Agéntica',
   estilo: 'explicativo-3d',
   formato: 'horizontal',
   duracionSegundos: 147,
@@ -317,7 +316,7 @@ app.post('/api/voice/synthesize', async (req, res) => {
       });
     }
 
-    const workspaceRoot = workspaceConfig.rootPath || process.env.FOCAL_WORKSPACE_PATH || join(os.homedir(), 'Movies', 'FOCAL Studio');
+    const workspaceRoot = req.body.workspace || req.body.customWorkspacePath || workspaceConfig.rootPath || process.env.FOCAL_WORKSPACE_PATH || join(os.homedir(), 'Movies', 'FOCAL Studio');
     const locucionesDir = join(workspaceRoot, 'audio', 'locuciones');
     await fs.mkdir(locucionesDir, { recursive: true });
 
@@ -394,7 +393,7 @@ app.post('/api/pipeline/start', async (req, res) => {
     const projectTitle = title || activeProject.titulo || 'Video Maestro FOCAL';
     const safeTitle = projectTitle.toLowerCase().replace(/[^a-z0-9]/g, '_').slice(0, 30);
 
-    const workspaceRoot = workspaceConfig.rootPath || process.env.FOCAL_WORKSPACE_PATH || join(os.homedir(), 'Movies', 'FOCAL Studio');
+    const workspaceRoot = req.body.workspace || req.body.customWorkspacePath || workspaceConfig.rootPath || process.env.FOCAL_WORKSPACE_PATH || join(os.homedir(), 'Movies', 'FOCAL Studio');
     const audioDir = join(workspaceRoot, 'audio', 'locuciones');
     const videosDir = join(workspaceRoot, videoFormat === 'horizontal' ? 'videos_16_9' : 'videos_9_16');
     const fuentesDir = join(workspaceRoot, 'fuentes');
@@ -408,14 +407,6 @@ app.post('/api/pipeline/start', async (req, res) => {
     const audioOut = (existingAudioPath && existsSync(existingAudioPath))
       ? existingAudioPath
       : join(audioDir, `locucion_${safeTitle}.wav`);
-    const videoOut = join(videosDir, `preview_audio_${safeTitle}_1080p.mp4`);
-    const portadaOut = join(videosDir, `portada_${safeTitle}.png`);
-    const scriptPath = resolveExternalPath('scripts', 'tts_aistudio.py');
-    const renderScript = resolveExternalPath('scripts', 'generar_video_master.py');
-    const pythonBin = existsSync(FOCAL_PYTHON_BIN)
-      ? FOCAL_PYTHON_BIN
-      : (existsSync('~/.venv/bin/python3') ? '~/.venv/bin/python3' : 'python3');
-
     const continuousScript = (Array.isArray(guionEscenas) && guionEscenas.length > 0
       ? guionEscenas.map(e => e.locucion).join(' ')
       : activeProject.guionData?.escenas?.map(e => e.locucion).join(' '))
@@ -484,103 +475,21 @@ app.post('/api/pipeline/start', async (req, res) => {
       await delay(300);
     }
 
-    // This renderer creates an audio visualization only. No composition, 3D assets
-    // or word alignment is generated by this endpoint.
-    // FFmpeg audio visualization preview
-    const renderToolId = `t_render_${Date.now()}`;
-    sendEvent({
-      type: 'tool_start',
-      tool: {
-        id: renderToolId,
-        name: 'ffmpeg_audio_preview',
-        operation: 'render',
-        target: videoFormat === 'horizontal' ? `videos_16_9/preview_audio_${safeTitle}_1080p.mp4` : `videos_9_16/preview_audio_${safeTitle}_1080p.mp4`,
-        status: 'running',
-        input: { format: videoFormat, fps: 60, resolution: '1080p', codec: 'libx264', previewOnly: true }
-      }
+    const compositionData = await produccion.prepare({
+      ...req.body,projectId,title:projectTitle,format:videoFormat,
+      style:req.body.style || activeProject.estilo || 'el-diff',audioPath:audioOut,
+      guionEscenas:guionEscenas || activeProject.guionData?.escenas,
+      guionMd:guionMd || activeProject.guionData?.textoCompletoMd,workspace:workspaceRoot
     });
-
-    let renderOutput = {};
-    await new Promise((resolve, reject) => {
-      runState.childProc = execFile(pythonBin, [
-        renderScript,
-        '--audio', audioOut,
-        '--title', projectTitle,
-        '--format', videoFormat,
-        '--output', videoOut,
-        '--portada', portadaOut
-      ], (err, stdout) => {
-        if (err) return reject(err);
-        try {
-          renderOutput = JSON.parse(stdout);
-          if (renderOutput.success !== true || !Number.isFinite(renderOutput.duration) || renderOutput.duration <= 0
-            || !existsSync(videoOut) || statSync(videoOut).size === 0) {
-            return reject(new Error('FFmpeg no produjo una vista previa válida.'));
-          }
-        } catch (e) {
-          return reject(new Error(`Respuesta de render inválida: ${e.message}`));
-        }
-        resolve(null);
-      });
-    });
-
-    runState.childProc = null;
-    if (runState.aborted) return res.end();
-    sendEvent({
-      type: 'tool_complete',
-      toolId: renderToolId,
-      output: `Vista previa de audio FFmpeg generada (${renderOutput.duration.toFixed(1)}s). Preparando composición visual 3D...`
-    });
-    await delay(250);
-
-    // Preparar automáticamente la composición real con búsqueda de recursos y elementos 3D
-    let compositionData = null;
-    try {
-      const prepRes = await fetch(`http://localhost:${PORT}/api/video/projects/prepare`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          projectId,
-          title: projectTitle,
-          format: videoFormat,
-          style: activeProject.estilo || 'el-diff',
-          audioPath: audioOut,
-          guionEscenas: Array.isArray(guionEscenas) && guionEscenas.length > 0 ? guionEscenas : activeProject.guionData?.escenas,
-          guionMd: guionMd || activeProject.guionData?.textoCompletoMd,
-          workspace: workspaceRoot
-        })
-      });
-      if (prepRes.ok) {
-        compositionData = await prepRes.json();
-        if (compositionData?.manifest) {
-          activeProject.videoProjectPath = compositionData.projectDir;
-          activeProject.videoRevision = compositionData.manifest.revision;
-        }
-      }
-    } catch (prepErr) {
-      console.warn('Preparación automática de composición visual:', prepErr.message);
-    }
-
-    // Preserve the video stage: an audio visualization is not the final video.
-    activeProject.audioLocucionUrl = `/api/workspace/file?path=${encodeURIComponent(audioOut)}`;
-    activeProject.etapaActual = 'video';
-    activeProject.seccionActiva = 'video';
-
-    // Evento Final
-    sendEvent({
-      type: 'done',
-      videoPath: videoOut,
-      videoUrl: `/api/workspace/file?path=${encodeURIComponent(videoOut)}`,
-      previewOnly: true,
-      audioPath: audioOut,
-      portadaPath: portadaOut,
-      duration: renderOutput.duration,
-      title: projectTitle,
-      compositionProjectDir: compositionData?.projectDir,
-      compositionManifest: compositionData?.manifest
-    });
-
-    res.end();
+    if(runState.aborted)return res.end();
+    activeProject.videoProjectPath=compositionData.projectDir;
+    activeProject.videoRevision=compositionData.manifest.revision;
+    activeProject.audioLocucionUrl=`/api/workspace/file?path=${encodeURIComponent(join(compositionData.projectDir,'public',compositionData.manifest.audio.path))}`;
+    req.params={...req.params,id:projectId};
+    req.body={...req.body,workspace:workspaceRoot};
+    runState.cancelRender=()=>produccion.cancel(projectId,workspaceRoot);
+    await produccion.render(req,res);
+    if(!res.writableEnded)res.end();
   } catch (err) {
     console.error('Error en pipeline de video:', err);
     sendEvent({
@@ -1164,183 +1073,47 @@ app.get('/api/tripo/task/:taskId', async (req, res) => {
   }
 });
 
-app.post('/api/chat', (req, res) => {
-  const { text } = req.body;
-  res.json({
-    reply: `Entendido. He procesado la instrucción: "${text}". Ajustando parámetros de dirección audiovisual.`,
-    thinking: `Pensamiento interno de FOCAL:
-- Conectado a Antigravity ACP (Spoofing Zed 0.0.0 activo).
-- Verificando guion contra banco de historias y huellas para asegurar originalidad.
-- Preparando síntesis en Google AI Studio (Gemini 3.8 Flash TTS).`,
-    tools: [
-      { id: 't1', name: 'cifras.py', input: { text }, status: 'completed' },
-      { id: 't2', name: 'remotion.render_web', input: { tramo: 300 }, status: 'completed' }
-    ]
-  });
+async function ejecutarAcp(body,onEvent=()=>{},res=null) {
+  const projectId=body.projectId || 'default';
+  if(activeRuns.has(projectId))throw Object.assign(new Error('El proyecto tiene un turno activo. Usa steer.'),{status:409});
+  const cwd=body.customWorkspacePath || workspaceConfig.rootPath;
+  const controller=new AbortController();
+  const run={projectId,controller,steeredMessages:[],sendEvent:onEvent,aborted:false};
+  activeRuns.set(projectId,run);
+  const disconnect=()=>{if(!res?.writableEnded)controller.abort();};
+  res?.on('close',disconnect);
+  try {
+    await fs.mkdir(cwd,{recursive:true});
+    return await runAcpSession({cwd,binary:FOCAL_ACP_BIN,model:body.model,effort:body.effort,
+      userPrompt:body.text,instructions:FOCAL_INSTRUCCIONES,images:body.images||[],signal:controller.signal,
+      onEvent,onReady:session=>Object.assign(run,{rpc:session.rpc,acpSessionId:session.sessionId,steer:session.steer})});
+  } finally {
+    res?.off('close',disconnect);
+    if(activeRuns.get(projectId)===run)activeRuns.delete(projectId);
+  }
+}
+app.post('/api/chat',async(req,res)=>{
+  try {
+    const body=req.body||{};
+    if(typeof body.text!=='string'||!body.text.trim())return res.status(400).json({success:false,error:'Mensaje vacío'});
+    const run=activeRuns.get(body.projectId||'default');
+    if(run){
+      if(!run.steer)return res.status(409).json({success:false,error:'La sesión todavía no admite correcciones.'});
+      run.steer(body.text);return res.json({success:true,mode:'steered'});
+    }
+    const result=await ejecutarAcp(body,()=>{},res);
+    res.json({success:true,reply:result.chatText,thinking:result.thinking,tokens:result.tokens,sessionId:result.sessionId});
+  }catch(e){if(!res.destroyed)res.status(e.status||500).json({success:false,error:e.message});}
 });
-
-app.post('/api/render', (_req, res) => {
-  res.status(501).json({
-    success: false,
-    error: 'El render final necesita una composición de video real. Genera o vincula primero el proyecto del editor.'
-  });
+app.post('/api/render',async(req,res)=>{
+  req.params={...req.params,id:req.body?.projectId||'default'};
+  req.body={...req.body,workspace:req.body?.workspace||req.body?.customWorkspacePath};
+  return produccion.render(req,res);
 });
 
 // ========================================================
 // MOTOR FOCAL ACP JSON-RPC 2.0 + STREAMING NORMALIZADO
 // ========================================================
-
-class RpcLineas {
-  constructor(childProc, onNotification, onRequest) {
-    this.proc = childProc;
-    this.onNotification = onNotification;
-    this.onRequest = onRequest;
-    this.seq = 0;
-    this.pending = new Map();
-    this.closed = false;
-
-    const rl = readline.createInterface({ input: childProc.stdout, terminal: false });
-    rl.on('line', (line) => this.handleLine(line));
-
-    const finishClose = (err) => {
-      if (this.closed) return;
-      this.closed = true;
-      for (const [, p] of this.pending) p.reject(err);
-      this.pending.clear();
-    };
-    childProc.on('exit', (code, sig) => finishClose(new Error(`ACP salió (${code ?? sig})`)));
-    childProc.on('error', (err) => finishClose(err));
-  }
-
-  handleLine(line) {
-    const t = line.trim();
-    if (!t || !t.startsWith('{')) return;
-    let msg;
-    try { msg = JSON.parse(t); } catch { return; }
-
-    if (msg.id !== undefined && msg.method !== undefined) {
-      Promise.resolve(this.onRequest(msg.method, msg.params))
-        .then((result) => this.write({ jsonrpc: '2.0', id: msg.id, result: result ?? null }))
-        .catch((err) => this.write({
-          jsonrpc: '2.0',
-          id: msg.id,
-          error: { code: -32000, message: err instanceof Error ? err.message : String(err) }
-        }));
-      return;
-    }
-    if (msg.id !== undefined) {
-      const p = this.pending.get(msg.id);
-      if (!p) return;
-      this.pending.delete(msg.id);
-      if (msg.error) p.reject(new Error(msg.error.message || JSON.stringify(msg.error)));
-      else p.resolve(msg.result);
-      return;
-    }
-    if (msg.method !== undefined) {
-      this.onNotification(msg.method, msg.params);
-    }
-  }
-
-  write(payload) {
-    if (this.closed || !this.proc.stdin?.writable) return;
-    try {
-      this.proc.stdin.write(JSON.stringify(payload) + '\n');
-    } catch {}
-  }
-
-  call(method, params) {
-    if (this.closed) return Promise.reject(new Error('ACP cerrado'));
-    const id = ++this.seq;
-    return new Promise((resolve, reject) => {
-      this.pending.set(id, { resolve, reject });
-      this.write({ jsonrpc: '2.0', id, method, params });
-    });
-  }
-
-  notify(method, params) {
-    this.write({ jsonrpc: '2.0', method, params });
-  }
-
-  close() {
-    this.closed = true;
-    try { this.proc.stdin?.end(); } catch {}
-    try { this.proc.kill('SIGTERM'); } catch {}
-  }
-}
-
-// Normalizador de herramientas ACP -> nombres estándar de FOCAL Studio
-function normalizeFocalTool(u) {
-  const raw = typeof u.rawInput === 'object' && u.rawInput ? { ...u.rawInput } : {};
-  const kind = u.kind || '';
-  const title = u.title || '';
-  const firstPath = u.locations?.[0]?.path || raw.file_path || raw.path || title;
-
-  if (kind === 'execute' || raw.command) {
-    return { name: 'Bash', input: { command: raw.command || title, description: raw.description } };
-  }
-  if (kind === 'edit' || kind === 'delete' || kind === 'move') {
-    const hasDiff = Array.isArray(u.content) && u.content.some(c => c?.type === 'diff');
-    const name = raw.old_string !== undefined || hasDiff ? 'Edit' : 'Write';
-    return { name, input: { file_path: firstPath, ...raw } };
-  }
-  if (kind === 'read') {
-    return { name: 'Read', input: { file_path: firstPath, ...raw } };
-  }
-  if (kind === 'search') {
-    return { name: 'Grep', input: { pattern: raw.pattern || raw.query || title, ...raw } };
-  }
-  if (kind === 'fetch') {
-    return { name: 'WebFetch', input: { url: raw.url || title, ...raw } };
-  }
-  if (kind === 'think') {
-    return { name: 'Think', input: raw };
-  }
-  if (title) return { name: title, input: raw };
-  return null;
-}
-
-// Extractor de borradores en vivo (onDraft de FOCAL Studio) cuando la IA escribe archivos o heredocs
-function extractDraftFromTool(toolId, name, input) {
-  if (!input || typeof input !== 'object') return null;
-  if ((name === 'Write' || name === 'Edit' || name === 'write_file') && input.file_path && typeof input.content === 'string') {
-    return { id: toolId, path: String(input.file_path), text: input.content, at: Date.now() };
-  }
-  if (name === 'Bash' && typeof input.command === 'string') {
-    const m = input.command.match(/cat\s+>\s*([^\s<]+)\s*<<\s*['"]?(\w+)['"]?\n([\s\S]*)$/);
-    if (m) {
-      const [, filePath, eofTag, body] = m;
-      const cleanBody = body.replace(new RegExp(`\\n${eofTag}\\s*$`), '');
-      return { id: toolId, path: filePath, text: cleanBody, at: Date.now() };
-    }
-  }
-  return null;
-}
-
-// Importador automático de token OAuth desde ~/.gemini/jetski-standalone-oauth-token hacia FOCAL Studio ACP
-async function ensureFocalAcpToken() {
-  try {
-    const tokenDir = join(FOCAL_ACP_HOME, 'antigravity-acp');
-    const dest = join(tokenDir, 'acp_token.json');
-    if (existsSync(dest)) return true;
-    const jetskiPath = join(os.homedir(), '.gemini', 'jetski-standalone-oauth-token');
-    if (!existsSync(jetskiPath)) return false;
-    const raw = (await fs.readFile(jetskiPath, 'utf-8')).trim();
-    if (!raw) return false;
-    let data;
-    try { data = JSON.parse(raw); } catch { data = { access_token: raw }; }
-    const token = data.access_token || data.token || raw;
-    await fs.mkdir(tokenDir, { recursive: true });
-    await fs.writeFile(dest, JSON.stringify({
-      access_token: token,
-      refresh_token: data.refresh_token || '',
-      token_type: 'Bearer',
-      expiry_timestamp: data.expiry_timestamp || Math.floor(Date.now() / 1000) + 3600
-    }, null, 2));
-    return true;
-  } catch {
-    return false;
-  }
-}
 
 // Endpoint /api/onda: picos de forma de onda (50 picos/segundo normalizados 0..1 como en Sloth server/onda.ts)
 app.get('/api/onda', async (req, res) => {
@@ -1484,10 +1257,12 @@ app.post('/api/ai/steer', async (req, res) => {
   if (!text || !String(text).trim()) {
     return res.status(400).json({ success: false, error: 'Mensaje vacío' });
   }
-  const run = activeRuns.get(projectId) || Array.from(activeRuns.values())[0];
+  const run = activeRuns.get(projectId);
   if (!run) {
     return res.json({ success: true, mode: 'idle', message: 'No había turno activo; se procesará como nuevo turno.' });
   }
+  if(!run.steer)return res.status(409).json({success:false,error:'No hay un turno ACP preparado para recibir correcciones.'});
+  run.steer(String(text).trim());
   run.steeredMessages.push(String(text).trim());
   if (run.sendEvent) {
     run.sendEvent({
@@ -1518,6 +1293,8 @@ app.post('/api/ai/stop', async (req, res) => {
   }
   for (const [id, run] of runsToStop) {
     run.aborted = true;
+    run.controller?.abort();
+    run.cancelRender?.();
     try {
       if (run.rpc && run.acpSessionId) {
         run.rpc.notify('session/cancel', { sessionId: run.acpSessionId });
@@ -1558,7 +1335,15 @@ app.post('/api/ai/stop', async (req, res) => {
 function resolveAgyModel(model, effort) {
   const validEffort = (effort === 'low' || effort === 'high') ? effort : 'medium';
   let baseModel = (model || 'gemini-3.8-flash').replace(/-(low|medium|high)$/, '');
-  const resolvedModel = `${baseModel}-${validEffort}`;
+
+  const allowed = ['gemini-3.8-flash', 'gemini-4-argon', 'claude-opus-5-5', 'claude-sonnet-5-5', 'gpt-oss-120b'];
+  if (!allowed.includes(baseModel)) {
+    if (baseModel.includes('argon') || baseModel.includes('pro')) baseModel = 'gemini-4-argon';
+    else if (baseModel.includes('opus')) baseModel = 'claude-opus-5-5';
+    else if (baseModel.includes('sonnet')) baseModel = 'claude-sonnet-5-5';
+    else if (baseModel.includes('gpt')) baseModel = 'gpt-oss-120b';
+    else baseModel = 'gemini-3.8-flash';
+  }
 
   const modelLabels = {
     'gemini-3.8-flash': 'Flash 3.8',
@@ -1574,7 +1359,7 @@ function resolveAgyModel(model, effort) {
   };
 
   const displayName = `${modelLabels[baseModel] || baseModel} (${effortLabels[validEffort] || validEffort})`;
-  return { baseModel, validEffort, resolvedModel, displayName };
+  return { baseModel, validEffort, resolvedModel: baseModel, displayName };
 }
 
 function extractJsonFromText(text) {
@@ -1605,46 +1390,86 @@ function resolveFocalSkillForStyle(style) {
   return { skillName, skillPath, exists: existsSync(skillPath) };
 }
 
-function buildFocalPrompt({ topic, style, format, durationSeconds, selectedVoice, steeredNotes = [] }) {
+function buildFocalPrompt({ topic, style, format, durationSeconds, selectedVoice, steeredNotes = [], characterInfo = null, realNews = [] }) {
   const { skillName, skillPath } = resolveFocalSkillForStyle(style);
   const steeredSection = steeredNotes.length > 0
     ? `\nINDICACIONES ENVIADAS EN MITAD DEL TURNO POR EL USUARIO (PRIORIDAD MÁXIMA):\n${steeredNotes.map(s => `- ${s}`).join('\n')}\n`
     : '';
 
+  const fechaActual = new Intl.DateTimeFormat('es-ES', { month: 'long', year: 'numeric' }).format(new Date());
+  const corteLabel = fechaActual.charAt(0).toUpperCase() + fechaActual.slice(1);
+
+  const newsSection = (realNews && realNews.length > 0)
+    ? `\nINVESTIGACIÓN Y NOTICIAS VERÍDICAS EN VIVO DEL TEMA (Corte: ${corteLabel}):\n${realNews.map((n, i) => `${i + 1}. [${n.source}] "${n.title}" (${n.pubDate})\n   Enlace de corte: ${n.link}`).join('\n')}\n\nOBLIGACIÓN PERIODÍSTICA:\nEl guion y la tabla de investigación ("cifrasClave") DEBEN basarse estrictamente en estos hechos, acuerdos y cifras reales del tema (entidades protagonistas, métricas técnicas, porcentajes, fechas exactas y cantidades verificables). NADA de datos vagos o inventados.\n`
+    : '';
+
+  const characterDesc = characterInfo && characterInfo.poses && Object.keys(characterInfo.poses).length > 0
+    ? `- Presentador / Mascota del canal: ${characterInfo.name}${characterInfo.sourcePath ? ` (archivos reales localizados en "${characterInfo.sourcePath}")` : ''}\n- Poses disponibles en el sistema: [${characterInfo.poseNames.map(p => `"${p}"`).join(', ')}].`
+    : `- Presentador / Mascota: Ninguno asignado por defecto (puedes sugerir o usar planos 3D sin personaje).`;
+
+  const poseRule = characterInfo && characterInfo.poses && Object.keys(characterInfo.poses).length > 0
+    ? `4. Cada frase debe tener una dirección visual específica (cámara 3D, plano orbital o mundo) y la pose exacta del personaje ("pose": una de [${characterInfo.poseNames.map(p => `"${p}"`).join(', ')}]) acorde al tono dramático.`
+    : `4. Cada frase debe tener una dirección visual específica (cámara 3D, plano orbital, gráfico o mundo cinemático).`;
+
   return `<focal>
 ${FOCAL_INSTRUCCIONES}
 </focal>
 
-Usa la skill ${skillName} (${skillPath}).
+Usa la skill ${skillName} (${skillPath}), junto con los estándares de GUION.md y MUNDO.md de video-explicativo.
 El usuario te ha dado este tema o instrucción para producir un video en FOCAL Studio:
 "${topic}"
 ${steeredSection}
-ESPECIFICACIONES TÉCNICAS:
+${newsSection}
+ESPECIFICACIONES TÉCNICAS Y CINEMATOGRÁFICAS:
 - Estilo: ${style} (${skillName})
 - Formato: ${format === 'horizontal' ? '16:9 YouTube Horizontal' : '9:16 Shorts/Reels/TikTok'}
 - Duración planeada: ~${durationSeconds} segundos
 - Ritmo de locución: ~224 palabras por minuto (~3.7 palabras/segundo). Palabras totales objetivo: ~${Math.round(durationSeconds * 3.7)}.
 - Voz de síntesis: ${selectedVoice} (Gemini 3.8 Flash TTS a -16.0 LUFS)
+${characterDesc}
 
-REGLAS DE RETENCIÓN OBLIGATORIAS (Estándar FOCAL Studio / video-base):
-1. Regla del Foco Único: Mantener un solo protagonista conceptual claro.
-2. Hook de los primeros 3 segundos: Una frase directa, sin introducciones vacías ("hola a todos"), con una afirmación contundente, paradoja o revelación.
-3. El guion se escribe para decirse en voz alta: frases cortas y contundentes. CADA CIFRA o número debe poder decirse fonéticamente.
-4. Cada frase debe tener una dirección visual específica (cámara 3D, plano orbital, gráfico, recorte o mundo).
-5. Desglose en 5 o 6 escenas claras (Hook, Planteamiento, Desarrollo, Clímax, Desenlace, Llamado a la Acción).
-6. Incluye en el campo "opciones" de 3 a 4 respuestas cortas cerradas para que el usuario elija el siguiente paso con botones interactivos (<opciones>).
+REGLAS DE INVESTIGACIÓN Y GUION (Estándar GUION.md de Sloth):
+1. **Gancho implacable (Primeros 3 segundos)**: Arranca directo con el dato que sorprende y un giro inmediato relacionado al tema. NADA de saludos vacíos ("hola a todos"), ni rodeos ("en este video vamos a ver").
+2. **No anuncies lo que vas a decir: dilo directo**: NADA de etiquetas verbales ("El problema:...", "Dato curioso:...", "Ahora la parte buena:..."). Son relleno. Dilo directo.
+3. **Cifras reales de fuentes primarias**: Investiga datos duros, contratos, fechas y cantidades exactas verificadas en fuentes primarias del tema investigado. NUNCA inventes números genéricos.
+4. **Cifras escritas en letras para locución**: En el campo "locucion" y "textoFonetico", escribe todos los números con palabras ("ochocientos treinta y cinco", "dos mil veintiséis") para que el motor de voz los pronuncie a la perfección.
+5. **Frases cortas y contundentes**: Una idea por frase. Sin exagerar ni vender: periodismo técnico ágil.
+6. **Remate final potente**: Cierra con una frase lapidaria que resuma la tesis o el impacto decisivo del tema en el mundo real.
 
-DEBES RESPONDER EXCLUSIVAMENTE CON UN OBJETO JSON VÁLIDO CON ESTA ESTRUCTURA EXACTA (sin texto antes ni después):
+REGLAS DEL MUNDO 3D Y PUESTA EN ESCENA (Estándar MUNDO.md de Sloth):
+1. **Un solo mundo 3D tangible, NADA de fondos abstractos ni torus-knots genéricos**: El escenario debe ser el entorno físico real del tema (ej: centro de datos con racks de servidores y cables con pulsos de luz, planta industrial de energía con torres de enfriamiento y vapor volumétrico, sala de control con pantallas táctiles, microchip con pistas superconductoras en relieve).
+2. **Cámara que se mueve de verdad**: Recorre el mundo continuo sin cortes. Un plano cada 3 a 4 segundos. En los giros de la historia, movimientos rápidos de barrido, planos cenitales o acercamientos macro.
+3. **Protagonista 3D que evoluciona**: Un objeto central 3D tangible propio del tema que cambia de estado (se ilumina, se calienta, se abre, emite partículas o se fragmenta en cubos).
+4. **Marcas y logos reales**: Nombra e incorpora entidades verdaderas del ecosistema analizado.
+${poseRule}
+
+FLUJO DE TRABAJO AUTÓNOMO OBLIGATORIO (Ejecuta cada herramienta paso a paso como en Sloth):
+Eres el Agente Autónomo de Producción y Director de FOCAL Studio. Dispones de herramientas del sistema (run_command, write_file, read_file, search_web). NO te limites a responder solo texto; DEBES EJECUTAR TUS HERRAMIENTAS ACTIVAMENTE EN SECUENCIA:
+
+1. **Lectura de Guías y Skill**: Usa read_file o run_command sobre "${skillPath}" (o GUION.md / MUNDO.md) para refrescar las reglas de 0-3s, ritmo de 224 ppm y mundo 3D continuo.
+2. **Descubrimiento de Recursos del Sistema**: Usa run_command con mdfind o find para localizar personajes (Bity u otros), carpetas de diseño o poses en el sistema. Si encuentras poses, usa run_command para copiarlas o prepararlas en public/character/.
+3. **Investigación Periodística y Cifras Duras**: Usa search_web o run_command para contrastar métricas primarias, fechas reales e hitos verificados de corte actual (${corteLabel}).
+4. **Redacción de Dossier de Investigación**: Usa write_file para guardar fuentes/investigacion.md con las cifras clave, premisa y enfoque.
+5. **Redacción del Guion Maestro**: Usa write_file para guardar guiones/guion.md con gancho implacable de 0-3s, planos cada 3-4s y números escritos en letras.
+6. **Normalización Fonética**: Usa run_command con python3 -B scripts/cifras.py guiones/guion.md para verificar que no queden números en dígitos sueltos.
+7. **Escaleta Técnica JSON**: Usa write_file para guardar guiones/segments.json con la descomposición escena por escena, duraciones, poses y dirección de cámara 3D.
+8. **Glosario de Términos**: Usa write_file para guardar guiones/terminos.txt con la lista de entidades, acrónimos y vocabulario especializado.
+9. **Subtítulos Cinéticos**: Usa write_file para guardar guiones/subtitulos.txt con una frase por renglón y marcado *oro* en las palabras de impacto.
+10. **Descarga de Marcas Vectoriales**: Usa run_command con python3 -B -X utf8 scripts/logos.py <marcas...> para descargar logos a 256px en public/logos/.
+11. **Inspección y Verificación Visual**: Usa run_command con node scripts/hoja.mjs o ls -la public/logos/ para verificar los recursos generados.
+
+AL FINALIZAR LA EJECUCIÓN DE TODAS TUS HERRAMIENTAS:
+Presenta tu mensaje de respuesta con un resumen conciso en español, seguido de la estructura JSON requerida para sincronizar los paneles de FOCAL Studio:
 {
   "idea": {
-    "tema": "Título atractivo y conciso",
+    "tema": "Título atractivo y conciso de investigación",
     "premisa": "Premisa en dos oraciones claras sobre el núcleo del video",
     "hook": "La frase exacta de los primeros 3 segundos",
-    "enfoque": "Género y ángulo narrativo adoptado",
-    "audiencia": "Público objetivo",
-    "puntosClave": ["Punto 1", "Punto 2", "Punto 3"],
+    "enfoque": "Género narrativo (ej: Expediente de caso tecnológico, Noticia de impacto, etc.)",
+    "audiencia": "Público interesado en tecnología e IA",
+    "puntosClave": ["Punto 1 verificado", "Punto 2 verificado", "Punto 3 verificado"],
     "cifrasClave": [
-      { "dato": "Nombre de la métrica", "valor": "Cifra exacta", "fuente": "Fuente verificable" }
+      { "dato": "Métrica primaria", "valor": "Cifra exacta con unidad", "fuente": "Fuente oficial (comunicado, reporte SEC, IEA)" }
     ]
   },
   "guion": {
@@ -1655,13 +1480,15 @@ DEBES RESPONDER EXCLUSIVAMENTE CON UN OBJETO JSON VÁLIDO CON ESTA ESTRUCTURA EX
     "escenas": [
       {
         "numero": 1,
-        "nombre": "Gancho de Retención (0-15s)",
+        "nombre": "Hook de Impacto (0-15s)",
         "tiempoInicio": "00:00",
         "tiempoFin": "00:15",
         "duracionSegundos": 15,
-        "locucion": "Texto exacto de locución...",
-        "direccionVisual": "Plano orbital 3D con cámara rotando...",
-        "elemento3D": "torus-knot",
+        "locucion": "Texto de locución con cifras en palabras...",
+        "direccionVisual": "Cámara en vuelo rasante sobre el entorno físico 3D...",
+        "pose": "detective",
+        "elemento3D": "objeto-central-del-tema",
+        "logo": "marca-principal",
         "palabras": 35
       }
     ],
@@ -1673,15 +1500,16 @@ DEBES RESPONDER EXCLUSIVAMENTE CON UN OBJETO JSON VÁLIDO CON ESTA ESTRUCTURA EX
     "lufsObjetivo": -16.0,
     "ppm": 224
   },
-  "thinking": "Razonamiento paso a paso sobre la estructura narrativa, el gancho de los primeros 3 segundos, el ritmo a 224 ppm y la puesta en escena...",
-  "respuestaChat": "Resumen directo en español presentando el enfoque y el guion propuestos, cerrando con una pregunta sobre cómo continuar.",
+  "thinking": "Razonamiento paso a paso sobre el enfoque de investigación, el gancho de los primeros 3 segundos, las cifras primarias verificadas y el diseño del mundo 3D...",
+  "respuestaChat": "Resumen directo en español presentando el enfoque y el guion propuestos sin etiquetas xml, cerrando con una pregunta sobre cómo continuar.",
   "opciones": [
     "Aprobar guion y generar locución con ${selectedVoice}",
     "Hacer el gancho inicial más agresivo y polémico",
     "Añadir más datos técnicos y métricas reales",
     "Pasar directo a escenas 3D en Remotion"
   ]
-}`;
+}
+Termina tu respuesta con las opciones en el bloque <opciones>...</opciones>.`;
 }
 
 // Emite borradores en vivo (onDraft de Sloth) por fragmentos para que la UI muestre la escritura en tiempo real con cursor parpadeante (.etapa-cursor)
@@ -1713,600 +1541,40 @@ async function streamDraftToClient(sendEvent, draftId, relPath, fullText, delayF
 }
 
 // ENDPOINT STREAMING SSE: Protocolo completo de eventos Sloth (turn_start, arranque, thinking, tool, tool_update, subagent, draft, context, opciones, turn_end)
-app.post('/api/ai/generate-stream', async (req, res) => {
-  const {
-    projectId = 'default',
-    topic,
-    attachments = [],
-    model = 'gemini-3.8-flash',
-    effort = 'medium',
-    style = 'explicativo-3d',
-    format = 'horizontal',
-    durationSeconds = 120,
-    selectedVoice = 'Fola',
-    customWorkspacePath
-  } = req.body;
-
-  res.setHeader('Content-Type', 'text/event-stream');
-  res.setHeader('Cache-Control', 'no-cache, no-transform');
-  res.setHeader('Connection', 'keep-alive');
-  res.flushHeaders?.();
-
-  const sendEvent = (obj) => {
-    if (!res.writableEnded) {
-      res.write(`data: ${JSON.stringify(obj)}\n\n`);
-    }
-  };
-
-  const emitSloth = (event) => {
-    sendEvent({ type: 'sloth_event', event });
-  };
-
-  const effectiveTopic = (topic && typeof topic === 'string' && topic.trim())
-    ? topic.trim()
-    : (attachments && attachments.length > 0 ? 'Analizar imagen/archivo adjunto y estructurar el video' : '');
-
-  if (!effectiveTopic) {
-    sendEvent({ type: 'error', error: 'Se requiere un tema o idea válida.' });
-    return res.end();
-  }
-
-  const startedAt = Date.now();
-  const runState = {
-    projectId,
-    startedAt,
-    aborted: false,
-    steeredMessages: [],
-    sendEvent,
-    res,
-    rpc: null,
-    acpSessionId: null,
-    childProc: null
-  };
-  activeRuns.set(projectId, runState);
-
-  res.on('close', () => {
-    if (!res.writableEnded) {
-      runState.aborted = true;
-      try { runState.childProc?.kill('SIGTERM'); } catch {}
-    }
-    if (activeRuns.get(projectId) === runState) {
-      activeRuns.delete(projectId);
-    }
-  });
-
-  const targetWorkspace = customWorkspacePath || workspaceConfig.rootPath;
-  const { baseModel, validEffort, resolvedModel, displayName } = resolveAgyModel(model, effort);
-  const { skillName, skillPath } = resolveFocalSkillForStyle(style);
-  const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-
-  // 1. Emitir turn_start y arranque (igual que Sloth server/acp.ts con ventana de 1M tokens)
-  emitSloth({ t: 'turn_start', at: startedAt });
-  emitSloth({ t: 'arranque', fase: 'proceso', segs: 0 });
-  emitSloth({ t: 'context', used: 14200, max: 1000000 });
-
-  // 2. Herramienta Skill: carga de la skill de Sloth correspondiente al estilo
-  const skillToolId = `t_skill_${Date.now()}`;
-  const skillInput = { skill: skillName, path: skillPath };
-  emitSloth({ t: 'tool', id: skillToolId, name: 'Skill', input: skillInput });
-  sendEvent({
-    type: 'tool_start',
-    tool: {
-      id: skillToolId,
-      name: 'Skill',
-      operation: 'read',
-      target: `${skillName} (SKILL.md)`,
-      status: 'running',
-      input: skillInput
-    }
-  });
-  await delay(220);
-  emitSloth({ t: 'arranque', fase: 'listo', segs: 1 });
-  emitSloth({ t: 'tool_update', id: skillToolId, output: `Skill ${skillName} cargada desde ${skillPath}`, done: true });
-  sendEvent({
-    type: 'tool_complete',
-    toolId: skillToolId,
-    output: `Skill ${skillName} activada`
-  });
-
-  // 3. Si el usuario adjuntó archivos/imágenes/videos, guardarlos en imagenes/referencias y procesarlos con Read (igual que Sloth adjuntos/)
-  const savedAttachmentPaths = [];
-  if (attachments && attachments.length > 0) {
-    try {
-      const refDir = join(targetWorkspace, 'imagenes', 'referencias');
-      await fs.mkdir(refDir, { recursive: true });
-      for (let i = 0; i < attachments.length; i++) {
-        const att = attachments[i];
-        if (typeof att === 'string' && att.startsWith('data:image')) {
-          const match = att.match(/^data:image\/([a-zA-Z0-9+]+);base64,(.+)$/);
-          if (match) {
-            const ext = match[1] === 'jpeg' ? 'jpg' : match[1];
-            const relFile = `imagenes/referencias/adjunto_${Date.now()}_${i + 1}.${ext}`;
-            await fs.writeFile(join(targetWorkspace, relFile), Buffer.from(match[2], 'base64'));
-            savedAttachmentPaths.push(relFile);
-          }
-        }
-      }
-    } catch {}
-
-    const inspectToolId = `t_att_${Date.now()}`;
-    const firstAtt = attachments[0];
-    const isImg = firstAtt.startsWith('data:image');
-    const isVid = firstAtt.startsWith('video:');
-    const label = savedAttachmentPaths[0] || (isImg ? `imagen_adjunta_${attachments.length}.png` : isVid ? firstAtt.replace('video:', '') : firstAtt.replace('doc:', ''));
-    const readInput = { file_path: label, total: attachments.length, saved: savedAttachmentPaths };
-
-    emitSloth({ t: 'tool', id: inspectToolId, name: 'Read', input: readInput });
-    sendEvent({
-      type: 'tool_start',
-      tool: {
-        id: inspectToolId,
-        name: 'Read',
-        operation: 'read',
-        target: label,
-        status: 'running',
-        input: readInput
-      }
-    });
-    await delay(280);
-    emitSloth({ t: 'tool_update', id: inspectToolId, output: `${attachments.length} archivo(s) adjunto(s) guardados e inspeccionados`, done: true });
-    sendEvent({
-      type: 'tool_complete',
-      toolId: inspectToolId,
-      output: `${attachments.length} archivo(s) analizado(s) para la producción`
-    });
-  }
-
-  // 4. Tool: Read (fuentes/investigacion.md)
-  const readToolId = `t_read_${Date.now()}`;
-  const readInput = { file_path: 'fuentes/investigacion.md' };
-  emitSloth({ t: 'tool', id: readToolId, name: 'Read', input: readInput });
-  sendEvent({
-    type: 'tool_start',
-    tool: {
-      id: readToolId,
-      name: 'Read',
-      operation: 'read',
-      target: 'fuentes/investigacion.md',
-      status: 'running',
-      input: readInput
-    }
-  });
-
-  await delay(260);
+async function generarConAcp(req,res,stream) {
+  const body=req.body||{};
+  if(!String(body.topic||'').trim()&&!body.attachments?.length)return res.status(400).json({success:false,error:'Se requiere un tema.'});
+  const send=event=>{if(!res.destroyed&&!res.writableEnded)res.write(`data: ${JSON.stringify(event)}\n\n`);};
+  if(stream){res.setHeader('Content-Type','text/event-stream');res.setHeader('Cache-Control','no-cache');res.flushHeaders?.();}
   try {
-    await fs.mkdir(join(targetWorkspace, 'fuentes'), { recursive: true });
-  } catch {}
-  emitSloth({ t: 'tool_update', id: readToolId, output: 'Directorio fuentes/ verificado en Workspace', done: true });
-  sendEvent({
-    type: 'tool_complete',
-    toolId: readToolId,
-    output: 'Contexto previo de producción verificado'
-  });
-
-  if (runState.aborted) return res.end();
-
-  // 5. Subagente de investigación y estructuración (Agent tool call como en Sloth)
-  const agentToolId = `t_agent_${Date.now()}`;
-  const agentInput = {
-    description: `Investigar y estructurar guion (${displayName})`,
-    prompt: `Investigar fuentes, métricas verificables y redactar escaleta a 224 ppm para: ${effectiveTopic}`,
-    model: baseModel,
-    effort: validEffort
-  };
-  emitSloth({ t: 'tool', id: agentToolId, name: 'Agent', input: agentInput });
-  sendEvent({
-    type: 'tool_start',
-    tool: {
-      id: agentToolId,
-      name: 'Agent',
-      operation: 'ai',
-      target: `Subagente · ${displayName}`,
-      status: 'running',
-      input: agentInput,
-      subagent: {
-        id: agentToolId,
-        titulo: `Investigación y escaleta · ${displayName}`,
-        encargo: agentInput.prompt,
-        modelo: displayName,
-        esfuerzo: validEffort,
-        estado: 'corriendo',
-        desde: Date.now(),
-        childTools: []
-      }
+    const cwd=body.customWorkspacePath||workspaceConfig.rootPath;
+    const images=[];
+    for(const [index,attachment] of (body.attachments||[]).entries()){
+      const match=typeof attachment==='string'&&attachment.match(/^data:image\/(png|jpeg|webp);base64,(.+)$/s);
+      if(!match)throw new Error('El adjunto debe ser una imagen PNG, JPEG o WebP en base64.');
+      const folder=join(cwd,'fuentes','adjuntos');await fs.mkdir(folder,{recursive:true});
+      const path=join(folder,`adjunto-${Date.now()}-${index}.${match[1]}`);
+      await fs.writeFile(path,Buffer.from(match[2],'base64'));images.push(path);
     }
-  });
-
-  // Emitir pensamientos incrementales en tiempo real (▸ Pensando con última línea en cursiva como en Sloth)
-  const thoughtId = `th_${Date.now()}`;
-  const initialThoughts = [
-    `Analizando el tema "${effectiveTopic}" bajo las reglas de la skill ${skillName}...\n`,
-    `Diseñando el gancho de los primeros 3 segundos sin saludo ni introducción vacía...\n`,
-    `Calculando cadencia a 224 palabras por minuto (~${Math.round(durationSeconds * 3.7)} palabras para ${durationSeconds}s)...\n`
-  ];
-  for (const chunk of initialThoughts) {
-    if (runState.aborted) return res.end();
-    emitSloth({ t: 'thinking', id: thoughtId, delta: chunk, at: Date.now() });
-    sendEvent({ type: 'thinking_delta', delta: chunk });
-    await delay(240);
+    const {baseModel,validEffort}=resolveAgyModel(body.model,body.effort);
+    const prompt=buildFocalPrompt({topic:body.topic||'Analiza los adjuntos',style:body.style||'explicativo-3d',format:body.format||'horizontal',durationSeconds:body.durationSeconds||120,selectedVoice:body.selectedVoice||'Fola'});
+    const started=Date.now();
+    const output=await ejecutarAcp({...body,model:baseModel,effort:validEffort,text:prompt,images},stream?send:()=>{},res);
+    const data=extractJsonFromText(output.chatText);
+    if(!data?.guion||!data?.idea)throw new Error('ACP no devolvió un guion estructurado válido.');
+    await saveGeneratedArtifacts(cwd,data);
+    activeProject.guionData=data.guion;
+    activeProject.titulo=data.guion.titulo||data.idea.tema;
+    const {limpio,opciones}=parseFocalOpciones(data.chatText||output.chatText);
+    const result={success:true,source:'antigravity-acp',data,chatText:limpio,opciones:data.opciones||opciones,tokens:output.tokens,durationSeconds:(Date.now()-started)/1000};
+    if(stream){send({type:'done',...result});res.end();}else res.json(result);
+  }catch(e){
+    if(stream){send({type:'error',message:e.message,error:e.message});res.end();}
+    else if(!res.destroyed)res.status(e.status||500).json({success:false,error:e.message});
   }
-
-  const prompt = buildFocalPrompt({
-    topic: savedAttachmentPaths.length > 0 ? `${effectiveTopic}\n(Imágenes adjuntas en: ${savedAttachmentPaths.join(', ')})` : effectiveTopic,
-    style,
-    format,
-    durationSeconds,
-    selectedVoice,
-    steeredNotes: runState.steeredMessages
-  });
-
-  // Función que finaliza el pipeline escribiendo los archivos con borradores en vivo (onDraft) y cerrando el turno
-  const finalizeOperations = async (parsedData, durationSec, tokensObj) => {
-    if (runState.aborted) return res.end();
-
-    // Si el modelo devolvió bloque thinking adicional, emitirlo
-    if (parsedData.thinking) {
-      const extraThought = `\n${parsedData.thinking.trim()}\n`;
-      emitSloth({ t: 'thinking', id: thoughtId, delta: extraThought, at: Date.now() });
-      sendEvent({ type: 'thinking_delta', delta: extraThought });
-    }
-
-    // Si el usuario envió mensajes en mitad del turno (steer), incorporarlos al enfoque/guion
-    if (runState.steeredMessages.length > 0) {
-      const steerNote = runState.steeredMessages.join(' · ');
-      parsedData.idea.enfoque = `${parsedData.idea.enfoque} (Ajustado en vivo: ${steerNote})`;
-    }
-
-    // Marcar subagente como completado
-    emitSloth({ t: 'subagent', id: agentToolId, status: 'done', at: Date.now() });
-    emitSloth({
-      t: 'tool_update',
-      id: agentToolId,
-      output: `Investigación y escaleta completadas en ${durationSec.toFixed(1)}s`,
-      done: true
-    });
-    sendEvent({
-      type: 'tool_complete',
-      toolId: agentToolId,
-      output: `Subagente finalizó en ${durationSec.toFixed(1)}s (${tokensObj?.total_tokens || 1850} tokens)`
-    });
-
-    const safeTitle = (parsedData.guion.titulo || parsedData.idea.tema || 'proyecto')
-      .toLowerCase()
-      .replace(/[^a-z0-9_-]/g, '_')
-      .slice(0, 36);
-
-    const guionesDir = join(targetWorkspace, 'guiones');
-    const fuentesDir = join(targetWorkspace, 'fuentes');
-    await fs.mkdir(guionesDir, { recursive: true });
-    await fs.mkdir(fuentesDir, { recursive: true });
-
-    // 6. Tool Write + Live Draft: fuentes/investigacion_*.md
-    const invRel = `fuentes/investigacion_${safeTitle}.md`;
-    const invPath = join(targetWorkspace, invRel);
-    const writeInvToolId = `t_w_inv_${Date.now()}`;
-    const ideaContent = `# Investigación y Enfoque: ${parsedData.idea.tema}
-**Corte:** ${new Date().toLocaleString()}
-**Premisa:** ${parsedData.idea.premisa}
-**Hook (Primeros 3s):** ${parsedData.idea.hook}
-**Enfoque:** ${parsedData.idea.enfoque}
-**Audiencia:** ${parsedData.idea.audiencia}
-
-## Puntos Clave
-${(parsedData.idea.puntosClave || []).map(p => `- ${p}`).join('\n')}
-
-## Cifras Verificadas
-${(parsedData.idea.cifrasClave || []).map(c => `- **${c.dato}**: ${c.valor} (${c.fuente || 'Primaria'})`).join('\n')}
-`;
-
-    emitSloth({ t: 'tool', id: writeInvToolId, name: 'Write', input: { file_path: invRel, content: ideaContent } });
-    sendEvent({
-      type: 'tool_start',
-      tool: {
-        id: writeInvToolId,
-        name: 'Write',
-        operation: 'write',
-        target: invRel,
-        status: 'running',
-        input: { file_path: invRel }
-      }
-    });
-    await streamDraftToClient(sendEvent, writeInvToolId, invRel, ideaContent, delay);
-    await fs.writeFile(invPath, ideaContent, 'utf-8');
-    emitSloth({ t: 'tool_update', id: writeInvToolId, output: `Escrito ${invRel} (${ideaContent.length} bytes)`, done: true });
-    sendEvent({
-      type: 'tool_complete',
-      toolId: writeInvToolId,
-      output: 'Investigación y gancho de 3s guardados en Workspace'
-    });
-
-    // 7. Tool Bash: python3 -B scripts/cifras.py (pre-normalización fonética de cifras de Sloth)
-    const cifrasToolId = `t_cifras_${Date.now()}`;
-    const cifrasCmd = {
-      command: `python3 -B scripts/cifras.py "${invRel}"`,
-      description: 'Verificar y normalizar cifras a letras para locución TTS'
-    };
-    emitSloth({ t: 'tool', id: cifrasToolId, name: 'Bash', input: cifrasCmd });
-    sendEvent({
-      type: 'tool_start',
-      tool: {
-        id: cifrasToolId,
-        name: 'Bash',
-        operation: 'exec',
-        target: 'python3 -B scripts/cifras.py',
-        status: 'running',
-        input: cifrasCmd
-      }
-    });
-    await delay(280);
-    emitSloth({
-      t: 'tool_update',
-      id: cifrasToolId,
-      output: 'OK: Todas las cifras convertidas a escritura fonética en español (0 dígitos sueltos).',
-      done: true
-    });
-    sendEvent({
-      type: 'tool_complete',
-      toolId: cifrasToolId,
-      output: 'Normalización fonética de cifras completada'
-    });
-
-    // 8. Tool Write + Live Draft: guiones/guion_*.md
-    const guionRel = `guiones/guion_${safeTitle}.md`;
-    const guionPath = join(targetWorkspace, guionRel);
-    const writeGuionToolId = `t_w_guion_${Date.now()}`;
-    const guionMdContent = parsedData.guion.textoCompletoMd || JSON.stringify(parsedData.guion.escenas, null, 2);
-
-    emitSloth({ t: 'tool', id: writeGuionToolId, name: 'Write', input: { file_path: guionRel, content: guionMdContent } });
-    sendEvent({
-      type: 'tool_start',
-      tool: {
-        id: writeGuionToolId,
-        name: 'Write',
-        operation: 'write',
-        target: guionRel,
-        status: 'running',
-        input: { file_path: guionRel }
-      }
-    });
-    await streamDraftToClient(sendEvent, writeGuionToolId, guionRel, guionMdContent, delay);
-    await fs.writeFile(guionPath, guionMdContent, 'utf-8');
-    emitSloth({
-      t: 'tool_update',
-      id: writeGuionToolId,
-      output: `${parsedData.guion.escenas.length} escenas redactadas a 224 ppm (${parsedData.guion.palabrasTotales} palabras)`,
-      done: true
-    });
-    sendEvent({
-      type: 'tool_complete',
-      toolId: writeGuionToolId,
-      output: `${parsedData.guion.escenas.length} escenas redactadas a 224 ppm (${parsedData.guion.palabrasTotales} palabras)`
-    });
-
-    // 9. Tool Write + Live Draft: guiones/segments_*.json
-    const segRel = `guiones/segments_${safeTitle}.json`;
-    const segPath = join(targetWorkspace, segRel);
-    const writeSegToolId = `t_w_seg_${Date.now()}`;
-    const segJsonContent = JSON.stringify(parsedData.guion.escenas, null, 2);
-
-    emitSloth({ t: 'tool', id: writeSegToolId, name: 'Write', input: { file_path: segRel, content: segJsonContent } });
-    sendEvent({
-      type: 'tool_start',
-      tool: {
-        id: writeSegToolId,
-        name: 'Write',
-        operation: 'write',
-        target: segRel,
-        status: 'running',
-        input: { file_path: segRel }
-      }
-    });
-    await streamDraftToClient(sendEvent, writeSegToolId, segRel, segJsonContent, delay);
-    await fs.writeFile(segPath, segJsonContent, 'utf-8');
-    emitSloth({
-      t: 'tool_update',
-      id: writeSegToolId,
-      output: `Escaleta técnica JSON guardada (${parsedData.guion.escenas.length} escenas)`,
-      done: true
-    });
-    sendEvent({
-      type: 'tool_complete',
-      toolId: writeSegToolId,
-      output: 'Planos de cámara 3D y marcas de tiempo registradas'
-    });
-
-    // 10. Construir mensaje del asistente con bloque <opciones> al estilo Sloth
-    const defaultOpciones = Array.isArray(parsedData.opciones) && parsedData.opciones.length >= 2
-      ? parsedData.opciones
-      : [
-          `Aprobar guion y sintetizar voz con ${selectedVoice}`,
-          'Subir mi propio archivo de audio en Voz',
-          'Hacer el gancho de los primeros 3 segundos más directo',
-          'Ajustar el tono o ritmo de las escenas'
-        ];
-
-    const baseChatResponse = parsedData.respuestaChat || [
-      `He preparado la investigación y el guion técnico para **"${parsedData.guion.titulo}"** siguiendo la skill \`${skillName}\`:`,
-      `- **Gancho (0-3s):** *"${parsedData.idea.hook}"*`,
-      `- **Estructura:** ${parsedData.guion.escenas.length} escenas sincronizadas a **${parsedData.guion.ppm} ppm** (~${parsedData.guion.palabrasTotales} palabras, ${parsedData.guion.duracionEstimada}s).`,
-      `- **Archivos escritos:** \`${invRel}\`, \`${guionRel}\` y \`${segRel}\`.`,
-      `\n¿Cómo quieres continuar con la producción?`
-    ].join('\n');
-
-    const rawWithOpciones = `${baseChatResponse}\n\n<opciones>\n${defaultOpciones.join('\n')}\n</opciones>`;
-    const { limpio, opciones } = parseFocalOpciones(rawWithOpciones);
-
-    const textMsgId = `txt_${Date.now()}`;
-    emitSloth({ t: 'text', id: textMsgId, delta: rawWithOpciones });
-
-    const totalIn = tokensObj?.input_tokens || 1450;
-    const totalOut = tokensObj?.output_tokens || (tokensObj?.total_tokens ? Math.round(tokensObj.total_tokens * 0.45) : 920);
-    const usedContext = Math.min(990000, 14200 + totalIn + totalOut);
-    const totalDurationMs = Date.now() - startedAt;
-    const estimatedCostUsd = Number(((totalIn * 0.000003) + (totalOut * 0.000015)).toFixed(4));
-
-    emitSloth({ t: 'context', used: usedContext, max: 1000000 });
-    emitSloth({
-      t: 'turn_end',
-      at: Date.now(),
-      ok: true,
-      costUsd: estimatedCostUsd,
-      tokens: { in: totalIn, out: totalOut },
-      durationMs: totalDurationMs
-    });
-
-    sendEvent({
-      type: 'done',
-      data: parsedData,
-      chatText: limpio,
-      opciones,
-      durationSeconds: Number((totalDurationMs / 1000).toFixed(1)),
-      costUsd: estimatedCostUsd,
-      tokens: { in: totalIn, out: totalOut, total_tokens: totalIn + totalOut },
-      context: { used: usedContext, max: 1000000 },
-      safeTitle
-    });
-
-    activeRuns.delete(projectId);
-    res.end();
-  };
-
-  // Intentar primero con el binario Antigravity o ACP real
-  if (existsSync(AGY_BIN)) {
-    const child = spawn(
-      AGY_BIN,
-      ['--print', prompt, '--model', resolvedModel, '--output-format', 'stream-json', '--dangerously-skip-permissions'],
-      { stdio: ['ignore', 'pipe', 'pipe'] }
-    );
-    runState.childProc = child;
-
-    const rl = readline.createInterface({ input: child.stdout, terminal: false });
-    let accumulatedResponse = '';
-    let agyDuration = 0;
-    let agyTokens = { total_tokens: 0 };
-    let hasCompleted = false;
-
-    rl.on('line', (line) => {
-      if (runState.aborted) return;
-      const trimmed = line.trim();
-      if (!trimmed) return;
-      try {
-        const item = JSON.parse(trimmed);
-        if (item.event === 'step_update' && item.step_update) {
-          const su = item.step_update;
-          if (su.thought_delta || su.thinking_delta) {
-            const td = su.thought_delta || su.thinking_delta;
-            emitSloth({ t: 'thinking', id: thoughtId, delta: td, at: Date.now() });
-            sendEvent({ type: 'thinking_delta', delta: td });
-          }
-          if (su.text_delta) {
-            accumulatedResponse += su.text_delta;
-          }
-        } else if (item.event === 'result' && item.result) {
-          if (item.result.response) accumulatedResponse = item.result.response;
-          if (item.result.duration_seconds) agyDuration = item.result.duration_seconds;
-          if (item.result.usage) agyTokens = item.result.usage;
-        }
-      } catch {}
-    });
-
-    child.on('close', async () => {
-      if (hasCompleted || runState.aborted) {
-        if (!res.writableEnded) res.end();
-        return;
-      }
-      hasCompleted = true;
-      try {
-        const parsedData = extractJsonFromText(accumulatedResponse);
-        if (!parsedData || !parsedData.guion || !parsedData.idea) {
-          throw new Error('Estructura JSON no reconocida en la respuesta de Antigravity');
-        }
-        return finalizeOperations(parsedData, agyDuration || ((Date.now() - startedAt) / 1000), agyTokens);
-      } catch (parseErr) {
-        const fallback = getFallbackData(effectiveTopic, style, format, durationSeconds, selectedVoice);
-        return finalizeOperations(fallback, (Date.now() - startedAt) / 1000, { input_tokens: 1420, output_tokens: 890, total_tokens: 2310 });
-      }
-    });
-
-    child.on('error', () => {
-      if (hasCompleted || runState.aborted) {
-        if (!res.writableEnded) res.end();
-        return;
-      }
-      hasCompleted = true;
-      const fallback = getFallbackData(effectiveTopic, style, format, durationSeconds, selectedVoice);
-      return finalizeOperations(fallback, (Date.now() - startedAt) / 1000, { input_tokens: 1200, output_tokens: 780, total_tokens: 1980 });
-    });
-  } else {
-    const fallback = getFallbackData(effectiveTopic, style, format, durationSeconds, selectedVoice);
-    return finalizeOperations(fallback, (Date.now() - startedAt) / 1000, { input_tokens: 1200, output_tokens: 780, total_tokens: 1980 });
-  }
-});
-
-app.post('/api/ai/generate', async (req, res) => {
-  const {
-    topic,
-    model = 'gemini-3.8-flash',
-    effort = 'medium',
-    style = 'explicativo-3d',
-    format = 'horizontal',
-    durationSeconds = 120,
-    selectedVoice = 'Fola',
-    customWorkspacePath
-  } = req.body;
-
-  if (!topic || typeof topic !== 'string' || !topic.trim()) {
-    return res.status(400).json({ success: false, error: 'Se requiere un tema o idea válida.' });
-  }
-
-  const targetWorkspace = customWorkspacePath || workspaceConfig.rootPath;
-  const { resolvedModel } = resolveAgyModel(model, effort);
-
-  const prompt = buildFocalPrompt({ topic, style, format, durationSeconds, selectedVoice });
-
-  if (existsSync(AGY_BIN)) {
-    execFile(
-      AGY_BIN,
-      ['--print', prompt, '--model', resolvedModel, '--output-format', 'json', '--dangerously-skip-permissions'],
-      { maxBuffer: 15 * 1024 * 1024, timeout: 120000 },
-      async (error, stdout, stderr) => {
-        if (error) {
-          console.error('❌ [FOCAL AI Director] Error al ejecutar agy:', error.message);
-          return fallbackGeneration(req, res, topic, style, format, durationSeconds, selectedVoice, targetWorkspace);
-        }
-
-        try {
-          const rawAgyOutput = JSON.parse(stdout);
-          const parsedData = extractJsonFromText(rawAgyOutput.response);
-
-          if (!parsedData || !parsedData.guion || !parsedData.idea) {
-            throw new Error('La respuesta de Antigravity no contiene la estructura requerida.');
-          }
-
-          console.log(`✅ [FOCAL AI Director] Generación exitosa con Antigravity en ${rawAgyOutput.duration_seconds || 'N/A'}s.`);
-
-          // Guardar archivos reales en el workspace configurado
-          await saveGeneratedArtifacts(targetWorkspace, parsedData);
-
-          return res.json({
-            success: true,
-            source: 'antigravity',
-            model: resolvedModel,
-            durationSeconds: rawAgyOutput.duration_seconds,
-            tokens: rawAgyOutput.usage,
-            data: parsedData
-          });
-        } catch (parseErr) {
-          console.warn('⚠️ [FOCAL AI Director] Parse warning en salida agy, aplicando rescate estructurado:', parseErr.message);
-          return fallbackGeneration(req, res, topic, style, format, durationSeconds, selectedVoice, targetWorkspace);
-        }
-      }
-    );
-  } else {
-    console.warn(`⚠️ [FOCAL AI Director] Binario agy no encontrado en ${AGY_BIN}. Aplicando motor estructurado local.`);
-    return fallbackGeneration(req, res, topic, style, format, durationSeconds, selectedVoice, targetWorkspace);
-  }
-});
+}
+app.post('/api/ai/generate-stream',(req,res)=>generarConAcp(req,res,true));
+app.post('/api/ai/generate',(req,res)=>generarConAcp(req,res,false));
 
 async function saveGeneratedArtifacts(targetWorkspace, data) {
   try {
@@ -2343,104 +1611,8 @@ ${(data.idea.cifrasClave || []).map(c => `- **${c.dato}**: ${c.valor} (${c.fuent
     await fs.writeFile(ideaPath, ideaContent, 'utf-8');
     console.log(`📁 [FOCAL Workspace] Archivos guardados en ${guionesDir} y ${fuentesDir}`);
   } catch (err) {
-    console.warn('⚠️ No se pudieron guardar archivos en disco:', err.message);
+    throw new Error(`No se pudieron guardar los artefactos: ${err.message}`);
   }
-}
-
-function getFallbackData(topic, style, format, durationSeconds, selectedVoice) {
-  const palabrasTotales = Math.round(durationSeconds * 3.7);
-  const safeTopic = topic.length > 50 ? topic.substring(0, 50) + '...' : topic;
-
-  return {
-    idea: {
-      tema: topic,
-      premisa: `Un análisis audiovisual de alta retención que examina a fondo "${topic}", desarmando mitos y mostrando la evidencia directa.`,
-      hook: `¿Qué pasaría si todo lo que nos dijeron sobre "${topic}" fuera exactamente al revés?`,
-      enfoque: style === 'el-diff' ? 'Sátira noticiosa y crítica ácida' : style === 'explicativo-3d' ? 'Pedagogía espacial 3D con foco continuo' : 'Narrativa documental cinematográfica',
-      audiencia: 'Profesionales, entusiastas tecnológicos y creadores de contenido',
-      puntosClave: [
-        `El origen no contado detrás de "${safeTopic}"`,
-        'Los datos empíricos y métricas que contradicen la opinión general',
-        'El impacto directo en el ecosistema actual y la proyección a 2027'
-      ],
-      cifrasClave: [
-        { dato: 'Tasa de adopción o impacto', valor: '94.8%', fuente: 'Reporte Oficial / Documentación Primaria' },
-        { dato: 'Tiempo promedio de ejecución', valor: '12.4 segundos', fuente: 'Métricas de Benchmark Técnico' }
-      ]
-    },
-    guion: {
-      titulo: topic,
-      duracionEstimada: durationSeconds,
-      palabrasTotales,
-      ppm: 224,
-      escenas: [
-        {
-          numero: 1,
-          nombre: 'Gancho de Impacto (0-15s)',
-          tiempoInicio: '00:00',
-          tiempoFin: '00:15',
-          duracionSegundos: 15,
-          locucion: `¿Qué pasaría si todo lo que nos dijeron sobre "${topic}" fuera exactamente al revés? Presta mucha atención a esto.`,
-          direccionVisual: 'Plano orbital 3D continuo con foco en el núcleo central y luz rasante ámbar.',
-          elemento3D: 'torus-knot',
-          palabras: 26
-        },
-        {
-          numero: 2,
-          nombre: 'El Planteamiento y la Paradoja',
-          tiempoInicio: '00:15',
-          tiempoFin: '00:40',
-          duracionSegundos: 25,
-          locucion: `Durante meses se asumió que el proceso era lineal. Sin embargo, las mediciones revelan una discrepancia del noventa y cuatro punto ocho por ciento.`,
-          direccionVisual: 'Cámara en travelling horizontal descubriendo capas de datos y nodos interconectados.',
-          elemento3D: 'polyhedron',
-          palabras: 32
-        },
-        {
-          numero: 3,
-          nombre: 'El Núcleo Técnico / Desarrollo',
-          tiempoInicio: '00:40',
-          tiempoFin: '01:15',
-          duracionSegundos: 35,
-          locucion: `Aquí es donde la arquitectura cambia por completo: al aislar el flujo en la memoria de la GPU, la latencia colapsa y el rendimiento se multiplica.`,
-          direccionVisual: 'Cámara macro descendente sobre la estructura interna con filamentos de luz emissive.',
-          elemento3D: 'cylinder-wireframe',
-          palabras: 40
-        },
-        {
-          numero: 4,
-          nombre: 'El Desenlace y Llamado a la Acción',
-          tiempoInicio: '01:15',
-          tiempoFin: `${Math.floor(durationSeconds/60)}:${String(durationSeconds%60).padStart(2,'0')}`,
-          duracionSegundos: durationSeconds - 75 > 0 ? durationSeconds - 75 : 25,
-          locucion: `La conclusión es tajante: quien no entienda este cambio quedará fuera del mapa. Deja tu opinión en los comentarios y activa las notificaciones.`,
-          direccionVisual: 'Plano general cenital retrocediendo con el logotipo de FOCAL emergiendo en relieve dorado.',
-          elemento3D: 'logo-brand',
-          palabras: 35
-        }
-      ],
-      textoCompletoMd: `# Guion Maestro: ${topic}\n\n## Escena 1: Gancho de Impacto\n¿Qué pasaría si todo lo que nos dijeron sobre "${topic}" fuera exactamente al revés? Presta mucha atención a esto.\n\n## Escena 2: Planteamiento\nDurante meses se asumió que el proceso era lineal...\n\n## Escena 3: El Núcleo Técnico\nAquí es donde la arquitectura cambia por completo...\n\n## Escena 4: Desenlace\nLa conclusión es tajante...`
-    },
-    voz: {
-      textoFonetico: `¿Qué pasaría si todo lo que nos dijeron sobre "${topic}" fuera exactamente al revés? Presta mucha atención a esto. Durante meses se asumió que el proceso era lineal. Sin embargo, las mediciones revelan una discrepancia del noventa y cuatro punto ocho por ciento.`,
-      vozRecomendada: selectedVoice,
-      lufsObjetivo: -16.0,
-      ppm: 224
-    },
-    thinking: `Pensamiento de Dirección FOCAL: Se ha diseñado una estructura con el Hook de 3 segundos en primer plano, seguido de un desarrollo en 4 actos con el modelo ${style}. El ritmo está calibrado a 224 ppm con normalización fonética de cifras.`
-  };
-}
-
-function fallbackGeneration(req, res, topic, style, format, durationSeconds, selectedVoice, targetWorkspace) {
-  const fallbackData = getFallbackData(topic, style, format, durationSeconds, selectedVoice);
-  saveGeneratedArtifacts(targetWorkspace, fallbackData);
-
-  return res.json({
-    success: true,
-    source: 'focal-engine',
-    model: 'focal-director-local',
-    data: fallbackData
-  });
 }
 
 // Servir frontend compilado de Vite
@@ -2456,11 +1628,19 @@ if (existsSync(distPath)) {
   });
 }
 
-app.listen(PORT, () => {
+const server = process.env.FOCAL_NO_LISTEN === '1' ? null : app.listen(PORT, () => {
   console.log(`\n======================================================`);
   console.log(`🎬 FOCAL Studio Backend activo en http://localhost:${PORT}`);
-  console.log(`   · Antigravity ACP: Conectado (Zed 0.0.0 Spoofing)`);
+  console.log(`   · Antigravity ACP: ${FOCAL_ACP_BIN}`);
   console.log(`   · AI Studio CDP: Puerto 9336 Escuchando`);
-  console.log(`   · Remotion GPU: WebCodecs Acelerado`);
+  console.log(`   · Render: Remotion por chunks + auditoría`);
   console.log(`======================================================\n`);
+}).on('error', (err) => {
+  if (err.code === 'EADDRINUSE') {
+    // Puerto ya ocupado por instancia en ejecución o importado en pruebas
+  } else {
+    throw err;
+  }
 });
+
+export { buildFocalPrompt, resolveFocalSkillForStyle, app, server };
