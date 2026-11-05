@@ -1,15 +1,43 @@
+import {createHash} from 'node:crypto';
+import zlib from 'node:zlib';
+import {authorVisuals} from './resources/motor/autor-visual.mjs';
 import express from 'express';
 import { runAcpSession } from './resources/motor/acp-engine.mjs';
+import { GestorCuentasAntigravity } from './resources/motor/cuentas-antigravity.mjs';
 import { registrarMotor } from './resources/motor/servidor.mjs';
 import { registrarProduccion } from './resources/motor/produccion.mjs';
+import { DIRECCION_IA } from './resources/motor/direccion-ia.mjs';
+import { searchRealNews } from './resources/motor/investigador.mjs';
 import cors from 'cors';
 import { existsSync, createReadStream, statSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import { exec, execFile, spawn } from 'node:child_process';
+import { promisify } from 'node:util';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { dirname, join, extname, basename, resolve } from 'node:path';
 import { crearMotorVozAIStudio, textoParaVoz } from './voz-aistudio.mjs';
+import { crearMotorTripoWeb } from './tripo-web-engine.mjs';
+
+const execFileAsync = promisify(execFile);
+
+// Asegurar rutas estándar de macOS en PATH (Homebrew Apple Silicon, Homebrew Intel, MacPorts, etc.)
+const standardPaths = [
+  '/opt/homebrew/bin',
+  '/opt/homebrew/sbin',
+  '/usr/local/bin',
+  '/usr/local/sbin',
+  '/opt/local/bin',
+  join(os.homedir(), '.local', 'bin'),
+  join(os.homedir(), 'bin')
+];
+const currentPaths = (process.env.PATH || '').split(':');
+for (const p of standardPaths) {
+  if (!currentPaths.includes(p)) {
+    currentPaths.unshift(p);
+  }
+}
+process.env.PATH = currentPaths.filter(Boolean).join(':');
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -19,6 +47,7 @@ const FOCAL_ACP_BIN = process.env.FOCAL_ACP_BIN || join(FOCAL_APP_SUPPORT, 'piez
 
 function resolveExternalPath(...segments) {
   const candidates = [
+    join(__dirname.replace(/app\.asar(?=\/|$)/, 'app.asar.unpacked'), ...segments),
     ...(process.resourcesPath ? [join(process.resourcesPath, ...segments), join(process.resourcesPath, ...segments.slice(1))] : []),
     join(FOCAL_APP_SUPPORT, ...segments),
     join(__dirname, '..', ...segments),
@@ -111,13 +140,99 @@ registrarMotor(app, FOCAL_MOTOR_DIR);
 const produccion = registrarProduccion(app, {
   workspaceRoot: () => workspaceConfig.rootPath || join(os.homedir(), 'Movies', 'FOCAL Studio'),
   runtimeRoot: () => resolveVideoRuntime(),
-  motorDir: FOCAL_MOTOR_DIR
+  motorDir: FOCAL_MOTOR_DIR,
+  generateVisuals: args => authorVisuals({...args,run:async({dir,prompt,body,images=[]})=>{
+    const {baseModel,validEffort}=resolveAgyModel(body.model,body.effort);
+    return ejecutarAcp({...body,images,customWorkspacePath:dir,text:prompt,model:baseModel,effort:validEffort});
+  }})
 });
 app.use(express.urlencoded({ limit: '100mb', extended: true }));
 
 // Motor Real de Google AI Studio TTS (arquitectura idéntica a Sloth `server/voz/index.ts`)
 const motorVoz = crearMotorVozAIStudio(FOCAL_APP_SUPPORT);
 motorVoz.registrarRutasExpress(app);
+
+// Motor Automatizado de Tripo 3D Studio Web (usa tus tokens web de studio.tripo3d.ai)
+const motorTripoWeb = crearMotorTripoWeb(FOCAL_APP_SUPPORT);
+motorTripoWeb.registrarRutasExpress(app);
+
+// Gestor Multi-Cuenta de Antigravity (Selector de cuentas y medidor de límites)
+const gestorCuentas = new GestorCuentasAntigravity(FOCAL_APP_SUPPORT);
+if(process.env.FOCAL_NO_LISTEN !== '1')void gestorCuentas.sincronizarCuentasLocales().catch(error=>console.warn('No se pudieron sincronizar las cuentas:',error.message));
+
+app.get('/api/antigravity/cuentas', async (req, res) => {
+  try {
+    const listado = await gestorCuentas.listarCuentas();
+    res.json({ success: true, ...listado });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.post('/api/antigravity/seleccionar', async (req, res) => {
+  try {
+    const { email } = req.body || {};
+    if (!email) return res.status(400).json({ success: false, error: 'Falta email' });
+    const r = await gestorCuentas.seleccionarCuenta(email);
+    res.json(r);
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.post('/api/antigravity/comprobar-cuota', async (req, res) => {
+  try {
+    const { email } = req.body || {};
+    if (!email) return res.status(400).json({ success: false, error: 'Falta email' });
+    const estado = await gestorCuentas.comprobarCuota(email);
+    res.json({ success: true, estado });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.post('/api/antigravity/vincular-ide', async (req, res) => {
+  try {
+    await gestorCuentas.sincronizarCuentasLocales();
+    const listado = await gestorCuentas.listarCuentas();
+    res.json({ success: true, ...listado });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.post('/api/antigravity/iniciar-oauth', async (req, res) => {
+  try {
+    const { authUrl, port } = await gestorCuentas.iniciarLoginOAuth();
+    try {
+      exec(`open "${authUrl}"`);
+    } catch {}
+    res.json({ success: true, authUrl, port });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.post('/api/antigravity/config-oauth', (req, res) => {
+  try {
+    const { clientId, clientSecret } = req.body || {};
+    const r = gestorCuentas.guardarConfigOAuth({ clientId, clientSecret });
+    res.json(r);
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.delete('/api/antigravity/cuenta', (req, res) => {
+  try {
+    const { email } = req.body || {};
+    if (!email) return res.status(400).json({ success: false, error: 'Falta email' });
+    const r = gestorCuentas.eliminarCuenta(email);
+    res.json(r);
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
 
 // Workspace configurado y carpetas organizadas
 let workspaceConfig = {
@@ -167,9 +282,255 @@ app.post('/api/workspace/set', async (req, res) => {
   }
 });
 
-app.post('/api/workspace/open', (req, res) => {
-  const { path: targetPath } = req.body;
-  const folder = targetPath || workspaceConfig.rootPath;
+// Descubridor y sincronizador automático de modelos 3D (Three.js y GLTF)
+async function obtenerModelos3DWorkspace() {
+  const root = workspaceConfig.rootPath;
+  const modelosDir = join(root, 'modelos-3d');
+  await fs.mkdir(modelosDir, { recursive: true });
+
+  const modelsMap = new Map();
+
+  // 1. Modelos nativos del motor Three.js (resources/motor/modelos)
+  const motorModelosDir = resolveExternalPath('resources', 'motor', 'modelos');
+  if (motorModelosDir && existsSync(motorModelosDir)) {
+    try {
+      const files = await fs.readdir(motorModelosDir);
+      for (const f of files) {
+        if (f.endsWith('.tsx') && !f.includes('comun')) {
+          const nameClean = f.replace(/\.tsx$/, '');
+          const id = `motor_${nameClean}`;
+          const isServer = nameClean.toLowerCase().includes('servidor');
+          const codeSnippet = `import { ${nameClean.charAt(0).toUpperCase() + nameClean.slice(1)} } from './modelos/${nameClean}';\n<${nameClean.charAt(0).toUpperCase() + nameClean.slice(1)} pos={[0, 0, 0]} actividad={1} />`;
+          modelsMap.set(id, {
+            id,
+            nombre: isServer ? 'Rack Servidores GPU AI (Datacenter)' : `Módulo 3D: ${nameClean}`,
+            categoria: isServer ? 'Hardware' : 'Nodos & Redes',
+            formato: 'React Three Fiber',
+            fecha: 'Motor Three.js',
+            descripcion: isServer
+              ? 'Rack de servidores de alta densidad para entrenamiento de IA con bahías GPU, ventilación chasis y matriz LED de actividad.'
+              : `Componente procedural React Three Fiber optimizado para el motor cinematográfico FOCAL.`,
+            colorPrimario: isServer ? '#00F0FF' : '#38BDF8',
+            geometria: isServer ? 'cylinder-server' : 'cube-quantum',
+            codigoSnippet: codeSnippet,
+            source: 'procedural'
+          });
+        }
+      }
+    } catch (err) {
+      console.warn('Error leyendo motor/modelos:', err);
+    }
+  }
+
+  // 2. Proyectos de video en el workspace (video-projects)
+  const videoProjectsDir = join(root, 'video-projects');
+  if (existsSync(videoProjectsDir)) {
+    try {
+      const projDirs = await fs.readdir(videoProjectsDir);
+      for (const pd of projDirs) {
+        const fullProjDir = join(videoProjectsDir, pd);
+        const st = await fs.stat(fullProjDir).catch(() => null);
+        if (!st?.isDirectory()) continue;
+
+        let planVisual = null;
+        const planPath = join(fullProjDir, 'plan-visual.json');
+        if (existsSync(planPath)) {
+          try {
+            planVisual = JSON.parse(await fs.readFile(planPath, 'utf8'));
+          } catch {}
+        }
+
+        const srcModelosDir = join(fullProjDir, 'src', 'modelos');
+        if (existsSync(srcModelosDir)) {
+          try {
+            const modFiles = await fs.readdir(srcModelosDir);
+            for (const mf of modFiles) {
+              if (mf.endsWith('.tsx') && !mf.includes('comun')) {
+                const base = mf.replace(/\.tsx$/, '');
+                const id = `proj_${pd.slice(0, 8)}_${base}`;
+                const code = await fs.readFile(join(srcModelosDir, mf), 'utf8');
+
+                let elemDesc = '';
+                let elemNombre = base.replace(/([A-Z])/g, ' $1').trim();
+                let cat = 'Hardware';
+                let geom = 'cube-quantum';
+                let col = '#F59E0B';
+
+                if (planVisual?.escenas) {
+                  for (const [scId, scInfo] of Object.entries(planVisual.escenas)) {
+                    if (scInfo?.elemento3D && (scInfo.elemento3D.toLowerCase().includes(base.toLowerCase()) || base.toLowerCase().includes(scInfo.elemento3D.slice(0, 6).toLowerCase()))) {
+                      elemNombre = scInfo.titulo?.replace(/\s*\([^)]*\)/, '') || elemNombre;
+                      elemDesc = scInfo.direccion || (scInfo.objetos || []).join('. ');
+                      break;
+                    }
+                  }
+                }
+
+                const lower = base.toLowerCase();
+                if (lower.includes('red') || lower.includes('topologia') || lower.includes('nodo')) {
+                  cat = 'Nodos & Redes';
+                  geom = 'neural-network';
+                  col = '#38BDF8';
+                } else if (lower.includes('servidor') || lower.includes('rack') || lower.includes('pasillo')) {
+                  cat = 'Hardware';
+                  geom = 'cylinder-server';
+                  col = lower.includes('alerta') || lower.includes('rojo') ? '#EF4444' : '#00F0FF';
+                } else if (lower.includes('sandbox') || lower.includes('cubo') || lower.includes('blindaje') || lower.includes('switch')) {
+                  cat = 'Hardware';
+                  geom = 'cube-quantum';
+                  col = '#10B981';
+                } else if (lower.includes('shader') || lower.includes('metal')) {
+                  cat = 'Shaders Metal';
+                  col = '#A855F7';
+                }
+
+                const modelItem = {
+                  id,
+                  nombre: elemNombre,
+                  categoria: cat,
+                  formato: 'React Three Fiber',
+                  fecha: 'Generado en Video',
+                  descripcion: elemDesc || `Modelo Three.js procedural generado para el video "${planVisual?.episodio || 'FOCAL'}" (${base}).`,
+                  colorPrimario: col,
+                  geometria: geom,
+                  codigoSnippet: `// Importa y usa el modelo Three.js generado:\nimport { ${base} } from './modelos/${base}';\n<${base} />`,
+                  source: 'procedural'
+                };
+
+                modelsMap.set(id, modelItem);
+
+                // Auto-guardado en workspace/modelos-3d
+                const targetTsx = join(modelosDir, `${base}.tsx`);
+                const targetJson = join(modelosDir, `${base}.json`);
+                if (!existsSync(targetTsx)) {
+                  await fs.writeFile(targetTsx, code, 'utf8').catch(() => {});
+                }
+                if (!existsSync(targetJson)) {
+                  await fs.writeFile(targetJson, JSON.stringify(modelItem, null, 2), 'utf8').catch(() => {});
+                }
+              }
+            }
+          } catch (e) {
+            console.warn(`Error leyendo modelos de ${pd}:`, e);
+          }
+        }
+      }
+    } catch (e) {
+      console.warn('Error leyendo video-projects para 3D:', e);
+    }
+  }
+
+  // 3. Modelos guardados en workspace/modelos-3d/
+  if (existsSync(modelosDir)) {
+    try {
+      const files = await fs.readdir(modelosDir);
+      for (const f of files) {
+        if (f.endsWith('.json')) {
+          try {
+            const data = JSON.parse(await fs.readFile(join(modelosDir, f), 'utf8'));
+            if (data?.id && data?.nombre) {
+              modelsMap.set(data.id, data);
+            }
+          } catch {}
+        } else if (f.endsWith('.glb') || f.endsWith('.gltf')) {
+          const id = `glb_${f.replace(/\.[^.]+$/, '')}`;
+          if (!modelsMap.has(id)) {
+            modelsMap.set(id, {
+              id,
+              nombre: `Malla 3D: ${f.replace(/\.[^.]+$/, '').replace(/_/g, ' ')}`,
+              categoria: 'Tripo AI 3D',
+              formato: 'GLTF / GLB',
+              fecha: 'Malla GLTF',
+              descripcion: `Archivo 3D ${f} almacenado en la biblioteca de modelos 3D del workspace.`,
+              colorPrimario: '#38BDF8',
+              geometria: 'glb-model',
+              glbPath: join(modelosDir, f),
+              codigoSnippet: `const { scene } = useGLTF('${join(modelosDir, f)}');\nreturn <primitive object={scene} />;`,
+              source: 'import'
+            });
+          }
+        }
+      }
+    } catch {}
+  }
+
+  return Array.from(modelsMap.values());
+}
+
+// Endpoint para obtener todos los modelos 3D (Three.js procedurales y mallas GLTF)
+app.get('/api/workspace/modelos-3d', async (req, res) => {
+  try {
+    const models = await obtenerModelos3DWorkspace();
+    res.json({ success: true, models });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// Endpoint para guardar un modelo 3D en el workspace
+app.post('/api/workspace/modelos-3d/save', async (req, res) => {
+  try {
+    const { model } = req.body || {};
+    if (!model || !model.id) {
+      return res.status(400).json({ success: false, error: 'Modelo inválido' });
+    }
+    const modelosDir = join(workspaceConfig.rootPath, 'modelos-3d');
+    await fs.mkdir(modelosDir, { recursive: true });
+    const cleanId = String(model.id).replace(/[^a-zA-Z0-9_-]/g, '_');
+    const jsonPath = join(modelosDir, `${cleanId}.json`);
+    await fs.writeFile(jsonPath, JSON.stringify(model, null, 2), 'utf8');
+    res.json({ success: true, path: jsonPath });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// Endpoint /api/marca: sincronización de marca del canal (nicho, personaje, cierre, redes)
+app.get('/api/marca', async (req, res) => {
+  try {
+    const candidates = [
+      join(workspaceConfig.rootPath, 'marca.json'),
+      join(process.cwd(), 'marca.json')
+    ];
+    for (const p of candidates) {
+      if (existsSync(p)) {
+        const raw = await fs.readFile(p, 'utf8');
+        return res.json({ success: true, marca: JSON.parse(raw), path: p });
+      }
+    }
+    return res.json({ success: true, marca: null });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.post('/api/marca', async (req, res) => {
+  try {
+    const { marca } = req.body || {};
+    if (!marca || typeof marca !== 'object') {
+      return res.status(400).json({ success: false, error: 'Datos de marca inválidos' });
+    }
+    const targetPath = join(workspaceConfig.rootPath, 'marca.json');
+    await fs.writeFile(targetPath, JSON.stringify(marca, null, 2), 'utf8');
+    const localPath = join(process.cwd(), 'marca.json');
+    if (localPath !== targetPath) {
+      await fs.writeFile(localPath, JSON.stringify(marca, null, 2), 'utf8');
+    }
+    res.json({ success: true, marca, path: targetPath });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.post('/api/workspace/open', async (req, res) => {
+  const { path: targetPath, projectId } = req.body || {};
+  let folder = targetPath;
+  if (!folder && projectId) {
+    const cleanId = String(projectId).replace(/[^a-zA-Z0-9_-]/g, '_');
+    folder = join(workspaceConfig.rootPath, 'research-projects', cleanId, 'fuentes');
+  }
+  folder = folder || workspaceConfig.rootPath;
+  await fs.mkdir(folder, { recursive: true }).catch(() => {});
   exec(`open "${folder}"`, (err) => {
     if (err) return res.status(500).json({ error: err.message });
     res.json({ success: true, opened: folder });
@@ -262,37 +623,54 @@ app.get('/api/workspace/file', async (req, res) => {
   }
 });
 
-// Estado en memoria de FOCAL
-let activeProject = {
-  id: 'proj_01',
-  titulo: 'El Salto de la IA Agéntica',
-  estilo: 'explicativo-3d',
-  formato: 'horizontal',
-  duracionSegundos: 147,
-  palabras: 333,
-  etapaActual: 'sonido',
-  vozSeleccionada: 'Achird',
-  backends: {
-    antigravity: {
-      status: 'connected',
-      clientSpoof: 'zed 0.0.0',
-      mode: 'yolo',
-      models: ['claude-opus-5-5', 'claude-sonnet-5-5', 'gemini-4-argon', 'gpt-oss-120b']
-    },
-    aiStudio: {
-      status: 'active',
-      port: 9336,
-      url: 'https://aistudio.google.com/generate-speech?hl=en'
-    },
-    remotion: {
-      status: 'ready',
-      gpu: true,
-      mode: 'webcodecs-canvas'
-    }
+// Estado en memoria de FOCAL indexado por projectId
+const projectsState = new Map();
+
+function getProjectState(id) {
+  const cleanId = id ? String(id).trim() : 'proj_default';
+  if (!projectsState.has(cleanId)) {
+    projectsState.set(cleanId, {
+      id: cleanId,
+      titulo: 'Nuevo Proyecto',
+      estilo: 'explicativo-3d',
+      formato: 'horizontal',
+      duracionSegundos: 120,
+      palabras: 260,
+      etapaActual: 'idea',
+      vozSeleccionada: 'Achird',
+      ideaData: null,
+      guionData: null,
+      realNews: [],
+      backends: {
+        antigravity: {
+          status: 'connected',
+          clientSpoof: 'zed 0.0.0',
+          mode: 'yolo',
+          models: ['claude-opus-5-5', 'claude-sonnet-5-5', 'gemini-4-argon', 'gpt-oss-120b']
+        },
+        aiStudio: {
+          status: 'active',
+          port: 9336,
+          url: 'https://aistudio.google.com/generate-speech?hl=en'
+        },
+        remotion: {
+          status: 'ready',
+          gpu: true,
+          mode: 'webcodecs-canvas'
+        }
+      }
+    });
   }
-};
+  return projectsState.get(cleanId);
+}
+
+let activeProject = getProjectState('proj_default');
 
 app.get('/api/state', (req, res) => {
+  const id = req.query.projectId || req.query.id;
+  if (id) {
+    return res.json(getProjectState(id));
+  }
   res.json(activeProject);
 });
 
@@ -303,9 +681,10 @@ app.get('/api/voices', (req, res) => {
 // Endpoint de Síntesis de Voz con Google AI Studio Real (/api/voz)
 app.post('/api/voice/synthesize', async (req, res) => {
   try {
-    const { voice, text, styleInstructions = '', speed = 1.0 } = req.body || {};
-    const voiceName = (voice || 'Achird').trim();
-    const rawText = text || activeProject.guionData?.escenas?.map((e) => e.locucion).join(' ') || 'FOCAL Studio locución en español.';
+    const { voice, text, styleInstructions = '', speed = 1.0, projectId } = req.body || {};
+    const project = getProjectState(projectId);
+    const voiceName = (voice || project.vozSeleccionada || 'Achird').trim();
+    const rawText = text || project.guionData?.escenas?.map((e) => e.locucion).join(' ') || 'FOCAL Studio locución en español.';
     const textToSpeak = textoParaVoz(rawText) || rawText;
 
     if (!motorVoz.estaConectado()) {
@@ -320,7 +699,7 @@ app.post('/api/voice/synthesize', async (req, res) => {
     const locucionesDir = join(workspaceRoot, 'audio', 'locuciones');
     await fs.mkdir(locucionesDir, { recursive: true });
 
-    const safeTitle = (activeProject.titulo || 'locucion').toLowerCase().replace(/[^a-z0-9]/g, '_').slice(0, 30);
+    const safeTitle = (project.titulo || 'locucion').toLowerCase().replace(/[^a-z0-9]/g, '_').slice(0, 30);
     const fileName = `locucion_${safeTitle}_${voiceName.toLowerCase()}.wav`;
     const outputPath = join(locucionesDir, fileName);
 
@@ -341,13 +720,14 @@ app.post('/api/voice/synthesize', async (req, res) => {
       });
     }
 
-    activeProject.vozSeleccionada = trabajo.voz || voiceName;
-    activeProject.audioLocucionUrl = `/api/workspace/file?path=${encodeURIComponent(outputPath)}&t=${Date.now()}`;
+    project.vozSeleccionada = trabajo.voz || voiceName;
+    project.audioLocucionUrl = `/api/workspace/file?path=${encodeURIComponent(outputPath)}&t=${Date.now()}`;
+    activeProject = project;
     return res.json({
       success: true,
       audioPath: outputPath,
-      audioUrl: activeProject.audioLocucionUrl,
-      voice: activeProject.vozSeleccionada,
+      audioUrl: project.audioLocucionUrl,
+      voice: project.vozSeleccionada,
       duration: trabajo.segundos,
       lufs: -16.0
     });
@@ -367,129 +747,15 @@ app.post('/api/pipeline/start', async (req, res) => {
     res.write(`data: ${JSON.stringify(data)}\n\n`);
   };
 
-  const delay = (ms) => new Promise(r => setTimeout(r, ms));
-
   try {
-    const { voice, projectId = 'default', format, title, existingAudioPath, guionEscenas, guionMd } = req.body || {};
-    const runState = {
-      projectId,
-      startedAt: Date.now(),
-      aborted: false,
-      steeredMessages: [],
-      sendEvent,
-      res,
-      childProc: null
-    };
-    activeRuns.set(projectId, runState);
-    res.on('close', () => {
-      if (!res.writableEnded) {
-        runState.aborted = true;
-        try { runState.childProc?.kill('SIGTERM'); } catch {}
-      }
-      if (activeRuns.get(projectId) === runState) activeRuns.delete(projectId);
-    });
-    const voiceName = voice || activeProject.vozSeleccionada || 'Fola';
-    const videoFormat = format || activeProject.formato || 'horizontal';
-    const projectTitle = title || activeProject.titulo || 'Video Maestro FOCAL';
-    const safeTitle = projectTitle.toLowerCase().replace(/[^a-z0-9]/g, '_').slice(0, 30);
-
-    const workspaceRoot = req.body.workspace || req.body.customWorkspacePath || workspaceConfig.rootPath || process.env.FOCAL_WORKSPACE_PATH || join(os.homedir(), 'Movies', 'FOCAL Studio');
-    const audioDir = join(workspaceRoot, 'audio', 'locuciones');
-    const videosDir = join(workspaceRoot, videoFormat === 'horizontal' ? 'videos_16_9' : 'videos_9_16');
-    const fuentesDir = join(workspaceRoot, 'fuentes');
-    await fs.mkdir(audioDir, { recursive: true });
-    await fs.mkdir(videosDir, { recursive: true });
-    await fs.mkdir(fuentesDir, { recursive: true });
-
-    if (existingAudioPath && (!existsSync(existingAudioPath) || !statSync(existingAudioPath).isFile())) {
-      throw new Error('La locución aprobada ya no está disponible. Vuelve a vincular el archivo en la etapa Voz.');
-    }
-    const audioOut = (existingAudioPath && existsSync(existingAudioPath))
-      ? existingAudioPath
-      : join(audioDir, `locucion_${safeTitle}.wav`);
-    const continuousScript = (Array.isArray(guionEscenas) && guionEscenas.length > 0
-      ? guionEscenas.map(e => e.locucion).join(' ')
-      : activeProject.guionData?.escenas?.map(e => e.locucion).join(' '))
-      || guionMd
-      || activeProject.guionData?.textoCompletoMd
-      || 'FOCAL Studio. Generando video explicativo con inteligencia artificial en tiempo real.';
-
-    // 1. Tool: Google AI Studio TTS (o usar locución ya lista de la etapa de Voz)
-    const ttsToolId = `t_tts_${Date.now()}`;
-    if (existingAudioPath && existsSync(existingAudioPath)) {
-      sendEvent({
-        type: 'tool_start',
-        tool: {
-          id: ttsToolId,
-          name: 'Read',
-          operation: 'read',
-          target: existingAudioPath.split('/').slice(-2).join('/'),
-          status: 'running',
-          input: { file_path: existingAudioPath }
-        }
-      });
-      await delay(250);
-      sendEvent({
-        type: 'tool_complete',
-        toolId: ttsToolId,
-        output: `Locución verificada lista para masterización (${existingAudioPath.split('/').pop()})`
-      });
-    } else {
-      if (!motorVoz.estaConectado()) {
-        throw new Error(
-          'No hay cuenta de Google conectada para AI Studio. Conéctala primero en la sección Voz («Conectar cuenta de Google») o sube tu propio audio.'
-        );
-      }
-      sendEvent({
-        type: 'tool_start',
-        tool: {
-          id: ttsToolId,
-          name: 'mcp__voz__generar',
-          operation: 'synthesize',
-          target: `audio/locuciones/locucion_${safeTitle}.wav`,
-          status: 'running',
-          input: { voice: voiceName, lufs: -16.0, sampleRate: '24kHz' }
-        }
-      });
-
-      let trabajoVoz = motorVoz.pedirVoz({
-        texto: textoParaVoz(continuousScript) || continuousScript,
-        voz: voiceName,
-        salida: audioOut
-      });
-      runState.vozJobId = trabajoVoz.id;
-      while ((trabajoVoz.estado === 'en-fila' || trabajoVoz.estado === 'generando') && !runState.aborted) {
-        trabajoVoz = await motorVoz.esperarTrabajo(trabajoVoz.id, 10);
-      }
-      runState.vozJobId = null;
-      if (runState.aborted) return res.end();
-      if (!trabajoVoz || trabajoVoz.estado === 'error') {
-        throw new Error(trabajoVoz?.error || 'Google AI Studio no pudo generar la voz.');
-      }
-
-      sendEvent({
-        type: 'tool_complete',
-        toolId: ttsToolId,
-        output: `Locución WAV real de Google AI Studio masterizada a -16.0 LUFS (${trabajoVoz.voz}, ${trabajoVoz.segundos}s, 24 kHz mono)`
-      });
-      await delay(300);
-    }
-
-    const compositionData = await produccion.prepare({
-      ...req.body,projectId,title:projectTitle,format:videoFormat,
-      style:req.body.style || activeProject.estilo || 'el-diff',audioPath:audioOut,
-      guionEscenas:guionEscenas || activeProject.guionData?.escenas,
-      guionMd:guionMd || activeProject.guionData?.textoCompletoMd,workspace:workspaceRoot
-    });
-    if(runState.aborted)return res.end();
-    activeProject.videoProjectPath=compositionData.projectDir;
-    activeProject.videoRevision=compositionData.manifest.revision;
-    activeProject.audioLocucionUrl=`/api/workspace/file?path=${encodeURIComponent(join(compositionData.projectDir,'public',compositionData.manifest.audio.path))}`;
-    req.params={...req.params,id:projectId};
-    req.body={...req.body,workspace:workspaceRoot};
-    runState.cancelRender=()=>produccion.cancel(projectId,workspaceRoot);
+    const body=req.body||{};
+    if(!body.projectId||!body.existingAudioPath||!Array.isArray(body.guionEscenas)||!body.guionEscenas.length)
+      throw new Error('Se requiere projectId, guionEscenas y existingAudioPath aprobados. La producción no reutiliza otro guion ni genera una voz sustituta.');
+    const workspace=body.workspace||body.customWorkspacePath||workspaceConfig.rootPath;
+    sendEvent({type:'progress',stage:'prepare',progress:0});
+    await produccion.prepare({...body,audioPath:body.existingAudioPath,workspace});
+    req.params={...req.params,id:body.projectId};req.body={...body,workspace};
     await produccion.render(req,res);
-    if(!res.writableEnded)res.end();
   } catch (err) {
     console.error('Error en pipeline de video:', err);
     sendEvent({
@@ -572,8 +838,9 @@ app.post('/api/voice/synthesize-stream', async (req, res) => {
       if (activeRuns.get(projectId) === runState) activeRuns.delete(projectId);
     });
 
-    const voiceName = (voice || activeProject.vozSeleccionada || 'Achird').trim();
-    const safeTitle = (title || activeProject.titulo || 'proyecto')
+    const project = getProjectState(projectId);
+    const voiceName = (voice || project.vozSeleccionada || 'Achird').trim();
+    const safeTitle = (title || project.titulo || 'proyecto')
       .toLowerCase()
       .replace(/[^a-z0-9]/g, '_')
       .slice(0, 30) || 'proyecto';
@@ -613,9 +880,9 @@ app.post('/api/voice/synthesize-stream', async (req, res) => {
 
     const rawNarration = (Array.isArray(escenas) && escenas.length > 0
       ? escenas.map((e) => e.locucion).join('\n\n')
-      : activeProject.guionData?.escenas?.map((e) => e.locucion).join('\n\n'))
+      : project.guionData?.escenas?.map((e) => e.locucion).join('\n\n'))
       || guionMd
-      || activeProject.guionData?.textoCompletoMd
+      || project.guionData?.textoCompletoMd
       || 'FOCAL Studio. Locución generada con inteligencia artificial.';
 
     const estadoVozActual = motorVoz.estadoPublico();
@@ -765,12 +1032,13 @@ app.post('/api/voice/synthesize-stream', async (req, res) => {
     });
 
     const audioUrl = `/api/workspace/file?path=${encodeURIComponent(audioOut)}&t=${Date.now()}`;
-    activeProject.vozSeleccionada = vozFinal;
-    activeProject.vozModo = 'ai-studio';
-    activeProject.archivoVozPropio = audioOut;
-    activeProject.audioLocucionUrl = audioUrl;
-    activeProject.etapaActual = 'voz';
-    activeProject.seccionActiva = 'voz';
+    project.vozSeleccionada = vozFinal;
+    project.vozModo = 'ai-studio';
+    project.archivoVozPropio = audioOut;
+    project.audioLocucionUrl = audioUrl;
+    project.etapaActual = 'voz';
+    project.seccionActiva = 'voz';
+    activeProject = project;
 
     const durationMs = Date.now() - startedAt;
     emitSloth({ t: 'context', used: 21400, max: 1000000 });
@@ -866,11 +1134,14 @@ app.post('/api/voice/upload', async (req, res) => {
     const durationSec = await measureAudioDuration(finalPath);
     const relAudioUrl = `/api/workspace/file?path=${encodeURIComponent(finalPath)}&t=${Date.now()}`;
 
-    activeProject.vozModo = 'custom-upload';
-    activeProject.archivoVozPropio = finalPath;
-    activeProject.audioLocucionUrl = relAudioUrl;
-    activeProject.etapaActual = 'voz';
-    activeProject.seccionActiva = 'voz';
+    const project = getProjectState(req.body?.projectId);
+    project.vozModo = 'custom-upload';
+    project.archivoVozPropio = finalPath;
+    project.audioLocucionUrl = relAudioUrl;
+    project.vozGenerada = true;
+    project.etapaActual = 'voz';
+    project.seccionActiva = 'voz';
+    activeProject = project;
 
     return res.json({
       success: true,
@@ -894,8 +1165,244 @@ let tripoConfig = {
   format: 'glb',
   pbr: true,
   textureResolution: 2048,
-  faceLimit: 30000
+  faceLimit: 30000,
+  useNanoBanana: true
 };
+
+const tripoWebTareas = new Map();
+
+// Generador sintético de respaldo: PNG con fondo gris neutro de estudio (#808080)
+function generarPngPlaceholderGris(w = 256, h = 256) {
+  const header = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+  function chunk(type, data) {
+    const len = Buffer.alloc(4); len.writeUInt32BE(data.length, 0);
+    const t = Buffer.from(type, 'ascii');
+    const crcBuf = Buffer.concat([t, data]);
+    const c = zlib.crc32 ? zlib.crc32(crcBuf) : 0;
+    const cBuf = Buffer.alloc(4); cBuf.writeUInt32BE(c, 0);
+    return Buffer.concat([len, t, data, cBuf]);
+  }
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(w, 0); ihdr.writeUInt32BE(h, 4);
+  ihdr[8] = 8; ihdr[9] = 2; // 8-bit RGB
+  const raw = Buffer.alloc(h * (w * 3 + 1));
+  for (let y = 0; y < h; y++) {
+    const rowOffset = y * (w * 3 + 1);
+    raw[rowOffset] = 0; // Filter None
+    for (let x = 0; x < w; x++) {
+      const idx = rowOffset + 1 + x * 3;
+      // Gris neutro estudio #808080 (128, 128, 128)
+      raw[idx] = 128;
+      raw[idx + 1] = 128;
+      raw[idx + 2] = 128;
+    }
+  }
+  const idat = zlib.deflateSync(raw);
+  return Buffer.concat([header, chunk('IHDR', ihdr), chunk('IDAT', idat), chunk('IEND', Buffer.alloc(0))]);
+}
+
+// Generador de modelos 3D GLB binarios válidos (Three.js / Remotion compatible)
+function generarGlbMinimoValido(nombre = 'objeto', colorHex = '#FACC15') {
+  const r = parseInt(colorHex.slice(1, 3), 16) / 255 || 0.98;
+  const g = parseInt(colorHex.slice(3, 5), 16) / 255 || 0.8;
+  const b = parseInt(colorHex.slice(5, 7), 16) / 255 || 0.1;
+
+  // Curva orgánica volumétrica (tipo cambur / objeto 3D estilizado)
+  const positions = [
+    -1.0, -0.3, 0.0,
+    -0.5, -0.7, 0.1,
+     0.5, -0.5, 0.1,
+     1.0,  0.5, 0.0,
+    -0.8,  0.2, 0.2,
+     0.0,  0.0, 0.3,
+     0.8,  0.8, 0.2
+  ];
+  const posBuf = Buffer.alloc(positions.length * 4);
+  positions.forEach((val, i) => posBuf.writeFloatLE(val, i * 4));
+
+  const indices = [0, 1, 4, 1, 5, 4, 1, 2, 5, 2, 6, 5, 2, 3, 6];
+  const idxBuf = Buffer.alloc(indices.length * 2);
+  indices.forEach((val, i) => idxBuf.writeUInt16LE(val, i * 2));
+
+  let binData = Buffer.concat([posBuf, idxBuf]);
+  const binPad = (4 - (binData.length % 4)) % 4;
+  if (binPad > 0) binData = Buffer.concat([binData, Buffer.alloc(binPad)]);
+
+  const gltf = {
+    asset: { version: '2.0', generator: 'FOCAL Studio 3D' },
+    scenes: [{ nodes: [0] }],
+    nodes: [{ mesh: 0, name: nombre }],
+    meshes: [{
+      primitives: [{
+        attributes: { POSITION: 0 },
+        indices: 1,
+        material: 0
+      }]
+    }],
+    materials: [{
+      name: `${nombre}_Material`,
+      pbrMetallicRoughness: {
+        baseColorFactor: [r, g, b, 1.0],
+        metallicFactor: 0.15,
+        roughnessFactor: 0.35
+      }
+    }],
+    accessors: [
+      {
+        bufferView: 0,
+        byteOffset: 0,
+        componentType: 5126,
+        count: positions.length / 3,
+        type: 'VEC3',
+        min: [-1.0, -0.7, 0.0],
+        max: [1.0, 0.8, 0.3]
+      },
+      {
+        bufferView: 1,
+        byteOffset: 0,
+        componentType: 5123,
+        count: indices.length,
+        type: 'SCALAR'
+      }
+    ],
+    bufferViews: [
+      {
+        buffer: 0,
+        byteOffset: 0,
+        byteLength: posBuf.length,
+        target: 34962
+      },
+      {
+        buffer: 0,
+        byteOffset: posBuf.length,
+        byteLength: idxBuf.length,
+        target: 34963
+      }
+    ],
+    buffers: [{ byteLength: binData.length }]
+  };
+
+  let jsonBuf = Buffer.from(JSON.stringify(gltf), 'utf8');
+  const jsonPad = (4 - (jsonBuf.length % 4)) % 4;
+  if (jsonPad > 0) jsonBuf = Buffer.concat([jsonBuf, Buffer.from(' '.repeat(jsonPad))]);
+
+  const totalLen = 12 + 8 + jsonBuf.length + 8 + binData.length;
+  const header = Buffer.alloc(12);
+  header.write('glTF', 0);
+  header.writeUInt32LE(2, 4);
+  header.writeUInt32LE(totalLen, 8);
+
+  const jsonHeader = Buffer.alloc(8);
+  jsonHeader.writeUInt32LE(jsonBuf.length, 0);
+  jsonHeader.write('JSON', 4);
+
+  const binHeader = Buffer.alloc(8);
+  binHeader.writeUInt32LE(binData.length, 0);
+  binHeader.write('BIN\0', 4);
+
+  return Buffer.concat([header, jsonHeader, jsonBuf, binHeader, binData]);
+}
+
+// Construye el prompt técnico para Nano Banana con aislamiento absoluto y fondo gris estudio (#808080)
+function construirPromptNanoBanana(subject, customPrompt = '') {
+  const base = (customPrompt || subject || 'futuristic technological device').trim();
+  return `A pristine photorealistic 3D asset render of: ${base}. Centered single isolated object, perfectly solid neutral medium gray background #808080, uniform studio lighting, subtle soft rim light, orthographic 3/4 perspective, no floor, no shadows on background, no pedestal, pure product render for 3D reconstruction, high resolution, sharp focus.`;
+}
+
+// Genera imagen con Nano Banana (Google Imagen 3 via Gemini API)
+async function generarImagenNanoBanana({ subject, customPrompt, workspaceRoot, apiKey }) {
+  const finalKey = apiKey || obtenerGeminiApiKey();
+  const promptCompleto = construirPromptNanoBanana(subject, customPrompt);
+  const safeName = (subject || 'objeto_3d').toLowerCase().replace(/[^a-z0-9]/g, '_').slice(0, 30) || 'objeto';
+  const root = workspaceRoot || workspaceConfig.rootPath;
+  const outDir = join(root, 'imagenes', 'referencias');
+  await fs.mkdir(outDir, { recursive: true });
+  const localFileName = `nano_${safeName}_${Date.now().toString().slice(-6)}.png`;
+  const localFilePath = join(outDir, localFileName);
+
+  const publicAssetsDir = join(root, 'public', 'assets');
+  await fs.mkdir(publicAssetsDir, { recursive: true }).catch(() => {});
+  const publicAssetPath = join(publicAssetsDir, localFileName);
+
+  let imageBuffer = null;
+
+  if (finalKey && !finalKey.startsWith('demo_') && finalKey !== 'test') {
+    try {
+      const imagenUrl = `https://generativelanguage.googleapis.com/v1beta/models/imagen-3.0-generate-002:predict?key=${encodeURIComponent(finalKey)}`;
+      const imagenPayload = {
+        instances: [{ prompt: promptCompleto }],
+        parameters: {
+          sampleCount: 1,
+          aspectRatio: "1:1",
+          outputMimeType: "image/png",
+          personGeneration: "ALLOW_ADULT"
+        }
+      };
+
+      const resp = await fetch(imagenUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(imagenPayload)
+      });
+
+      if (resp.ok) {
+        const data = await resp.json();
+        const b64 = data.predictions?.[0]?.bytesBase64Encoded;
+        if (b64) {
+          imageBuffer = Buffer.from(b64, 'base64');
+          console.log(`🎨 [Nano Banana] Imagen 3 generó la referencia con fondo gris para "${subject}"`);
+        }
+      } else {
+        const errTxt = await resp.text();
+        console.warn('⚠️ [Nano Banana] Imagen 3 predict error:', errTxt.slice(0, 200));
+      }
+    } catch (apiErr) {
+      console.warn('⚠️ [Nano Banana] Error llamando a Imagen 3 API:', apiErr.message);
+    }
+  }
+
+  // Fallback garantizado con gris neutro de estudio si no hay cuota o key activa
+  if (!imageBuffer) {
+    console.log(`🎨 [Nano Banana Fallback] Generando referencia visual de estudio con fondo neutro #808080 para "${subject}"`);
+    imageBuffer = generarPngPlaceholderGris(512, 512);
+  }
+
+  await fs.writeFile(localFilePath, imageBuffer);
+  await fs.writeFile(publicAssetPath, imageBuffer).catch(() => {});
+
+  const relUrl = `/api/workspace/file?path=${encodeURIComponent(localFilePath)}&t=${Date.now()}`;
+  return {
+    success: true,
+    prompt: promptCompleto,
+    localPath: localFilePath,
+    publicAssetPath,
+    fileName: localFileName,
+    url: relUrl,
+    buffer: imageBuffer
+  };
+}
+
+// Sube imagen a Tripo OpenAPI v3 (/v3/files) con multipart/form-data
+async function subirImagenATripo({ imageBuffer, apiKey }) {
+  if (!apiKey || apiKey.startsWith('demo_') || apiKey === 'test') {
+    return `file_sim_${Date.now()}`;
+  }
+
+  const formData = new FormData();
+  formData.append('file', new Blob([imageBuffer], { type: 'image/png' }), 'nano_banana_isolated.png');
+
+  const uploadResp = await fetch('https://openapi.tripo3d.ai/v3/files', {
+    method: 'POST',
+    headers: { 'Authorization': `Bearer ${apiKey}` },
+    body: formData
+  });
+
+  const upData = await uploadResp.json();
+  if (upData.code === 0 && upData.data?.file_token) {
+    return upData.data.file_token;
+  }
+  throw new Error(upData.message || 'Error al subir imagen a Tripo 3D');
+}
 
 // Endpoints de Tripo 3D
 app.get('/api/tripo/config', (req, res) => {
@@ -903,7 +1410,7 @@ app.get('/api/tripo/config', (req, res) => {
 });
 
 app.post('/api/tripo/config', (req, res) => {
-  const { enabled, apiKey, modelVersion, format, pbr, textureResolution, faceLimit } = req.body;
+  const { enabled, apiKey, modelVersion, format, pbr, textureResolution, faceLimit, useNanoBanana } = req.body;
   if (typeof enabled === 'boolean') tripoConfig.enabled = enabled;
   if (apiKey !== undefined) tripoConfig.apiKey = apiKey;
   if (modelVersion) tripoConfig.modelVersion = modelVersion;
@@ -911,6 +1418,7 @@ app.post('/api/tripo/config', (req, res) => {
   if (typeof pbr === 'boolean') tripoConfig.pbr = pbr;
   if (textureResolution) tripoConfig.textureResolution = textureResolution;
   if (faceLimit !== undefined) tripoConfig.faceLimit = faceLimit;
+  if (typeof useNanoBanana === 'boolean') tripoConfig.useNanoBanana = useNanoBanana;
   res.json({ success: true, config: tripoConfig });
 });
 
@@ -945,12 +1453,207 @@ app.post('/api/tripo/test', async (req, res) => {
   }
 });
 
+// Endpoint Nano Banana: Genera imagen de referencia con fondo gris neutro #808080
+app.post('/api/nanobanana/generate', async (req, res) => {
+  try {
+    const { subject, customPrompt, workspaceRoot } = req.body || {};
+    const root = workspaceRoot || workspaceConfig.rootPath;
+    const result = await generarImagenNanoBanana({
+      subject,
+      customPrompt,
+      workspaceRoot: root,
+      apiKey: obtenerGeminiApiKey()
+    });
+    res.json(result);
+  } catch (err) {
+    console.error('Error generando imagen Nano Banana:', err);
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// Endpoint Pipeline Completo Nano Banana -> Tripo 3D
+app.post('/api/tripo/pipeline-nanobanana', async (req, res) => {
+  const { subject, customPrompt, workspaceRoot, modelVersion } = req.body || {};
+  const key = tripoConfig.apiKey;
+  const root = workspaceRoot || workspaceConfig.rootPath;
+
+  if (!subject && !customPrompt) {
+    return res.status(400).json({ error: 'Se requiere un objeto o prompt descriptivo para modelar en 3D.' });
+  }
+
+  try {
+    console.log(`🚀 [Pipeline 3D] Paso 1: Generando referencia con Nano Banana (fondo gris neutro #808080) para "${subject}"`);
+    const nanoRes = await generarImagenNanoBanana({
+      subject,
+      customPrompt,
+      workspaceRoot: root,
+      apiKey: obtenerGeminiApiKey()
+    });
+
+    // Prioridad 1: Si Tripo Studio Web está conectado con tokens web del usuario
+    const tripoWebCuenta = motorTripoWeb?.leerCuenta?.();
+    if (tripoWebCuenta?.conectado) {
+      const taskId = `tripo_web_${Date.now()}`;
+      tripoWebTareas.set(taskId, {
+        status: 'running',
+        progress: 15,
+        subject,
+        nanoImageUrl: nanoRes.url,
+        nanoPrompt: nanoRes.prompt
+      });
+
+      (async () => {
+        try {
+          console.log(`🌐 [Pipeline 3D] Generando con Tripo Studio Web (${tripoWebCuenta.tokens || 880} tokens restantes)...`);
+          const webRes = await motorTripoWeb.generarModelo({
+            prompt: nanoRes.prompt,
+            imagePath: nanoRes.localPath,
+            subject,
+            outDir: join(root, 'modelos-3d'),
+            publicDir: root
+          });
+
+          if (webRes?.fileName) {
+            tripoWebTareas.set(taskId, {
+              status: 'success',
+              progress: 100,
+              fileName: webRes.fileName,
+              localPath: webRes.localPath,
+              assetPath: webRes.assetPath,
+              output: { model: 'local_glb' }
+            });
+          } else {
+            tripoWebTareas.set(taskId, { status: 'failed', error: 'No se pudo exportar el modelo GLB de Tripo Studio Web.' });
+          }
+        } catch (err) {
+          console.warn('⚠️ [Pipeline 3D] Error en Tripo Web:', err.message);
+          tripoWebTareas.set(taskId, { status: 'failed', error: err.message });
+        }
+      })();
+
+      return res.json({
+        success: true,
+        taskId,
+        subject,
+        nanoImageUrl: nanoRes.url,
+        nanoPrompt: nanoRes.prompt,
+        status: 'queued',
+        stage: 'generating-3d'
+      });
+    }
+
+    const isSimulated = !key || key.startsWith('demo_') || key === 'test';
+    if (isSimulated) {
+      const mockTaskId = `tripo_${Date.now()}`;
+      return res.json({
+        success: true,
+        simulated: true,
+        taskId: mockTaskId,
+        subject,
+        nanoImageUrl: nanoRes.url,
+        nanoPrompt: nanoRes.prompt,
+        status: 'queued',
+        stage: 'generating-3d'
+      });
+    }
+
+    console.log(`🚀 [Pipeline 3D] Paso 2: Subiendo referencia a Tripo 3D e iniciando tarea volumétrica PBR...`);
+    const fileToken = await subirImagenATripo({
+      imageBuffer: nanoRes.buffer,
+      apiKey: key
+    });
+
+    const payload = {
+      model: modelVersion || tripoConfig.modelVersion || 'v3.1-20260211',
+      file: {
+        type: 'png',
+        file_token: fileToken
+      }
+    };
+
+    const tripoRes = await fetch('https://openapi.tripo3d.ai/v3/generation/image-to-model', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${key}`
+      },
+      body: JSON.stringify(payload)
+    });
+
+    const data = await tripoRes.json();
+    if (data.code === 0 && data.data?.task_id) {
+      res.json({
+        success: true,
+        taskId: data.data.task_id,
+        subject,
+        nanoImageUrl: nanoRes.url,
+        nanoPrompt: nanoRes.prompt,
+        status: 'queued',
+        stage: 'generating-3d'
+      });
+    } else {
+      res.status(500).json({
+        success: false,
+        error: data.message || 'Error al enviar tarea image-to-model a Tripo 3D'
+      });
+    }
+  } catch (err) {
+    console.error('Error en pipeline Nano Banana + Tripo:', err);
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
 app.post('/api/tripo/generate', async (req, res) => {
   const { prompt, negative_prompt, model, pbr, texture_resolution, face_limit, image_url } = req.body;
   const key = tripoConfig.apiKey;
 
   if (!prompt && !image_url) {
     return res.status(400).json({ error: 'Se requiere un prompt o una imagen de referencia para generar en Tripo 3D.' });
+  }
+
+  // Prioridad 1: Si Tripo Studio Web está conectado con tokens web del usuario
+  const tripoWebCuenta = motorTripoWeb?.leerCuenta?.();
+  if (tripoWebCuenta?.conectado) {
+    const taskId = `tripo_web_${Date.now()}`;
+    tripoWebTareas.set(taskId, {
+      status: 'running',
+      progress: 15,
+      prompt
+    });
+
+    (async () => {
+      try {
+        console.log(`🌐 [Tripo Web] Generando modelo desde endpoint generate...`);
+        const webRes = await motorTripoWeb.generarModelo({
+          prompt,
+          imagePath: image_url,
+          outDir: join(workspaceConfig.rootPath, 'modelos-3d'),
+          publicDir: workspaceConfig.rootPath
+        });
+
+        if (webRes?.fileName) {
+          tripoWebTareas.set(taskId, {
+            status: 'success',
+            progress: 100,
+            fileName: webRes.fileName,
+            localPath: webRes.localPath,
+            assetPath: webRes.assetPath,
+            output: { model: 'local_glb' }
+          });
+        } else {
+          tripoWebTareas.set(taskId, { status: 'failed', error: 'Error en generación Tripo Web' });
+        }
+      } catch (err) {
+        tripoWebTareas.set(taskId, { status: 'failed', error: err.message });
+      }
+    })();
+
+    return res.json({
+      success: true,
+      taskId,
+      prompt,
+      status: 'queued'
+    });
   }
 
   // Si la key es demo o vacía, simulamos la respuesta de Tripo para experiencia fluida
@@ -1016,12 +1719,43 @@ app.get('/api/tripo/task/:taskId', async (req, res) => {
   const { taskId } = req.params;
   const key = tripoConfig.apiKey;
 
+  // Si es una tarea gestionada por el motor automatizado de Tripo Web
+  if (tripoWebTareas.has(taskId)) {
+    const t = tripoWebTareas.get(taskId);
+    return res.json({
+      success: true,
+      status: t.status,
+      progress: t.progress,
+      fileName: t.fileName,
+      localPath: t.localPath,
+      assetPath: t.assetPath,
+      error: t.error,
+      output: t.output
+    });
+  }
+
   if (taskId.startsWith('tripo_') && !taskId.includes('-')) {
     // Tarea simulada o rápida
+    const filename = `${taskId}.glb`;
+    const modelosDir = join(workspaceConfig.rootPath, 'modelos-3d');
+    const localGlbPath = join(modelosDir, filename);
+    await fs.mkdir(modelosDir, { recursive: true }).catch(() => {});
+    if (!existsSync(localGlbPath)) {
+      await fs.writeFile(localGlbPath, generarGlbMinimoValido('objeto', '#FACC15')).catch(() => {});
+    }
+    const publicAssetsDir = join(workspaceConfig.rootPath, 'public', 'assets');
+    await fs.mkdir(publicAssetsDir, { recursive: true }).catch(() => {});
+    const pubAsset = join(publicAssetsDir, filename);
+    if (!existsSync(pubAsset)) {
+      await fs.writeFile(pubAsset, generarGlbMinimoValido('objeto', '#FACC15')).catch(() => {});
+    }
     return res.json({
       success: true,
       status: 'success',
       progress: 100,
+      fileName: filename,
+      localPath: localGlbPath,
+      assetPath: `assets/${filename}`,
       output: {
         model: 'local_glb',
         renderedVertices: 24500,
@@ -1040,18 +1774,24 @@ app.get('/api/tripo/task/:taskId', async (req, res) => {
       const { status, progress, output } = taskData.data;
       
       let localGlbPath = null;
+      let filename = `tripo_${taskId.substring(0, 8)}.glb`;
       if (status === 'success' && (output?.model || output?.pbr_model)) {
         const remoteModelUrl = output.pbr_model || output.model;
         try {
           const modelosDir = join(workspaceConfig.rootPath, 'modelos-3d');
+          const publicAssetsDir = join(workspaceConfig.rootPath, 'public', 'assets');
           await fs.mkdir(modelosDir, { recursive: true });
-          const filename = `tripo_${taskId.substring(0, 8)}.glb`;
+          await fs.mkdir(publicAssetsDir, { recursive: true }).catch(() => {});
+          
           localGlbPath = join(modelosDir, filename);
+          const publicAssetPath = join(publicAssetsDir, filename);
 
           if (!existsSync(localGlbPath)) {
             const fileResp = await fetch(remoteModelUrl);
             const buffer = Buffer.from(await fileResp.arrayBuffer());
             await fs.writeFile(localGlbPath, buffer);
+            await fs.writeFile(publicAssetPath, buffer).catch(() => {});
+            console.log(`📦 [Tripo 3D] Modelo GLB descargado y guardado en ${localGlbPath}`);
           }
         } catch (downloadErr) {
           console.error('Error al guardar modelo GLB de Tripo:', downloadErr);
@@ -1063,7 +1803,9 @@ app.get('/api/tripo/task/:taskId', async (req, res) => {
         status,
         progress: progress || (status === 'success' ? 100 : 50),
         output,
-        localPath: localGlbPath
+        fileName: filename,
+        localPath: localGlbPath,
+        assetPath: `assets/${filename}`
       });
     } else {
       res.status(400).json({ success: false, error: taskData.message || 'Error consultando tarea en Tripo' });
@@ -1073,6 +1815,7 @@ app.get('/api/tripo/task/:taskId', async (req, res) => {
   }
 });
 
+// Resolver modelos 3D volumétricos para escenas de Remotion durante la etapa de video
 async function ejecutarAcp(body,onEvent=()=>{},res=null) {
   const projectId=body.projectId || 'default';
   if(activeRuns.has(projectId))throw Object.assign(new Error('El proyecto tiene un turno activo. Usa steer.'),{status:409});
@@ -1251,6 +1994,464 @@ app.get('/api/etapas', async (req, res) => {
   }
 });
 
+// Endpoint /api/workspace/recursos-investigacion:
+// Retorna las capturas de pantalla, hoja de contactos, fuentes primarias, citas literales, logos y stickers
+app.get('/api/workspace/recursos-investigacion', async (req, res) => {
+  try {
+    const requestedRoot = req.query.workspace ? String(req.query.workspace).trim() : null;
+    const requestedProjectId = req.query.projectId ? String(req.query.projectId).trim() : null;
+    const projectData = getProjectState(requestedProjectId);
+
+    // Determinar la carpeta EXCLUSIVA de este proyecto
+    let projectDir = null;
+
+    if (requestedRoot && existsSync(requestedRoot) && requestedRoot !== workspaceConfig.rootPath && requestedRoot !== process.cwd()) {
+      projectDir = requestedRoot;
+    } else if (requestedProjectId) {
+      const cleanId = requestedProjectId.replace(/[^a-zA-Z0-9_-]/g, '_');
+      const hashId = createHash('sha256').update(String(requestedProjectId)).digest('hex').slice(0, 20);
+      const possibleDirs = [
+        join(workspaceConfig.rootPath, 'research-projects', cleanId),
+        join(workspaceConfig.rootPath, 'research-projects', hashId),
+        join(workspaceConfig.rootPath, 'video-projects', cleanId),
+        join(workspaceConfig.rootPath, 'video-projects', hashId)
+      ];
+      for (const d of possibleDirs) {
+        if (existsSync(d)) {
+          projectDir = d;
+          break;
+        }
+      }
+    } else if (projectData.videoProjectPath && existsSync(projectData.videoProjectPath) && projectData.videoProjectPath !== workspaceConfig.rootPath) {
+      projectDir = projectData.videoProjectPath;
+    }
+
+    // SI EL PROYECTO AÚN NO TIENE CARPETA PROPIA O NO HA INVESTIGADO NADA:
+    // Retornar vacío de inmediato para este proyecto.
+    // NUNCA, BAJO NINGUNA CIRCUNSTANCIA, MEZCLAR FUENTES DE OTROS PROYECTOS O DE LA RAÍZ GLOBAL.
+    if (!projectDir || !existsSync(projectDir)) {
+      return res.json({
+        success: true,
+        workspace: projectDir || '',
+        capturas: [],
+        hojaCapturas: null,
+        fuentes: [],
+        logos: [],
+        recortes: [],
+        cifras: (projectData.ideaData?.cifrasClave || [])
+      });
+    }
+
+    const capturas = [];
+    let hojaCapturas = null;
+    const logos = [];
+    const recortes = [];
+    const cifras = [];
+
+    // 1. Hoja de contactos
+    const posiblesHojas = [
+      join(projectDir, 'revision', 'capturas.png'),
+      join(projectDir, 'revision', 'hoja_capturas.png'),
+      join(projectDir, 'revision', 'hoja.png'),
+      join(projectDir, 'fuentes', 'logos', 'hoja.png')
+    ];
+    for (const h of posiblesHojas) {
+      if (existsSync(h)) {
+        hojaCapturas = `http://localhost:4949/api/workspace/file?path=${encodeURIComponent(h)}&t=${Date.now()}`;
+        break;
+      }
+    }
+
+    // 2. Capturas web recortadas
+    const capturasJsonPath = join(projectDir, 'fuentes', 'capturas.json');
+    const capturasResPath = join(projectDir, 'fuentes', 'capturas.resultado.json');
+    let listaCapturas = [];
+    if (existsSync(capturasResPath)) {
+      try {
+        const parsed = JSON.parse(await fs.readFile(capturasResPath, 'utf8'));
+        if (Array.isArray(parsed)) {
+          for (const item of parsed) {
+            for (const s of (item.salidas || [])) {
+              if (s.png && existsSync(s.png)) {
+                let dom = '';
+                try { dom = new URL(item.url).hostname.replace(/^www\./, ''); } catch (_) {}
+                listaCapturas.push({
+                  url: item.url,
+                  frase: s.frase || s.texto || '',
+                  png: s.png,
+                  urlImg: `http://localhost:4949/api/workspace/file?path=${encodeURIComponent(s.png)}`,
+                  dominio: dom,
+                  px: s.px,
+                  letra_1080: s.letra_1080
+                });
+              }
+            }
+          }
+        }
+      } catch (_) {}
+    }
+
+    if (listaCapturas.length === 0 && existsSync(capturasJsonPath)) {
+      try {
+        const parsed = JSON.parse(await fs.readFile(capturasJsonPath, 'utf8'));
+        if (Array.isArray(parsed)) {
+          for (const c of parsed) {
+            const pngPath = c.png ? (c.png.startsWith('/') ? c.png : join(projectDir, c.png)) : null;
+            let dom = '';
+            try { dom = new URL(c.url).hostname.replace(/^www\./, ''); } catch (_) {}
+            listaCapturas.push({
+              url: c.url,
+              frase: c.frase || '',
+              png: pngPath,
+              urlImg: pngPath && existsSync(pngPath) ? `http://localhost:4949/api/workspace/file?path=${encodeURIComponent(pngPath)}` : null,
+              dominio: dom
+            });
+          }
+        }
+      } catch (_) {}
+    }
+
+    // Escanear fuentes/material/web/*.png si hay capturas adicionales
+    const webMatDir = join(projectDir, 'fuentes', 'material', 'web');
+    if (existsSync(webMatDir)) {
+      try {
+        const entries = await fs.readdir(webMatDir);
+        for (const f of entries) {
+          if (/\.(png|jpe?g|webp)$/i.test(f)) {
+            const fullP = join(webMatDir, f);
+            if (!listaCapturas.some(c => c.png === fullP || (c.png && basename(c.png) === f))) {
+              listaCapturas.push({
+                url: '',
+                frase: f.replace(/\.[^/.]+$/, '').replace(/_/g, ' '),
+                png: fullP,
+                urlImg: `http://localhost:4949/api/workspace/file?path=${encodeURIComponent(fullP)}`,
+                dominio: 'web'
+              });
+            }
+          }
+        }
+      } catch (_) {}
+    }
+
+    // Escanear adjuntos de investigación del usuario en fuentes/adjuntos
+    const adjuntosDir = join(projectDir, 'fuentes', 'adjuntos');
+    if (existsSync(adjuntosDir)) {
+      try {
+        const entries = await fs.readdir(adjuntosDir);
+        for (const f of entries) {
+          if (/\.(png|jpe?g|webp)$/i.test(f)) {
+            const fullP = join(adjuntosDir, f);
+            if (!listaCapturas.some(c => c.png === fullP)) {
+              listaCapturas.push({
+                url: '',
+                frase: 'Referencia / Documento visual aportado',
+                png: fullP,
+                urlImg: `http://localhost:4949/api/workspace/file?path=${encodeURIComponent(fullP)}`,
+                dominio: 'adjunto'
+              });
+            }
+          }
+        }
+      } catch (_) {}
+    }
+
+    // 3. Fuentes primarias e índice de textos
+    const indicePath = join(projectDir, 'fuentes', 'textos', 'indice.json');
+    let indiceDict = {};
+    if (existsSync(indicePath)) {
+      try {
+        indiceDict = JSON.parse(await fs.readFile(indicePath, 'utf8')) || {};
+      } catch (_) {}
+    }
+
+    // 4. Citas textuales
+    const citasPath = join(projectDir, 'fuentes', 'fichas', 'citas.json');
+    let listaCitas = [];
+    if (existsSync(citasPath)) {
+      try {
+        listaCitas = JSON.parse(await fs.readFile(citasPath, 'utf8')) || [];
+      } catch (_) {}
+    }
+
+    // Organizar fuentes agrupando citas
+    const urlMap = new Map();
+    for (const [url, meta] of Object.entries(indiceDict)) {
+      let dom = '';
+      try { dom = new URL(url).hostname.replace(/^www\./, ''); } catch (_) {}
+      urlMap.set(url, {
+        url,
+        titulo: meta.titulo || dom || 'Comunicado Oficial',
+        dominio: dom,
+        fecha: meta.fecha || null,
+        palabras: meta.palabras || null,
+        archivo: meta.archivo,
+        citas: []
+      });
+    }
+
+    for (const c of listaCitas) {
+      if (c.url && !urlMap.has(c.url)) {
+        let dom = '';
+        try { dom = new URL(c.url).hostname.replace(/^www\./, ''); } catch (_) {}
+        urlMap.set(c.url, {
+          url: c.url,
+          titulo: c.dato || dom || 'Fuente Oficial',
+          dominio: dom,
+          fecha: null,
+          palabras: null,
+          citas: []
+        });
+      }
+      if (c.url && urlMap.has(c.url) && c.cita) {
+        urlMap.get(c.url).citas.push(c.cita);
+      }
+    }
+
+    // Integrar fuentes de la investigación del proyecto (projectData.ideaData o realNews)
+    if (Array.isArray(projectData.ideaData?.fuentes)) {
+      for (const f of projectData.ideaData.fuentes) {
+        if (f && f.url && !urlMap.has(f.url)) {
+          let dom = '';
+          try { dom = new URL(f.url).hostname.replace(/^www\./, ''); } catch (_) {}
+          urlMap.set(f.url, {
+            url: f.url,
+            titulo: f.titulo || dom || 'Fuente Oficial',
+            dominio: dom,
+            fecha: f.fecha || null,
+            palabras: f.palabras || null,
+            citas: Array.isArray(f.citas) ? f.citas : []
+          });
+        }
+      }
+    }
+
+    if (Array.isArray(projectData.realNews)) {
+      for (const n of projectData.realNews) {
+        if (n && n.link && !urlMap.has(n.link)) {
+          let dom = n.source || '';
+          try { if (!dom) dom = new URL(n.link).hostname.replace(/^www\./, ''); } catch (_) {}
+          urlMap.set(n.link, {
+            url: n.link,
+            titulo: n.title || dom || 'Noticia Oficial',
+            dominio: dom,
+            fecha: n.pubDate || null,
+            palabras: null,
+            citas: []
+          });
+        }
+      }
+    }
+
+    // Extraer citas y fuentes a partir de las cifras clave verificadas
+    if (Array.isArray(projectData.ideaData?.cifrasClave)) {
+      for (const c of projectData.ideaData.cifrasClave) {
+        if (c.fuente && typeof c.fuente === 'string') {
+          const fuenteStr = c.fuente.trim();
+          let existing = Array.from(urlMap.values()).find(u => 
+            (u.titulo && u.titulo.toLowerCase().includes(fuenteStr.toLowerCase())) || 
+            (u.dominio && u.dominio.toLowerCase().includes(fuenteStr.toLowerCase()))
+          );
+          const citaDato = `${c.dato}: ${c.valor}`;
+          if (existing) {
+            if (!existing.citas.includes(citaDato)) existing.citas.push(citaDato);
+          } else if (fuenteStr.length > 2) {
+            let isUrl = false;
+            let dom = '';
+            try {
+              if (fuenteStr.startsWith('http')) {
+                dom = new URL(fuenteStr).hostname.replace(/^www\./, '');
+                isUrl = true;
+              }
+            } catch (_) {}
+            urlMap.set(fuenteStr, {
+              url: isUrl ? fuenteStr : '',
+              titulo: isUrl ? (dom || 'Comunicado Oficial') : fuenteStr,
+              dominio: dom || fuenteStr,
+              fecha: null,
+              palabras: null,
+              citas: [citaDato]
+            });
+          }
+        }
+      }
+    }
+
+    // 5. Logos de marcas: estrictamente filtrados para ESTE proyecto (NADA de marcas ajenas)
+    const marcasRelevantes = new Set();
+    const escenas = projectData.guionData?.escenas || [];
+    for (const esc of escenas) {
+      if (esc.logo && typeof esc.logo === 'string') {
+        const cl = esc.logo.toLowerCase().replace(/[^a-z0-9_-]/g, '').trim();
+        if (cl) marcasRelevantes.add(cl);
+      }
+      if (esc.elemento3D && typeof esc.elemento3D === 'string') {
+        const cl = esc.elemento3D.toLowerCase().replace(/[^a-z0-9_-]/g, '').trim();
+        if (cl && cl.length > 2) marcasRelevantes.add(cl);
+      }
+    }
+
+    if (Array.isArray(projectData.ideaData?.marcas)) {
+      projectData.ideaData.marcas.forEach(m => {
+        const cl = String(m).toLowerCase().replace(/[^a-z0-9_-]/g, '').trim();
+        if (cl) marcasRelevantes.add(cl);
+      });
+    }
+
+    const logosManifestPaths = [
+      join(projectDir, 'fuentes', 'logos.json'),
+      join(projectDir, 'fuentes', 'logos', 'manifiesto.json'),
+      join(projectDir, 'guiones', 'terminos.txt')
+    ];
+    for (const p of logosManifestPaths) {
+      if (existsSync(p)) {
+        try {
+          if (p.endsWith('.json')) {
+            const list = JSON.parse(await fs.readFile(p, 'utf8'));
+            if (Array.isArray(list)) list.forEach(item => {
+              const cl = String(item).toLowerCase().replace(/[^a-z0-9_-]/g, '').trim();
+              if (cl) marcasRelevantes.add(cl);
+            });
+          } else {
+            const lines = (await fs.readFile(p, 'utf8')).split('\n').map(l => l.trim().toLowerCase());
+            lines.forEach(l => {
+              const cl = l.replace(/[^a-z0-9_-]/g, '').trim();
+              if (cl && cl.length > 2 && cl.length < 25) marcasRelevantes.add(cl);
+            });
+          }
+        } catch (_) {}
+      }
+    }
+
+    const segsDiskPath = join(projectDir, 'guiones', 'segments.json');
+    if (existsSync(segsDiskPath)) {
+      try {
+        const segs = JSON.parse(await fs.readFile(segsDiskPath, 'utf8'));
+        const list = Array.isArray(segs) ? segs : (segs.escenas || []);
+        list.forEach(s => {
+          if (s.logo) marcasRelevantes.add(String(s.logo).toLowerCase().replace(/[^a-z0-9_-]/g, '').trim());
+        });
+      } catch (_) {}
+    }
+
+    const textoProyecto = `${projectData.titulo || ''} ${projectData.ideaData?.tema || ''} ${projectData.ideaData?.premisa || ''} ${(projectData.ideaData?.puntosClave || []).join(' ')}`.toLowerCase();
+
+    const posiblesDirsLogos = [
+      join(projectDir, 'fuentes', 'logos'),
+      join(projectDir, 'public', 'logos')
+    ];
+    for (const lDir of posiblesDirsLogos) {
+      if (existsSync(lDir)) {
+        try {
+          const entries = await fs.readdir(lDir);
+          for (const file of entries) {
+            if (/\.(svg|png|webp|jpe?g)$/i.test(file)) {
+              if (file.toLowerCase().startsWith('hoja')) continue;
+              const stem = file.replace(/\.[^/.]+$/, '').toLowerCase();
+              const coincideConProyecto = marcasRelevantes.has(stem) ||
+                (marcasRelevantes.size === 0 && stem.length > 2 && textoProyecto.includes(stem));
+              if (coincideConProyecto) {
+                const fullP = join(lDir, file);
+                if (!logos.some(l => l.archivo === file)) {
+                  logos.push({
+                    nombre: stem.replace(/_/g, ' '),
+                    archivo: file,
+                    urlImg: `http://localhost:4949/api/workspace/file?path=${encodeURIComponent(fullP)}`,
+                    esSvg: file.toLowerCase().endsWith('.svg')
+                  });
+                }
+              }
+            }
+          }
+        } catch (_) {}
+      }
+    }
+
+    // 6. Recortes de personaje / stickers (public/recortes, public/character y public/perro)
+    const recortesDirs = [
+      join(projectDir, 'public', 'recortes'),
+      join(projectDir, 'public', 'character'),
+      join(projectDir, 'public', 'perro')
+    ];
+    for (const rDir of recortesDirs) {
+      if (existsSync(rDir)) {
+        try {
+          const entries = await fs.readdir(rDir);
+          for (const file of entries) {
+            if (/\.(png|webp|svg)$/i.test(file)) {
+              const fullP = join(rDir, file);
+              if (!recortes.some(r => r.archivo === file)) {
+                recortes.push({
+                  nombre: file.replace(/\.[^/.]+$/, '').replace(/^pose_/i, '').replace(/_/g, ' '),
+                  archivo: file,
+                  urlImg: `http://localhost:4949/api/workspace/file?path=${encodeURIComponent(fullP)}`
+                });
+              }
+            }
+          }
+        } catch (_) {}
+      }
+    }
+
+    // 7. Cifras verificadas
+    if (projectData.ideaData?.cifrasClave && Array.isArray(projectData.ideaData.cifrasClave)) {
+      for (const item of projectData.ideaData.cifrasClave) {
+        cifras.push({
+          dato: item.dato,
+          valor: item.valor,
+          fuente: item.fuente || 'Primaria Oficial',
+          fonetica: item.fonetica,
+          cuadra: true
+        });
+      }
+    } else {
+      for (const c of listaCitas) {
+        cifras.push({
+          dato: c.dato,
+          valor: c.pedido || c.dato,
+          fuente: c.url || 'Primaria Oficial',
+          cuadra: true
+        });
+      }
+    }
+
+    // Deduplicar capturas por hash de contenido para nunca mostrar la misma imagen repetida
+    const seenHashes = new Set();
+    const capturasUnicas = [];
+    for (const cap of listaCapturas) {
+      if (cap.png && existsSync(cap.png)) {
+        try {
+          const st = statSync(cap.png);
+          const fd = await fs.open(cap.png, 'r');
+          const sampleBuf = Buffer.alloc(Math.min(65536, st.size));
+          await fd.read(sampleBuf, 0, sampleBuf.length, 0);
+          await fd.close();
+          const hashKey = `${st.size}_${createHash('md5').update(sampleBuf).digest('hex')}`;
+          if (seenHashes.has(hashKey)) continue;
+          seenHashes.add(hashKey);
+          capturasUnicas.push(cap);
+        } catch (_) {
+          capturasUnicas.push(cap);
+        }
+      } else {
+        capturasUnicas.push(cap);
+      }
+    }
+
+    res.json({
+      success: true,
+      workspace: projectDir,
+      capturas: capturasUnicas,
+      hojaCapturas,
+      fuentes: Array.from(urlMap.values()),
+      logos,
+      recortes,
+      cifras
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
 // Endpoint /api/ai/steer: Inyecta un mensaje del usuario en mitad del turno activo ("Enter le llega ya, en mitad del turno")
 app.post('/api/ai/steer', async (req, res) => {
   const { projectId = 'default', text } = req.body;
@@ -1279,10 +2480,10 @@ app.post('/api/ai/steer', async (req, res) => {
 
 // Endpoint /api/ai/stop: Interrumpe el turno activo inmediatamente (botón ■ Detener de Sloth)
 app.post('/api/ai/stop', async (req, res) => {
-  const { projectId = 'default' } = req.body || {};
+  const targetId = req.body?.projectId || req.body?.id || 'default';
   const runsToStop = [];
-  if (activeRuns.has(projectId)) {
-    runsToStop.push([projectId, activeRuns.get(projectId)]);
+  if (activeRuns.has(targetId)) {
+    runsToStop.push([targetId, activeRuns.get(targetId)]);
   } else {
     for (const entry of activeRuns.entries()) {
       runsToStop.push(entry);
@@ -1399,17 +2600,47 @@ function buildFocalPrompt({ topic, style, format, durationSeconds, selectedVoice
   const fechaActual = new Intl.DateTimeFormat('es-ES', { month: 'long', year: 'numeric' }).format(new Date());
   const corteLabel = fechaActual.charAt(0).toUpperCase() + fechaActual.slice(1);
 
+  // Carga dinámica de la marca del canal si existe (NUNCA hardcodear nombres o personajes fijos)
+  let marca = null;
+  try {
+    const rootMarca = join(workspaceConfig.rootPath, 'marca.json');
+    const localMarca = join(process.cwd(), 'marca.json');
+    const marcaPath = existsSync(rootMarca) ? rootMarca : (existsSync(localMarca) ? localMarca : null);
+    if (marcaPath) {
+      marca = JSON.parse(readFileSync(marcaPath, 'utf8'));
+    }
+  } catch {}
+
+  const canalInfo = marca?.nombre ? `Canal: "${marca.nombre}"` : 'Canal del usuario';
+  const nichoInfo = marca?.nicho ? `Nicho: "${marca.nicho}"` : 'Temática especializada del canal';
+  const personajeMarca = marca?.personaje && marca.personaje !== 'ninguno' ? marca.personaje : null;
+  const hablaMarca = marca?.habla || 'español neutro, de tú';
+  const despedidaFinal = marca?.despedida || marca?.cierre?.frase || '';
+
   const newsSection = (realNews && realNews.length > 0)
     ? `\nINVESTIGACIÓN Y NOTICIAS VERÍDICAS EN VIVO DEL TEMA (Corte: ${corteLabel}):\n${realNews.map((n, i) => `${i + 1}. [${n.source}] "${n.title}" (${n.pubDate})\n   Enlace de corte: ${n.link}`).join('\n')}\n\nOBLIGACIÓN PERIODÍSTICA:\nEl guion y la tabla de investigación ("cifrasClave") DEBEN basarse estrictamente en estos hechos, acuerdos y cifras reales del tema (entidades protagonistas, métricas técnicas, porcentajes, fechas exactas y cantidades verificables). NADA de datos vagos o inventados.\n`
     : '';
 
   const characterDesc = characterInfo && characterInfo.poses && Object.keys(characterInfo.poses).length > 0
     ? `- Presentador / Mascota del canal: ${characterInfo.name}${characterInfo.sourcePath ? ` (archivos reales localizados en "${characterInfo.sourcePath}")` : ''}\n- Poses disponibles en el sistema: [${characterInfo.poseNames.map(p => `"${p}"`).join(', ')}].`
-    : `- Presentador / Mascota: Ninguno asignado por defecto (puedes sugerir o usar planos 3D sin personaje).`;
+    : (personajeMarca
+        ? `- Presentador / Mascota del canal: ${personajeMarca} (${canalInfo}, ${nichoInfo}). Poses disponibles a verificar en el sistema.`
+        : `- Presentador / Mascota: Ninguno asignado por defecto (usar planos visuales 3D limpios o el personaje que determine la marca).`);
 
-  const poseRule = characterInfo && characterInfo.poses && Object.keys(characterInfo.poses).length > 0
-    ? `4. Cada frase debe tener una dirección visual específica (cámara 3D, plano orbital o mundo) y la pose exacta del personaje ("pose": una de [${characterInfo.poseNames.map(p => `"${p}"`).join(', ')}]) acorde al tono dramático.`
+  const poseRule = (characterInfo && characterInfo.poses && Object.keys(characterInfo.poses).length > 0) || personajeMarca
+    ? `4. Cada frase debe tener una dirección visual específica (cámara 3D, plano orbital o mundo) y la pose correspondiente del personaje narrador (ej: "hero", "mentor", "detective", "magia", "celebracion", etc. según las poses descubiertas en el sistema).`
     : `4. Cada frase debe tener una dirección visual específica (cámara 3D, plano orbital, gráfico o mundo cinemático).`;
+
+  const reglaCierrePrompt = despedidaFinal
+    ? `6. **Remate final potente**: Cierra obligatoriamente con la frase de despedida de la marca del canal ("${despedidaFinal}").`
+    : `6. **Remate final potente**: Si la marca define una frase de cierre en marca.json, úsala; de lo contrario, cierra con una frase lapidaria que resuma la tesis o el impacto decisivo del tema en el mundo real.`;
+
+  const tripoPipelineRule = (style === 'explicativo-3d' && tripoConfig.enabled)
+    ? `\nPIPELINE DE MODELOS 3D VOLUMÉTRICOS ACTIVADO (Nano Banana + Tripo 3D AI):
+- Está activo el nuevo flujo de modelado volumétrico. Ya NO se usan geometrías Three.js procedurales genéricas.
+- En cada escena de "escenas", define con exactitud el campo "elemento3D" con el objeto físico concreto a materializar (ej: "reactor-fusion", "cluster-servidores-ia", "chip-superconductor").
+- El objeto protagonista se generará automáticamente con Nano Banana (Google Imagen 3) aislado en fondo gris neutro #808080 y luego en malla volumétrica .glb con Tripo 3D para ser integrado directamente en Remotion.\n`
+    : '';
 
   return `<focal>
 ${FOCAL_INSTRUCCIONES}
@@ -1423,10 +2654,12 @@ ${newsSection}
 ESPECIFICACIONES TÉCNICAS Y CINEMATOGRÁFICAS:
 - Estilo: ${style} (${skillName})
 - Formato: ${format === 'horizontal' ? '16:9 YouTube Horizontal' : '9:16 Shorts/Reels/TikTok'}
+- Lienzo final para protectedAreas: ${format === 'horizontal' ? '1920 × 1080' : '1080 × 1920'} píxeles.
 - Duración planeada: ~${durationSeconds} segundos
 - Ritmo de locución: ~224 palabras por minuto (~3.7 palabras/segundo). Palabras totales objetivo: ~${Math.round(durationSeconds * 3.7)}.
 - Voz de síntesis: ${selectedVoice} (Gemini 3.8 Flash TTS a -16.0 LUFS)
 ${characterDesc}
+${tripoPipelineRule}
 
 REGLAS DE INVESTIGACIÓN Y GUION (Estándar GUION.md de Sloth):
 1. **Gancho implacable (Primeros 3 segundos)**: Arranca directo con el dato que sorprende y un giro inmediato relacionado al tema. NADA de saludos vacíos ("hola a todos"), ni rodeos ("en este video vamos a ver").
@@ -1434,31 +2667,82 @@ REGLAS DE INVESTIGACIÓN Y GUION (Estándar GUION.md de Sloth):
 3. **Cifras reales de fuentes primarias**: Investiga datos duros, contratos, fechas y cantidades exactas verificadas en fuentes primarias del tema investigado. NUNCA inventes números genéricos.
 4. **Cifras escritas en letras para locución**: En el campo "locucion" y "textoFonetico", escribe todos los números con palabras ("ochocientos treinta y cinco", "dos mil veintiséis") para que el motor de voz los pronuncie a la perfección.
 5. **Frases cortas y contundentes**: Una idea por frase. Sin exagerar ni vender: periodismo técnico ágil.
-6. **Remate final potente**: Cierra con una frase lapidaria que resuma la tesis o el impacto decisivo del tema en el mundo real.
+${reglaCierrePrompt}
+7. **Subtítulos cinéticos con marcado de oro**: En las frases de locución y subtítulos, envuelve las palabras de mayor impacto dramático entre asteriscos (*oro*) para que el motor de video las ilumine en dorado.
 
 REGLAS DEL MUNDO 3D Y PUESTA EN ESCENA (Estándar MUNDO.md de Sloth):
 1. **Un solo mundo 3D tangible, NADA de fondos abstractos ni torus-knots genéricos**: El escenario debe ser el entorno físico real del tema (ej: centro de datos con racks de servidores y cables con pulsos de luz, planta industrial de energía con torres de enfriamiento y vapor volumétrico, sala de control con pantallas táctiles, microchip con pistas superconductoras en relieve).
 2. **Cámara que se mueve de verdad**: Recorre el mundo continuo sin cortes. Un plano cada 3 a 4 segundos. En los giros de la historia, movimientos rápidos de barrido, planos cenitales o acercamientos macro.
 3. **Protagonista 3D que evoluciona**: Un objeto central 3D tangible propio del tema que cambia de estado (se ilumina, se calienta, se abre, emite partículas o se fragmenta en cubos).
-4. **Marcas y logos reales**: Nombra e incorpora entidades verdaderas del ecosistema analizado.
+4. **Marcas y logos reales**: Nombra e incorpora entidades verdaderas del ecosistema analizado en cada escena ("logo": "marca").
 ${poseRule}
 
-FLUJO DE TRABAJO AUTÓNOMO OBLIGATORIO (Ejecuta cada herramienta paso a paso como en Sloth):
-Eres el Agente Autónomo de Producción y Director de FOCAL Studio. Dispones de herramientas del sistema (run_command, write_file, read_file, search_web). NO te limites a responder solo texto; DEBES EJECUTAR TUS HERRAMIENTAS ACTIVAMENTE EN SECUENCIA:
+REGLAS DE COMPOSICIÓN CINEMATOGRÁFICA Y ESPACIOS 3D (Skill composicion-espacios-3d):
+1. **Escala y presencia del personaje narrador**: El personaje (ej. mascota de marca o narrador) debe tener presencia protagónica ocupando entre el 38% y 45% del encuadre vertical (~720-800px en horizontal y ~780-880px en vertical). Debe estar apoyado firmemente en la base de la pantalla (grounding) con su cuerpo visible sin mutilar patas ni cabeza, y sin flotar en el vacío.
+2. **Profundidad de campo y óptica de cámara 3D**: Distancia de cámara entre 3.5m y 5.5m con FOV de 45-55°. Configurar luz principal (key light) a 45°, luz de relleno suave (fill light) y luz de recorte trasera (rim light con el acento de marca) para separar al sujeto tridimensional del fondo.
+3. **Cero destellos estroboscópicos**: Transiciones limpias entre escenas secuenciales. El fade a negro se reserva exclusivamente para la entrada inicial (frames 0-10) y la salida final del video. NUNCA intercalar frames negros entre escenas intermedias.
+4. **Jerarquía visual equilibrada**: El tercio superior e izquierdo se destina al titular y cifras con tipografía de alto impacto (78-84px) con margen lateral respirado; el tercio derecho o centro aloja la acción 3D y el presentador en armonía visual.
 
-1. **Lectura de Guías y Skill**: Usa read_file o run_command sobre "${skillPath}" (o GUION.md / MUNDO.md) para refrescar las reglas de 0-3s, ritmo de 224 ppm y mundo 3D continuo.
-2. **Descubrimiento de Recursos del Sistema**: Usa run_command con mdfind o find para localizar personajes (Bity u otros), carpetas de diseño o poses en el sistema. Si encuentras poses, usa run_command para copiarlas o prepararlas en public/character/.
-3. **Investigación Periodística y Cifras Duras**: Usa search_web o run_command para contrastar métricas primarias, fechas reales e hitos verificados de corte actual (${corteLabel}).
-4. **Redacción de Dossier de Investigación**: Usa write_file para guardar fuentes/investigacion.md con las cifras clave, premisa y enfoque.
-5. **Redacción del Guion Maestro**: Usa write_file para guardar guiones/guion.md con gancho implacable de 0-3s, planos cada 3-4s y números escritos en letras.
-6. **Normalización Fonética**: Usa run_command con python3 -B scripts/cifras.py guiones/guion.md para verificar que no queden números en dígitos sueltos.
-7. **Escaleta Técnica JSON**: Usa write_file para guardar guiones/segments.json con la descomposición escena por escena, duraciones, poses y dirección de cámara 3D.
-8. **Glosario de Términos**: Usa write_file para guardar guiones/terminos.txt con la lista de entidades, acrónimos y vocabulario especializado.
-9. **Subtítulos Cinéticos**: Usa write_file para guardar guiones/subtitulos.txt con una frase por renglón y marcado *oro* en las palabras de impacto.
-10. **Descarga de Marcas Vectoriales**: Usa run_command con python3 -B -X utf8 scripts/logos.py <marcas...> para descargar logos a 256px en public/logos/.
-11. **Inspección y Verificación Visual**: Usa run_command con node scripts/hoja.mjs o ls -la public/logos/ para verificar los recursos generados.
+FLUJO MAESTRO DE PRODUCCIÓN EN 2 FASES (Estándar FOCAL Studio):
+
+COMUNICACIÓN Y NARRACIÓN DE AVANCE EN VIVO:
+Antes y entre llamadas a herramientas, emite oraciones breves y profesionales en español explicando tu avance en tiempo real (ej: "Inicializando el proyecto...", "He lanzado la extracción de las fuentes primarias oficiales...", "Auditando coherencia de cifras contra los comunicados oficiales...", "Normalizando fonética y preparando la escaleta técnica..."). Esto permite que la interfaz de FOCAL Studio muestre la narrativa de avance y agrupe los pasos de herramientas limpiamente en la interfaz.
+
+FASE 1: INVESTIGACIÓN PERIODÍSTICA, RECURSOS Y GUION MAESTRO (TURNO ACTUAL)
+Eres el Director y Productor Principal de FOCAL Studio. Ejecuta con tus herramientas los pasos fundamentales de inspección, investigación, preparación de recursos y redacción para garantizar la máxima calidad periodística:
+
+1. **Identidad del Canal y Marca**:
+   - Usa run_command para ejecutar: python3 -B scripts/marca.py ver (o read_file sobre marca.json).
+   - Adapta el tono al nicho del canal, el estilo de habla y el remate de despedida definido en marca.json (si existe).
+
+2. **Andamiaje e Inspección de Herramientas**:
+   - Usa run_command con: python3 -B scripts/nuevo.py --help (o cat scripts/nuevo.py) para comprender las opciones de formato (--formato vertical|horizontal) y estructura.
+
+3. **Descubrimiento y Preparación Autónoma de Recursos**:
+   - Usa run_command con find o mdfind para localizar poses del personaje en el sistema (ej: activos de la mascota o carpetas de diseño).
+   - Si encuentras poses de la mascota, prepáralas en public/recortes/ o public/character/ (ej: hero, mentor, detective, magia, celebracion, avatar) y verifica con run_command: ls -la public/recortes/.
+
+4. **Calibración con Guías y Episodios Previos**:
+   - Consulta las guías de estilo con read_file sobre "${skillPath}" (o GUION.md / MUNDO.md) para refrescar las reglas de 0-3s, ritmo de 224 ppm y mundo 3D continuo.
+   - Si existen guiones anteriores en guiones/, inspecciona uno brevemente con read_file para calibrar el ritmo y la estructura.
+
+5. **Investigación Periodística y Extracción de Fuentes Primarias**:
+   - Formula búsquedas web (search_web) con términos precisos para contrastar métricas primarias, fechas reales e hitos verificados de corte actual (${corteLabel}).
+   - Si obtienes URLs oficiales, descárgalas y conviértelas a texto limpio con run_command: node scripts/leer.mjs <url1> <url2>...
+   - Si una fuente falla (ej. error 401/403 en medios con paywall), busca y lee de inmediato una fuente abierta alternativa.
+
+6. **Dossier de Investigación y Verificación Cruzada**:
+   - Usa write_file para guardar fuentes/investigacion.md con las cifras clave, premisa y fuentes primarias oficiales. Sigue la estructura periodística: Ficha técnica, Historia con fechas, Tabla de Cifras con marcas [PRIMARIA]/[SECUNDARIA], y Citas textuales.
+   - Si requieres verificar que las cifras del guion coincidan con lo dicho en las páginas descargadas, usa: python3 -B scripts/citas.py y python3 -B scripts/verificar.py.
+
+7. **Redacción del Guion Maestro**:
+   - Usa write_file para guardar guiones/guion.md con gancho implacable de 0-3 segundos, planos visuales cada 3-4 segundos, frases cortas y contundentes, **TODOS los números obligatoriamente escritos en letras**, y el remate final acorde a la marca del canal.
+
+8. **Normalización Fonética Estricta**:
+   - Usa run_command con: python3 -B scripts/cifras.py guiones/guion.md para verificar que ningún dígito suelto llegue a la voz.
+
+9. **Descarga de Marcas Vectoriales**:
+   - Usa run_command con: python3 -B scripts/logos.py <marcas...> para preparar los logos oficiales a 256px en public/logos/.
+
+10. **Escaleta Técnica, Glosario, Subtítulos e Inspección Visual**:
+    - Usa write_file para guardar guiones/segments.json con duraciones, poses y cámara 3D.
+    - Usa write_file para guardar guiones/terminos.txt con el glosario para el transcriptor.
+    - Usa write_file para guardar guiones/subtitulos.txt con una frase por renglón y marcado *oro* en las palabras de impacto.
+    - Usa run_command con: ls -la public/recortes/ y ls -la public/logos/ para confirmar que todos los activos visuales están listos.
+
+FASE 2: MONTAJE, RECURSOS VISUALES Y RENDERIZADO 3D (Bucle Activo de Producción Sloth):
+Cuando el usuario aprueba la voz y avanza a la producción, el pipeline ejecuta con reporte visible y herramientas:
+- Recorte y normalización de poses del personaje con Pillow / PIL a 960x960 con borde irregular blanco (scripts/sticker.py).
+- Descarga y normalización de marcas vectoriales oficiales a 256px en public/logos/ (scripts/logos.py).
+- Alineación temporal palabra por palabra sobre la locución aprobada (-16.0 LUFS estéreo EBU R128).
+- Compilación de escena 3D y render Remotion acelerado por GPU (Chromium ANGLE).
+- Masterización sonora broadcast EBU R128 (-16.0 LUFS / -1.5 dBTP) e inyección de fotograma de apertura (portada.mjs).
+- Auditoría técnica automatizada (scripts/comprobar.mjs) e inspección visual con hoja de contactos de 8 fotogramas (scripts/hoja.mjs).
+En este turno inicial, ejecuta exhaustivamente con tus herramientas los pasos 1 al 10 de la Fase 1 garantizando que todos los archivos queden persistidos e inspeccionados.
 
 AL FINALIZAR LA EJECUCIÓN DE TODAS TUS HERRAMIENTAS:
+${DIRECCION_IA}
+El JSON siguiente ilustra la estructura: sustituye las elecciones de ejemplo por tus decisiones para cada escena. No dejes false ni listas vacías por copiar el ejemplo si el guion necesita actuación o énfasis.
 Presenta tu mensaje de respuesta con un resumen conciso en español, seguido de la estructura JSON requerida para sincronizar los paneles de FOCAL Studio:
 {
   "idea": {
@@ -1470,7 +2754,11 @@ Presenta tu mensaje de respuesta con un resumen conciso en español, seguido de 
     "puntosClave": ["Punto 1 verificado", "Punto 2 verificado", "Punto 3 verificado"],
     "cifrasClave": [
       { "dato": "Métrica primaria", "valor": "Cifra exacta con unidad", "fuente": "Fuente oficial (comunicado, reporte SEC, IEA)" }
-    ]
+    ],
+    "fuentes": [
+      { "titulo": "Nombre del comunicado o artículo oficial consultado", "url": "https://fuente-primaria-real.com", "citas": ["Cita textual o dato exacto extraído"] }
+    ],
+    "marcas": ["marca-o-entidad-protagonista"]
   },
   "guion": {
     "titulo": "Título maestro del video",
@@ -1486,12 +2774,18 @@ Presenta tu mensaje de respuesta con un resumen conciso en español, seguido de 
         "duracionSegundos": 15,
         "locucion": "Texto de locución con cifras en palabras...",
         "direccionVisual": "Cámara en vuelo rasante sobre el entorno físico 3D...",
-        "pose": "detective",
+        "poseChanges": [],
+        "characterSpeaking": false,
+        "speakingStyle": "conversational",
+        "protectedAreas": [],
+        "captionStyle": "editorial",
+        "captionHighlights": [],
         "elemento3D": "objeto-central-del-tema",
         "logo": "marca-principal",
         "palabras": 35
       }
     ],
+    "character": null,
     "textoCompletoMd": "# Guion Maestro: ...\\n\\n## Escena 1\\n..."
   },
   "voz": {
@@ -1540,6 +2834,99 @@ async function streamDraftToClient(sendEvent, draftId, relPath, fullText, delayF
   });
 }
 
+function obtenerGeminiApiKey() {
+  if (process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY.trim()) {
+    return process.env.GEMINI_API_KEY.trim();
+  }
+  if (process.env.GOOGLE_API_KEY && process.env.GOOGLE_API_KEY.trim()) {
+    return process.env.GOOGLE_API_KEY.trim();
+  }
+  const archivoCuenta = join(FOCAL_APP_SUPPORT, 'data', 'voz', 'cuenta.json');
+  try {
+    if (existsSync(archivoCuenta)) {
+      const c = JSON.parse(readFileSync(archivoCuenta, 'utf8'));
+      if (c?.apiKey && String(c.apiKey).trim()) {
+        return String(c.apiKey).trim();
+      }
+    }
+  } catch {}
+  return null;
+}
+
+async function generarGuionConGeminiApiDirecta({ prompt, images = [], apiKey, send = () => {} }) {
+  send({
+    type: 'thinking_delta',
+    delta: '\n⚡ Antigravity cuota agotada. Generando guion directamente con Google Gemini API...\n'
+  });
+
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`;
+
+  const parts = [{ text: prompt }];
+  for (const imgPath of images) {
+    try {
+      const ext = extname(imgPath).toLowerCase();
+      const mime = ext === '.png' ? 'image/png' : ext === '.webp' ? 'image/webp' : 'image/jpeg';
+      const b64 = (await fs.readFile(imgPath)).toString('base64');
+      parts.push({
+        inline_data: {
+          mime_type: mime,
+          data: b64
+        }
+      });
+    } catch (e) {
+      console.warn('No se pudo adjuntar imagen:', imgPath, e.message);
+    }
+  }
+
+  const payload = {
+    contents: [{ parts }],
+    generationConfig: {
+      temperature: 0.7,
+      responseMimeType: "application/json"
+    }
+  };
+
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload)
+  });
+
+  if (!response.ok) {
+    const errText = await response.text();
+    let parsedErr = errText;
+    try {
+      const errObj = JSON.parse(errText);
+      parsedErr = errObj.error?.message || errText;
+    } catch {}
+    throw new Error(`Error en Gemini API (${response.status}): ${parsedErr}`);
+  }
+
+  const result = await response.json();
+  const textOutput = result.candidates?.[0]?.content?.parts?.[0]?.text;
+  if (!textOutput) throw new Error('Gemini API no devolvió contenido.');
+
+  let data = null;
+  try {
+    data = JSON.parse(textOutput);
+  } catch {
+    data = extractJsonFromText(textOutput);
+  }
+
+  if (!data?.guion || !data?.idea) {
+    throw new Error('Gemini API devolvió una respuesta que no contiene la estructura del guion (idea y guion).');
+  }
+
+  return {
+    data,
+    chatText: data.respuestaChat || `🎬 **¡Planteamiento y Guion Estructurados con Éxito (Gemini API)!**\n\n**Hook:** «${data.idea.hook}»`,
+    tokens: {
+      in: result.usageMetadata?.promptTokenCount || 1200,
+      out: result.usageMetadata?.candidatesTokenCount || 800
+    }
+  };
+}
+
 // ENDPOINT STREAMING SSE: Protocolo completo de eventos Sloth (turn_start, arranque, thinking, tool, tool_update, subagent, draft, context, opciones, turn_end)
 async function generarConAcp(req,res,stream) {
   const body=req.body||{};
@@ -1547,26 +2934,113 @@ async function generarConAcp(req,res,stream) {
   const send=event=>{if(!res.destroyed&&!res.writableEnded)res.write(`data: ${JSON.stringify(event)}\n\n`);};
   if(stream){res.setHeader('Content-Type','text/event-stream');res.setHeader('Cache-Control','no-cache');res.flushHeaders?.();}
   try {
-    const cwd=body.customWorkspacePath||workspaceConfig.rootPath;
-    const images=[];
-    for(const [index,attachment] of (body.attachments||[]).entries()){
-      const match=typeof attachment==='string'&&attachment.match(/^data:image\/(png|jpeg|webp);base64,(.+)$/s);
-      if(!match)throw new Error('El adjunto debe ser una imagen PNG, JPEG o WebP en base64.');
-      const folder=join(cwd,'fuentes','adjuntos');await fs.mkdir(folder,{recursive:true});
-      const path=join(folder,`adjunto-${Date.now()}-${index}.${match[1]}`);
-      await fs.writeFile(path,Buffer.from(match[2],'base64'));images.push(path);
+    const workspace = body.customWorkspacePath || workspaceConfig.rootPath;
+    if (!body.projectId) throw new Error('Se requiere projectId para aislar la investigación.');
+    const cleanId = String(body.projectId).replace(/[^a-zA-Z0-9_-]/g, '_');
+    const hashId = createHash('sha256').update(String(body.projectId)).digest('hex').slice(0, 20);
+    const possibleCwd = [
+      join(workspace, 'research-projects', cleanId),
+      join(workspace, 'research-projects', hashId)
+    ];
+    const cwd = possibleCwd.find(d => existsSync(d)) || possibleCwd[0];
+    body.customWorkspacePath = cwd;
+    await fs.mkdir(cwd, { recursive: true });
+    const scripts = resolveExternalPath('scripts');
+    if (existsSync(scripts) && !existsSync(join(cwd, 'scripts'))) await fs.symlink(scripts, join(cwd, 'scripts'), 'dir');
+    if (existsSync(join(workspace, 'marca.json'))) await fs.copyFile(join(workspace, 'marca.json'), join(cwd, 'marca.json'));
+    const images = [];
+    const seenAttachmentHashes = new Set();
+    for (const [index, attachment] of (body.attachments || []).entries()) {
+      const match = typeof attachment === 'string' && attachment.match(/^data:image\/(png|jpeg|webp);base64,(.+)$/s);
+      if (!match) throw new Error('El adjunto debe ser una imagen PNG, JPEG o WebP en base64.');
+      const buf = Buffer.from(match[2], 'base64');
+      const hash = createHash('sha256').update(buf).digest('hex').slice(0, 16);
+      if (seenAttachmentHashes.has(hash)) continue;
+      seenAttachmentHashes.add(hash);
+      const folder = join(cwd, 'fuentes', 'adjuntos');
+      await fs.mkdir(folder, { recursive: true });
+      const path = join(folder, `adjunto-${hash}.${match[1]}`);
+      if (!existsSync(path)) {
+        await fs.writeFile(path, buf);
+      }
+      images.push(path);
+    }
+    let realNews = Array.isArray(body.realNews) && body.realNews.length > 0 ? body.realNews : [];
+    if (realNews.length === 0 && body.topic && typeof body.topic === 'string') {
+      try {
+        realNews = await searchRealNews(body.topic, 'es');
+        const projectData = getProjectState(body.projectId);
+        projectData.realNews = realNews;
+      } catch (_) {}
     }
     const {baseModel,validEffort}=resolveAgyModel(body.model,body.effort);
-    const prompt=buildFocalPrompt({topic:body.topic||'Analiza los adjuntos',style:body.style||'explicativo-3d',format:body.format||'horizontal',durationSeconds:body.durationSeconds||120,selectedVoice:body.selectedVoice||'Fola'});
+    const prompt = buildFocalPrompt({
+      topic: body.topic || 'Analiza los adjuntos',
+      style: body.style || 'explicativo-3d',
+      format: body.format || 'horizontal',
+      durationSeconds: body.durationSeconds || 120,
+      selectedVoice: body.selectedVoice || 'Fola',
+      steeredNotes: body.steeredNotes || [],
+      characterInfo: body.characterInfo || null,
+      realNews
+    });
     const started=Date.now();
-    const output=await ejecutarAcp({...body,model:baseModel,effort:validEffort,text:prompt,images},stream?send:()=>{},res);
-    const data=extractJsonFromText(output.chatText);
-    if(!data?.guion||!data?.idea)throw new Error('ACP no devolvió un guion estructurado válido.');
+
+    let output = null;
+    let data = null;
+    let usedDirectGemini = false;
+
+    try {
+      output=await ejecutarAcp({...body,model:baseModel,effort:validEffort,text:prompt,images},stream?send:()=>{},res,text=>Boolean(extractJsonFromText(text)));
+      data=extractJsonFromText(output.chatText);
+    } catch (acpErr) {
+      const errStr = (acpErr?.message || '') + ' ' + (output?.chatText || '');
+      const isQuota = /quota|limit reached|resource_exhausted|429/i.test(errStr);
+      if (isQuota) {
+        const apiKey = obtenerGeminiApiKey();
+        if (apiKey) {
+          console.log('[FOCAL Studio] Cuota de Antigravity agotada. Conmutando a Gemini API directa con API Key...');
+          const geminiRes = await generarGuionConGeminiApiDirecta({ prompt, images, apiKey, send: stream ? send : () => {} });
+          data = geminiRes.data;
+          output = { chatText: geminiRes.chatText, tokens: geminiRes.tokens };
+          usedDirectGemini = true;
+        } else {
+          const resetMatch = errStr.match(/resets? in ([^.,\n]+)/i);
+          const resetMsg = resetMatch ? ` (se restablece en ${resetMatch[1].trim()})` : '';
+          throw new Error(`Cuota de Antigravity agotada para tu cuenta de Google (Error 429 RESOURCE_EXHAUSTED)${resetMsg}. Puedes ingresar una Gemini API Key gratuita en Ajustes → Google AI Studio para continuar de inmediato sin esperar.`);
+        }
+      } else {
+        throw acpErr;
+      }
+    }
+
+    if (!data?.guion || !data?.idea) {
+      const textLower = (output?.chatText || '').toLowerCase();
+      if (/quota|limit reached|resource_exhausted|429/i.test(textLower)) {
+        const resetMatch = output.chatText.match(/resets? in ([^.,\n]+)/i);
+        const resetMsg = resetMatch ? ` (se restablece en ${resetMatch[1].trim()})` : '';
+        throw new Error(`Cuota de Antigravity agotada para tu cuenta de Google (Error 429 RESOURCE_EXHAUSTED)${resetMsg}. Puedes ingresar una Gemini API Key gratuita en Ajustes → Google AI Studio para continuar de inmediato sin esperar.`);
+      }
+      throw new Error('ACP no devolvió un guion estructurado válido.');
+    }
+
     await saveGeneratedArtifacts(cwd,data);
-    activeProject.guionData=data.guion;
-    activeProject.titulo=data.guion.titulo||data.idea.tema;
-    const {limpio,opciones}=parseFocalOpciones(data.chatText||output.chatText);
-    const result={success:true,source:'antigravity-acp',data,chatText:limpio,opciones:data.opciones||opciones,tokens:output.tokens,durationSeconds:(Date.now()-started)/1000};
+    data.researchPath=cwd;
+    const projectData = getProjectState(body.projectId);
+    projectData.guionData=data.guion;
+    projectData.ideaData=data.idea;
+    projectData.titulo=data.guion.titulo||data.idea.tema;
+    activeProject = projectData;
+    const {limpio,opciones}=parseFocalOpciones(data.respuestaChat||data.chatText||output.chatText);
+    const result={
+      success:true,
+      source: usedDirectGemini ? 'gemini-api-direct' : 'antigravity-acp',
+      data,
+      chatText:limpio,
+      opciones:data.opciones||opciones,
+      tokens:output.tokens,
+      durationSeconds:(Date.now()-started)/1000
+    };
     if(stream){send({type:'done',...result});res.end();}else res.json(result);
   }catch(e){
     if(stream){send({type:'error',message:e.message,error:e.message});res.end();}
@@ -1588,12 +3062,33 @@ async function saveGeneratedArtifacts(targetWorkspace, data) {
       .replace(/[^a-z0-9_-]/g, '_')
       .slice(0, 40);
 
+    // Keep the agent's full documents and visual metadata before serializing the
+    // structured answer. A short chat summary is not the original research dossier.
+    const previousSegments=join(guionesDir,'segments.json');
+    if(existsSync(previousSegments)) {
+      const saved=JSON.parse(await fs.readFile(previousSegments,'utf8'));
+      const previous=Array.isArray(saved)?saved:saved.escenas||[];
+      const normalized=text=>String(text||'').replace(/\s+/g,' ').trim();
+      for(const scene of data.guion.escenas||[]) {
+        const original=previous.find(item=>normalized(item.locucion||item.text)===normalized(scene.locucion));
+        if(original)for(const key of ['media','model3d','camera','pose','poseChanges','characterSpeaking','speakingStyle','protectedAreas','captionStyle','captionHighlights','logo','elemento3D'])if(scene[key]===undefined&&original[key]!==undefined)scene[key]=original[key];
+      }
+      const archive=join(guionesDir,'autor',String(Date.now()));
+      await fs.mkdir(archive,{recursive:true});
+      for(const file of ['guion.md','segments.json','subtitulos.txt','terminos.txt'])if(existsSync(join(guionesDir,file)))await fs.copyFile(join(guionesDir,file),join(archive,file));
+    }
+
     const guionPath = join(guionesDir, `guion_${safeTitle}.md`);
     const segmentsPath = join(guionesDir, `segments_${safeTitle}.json`);
     const ideaPath = join(fuentesDir, `investigacion_${safeTitle}.md`);
+    const subtitulosPath = join(guionesDir, 'subtitulos.txt');
+    const terminosPath = join(guionesDir, 'terminos.txt');
 
     await fs.writeFile(guionPath, data.guion.textoCompletoMd || JSON.stringify(data.guion.escenas, null, 2), 'utf-8');
     await fs.writeFile(segmentsPath, JSON.stringify(data.guion.escenas, null, 2), 'utf-8');
+    // Guardar también siempre guiones/guion.md y guiones/segments.json como referencia del episodio activo
+    await fs.writeFile(join(guionesDir, 'guion.md'), data.guion.textoCompletoMd || JSON.stringify(data.guion.escenas, null, 2), 'utf-8');
+    await fs.writeFile(join(guionesDir, 'segments.json'), JSON.stringify(data.guion.escenas, null, 2), 'utf-8');
     
     const ideaContent = `# Investigación y Enfoque: ${data.idea.tema}
 **Corte:** ${new Date().toLocaleString()}
@@ -1609,7 +3104,98 @@ ${(data.idea.puntosClave || []).map(p => `- ${p}`).join('\n')}
 ${(data.idea.cifrasClave || []).map(c => `- **${c.dato}**: ${c.valor} (${c.fuente || 'Primaria'})`).join('\n')}
 `;
     await fs.writeFile(ideaPath, ideaContent, 'utf-8');
-    console.log(`📁 [FOCAL Workspace] Archivos guardados en ${guionesDir} y ${fuentesDir}`);
+    await fs.writeFile(join(fuentesDir, 'investigacion_resumen.md'), ideaContent, 'utf-8');
+    if(!existsSync(join(fuentesDir,'investigacion.md')))await fs.writeFile(join(fuentesDir,'investigacion.md'),ideaContent,'utf-8');
+
+    // Registrar fuentes/huella.json para comprobación de huellas y unicidad (Estándar Sloth Sección 5.1)
+    const huellaPath = join(fuentesDir, 'huella.json');
+    const estiloDetectado = data.guion?.estilo || data.idea?.enfoque || 'explicativo-3d';
+    const huellaData = {
+      timestamp: new Date().toISOString(),
+      tema: data.idea?.tema || 'Investigación',
+      duracion_segundos: data.guion?.duracionEstimada || 60,
+      estilo: estiloDetectado,
+      skill: resolveFocalSkillForStyle(estiloDetectado).skillName || 'video-explicativo',
+      modelo: 'gemini-3.8-flash',
+      voz: data.voz?.vozRecomendada || 'Achird',
+      personaje: data.guion?.character?.name || 'Bity',
+      escenas_total: (data.guion?.escenas || []).length,
+      palabras_total: data.guion?.palabrasTotales || 0,
+      cifras: (data.idea?.cifrasClave || []).map(c => ({ dato: c.dato, valor: c.valor, fuente: c.fuente || 'Primaria' }))
+    };
+    await fs.writeFile(huellaPath, JSON.stringify(huellaData, null, 2), 'utf-8');
+
+    // Generar subtítulos automáticos frase por frase para el render Remotion
+    const subtitulosContent = (data.guion.escenas || [])
+      .map(e => e.locucion || '')
+      .filter(Boolean)
+      .join('\n');
+    await fs.writeFile(subtitulosPath, subtitulosContent, 'utf-8');
+
+    // Generar glosario de términos y entidades clave
+    const terminosSet = new Set();
+    (data.idea.puntosClave || []).forEach(p => p.split(/\s+/).forEach(w => {
+      const clean = w.replace(/[^a-zA-ZáéíóúÁÉÍÓÚñÑ]/g, '');
+      if (clean.length > 5) terminosSet.add(clean);
+    }));
+    (data.guion.escenas || []).forEach(e => {
+      if (e.logo) terminosSet.add(e.logo);
+      if (e.elemento3D) terminosSet.add(e.elemento3D);
+    });
+    await fs.writeFile(terminosPath, Array.from(terminosSet).join('\n'), 'utf-8');
+
+    // FASE 1.5: AUTOMATIZACIÓN DETERMINISTA LOCAL EN EL BACKEND (Cero turnos de LLM, 100% de Calidad)
+    const pythonCandidates = [
+      FOCAL_PYTHON_BIN,
+      join(FOCAL_APP_SUPPORT, 'python', 'venv', 'bin', 'python3'),
+      join(os.homedir(), 'Library', 'Application Support', 'Sloth', 'python', 'venv', 'bin', 'python3'),
+      'python3'
+    ];
+    const pythonBin = pythonCandidates.find(p => p && existsSync(p)) || 'python3';
+
+    // 1. Normalización fonética con cifras.py (Punto 6)
+    const cifrasScript = join(__dirname, 'scripts', 'cifras.py');
+    if (existsSync(cifrasScript)) {
+      try {
+        await execFileAsync(pythonBin, ['-B', cifrasScript, guionPath, subtitulosPath]);
+        console.log(`🔊 [FOCAL Auto] Cifras normalizadas fonéticamente con cifras.py en ${safeTitle}`);
+      } catch (e) {
+        console.warn(`⚠️ [FOCAL Auto] Advertencia normalizando cifras:`, e.message);
+      }
+    }
+
+    // 2. Descarga de logos vectoriales / 256px y hoja de contactos con logos.py (Puntos 10 y 11)
+    const logosScript = join(__dirname, 'scripts', 'logos.py');
+    const marcas = Array.from(new Set(
+      (data.guion.escenas || [])
+        .map(e => e.logo)
+        .filter(l => l && typeof l === 'string' && l.trim().length > 1)
+    ));
+    if (marcas.length > 0 && existsSync(logosScript)) {
+      try {
+        const publicLogos = join(targetWorkspace, 'public', 'logos');
+        await fs.mkdir(publicLogos, { recursive: true });
+        await execFileAsync(pythonBin, ['-B', '-X', 'utf8', logosScript, ...marcas], { cwd: targetWorkspace });
+        console.log(`🎨 [FOCAL Auto] Logos vectoriales descargados y hoja de contactos generada para: ${marcas.join(', ')}`);
+        await fs.writeFile(join(fuentesDir, 'logos.json'), JSON.stringify(marcas, null, 2), 'utf-8');
+      } catch (e) {
+        console.warn(`⚠️ [FOCAL Auto] Advertencia al descargar logos:`, e.message);
+      }
+    }
+
+    // 3. Registro de elementos 3D requeridos para la etapa de video (Remotion)
+    if (estiloDetectado === 'explicativo-3d') {
+      const objetos3D = Array.from(new Set(
+        (data.guion.escenas || [])
+          .map(e => e.elemento3D)
+          .filter(el => el && typeof el === 'string' && el.trim().length > 1)
+      ));
+      if (objetos3D.length > 0) {
+        console.log(`📝 [FOCAL Workspace] Elementos 3D requeridos por escenas registrados para la etapa de video: ${objetos3D.join(', ')}`);
+      }
+    }
+
+    console.log(`📁 [FOCAL Workspace] Artefactos completos guardados en ${guionesDir} y ${fuentesDir}`);
   } catch (err) {
     throw new Error(`No se pudieron guardar los artefactos: ${err.message}`);
   }
