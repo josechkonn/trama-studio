@@ -198,6 +198,11 @@ def guardar(id_: str, dados: dict[str, str | None], cuadro: int | None, sin_vist
     if not fuente.exists():
         sys.exit(f"No está {fuente}: el modelo va en src/modelos/<id>.tsx.")
     texto = fuente.read_text("utf-8")
+    # Auto-sanear posibles barras invertidas accidentales al final de línea
+    texto_limpio = re.sub(r"\\+[ \t]*(?=\r?\n|$)", "", texto)
+    if texto_limpio != texto:
+        fuente.write_text(texto_limpio, encoding="utf-8")
+        texto = texto_limpio
     if not re.search(r"^export const Muestra\b", texto, re.M):
         sys.exit("Le falta `export const Muestra: React.FC`: el modelo en un estado que se entienda, para su vista.")
     comun = raiz_ / "src" / "modelos" / "comun.tsx"

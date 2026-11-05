@@ -8,6 +8,8 @@ Siempre con -E -s -B -X utf8, las mismas banderas de la app: sin -B, Python rees
 entorno se dañó y vuelve a bajar 4 GB. Ya pasó dos veces.
 """
 
+from __future__ import annotations
+
 import json
 import os
 import re

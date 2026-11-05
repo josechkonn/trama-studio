@@ -1,3 +1,4 @@
+import { useCodex, effortLabel } from '../hooks/useCodex';
 import { animateCanvas } from '../canvasAnimation';
 import React, { useState, useRef, useEffect } from 'react';
 import { 
@@ -105,7 +106,7 @@ const ChatMessage3DCanvas: React.FC<{
         const p1 = projected[i];
         const p2 = projected[j];
         const alpha = isSuccess ? 0.85 : 0.45 + (progress / 200);
-        ctx.strokeStyle = isSuccess ? color : '#F59E0B';
+        ctx.strokeStyle = isSuccess ? color : '#FF5C64';
         ctx.globalAlpha = alpha;
         ctx.beginPath();
         ctx.moveTo(p1[0], p1[1]);
@@ -125,7 +126,7 @@ const ChatMessage3DCanvas: React.FC<{
       // Efecto láser de escaneo durante la generación activa
       if (!isSuccess) {
         const scanY = cy + Math.sin(angleY * 3) * (canvas.height * 0.36);
-        ctx.strokeStyle = '#F59E0B';
+        ctx.strokeStyle = '#FF5C64';
         ctx.lineWidth = 1.2;
         ctx.globalAlpha = 0.6;
         ctx.beginPath();
@@ -370,7 +371,7 @@ interface StudioDirectorProps {
   darkMode: boolean;
   project: VideoProject;
   setProject: React.Dispatch<React.SetStateAction<VideoProject>>;
-  onSendMessage: (text: string, options?: { model?: string; capacity?: 'low' | 'medium' | 'high'; attachments?: string[] }) => void;
+  onSendMessage: (text: string, options?: { model?: string; capacity?: string; attachments?: string[] }) => void;
   onSteerMessage?: (text: string) => void;
   onStopGeneration?: () => void;
   onTriggerRender: () => void;
@@ -411,8 +412,13 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
   const [aiSpeed, setAiSpeed] = useState<AISpeed>('fast');
   const [activeAiMenu, setActiveAiMenu] = useState<'input' | 'chat-header' | 'stage-header' | null>(null);
   const [hoveredModelId, setHoveredModelId] = useState<string | null>(null);
-  const [aiCapacity, setAiCapacity] = useState<'low' | 'medium' | 'high'>('medium');
+  const [aiCapacity, setAiCapacity] = useState<string>('medium');
   const aiDropdownRef = useRef<HTMLDivElement>(null);
+  const messagesEndRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [project.messages?.length, isGenerating]);
 
   // Sección activa para el área principal de trabajo
   const activeSection: StageFase = project.seccionActiva || project.etapaActual || 'idea';
@@ -479,13 +485,31 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
   const [tripoPrompt, setTripoPrompt] = useState('');
   const [tripoGenerationType, setTripoGenerationType] = useState<'text' | 'image'>('text');
   const [tripoModeActive, setTripoModeActive] = useState(false);
+  const [tripoWebConectado, setTripoWebConectado] = useState(false);
+  const [tripoWebTokens, setTripoWebTokens] = useState<number>(0);
   const tripoDropdownRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  // Escuchar actualizaciones de Tripo desde SettingsModal
+  // Escuchar actualizaciones de Tripo y verificar estado web
   useEffect(() => {
+    const consultarTripoWeb = () => {
+      fetch('http://localhost:4949/api/tripo-web/estado')
+        .then(r => r.json())
+        .then(d => {
+          if (d?.cuenta?.conectado) {
+            setTripoWebConectado(true);
+            setTripoWebTokens(d.cuenta.tokens || 0);
+          } else {
+            setTripoWebConectado(false);
+          }
+        })
+        .catch(() => {});
+    };
+    consultarTripoWeb();
+
     const handleTripoUpdate = (e: any) => {
       if (e.detail) setTripoConfig(e.detail);
+      consultarTripoWeb();
     };
     window.addEventListener('focal_tripo_updated', handleTripoUpdate);
     return () => window.removeEventListener('focal_tripo_updated', handleTripoUpdate);
@@ -550,7 +574,8 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
       return;
     }
 
-    if (tripoModeActive && tripoConfig.enabled) {
+    const isTripoEnabled = tripoConfig.enabled || tripoWebConectado;
+    if (tripoModeActive && isTripoEnabled) {
       handleGenerateTripo3D(text);
       setInputText('');
       setProject(prev => ({ ...prev, imagenesAdjuntas: [] }));
@@ -612,20 +637,24 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
     const promptToUse = customPrompt || tripoPrompt || inputText;
     if (!promptToUse.trim()) return;
 
+    const useNanoBanana = tripoConfig.useNanoBanana !== false;
     const taskId = `tripo_${Date.now()}`;
     const initialTaskData: TripoTaskData = {
       taskId,
       status: 'running',
+      stage: useNanoBanana ? 'generating-image' : 'generating-3d',
       progress: 15,
       prompt: promptToUse,
-      type: tripoGenerationType === 'image' && project.imagenesAdjuntas.length > 0 ? 'image-to-model' : 'text-to-model'
+      type: useNanoBanana ? 'image-to-model' : (tripoGenerationType === 'image' && project.imagenesAdjuntas.length > 0 ? 'image-to-model' : 'text-to-model')
     };
 
     const initialMsg: ChatMessage = {
       id: `msg_3d_${Date.now()}`,
       sender: 'agent',
       timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
-      text: `🎲 **Generador 3D Tripo Activado**\nIniciando modelado volumétrico procedural PBR a partir de: *"${promptToUse}"*...`,
+      text: useNanoBanana
+        ? `🎲 **Modelado 3D: Nano Banana + Tripo AI**\n\n1. Generando objeto de referencia fotorrealista con **Nano Banana** (Google Imagen 3)...\n2. Reconstruyendo malla volumétrica PBR con **Tripo 3D AI** (*"${promptToUse}"*)...`
+        : `🎲 **Generador 3D Tripo Activado**\nIniciando modelado volumétrico procedural PBR a partir de: *"${promptToUse}"*...`,
       tripoTask: initialTaskData
     };
 
@@ -637,32 +666,77 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
     setTripoDropdownOpen(false);
 
     try {
-      const res = await fetch('http://localhost:4949/api/tripo/generate', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          type: initialTaskData.type,
-          prompt: promptToUse,
-          imageBase64: tripoGenerationType === 'image' ? project.imagenesAdjuntas[0] : undefined,
-          modelVersion: tripoConfig.modelVersion
-        })
-      });
+      let realTaskId = taskId;
+      let nanoImgUrl: string | undefined = undefined;
 
-      const data = await res.json();
-      if (!data.success) {
-        throw new Error(data.message || 'Error al iniciar generación con Tripo 3D.');
+      if (useNanoBanana) {
+        // Flujo 1: Nano Banana genera primero la referencia en fondo gris neutro y la transmite a Tripo
+        const nanoRes = await fetch('http://localhost:4949/api/tripo/pipeline-nanobanana', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            subject: promptToUse,
+            customPrompt: promptToUse,
+            modelVersion: tripoConfig.modelVersion
+          })
+        });
+
+        const nanoData = await nanoRes.json();
+        if (!nanoData.success) {
+          throw new Error(nanoData.error || 'Error en el pipeline Nano Banana + Tripo 3D.');
+        }
+
+        realTaskId = nanoData.taskId;
+        nanoImgUrl = nanoData.nanoImageUrl;
+
+        setProject(prev => ({
+          ...prev,
+          messages: (prev.messages || []).map(m => {
+            if (m.id === initialMsg.id) {
+              return {
+                ...m,
+                tripoTask: {
+                  ...m.tripoTask!,
+                  taskId: realTaskId,
+                  nanoImageUrl: nanoImgUrl,
+                  nanoPrompt: nanoData.nanoPrompt,
+                  stage: 'generating-3d',
+                  progress: 35
+                }
+              };
+            }
+            return m;
+          })
+        }));
+      } else {
+        // Flujo alternativo sin Nano Banana (text-to-model o imagen previa manual)
+        const res = await fetch('http://localhost:4949/api/tripo/generate', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            type: initialTaskData.type,
+            prompt: promptToUse,
+            imageBase64: tripoGenerationType === 'image' ? project.imagenesAdjuntas[0] : undefined,
+            modelVersion: tripoConfig.modelVersion
+          })
+        });
+
+        const data = await res.json();
+        if (!data.success) {
+          throw new Error(data.message || 'Error al iniciar generación con Tripo 3D.');
+        }
+        realTaskId = data.taskId;
       }
-
-      const realTaskId = data.taskId;
 
       let pollInterval = setInterval(async () => {
         try {
           const pollRes = await fetch(`http://localhost:4949/api/tripo/task/${realTaskId}`);
           const pollData = await pollRes.json();
 
-          if (pollData.success && pollData.task) {
-            const task = pollData.task;
-            const progress = task.progress || 50;
+          if (pollData.success && (pollData.task || pollData.status)) {
+            const task = pollData.task || pollData;
+            const progress = task.progress || 60;
+            const isCompleted = task.status === 'success';
 
             setProject(prev => ({
               ...prev,
@@ -673,11 +747,13 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                     tripoTask: {
                       ...m.tripoTask!,
                       taskId: realTaskId,
+                      nanoImageUrl: m.tripoTask?.nanoImageUrl || nanoImgUrl,
                       progress,
-                      status: task.status === 'success' ? 'success' : task.status === 'failed' ? 'failed' : 'running',
-                      modelUrl: task.output?.model,
-                      renderedFaces: task.output?.rendered_faces || 32400,
-                      renderedVertices: task.output?.rendered_vertices || 21500,
+                      stage: isCompleted ? 'completed' : 'generating-3d',
+                      status: isCompleted ? 'success' : task.status === 'failed' ? 'failed' : 'running',
+                      modelUrl: task.output?.model || task.output?.pbr_model,
+                      renderedFaces: task.output?.rendered_faces || task.output?.renderedFaces || 32400,
+                      renderedVertices: task.output?.rendered_vertices || task.output?.renderedVertices || 21500,
                       localPath: pollData.localPath
                     }
                   };
@@ -686,10 +762,10 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
               })
             }));
 
-            if (task.status === 'success') {
+            if (isCompleted) {
               clearInterval(pollInterval);
-              const glbFileName = pollData.fileName || `tripo_${realTaskId}.glb`;
-              const localPath = `/Volumes/Externo/FOCAL Studio Workspace/modelos-3d/${glbFileName}`;
+              const glbFileName = pollData.fileName || `tripo_${realTaskId.substring(0, 8)}.glb`;
+              const localPath = pollData.localPath || `/Volumes/Externo/FOCAL Studio Workspace/modelos-3d/${glbFileName}`;
 
               if (onAdd3DModel) {
                 onAdd3DModel({
@@ -697,13 +773,16 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                   nombre: `Tripo 3D: ${promptToUse.substring(0, 32)}`,
                   categoria: 'Tripo AI 3D',
                   formato: 'GLTF / GLB',
-                  vertices: task.output?.rendered_vertices || 24500,
-                  caras: task.output?.rendered_faces || 38200,
+                  vertices: task.output?.rendered_vertices || task.output?.renderedVertices || 24500,
+                  caras: task.output?.rendered_faces || task.output?.renderedFaces || 38200,
                   fecha: 'Hoy',
-                  descripcion: `Modelo 3D volumétrico generado por Tripo AI (${tripoConfig.modelVersion}) con PBR y texturas 2K.`,
+                  descripcion: `Modelo 3D volumétrico generado por Nano Banana + Tripo AI (${tripoConfig.modelVersion}) con PBR y texturas 2K.`,
                   colorPrimario: '#38BDF8',
                   geometria: 'glb-model',
-                  codigoSnippet: `// Carga GLB en R3F:\nconst { scene } = useGLTF('${localPath}');\nreturn <primitive object={scene} />;`
+                  glbPath: localPath,
+                  thumbnailUrl: nanoImgUrl,
+                  source: 'tripo',
+                  codigoSnippet: `// Carga GLB en Remotion R3F:\nconst { scene } = useGLTF(staticFile('assets/${glbFileName}'));\nreturn <primitive object={scene} />;`
                 });
               }
             } else if (task.status === 'failed') {
@@ -724,7 +803,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
             return {
               ...m,
               text: `❌ **Error en Tripo 3D**: ${err.message}`,
-              tripoTask: { ...m.tripoTask!, status: 'failed' }
+              tripoTask: { ...m.tripoTask!, status: 'failed', stage: 'failed' }
             };
           }
           return m;
@@ -806,6 +885,16 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
     setInputText(recText);
   };
 
+  const { status: codexStatus } = useCodex();
+  const codexModels = (codexStatus?.models || []).map(model => ({
+    id: model.id, name: model.name, shortName: model.name,
+    capacities: model.efforts.length ? model.efforts.map(option => ({ id: option.id, label: effortLabel(option.id), desc: option.description })) : [{ id: model.defaultEffort || '', label: 'Predeterminado', desc: '' }]
+  }));
+  useEffect(() => {
+    const model = codexStatus?.models.find(entry => entry.id === selectedModel);
+    if (model && !model.efforts.some(option => option.id === aiCapacity)) setAiCapacity(model.defaultEffort || '');
+  }, [codexStatus, selectedModel, aiCapacity]);
+
   const aiModelsDetailed = [
     { 
       id: 'gemini-3.8-flash', 
@@ -857,7 +946,8 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
     }
   ];
 
-  const currentModelObj = aiModelsDetailed.find(m => m.id === selectedModel) || aiModelsDetailed[0];
+  aiModelsDetailed.push(...codexModels);
+  const currentModelObj = aiModelsDetailed.find(m => m.id === selectedModel) || { shortName: selectedModel.replace(/^codex:/, ''), capacities: [] };
 
   const minimalistRecommendations = [
     'Cómo funciona la computación cuántica explicada para programadores',
@@ -913,7 +1003,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
           <span className={`px-1.5 py-0.2 rounded text-[10px] font-semibold ${
             isOpen ? 'bg-slate-950 text-amber-400' : 'bg-amber-500/20 text-amber-300'
           }`}>
-            {aiCapacity === 'low' ? 'Baja' : aiCapacity === 'high' ? 'Alta' : 'Media'}
+            {effortLabel(aiCapacity) || 'Predeterminado'}
           </span>
           <ChevronDown className={`w-3 h-3 ${isOpen ? 'rotate-180 text-slate-950' : 'text-slate-400'}`} />
         </button>
@@ -929,7 +1019,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                 <Cpu className="w-3.5 h-3.5 text-amber-400" />
                 <span>Motor de IA</span>
               </span>
-              <span className="text-[9px] text-amber-400 font-mono font-bold">Antigravity</span>
+              <span className="text-[9px] text-amber-400 font-mono font-bold">Antigravity · Codex</span>
             </div>
 
             <div className="space-y-1">
@@ -967,7 +1057,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                     {isHovered && (
                       <div className={`absolute ${subMenuPositionClass} w-32 rounded-2xl bg-[#0D121F] border border-slate-600/90 shadow-[0_25px_60px_-15px_rgba(0,0,0,0.95)] p-1.5 z-50 space-y-1 animate-fadeIn select-none`}>
                         <div className="px-2 py-1 text-[9px] font-bold text-slate-400 uppercase tracking-wider border-b border-slate-800">
-                          Velocidad
+                          Razonamiento
                         </div>
                         {m.capacities.map((cap) => {
                           const isCapActive = isSelected && aiCapacity === cap.id;
@@ -1009,7 +1099,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
   const renderInputCapsule = (isSidebar: boolean = false) => (
     <div className={`w-full rounded-2xl border transition-all shadow-2xl p-3 flex flex-col space-y-2.5 ${
       darkMode 
-        ? 'bg-[#0B0F19] border-slate-700 focus-within:border-amber-400 focus-within:ring-1 focus-within:ring-amber-400/40' 
+        ? 'bg-[#101012] border-slate-700 focus-within:border-amber-400 focus-within:ring-1 focus-within:ring-amber-400/40' 
         : 'bg-white border-slate-300 focus-within:border-amber-400'
     }`}>
       {/* Vista previa de adjuntos */}
@@ -1138,14 +1228,19 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
             type="button"
             onClick={() => setTripoDropdownOpen(!tripoDropdownOpen)}
             className={`px-2.5 py-1 rounded-xl border flex items-center space-x-1.5 transition-all font-bold ${
-              tripoModeActive && tripoConfig.enabled
+              tripoModeActive && (tripoConfig.enabled || tripoWebConectado)
                 ? 'bg-gradient-to-r from-amber-500 to-amber-400 text-slate-950 border-amber-300 shadow-md ring-1 ring-amber-400/40'
                 : 'bg-[#111625] border-slate-700 text-slate-300 hover:border-amber-400/80'
             }`}
             title="Configurar Generación 3D con Tripo AI"
           >
-            <Box className={`w-3.5 h-3.5 ${tripoModeActive && tripoConfig.enabled ? 'text-slate-950' : 'text-amber-400'}`} />
+            <Box className={`w-3.5 h-3.5 ${tripoModeActive && (tripoConfig.enabled || tripoWebConectado) ? 'text-slate-950' : 'text-amber-400'}`} />
             <span>3D Tripo</span>
+            {tripoWebConectado && (
+              <span className="text-[10px] px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-300 font-mono font-bold">
+                ⚡{tripoWebTokens || 880}
+              </span>
+            )}
             <ChevronDown className="w-3 h-3 text-slate-400" />
           </button>
 
@@ -1158,14 +1253,14 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                   <span>Generador Tripo 3D AI</span>
                 </span>
                 <span className="text-[10px] font-mono text-amber-400 font-bold">
-                  {tripoConfig.modelVersion}
+                  {tripoWebConectado ? 'Web ⚡' + (tripoWebTokens || 880) : tripoConfig.modelVersion}
                 </span>
               </div>
 
-              {!tripoConfig.enabled ? (
+              {!tripoConfig.enabled && !tripoWebConectado ? (
                 <div className="p-3 rounded-xl bg-slate-900 border border-slate-800 space-y-2">
                   <p className="text-xs text-slate-400 leading-relaxed">
-                    Módulo Tripo 3D inactivo. Puedes habilitarlo en Opciones & Configuración.
+                    Módulo Tripo 3D inactivo. Puedes habilitarlo o vincular tu cuenta web en Opciones & Configuración.
                   </p>
                   <button
                     type="button"
@@ -1395,7 +1490,9 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
               )}
               {activeSection === 'video' && (
                 <div className="flex-1 flex flex-col h-full overflow-hidden">
-                  <CompositionMonitor 
+                  <CompositionMonitor
+                    selectedModel={selectedModel}
+                    reasoningEffort={aiCapacity}
                     darkMode={darkMode} 
                     project={project} 
                     setProject={setProject} 
@@ -1439,7 +1536,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                 darkMode ? 'bg-[#080B13]/95 border-l border-slate-800' : 'bg-white/95 border-l border-slate-200'
               } backdrop-blur-2xl min-w-[300px] max-w-[720px]`}
             >
-              {/* Header del Chat: Título limpio, anillo de contexto y botón de ocultar (el selector de IA va abajo) */}
+              {/* Header del Chat y botón de ocultar */}
               <div className="px-3 py-2 border-b border-slate-800 flex items-center justify-between select-none bg-[#080B13]/90">
                 <div className="flex items-center space-x-2 flex-1 min-w-0 mr-2">
                   <span className={`w-2 h-2 rounded-full flex-shrink-0 ${isGenerating ? 'bg-amber-400 animate-ping' : 'bg-emerald-400'}`} />
@@ -1449,80 +1546,6 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                 </div>
 
                 <div className="flex items-center space-x-2 flex-shrink-0">
-                  {/* Anillo Circular de Contexto estilo Sloth (Kn: SVG 34x34, r=14, ventana de 1M tokens) */}
-                  {(() => {
-                    const totalChars = (project.messages || []).reduce(
-                      (acc, m) => acc + (m.text?.length || 0) + (m.thinking?.length || 0),
-                      0
-                    ) + 2400;
-                    const used = project.contextUsage?.used || Math.max(project.tokensContext || 0, Math.ceil(totalChars / 3.8));
-                    const max = project.contextUsage?.max || 1000000;
-                    const remaining = Math.max(0, max - used);
-                    const pct = Math.min(100, Math.max(1, Math.round((used / max) * 100)));
-                    const r = 14;
-                    const C = 2 * Math.PI * r;
-                    const offset = C * (1 - pct / 100);
-                    const isHigh = pct >= 85;
-                    const isMid = pct >= 60 && pct < 85;
-                    const fmt = (n: number) =>
-                      n >= 1e6
-                        ? `${(n / 1e6).toFixed(1).replace(/\.0$/, '')} M`
-                        : n >= 1e3
-                          ? `${Math.round(n / 1e3)} mil`
-                          : `${Math.round(n)}`;
-
-                    return (
-                      <div className="relative group flex items-center space-x-1.5">
-                        <div className="relative w-[34px] h-[34px] flex items-center justify-center cursor-help">
-                          <svg width="34" height="34" viewBox="0 0 34 34" className="-rotate-90">
-                            <circle
-                              cx="17"
-                              cy="17"
-                              r={r}
-                              fill="none"
-                              stroke="currentColor"
-                              strokeWidth="2.5"
-                              className="text-slate-800"
-                            />
-                            <circle
-                              cx="17"
-                              cy="17"
-                              r={r}
-                              fill="none"
-                              stroke="currentColor"
-                              strokeWidth="2.5"
-                              strokeDasharray={C}
-                              strokeDashoffset={offset}
-                              strokeLinecap="round"
-                              className={isHigh ? 'text-red-400' : isMid ? 'text-amber-400' : 'text-slate-300'}
-                            />
-                          </svg>
-                          <span className="absolute text-[9px] font-mono font-bold text-slate-200">
-                            {pct}%
-                          </span>
-                        </div>
-
-                        {/* Popover al pasar el cursor (igual que Sloth .context-card) */}
-                        <div className="hidden group-hover:block absolute right-0 top-full mt-1.5 w-60 p-3 rounded-xl bg-[#0D121F] border border-slate-700 shadow-2xl z-50 text-[10px] font-mono text-slate-300 pointer-events-none space-y-1.5">
-                          <div className="flex items-center justify-between">
-                            <span className="uppercase tracking-wider text-[9px] text-slate-400 font-bold">Contexto</span>
-                            <span className="font-bold text-slate-100">{pct}% usado</span>
-                          </div>
-                          <div className="w-full h-1.5 rounded-full bg-slate-800 overflow-hidden">
-                            <div
-                              style={{ width: `${pct}%` }}
-                              className={`h-full rounded-full ${isHigh ? 'bg-red-400' : isMid ? 'bg-amber-400' : 'bg-amber-500'}`}
-                            />
-                          </div>
-                          <div className="text-slate-400 flex items-center justify-between pt-0.5">
-                            <span>{fmt(used)} de {fmt(max)} tokens</span>
-                            <span>quedan {fmt(remaining)}</span>
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })()}
-
                   <button
                     type="button"
                     onClick={() => setIsChatCollapsed(true)}
@@ -1545,7 +1568,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                     msg.sender === 'user'
                       ? 'bg-slate-800 text-slate-100 font-normal border border-slate-700/60 shadow-sm'
                       : darkMode
-                        ? 'bg-[#0B0F19] border border-slate-800/90 text-slate-200 shadow-sm'
+                        ? 'bg-[#101012] border border-slate-800/90 text-slate-200 shadow-sm'
                         : 'bg-white border border-slate-200 text-slate-800 shadow-sm'
                   }`}>
                     {/* Bloque Pensando estilo Sloth (Tu: ▸ Pensando + última línea en cursiva cuando está colapsado) */}
@@ -1625,33 +1648,87 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                       </div>
                     )}
 
-                    {/* Previsualización 3D si hay tarea de Tripo */}
+                    {/* Previsualización 3D y Referencia Nano Banana */}
                     {msg.tripoTask && (
-                      <div className="mt-3 rounded-2xl overflow-hidden border border-slate-800 bg-[#06080F]">
+                      <div className="mt-3 rounded-2xl overflow-hidden border border-slate-800 bg-[#06080F] shadow-lg">
                         <div className="p-3 bg-[#0D121F]/90 border-b border-slate-800 flex items-center justify-between">
                           <span className="text-xs font-bold text-slate-200 flex items-center space-x-1.5">
                             <Box className="w-3.5 h-3.5 text-amber-400" />
-                            <span>Tripo 3D AI · Modelo Generado</span>
+                            <span>Pipeline 3D: Nano Banana + Tripo AI</span>
                           </span>
-                          <span className="text-[10px] font-mono text-emerald-400 font-bold">
-                            {msg.tripoTask.status === 'success' ? 'Listo' : 'En proceso'}
+                          <span className={`text-[10px] font-mono font-bold px-2 py-0.5 rounded-full ${
+                            msg.tripoTask.status === 'success'
+                              ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
+                              : 'bg-amber-500/20 text-amber-400 border border-amber-500/30 animate-pulse'
+                          }`}>
+                            {msg.tripoTask.status === 'success' 
+                              ? 'Listo para Remotion' 
+                              : msg.tripoTask.stage === 'generating-image'
+                                ? 'Nano Banana (Gris Estudio)...'
+                                : `Tripo 3D (${msg.tripoTask.progress || 50}%)`}
                           </span>
                         </div>
-                        <div className="h-40 relative flex items-center justify-center">
-                          <ChatMessage3DCanvas 
-                            progress={msg.tripoTask.progress} 
-                            isSuccess={msg.tripoTask.status === 'success'}
-                            color="#38BDF8"
-                          />
+                        
+                        <div className="p-3 flex flex-col sm:flex-row gap-3 items-center">
+                          {/* Miniatura de referencia con fondo gris neutro de Nano Banana */}
+                          {msg.tripoTask.nanoImageUrl && (
+                            <div className="relative flex-shrink-0 group">
+                              <img 
+                                src={msg.tripoTask.nanoImageUrl.startsWith('http') ? msg.tripoTask.nanoImageUrl : `http://localhost:4949${msg.tripoTask.nanoImageUrl}`}
+                                alt="Nano Banana Reference" 
+                                className="w-24 h-24 object-cover rounded-xl border border-slate-700/80 shadow-md bg-[#808080]"
+                              />
+                              <span className="absolute bottom-1 left-1 right-1 text-[8px] font-bold text-center bg-black/70 backdrop-blur-sm text-slate-300 py-0.5 rounded px-1 truncate">
+                                Objeto Fotorrealista
+                              </span>
+                            </div>
+                          )}
+
+                          {/* Canvas 3D de previsualización o alambre volumétrico */}
+                          <div className="flex-1 w-full h-32 relative flex items-center justify-center bg-slate-950/60 rounded-xl border border-slate-800/80 overflow-hidden">
+                            <ChatMessage3DCanvas 
+                              progress={msg.tripoTask.progress} 
+                              isSuccess={msg.tripoTask.status === 'success'}
+                              color="#38BDF8"
+                            />
+                            {msg.tripoTask.status === 'success' && (
+                              <div className="absolute top-2 right-2 flex items-center gap-1.5 bg-emerald-950/80 backdrop-blur-sm border border-emerald-500/40 px-2 py-0.5 rounded-lg text-[9px] font-bold text-emerald-300">
+                                <Sparkles className="w-2.5 h-2.5" />
+                                <span>GLB PBR 2K</span>
+                              </div>
+                            )}
+                          </div>
                         </div>
+
+                        {/* Pie de tarjeta con acciones rápidas al completar */}
+                        {msg.tripoTask.status === 'success' && onNavigateTo3D && (
+                          <div className="px-3 py-2 bg-slate-900/60 border-t border-slate-800/80 flex items-center justify-between text-xs">
+                            <span className="text-[11px] text-slate-400 font-medium">
+                              Modelo 3D guardado en la biblioteca del proyecto
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => onNavigateTo3D()}
+                              className="px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 text-[10px] font-bold border border-amber-500/30 transition-all flex items-center gap-1"
+                            >
+                              <span>Ver en Galería 3D</span>
+                              <ArrowRight className="w-3 h-3" />
+                            </button>
+                          </div>
+                        )}
                       </div>
                     )}
 
                     {/* Botones de respuesta rápida <opciones> estilo Sloth (Cu: div.respuestas / button.respuesta) */}
                     {msg.sender === 'agent' && (() => {
-                      const opts = (msg.opciones && msg.opciones.length > 0)
+                      const rawOpts = (msg.opciones && msg.opciones.length > 0)
                         ? msg.opciones
                         : parseSlothOpciones(msg.text || '').opciones;
+                      const opts = Array.from(new Set(
+                        (rawOpts || [])
+                          .map(o => String(o || '').replace(/^[-*•\d.)\s]+/, '').trim())
+                          .filter(o => o && !o.toLowerCase().includes('opciones') && !o.startsWith('<') && !o.endsWith('>'))
+                      )).slice(0, 4);
                       if (!opts || opts.length === 0) return null;
                       return (
                         <div className="mt-3 pt-2.5 border-t border-slate-800/70 flex flex-wrap gap-1.5">
@@ -1701,14 +1778,14 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                       <div className="mt-2 pt-1.5 border-t border-slate-800/40 flex items-center justify-between text-[10px] font-mono text-slate-500">
                         <span>
                           {msg.turnEnd.ok ? '✓ Turno completado' : `✕ ${msg.turnEnd.error || 'Turno detenido'}`}
-                          {msg.turnEnd.durationMs ? ` · ${(msg.turnEnd.durationMs / 1000).toFixed(1)}s` : ''}
+                          {msg.turnEnd.durationMs ? ` · ${formatElapsed(msg.turnEnd.durationMs)}` : ''}
                         </span>
-                        {msg.turnEnd.tokens && (
+                        {/* No alucinar costo; solo mostrar tokens si están disponibles */}
+                        {msg.turnEnd.usageSource && msg.turnEnd.tokens && Number.isFinite(msg.turnEnd.tokens.in) && Number.isFinite(msg.turnEnd.tokens.out) ? (
                           <span>
                             {msg.turnEnd.tokens.in + msg.turnEnd.tokens.out} tok
-                            {msg.turnEnd.costUsd ? ` · $${msg.turnEnd.costUsd.toFixed(4)}` : ''}
                           </span>
-                        )}
+                        ) : null}
                       </div>
                     )}
                   </div>
@@ -1721,7 +1798,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
 
               {/* OPERACIONES Y PENSAMIENTO EN VIVO (Streaming Real con Antigravity / Sloth REA) */}
               {(isGenerating || (liveTools && liveTools.length > 0) || liveThinking) && (
-                <div className="p-3 rounded-2xl border border-slate-800/90 bg-[#0B0F19] space-y-2 animate-fadeIn">
+                <div className="p-3 rounded-2xl border border-slate-800/90 bg-[#101012] space-y-2 animate-fadeIn">
                   {liveThinking && (() => {
                     const isLiveThinkOpen = Boolean(expandedThinking['__live__']);
                     const lastLine = liveThinking.trim().split('\n').filter(Boolean).at(-1) || '';
@@ -1755,6 +1832,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                   />
                 </div>
               )}
+              <div ref={messagesEndRef} />
             </div>
 
             {/* Cápsula de Entrada Acoplada al Fondo de la Columna Derecha */}
@@ -1829,8 +1907,8 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
 
           {/* Sugerencias en Arrastre Horizontal */}
           <div className="w-full max-w-5xl mx-auto px-6 mb-2 relative group">
-            <div className="absolute left-6 top-0 bottom-0 w-8 bg-gradient-to-r from-[#07090E] to-transparent pointer-events-none z-10" />
-            <div className="absolute right-6 top-0 bottom-0 w-8 bg-gradient-to-l from-[#07090E] to-transparent pointer-events-none z-10" />
+            <div className="absolute left-6 top-0 bottom-0 w-8 bg-gradient-to-r from-[#101012] to-transparent pointer-events-none z-10" />
+            <div className="absolute right-6 top-0 bottom-0 w-8 bg-gradient-to-l from-[#101012] to-transparent pointer-events-none z-10" />
 
             <div 
               ref={scrollContainerRef}
@@ -1842,6 +1920,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                 if (scrollContainerRef.current) {
                   scrollContainerRef.current.scrollLeft += e.deltaY;
                 }
+
               }}
               className={`flex items-center space-x-2.5 overflow-x-auto no-scrollbar py-2 px-3 select-none ${
                 isDragging ? 'cursor-grabbing' : 'cursor-grab'
@@ -1861,7 +1940,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
           </div>
 
           {/* Barra de Entrada al Fondo en Hero */}
-          <div className="w-full p-4 border-t border-slate-800 bg-[#07090E] shadow-[0_-10px_30px_rgba(0,0,0,0.6)] z-20">
+          <div className="w-full p-4 border-t border-slate-800 bg-[#101012] shadow-[0_-10px_30px_rgba(0,0,0,0.6)] z-20">
             <div className="w-full max-w-5xl mx-auto">
               {renderInputCapsule(false)}
             </div>
@@ -1911,3 +1990,10 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
     </div>
   );
 };
+
+function formatElapsed(ms: number): string {
+  const seconds = Math.floor(Math.max(0, ms) / 1000);
+  const minutes = Math.floor(seconds / 60);
+  const remainder = seconds % 60;
+  return minutes > 0 ? `${minutes} min ${remainder} s` : `${remainder} s`;
+}

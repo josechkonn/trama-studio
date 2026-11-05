@@ -1,0 +1,118 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, writeFile, chmod, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { CodexRpc, isCodexModel, listCodexModels, registerCodexRoutes, runCodexSession } from '../resources/motor/codex-engine.mjs';
+
+const catalog = { id: 'test', model: 'test-model', displayName: 'Test model', defaultReasoningEffort: 'high', supportedReasoningEfforts: [{reasoningEffort:'high',description:'High'},{reasoningEffort:'xhigh',description:'Extra'}], inputModalities:['text','image'] };
+class FakeRpc {
+  constructor(mode = 'success') { this.mode=mode; this.ready=Promise.resolve(); this.listeners=new Set(); this.calls=[]; this.closed=false; }
+  emit(method,params) { for (const listener of this.listeners) listener(method,params); }
+  close() { this.closed=true; }
+  async request(method,params={}) {
+    this.calls.push({method,params});
+    if(method==='account/read') return {account:{type:this.mode==='api'?'apiKey':'chatgpt',planType:'plus'}};
+    if(method==='model/list') return {data:[catalog],nextCursor:null};
+    if(method==='account/rateLimits/read') {
+      if(this.mode==='limits-error') throw new Error('Límites no disponibles');
+      return {rateLimits:{primary:{usedPercent:37,windowDurationMins:300,resetsAt:123}}};
+    }
+    if(method==='thread/start') return {thread:{id:'thread'}};
+    if(method==='turn/start') {
+      if(this.mode!=='wait') setImmediate(()=>{
+        if(this.mode==='disconnect') return this.emit('connection/closed',{error:'lost connection'});
+        this.emit('item/agentMessage/delta',{threadId:'other',itemId:'a',delta:'wrong'});
+        this.emit('item/agentMessage/delta',{threadId:'thread',itemId:'a',delta:'hello'});
+        this.emit('item/completed',{threadId:'thread',item:{type:'agentMessage',id:'a',text:'hello world'}});
+        this.emit('thread/tokenUsage/updated',{threadId:'thread',tokenUsage:{total:{inputTokens:12,outputTokens:3,totalTokens:15},last:{totalTokens:15},modelContextWindow:100}});
+        this.emit('turn/completed',{threadId:'thread',turn:{status:this.mode==='quota'?'failed':'completed',error:this.mode==='quota'?{message:'Quota exceeded'}:null}});
+      });
+      return {turn:{id:'turn'}};
+    }
+    if(method==='account/login/start') return {loginId:'login',authUrl:'https://auth.openai.com/example'};
+    return {};
+  }
+}
+const run = (rpc, extra={}) => runCodexSession({cwd:'/tmp',model:'codex:test-model',effort:'xhigh',userPrompt:'test',createRpc:()=>rpc,...extra});
+
+test('provider prefix separates Codex from GPT-OSS / Antigravity',()=>{
+  assert.equal(isCodexModel('codex:test-model'),true);
+  assert.equal(isCodexModel('gpt-oss-120b'),false);
+});
+test('paginates the account catalog and omits hidden models',async()=>{
+  const rpc=new FakeRpc();
+  rpc.request=async(method,params)=>params.cursor?{data:[{...catalog,model:'second'}]}:{data:[catalog,{...catalog,hidden:true}],nextCursor:'next'};
+  const models=await listCodexModels(rpc);
+  assert.deepEqual(models.map(m=>m.id),['codex:test-model','codex:second']);
+});
+test('routes exact model and reasoning, streams isolated events and real tokens',async()=>{
+  const rpc=new FakeRpc();const events=[];
+  const result=await run(rpc,{onEvent:event=>events.push(event),images:['/tmp/image.png']});
+  assert.equal(result.chatText,'hello world');
+  assert.deepEqual(result.tokens,{in:12,out:3,total:15});
+  assert.equal(events.filter(e=>e.type==='text_delta').length,1);
+  const start=rpc.calls.find(c=>c.method==='thread/start').params;
+  assert.equal(start.model,'test-model');assert.equal(start.sandbox,'workspace-write');assert.equal(start.approvalPolicy,'never');
+  const turn=rpc.calls.find(c=>c.method==='turn/start').params;
+  assert.equal(turn.effort,'xhigh');assert.deepEqual(turn.input[0].text_elements,[]);
+  assert.equal(turn.input[1].type,'localImage');assert.equal(rpc.closed,true);
+});
+test('unsupported effort uses catalog default, never invents capacity',async()=>{
+  const rpc=new FakeRpc();await run(rpc,{effort:'impossible'});
+  assert.equal(rpc.calls.find(c=>c.method==='turn/start').params.effort,'high');
+});
+test('rejects stale models and API-key sessions before inference',async()=>{
+  for(const [rpc,extra,pattern] of [[new FakeRpc(),{model:'codex:unavailable'},/catálogo/],[new FakeRpc('api'),{},/Conecta/]]){
+    await assert.rejects(run(rpc,extra),pattern);
+    assert.equal(rpc.calls.some(c=>c.method==='turn/start'),false);assert.equal(rpc.closed,true);
+  }
+});
+test('propagates quota errors and unexpected disconnects; validates output',async()=>{
+  await assert.rejects(run(new FakeRpc('quota')),/Quota exceeded/);
+  await assert.rejects(run(new FakeRpc('disconnect')),/lost connection/);
+  await assert.rejects(run(new FakeRpc(),{validateResponse:()=>false}),/formato/);
+});
+test('steering addresses active turn and stop interrupts it',async()=>{
+  const rpc=new FakeRpc('wait');const controller=new AbortController();
+  const result=run(rpc,{signal:controller.signal,onReady:async session=>{await session.steer('correction');controller.abort();}});
+  await assert.rejects(result,/cancelado/);
+  assert.deepEqual(rpc.calls.find(c=>c.method==='turn/steer').params,{threadId:'thread',expectedTurnId:'turn',input:[{type:'text',text:'correction',text_elements:[]}]});
+  assert.equal(rpc.calls.some(c=>c.method==='turn/interrupt'),true);assert.equal(rpc.closed,true);
+});
+test('status keeps unknown limits unknown, login lifecycle does not expose credentials',async()=>{
+  const routes=new Map();const app={get:(path,fn)=>routes.set(path,fn),post:(path,fn)=>routes.set(path,fn)};
+  const rpc=new FakeRpc('limits-error');const connection=registerCodexRoutes(app,{createRpc:()=>rpc});
+  const invoke=async(path)=>{let body;await routes.get(path)({}, {json:value=>{body=value;},status(){return this;}});return body;};
+  const status=await invoke('/api/codex/status');
+  assert.equal(status.success,true);assert.equal(status.limits,null);assert.match(status.limitsError,/no disponibles/);
+  const login=await invoke('/api/codex/login');assert.equal(login.login.loginId,'login');
+  rpc.emit('account/login/completed',{success:false,error:'Cancelled'});
+  const after=await invoke('/api/codex/status');assert.equal(after.login,null);assert.equal(after.loginError,'Cancelled');
+  connection.close();assert.equal(rpc.closed,true);
+});
+test('stdio handshake, request errors, permission denial and process exit',async()=>{
+  const dir=await mkdtemp(join(tmpdir(),'focal-codex-test-'));const script=join(dir,'fake-codex');
+  await writeFile(script,`#!/usr/bin/env node
+const rl=require('node:readline').createInterface({input:process.stdin});
+const send=m=>process.stdout.write(JSON.stringify(m)+'\\n');
+let ready=false;
+rl.on('line',line=>{const m=JSON.parse(line);
+ if(m.method==='initialize')send({id:m.id,result:{}});
+ else if(m.method==='initialized')ready=true;
+ else if(m.method==='ready')send({id:m.id,result:{ready}});
+ else if(m.method==='fail')send({id:m.id,error:{message:'expected failure'}});
+ else if(m.method==='approval'){send({id:999,method:'item/commandExecution/requestApproval',params:{}});send({id:m.id,result:{}});}
+ else if(m.id===999)send({method:'approvalResult',params:m.result});
+ else if(m.method==='exit')process.exit(1);
+});
+`);await chmod(script,0o755);
+  const rpc=new CodexRpc(script);
+  try{
+    await rpc.ready;assert.deepEqual(await rpc.request('ready'),{ready:true});
+    await assert.rejects(rpc.request('fail'),/expected failure/);
+    const approval=new Promise(resolve=>rpc.listeners.add((method,params)=>{if(method==='approvalResult')resolve(params);}));
+    await rpc.request('approval');assert.deepEqual(await approval,{decision:'decline'});
+    await assert.rejects(rpc.request('exit'),/cerró/);
+  }finally{rpc.close();await rm(dir,{recursive:true,force:true});}
+});

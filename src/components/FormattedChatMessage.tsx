@@ -14,29 +14,23 @@ export function parseSlothOpciones(rawText: string): { limpio: string; opciones:
   if (!rawText) return { limpio: '', opciones: [] };
   const normalized = rawText.replace(/\r\n/g, '\n');
 
-  const closedMatch = normalized.match(/\n*<opciones>[ \t]*\n([\s\S]*?)\n[ \t]*<\/opciones>[ \t]*$/);
-  if (closedMatch && closedMatch.index !== undefined) {
-    const clean = normalized.slice(0, closedMatch.index).trimEnd();
-    const opts = closedMatch[1]
+  const opcionesMatch = normalized.match(/<opciones>([\s\S]*?)<\/opciones>/i);
+  let opciones: string[] = [];
+  if (opcionesMatch) {
+    opciones = opcionesMatch[1]
       .split('\n')
       .map((s) => s.replace(/^[-*•\d.)\s]+/, '').trim())
-      .filter(Boolean);
-    if (opts.length >= 2) {
-      return { limpio: clean, opciones: opts };
-    }
+      .filter((s) => s && !s.toLowerCase().includes('opciones') && !s.startsWith('<') && !s.endsWith('>'));
   }
 
-  const openIdx = normalized.search(/<opciones\b/i);
-  if (openIdx !== -1) {
-    return { limpio: normalized.slice(0, openIdx).trimEnd(), opciones: [] };
-  }
+  const limpio = normalized
+    .replace(/<opciones>[\s\S]*?<\/opciones>/gi, '')
+    .replace(/<\/?[a-z]*opciones[a-z]*>/gi, '')
+    .replace(/<\/?[a-zA-Z]*$/i, '')
+    .trimEnd();
 
-  const partialTag = normalized.match(/<\/?[a-zA-Z]*$/);
-  if (partialTag && partialTag.index !== undefined && '<opciones>'.startsWith(partialTag[0].toLowerCase())) {
-    return { limpio: normalized.slice(0, partialTag.index).trimEnd(), opciones: [] };
-  }
-
-  return { limpio: normalized, opciones: [] };
+  const uniqueOpts = Array.from(new Set(opciones)).slice(0, 4);
+  return { limpio, opciones: uniqueOpts };
 }
 
 // Renderiza spans de texto con soporte para **negrita**, *cursiva*, `código` (100% monocromático, sin colores artificiales)

@@ -533,8 +533,8 @@ function SceneView({scene, frames, index, p}: {scene: Scene; frames: number; ind
   } else if (scene.transition === 'slide') {
     const slide = interpolate(frame, [0, 14], [120, 0], clamp);
     transitionStyle = {transform: `translateX(${slide}px)`};
-  } else if (scene.transition === 'zoom') {
-    const zoom = interpolate(frame, [0, frames], [1.12, 1.0], clamp);
+  } else if (scene.transition === 'zoom' && !scene.model3d) {
+    const zoom = interpolate(frame, [0, Math.min(18, frames)], [1.06, 1.0], clamp);
     transitionStyle = {transform: `scale(${zoom})`};
   } else if (scene.transition === 'parallax') {
     const pan = interpolate(frame, [0, frames], [-50, 50], clamp);

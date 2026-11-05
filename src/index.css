@@ -47,3 +47,7 @@
   -ms-overflow-style: none !important;
   scrollbar-width: none !important;
 }
+
+:root { color-scheme: dark; --trama-carbon: #101012; --trama-coral: #ff5c64; --trama-paper: #f5f2ee; }
+:focus-visible { outline: 2px solid var(--trama-coral); outline-offset: 3px; }
+::selection { background: #ff5c6440; color: #f5f2ee; }

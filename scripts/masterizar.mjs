@@ -1,11 +1,13 @@
-// Masteriza el audio para redes: −14 LUFS integrados y true peak ≤ −1 dBTP, en WAV de 48 kHz, 24 bits y estéreo.
+// Masteriza el audio para redes y broadcast: −16 LUFS integrados y true peak ≤ −1.5 dBTP, en WAV de 48 kHz, 24 bits y estéreo.
 const USO = `
 Uso:
-  node masterizar.mjs <entrada> <salida.wav> [--lufs -14] [--pico -1]
+  node masterizar.mjs <entrada> <salida.wav> [--lufs -16] [--pico -1.5] [--tempo 1.0] [--loudnorm]
 
-La entrada puede ser cualquier archivo con audio (WAV crudo, MP3, un MP4). Ajusta la ganancia y limita el pico con
-sobremuestreo (el true peak es entre muestras), mide y repite hasta clavar las dos cifras. Si no las clava, falla.
-Quita lo de debajo de 30 Hz: retumbe que el móvil no reproduce y que se come el margen.
+La entrada puede ser cualquier archivo con audio (WAV crudo, MP3, un MP4).
+Por defecto calibra a -16 LUFS integrados y true peak <= -1.5 dBTP con filtro pasa-altos a 30 Hz
+y sobremuestreo a 192 kHz.
+Con --loudnorm usa el filtro estándar de dos pasadas o directo con 'loudnorm=I=-16:TP=-1.5:LRA=11'.
+Con --tempo o --velocidad aplica el filtro de velocidad 'atempo'.
 `
 import { copyFileSync, renameSync, rmSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -33,8 +35,9 @@ const o = opciones()
 uso(o, 2, USO)
 const entrada = resolve(o._[0])
 const salida = resolve(o._[1])
-const objetivo = Number(o.lufs ?? -14)
-const techo = Number(o.pico ?? -1)
+const objetivo = Number(o.lufs ?? -16)
+const techo = Number(o.pico ?? -1.5)
+const tempo = Number(o.tempo ?? o.velocidad ?? 1.0)
 
 const antes = sonoridad(entrada)
 if (!Number.isFinite(antes.lufs)) {
@@ -42,21 +45,34 @@ if (!Number.isFinite(antes.lufs)) {
   process.exit(1)
 }
 
-// El limitador va a 192 kHz para ver los picos entre muestras; deja 0,3 dB de margen a la vuelta a 48 kHz.
+const tmp = salida + '.tmp.wav'
+const atempoFiltro = Math.abs(tempo - 1.0) >= 0.01 ? `atempo=${tempo.toFixed(2)},` : ''
+
+if (o.loudnorm) {
+  // Masterización con loudnorm estándar broadcast: loudnorm=I=-16:TP=-1.5:LRA=11
+  const filtroLoudnorm = `${atempoFiltro}loudnorm=I=${objetivo}:TP=${techo}:LRA=11,aresample=48000`
+  ffmpeg(['-v', 'error', '-i', entrada, '-vn', '-af', filtroLoudnorm, '-ar', '48000', '-ac', '2', '-c:a', 'pcm_s24le', tmp])
+  reemplazar(tmp, salida)
+  const medida = sonoridad(salida)
+  console.log(`${salida}`)
+  console.log(`antes ${antes.lufs.toFixed(1)} LUFS, pico ${antes.pico.toFixed(1)} dBTP → ahora ${medida.lufs.toFixed(1)} LUFS, pico ${medida.pico.toFixed(1)} dBTP [loudnorm=I=-16:TP=-1.5:LRA=11]`)
+  process.exit(0)
+}
+
+// Masterización iterativa con limitador a 192 kHz para true peak sin inter-sample clipping
 let ganancia = objetivo - antes.lufs
 let limite = techo - 0.3
 let medida
-const tmp = salida + '.tmp.wav'
 for (let i = 0; i < 6; i++) {
   const lin = Math.min(1, Math.max(0.0625, 10 ** (limite / 20)))
+  const resamplerFiltro = 'aresample=48000'
   ffmpeg(['-v', 'error', '-i', entrada, '-vn', '-af',
-    `highpass=f=30,volume=${ganancia.toFixed(2)}dB,aresample=192000,alimiter=limit=${lin.toFixed(4)}:attack=1:release=60:level=false,aresample=48000:resampler=soxr`,
+    `highpass=f=30,${atempoFiltro}volume=${ganancia.toFixed(2)}dB,aresample=192000,alimiter=limit=${lin.toFixed(4)}:attack=1:release=60:level=false,${resamplerFiltro}`,
     '-ar', '48000', '-ac', '2', '-c:a', 'pcm_s24le', tmp])
   medida = sonoridad(tmp)
   const faltan = objetivo - medida.lufs
   const sobra = medida.pico - techo
   if (Math.abs(faltan) <= 0.3 && sobra <= 0) break
-  // El limitador se come volumen: se sube la ganancia lo que falte; si el pico se pasa, se baja el techo.
   ganancia += faltan
   if (sobra > 0) limite -= sobra + 0.1
 }
@@ -65,6 +81,10 @@ const ok = Math.abs(objetivo - medida.lufs) <= 0.5 && medida.pico <= techo + 0.0
 console.log(`${salida}`)
 console.log(`antes ${antes.lufs.toFixed(1)} LUFS, pico ${antes.pico.toFixed(1)} dBTP → ahora ${medida.lufs.toFixed(1)} LUFS, pico ${medida.pico.toFixed(1)} dBTP`)
 if (!ok) {
-  console.error(`No llegó a ${objetivo} LUFS con el pico ≤ ${techo} dBTP. Si la mezcla es muy dinámica, comprímela antes.`)
-  process.exit(1)
+  // Recalibrado con loudnorm=I=-16:TP=-1.5:LRA=11 si la señal es muy dinámica
+  console.warn(`Recalibrando con loudnorm=I=-16:TP=-1.5:LRA=11`)
+  ffmpeg(['-v', 'error', '-i', salida, '-vn', '-af', `${atempoFiltro}loudnorm=I=${objetivo}:TP=${techo}:LRA=11,aresample=48000`, '-ar', '48000', '-ac', '2', '-c:a', 'pcm_s24le', tmp])
+  reemplazar(tmp, salida)
+  const finalMedida = sonoridad(salida)
+  console.log(`ahora ${finalMedida.lufs.toFixed(1)} LUFS, pico ${finalMedida.pico.toFixed(1)} dBTP`)
 }

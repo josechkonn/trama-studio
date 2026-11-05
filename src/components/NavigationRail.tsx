@@ -68,12 +68,12 @@ export const NavigationRail: React.FC<NavigationRailProps> = ({
   return (
     <aside className={`w-[260px] flex-shrink-0 flex flex-col justify-between border-r select-none transition-colors duration-200 z-30 ${
       darkMode 
-        ? 'bg-[#080B12]/90 border-slate-800 text-slate-200' 
+        ? 'bg-[#141416]/90 border-slate-800 text-slate-200' 
         : 'bg-[#F8FAFC]/95 border-slate-200 text-slate-800'
     } backdrop-blur-2xl`}>
       {/* Parte Superior: Branding + Herramientas */}
       <div className="p-4 space-y-6 flex-1 overflow-y-auto">
-        {/* Brand Header con el Logo Oficial FOCAL Studio */}
+        {/* Brand Header con el Logo Oficial TRAMA Studio */}
         <div className="px-2 pt-1 flex items-center justify-between">
           <div className="flex items-center space-x-3">
             <div className="flex-shrink-0 shadow-lg shadow-amber-500/10">
@@ -81,7 +81,7 @@ export const NavigationRail: React.FC<NavigationRailProps> = ({
             </div>
             <div>
               <h1 className="text-sm font-extrabold tracking-wider flex items-center space-x-1.5">
-                <span>FOCAL</span>
+                <span>TRAMA</span>
                 <span className="font-normal text-slate-400">Studio</span>
               </h1>
               <p className="text-xs text-slate-400 font-medium">Suite Audiovisual</p>

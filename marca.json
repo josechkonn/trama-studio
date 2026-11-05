@@ -1,0 +1,20 @@
+{
+  "nombre": "",
+  "logo": [],
+  "sello": "",
+  "lema": [],
+  "nicho": "Inteligencia Artificial, agentes y centros de datos",
+  "tema": "Inteligencia Artificial, agentes y centros de datos",
+  "habla": "español neutro, de tú",
+  "personaje": "bity",
+  "despedida": "",
+  "despedida_rotulo": "",
+  "invitacion": "",
+  "invitacion_rotulo": [],
+  "voz_studio": "Fola",
+  "cierre": {
+    "red": "ninguna",
+    "nombre": "",
+    "frase": ""
+  }
+}

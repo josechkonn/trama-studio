@@ -12,6 +12,8 @@ interface TitleBarProps {
   hasStarted: boolean;
   onOpenSettings: () => void;
   onNewProject: () => void;
+  totalWorkMs: number;
+  activeWork?: { label: string; elapsedMs: number };
 }
 
 export const TitleBar: React.FC<TitleBarProps> = ({ 
@@ -23,7 +25,9 @@ export const TitleBar: React.FC<TitleBarProps> = ({
   onSelectStage,
   hasStarted,
   onOpenSettings,
-  onNewProject
+  onNewProject,
+  totalWorkMs,
+  activeWork
 }) => {
   // Las 5 etapas humanas de producción: Idea -> Guion -> Voz -> Video -> Entrega
   const sequenceStages: { id: StageFase; label: string }[] = [
@@ -40,7 +44,7 @@ export const TitleBar: React.FC<TitleBarProps> = ({
   return (
     <header className={`h-14 px-5 flex items-center justify-between border-b select-none transition-colors duration-200 z-40 ${
       darkMode 
-        ? 'bg-[#080B12]/95 border-slate-800 text-slate-100' 
+        ? 'bg-[#141416]/95 border-slate-800 text-slate-100' 
         : 'bg-[#FFFFFF]/95 border-slate-200 text-slate-900'
     } backdrop-blur-2xl app-drag`}>
       {/* Spacer izquierdo para los semáforos NATIVOS de macOS (sin duplicados) */}
@@ -122,7 +126,13 @@ export const TitleBar: React.FC<TitleBarProps> = ({
       )}
 
       {/* Acciones Derecha: Botón de Opciones & Settings + Switch Día/Noche */}
-      <div className="flex items-center space-x-3 w-64 justify-end flex-shrink-0 no-drag">
+      <div className="flex items-center space-x-3 w-auto min-w-64 justify-end flex-shrink-0 no-drag">
+        <div className={`text-right leading-tight ${darkMode ? 'text-slate-300' : 'text-slate-600'}`} title={activeWork ? `${activeWork.label} · tiempo acumulado del proyecto` : 'Tiempo acumulado de trabajos de este proyecto'}>
+          <div className="text-[10px] uppercase tracking-wide text-slate-500">{activeWork ? 'Trabajando · total' : 'Tiempo total'}</div>
+          <div className="text-xs font-mono font-semibold tabular-nums">
+            {formatWorkTime(totalWorkMs + (activeWork?.elapsedMs || 0))}
+          </div>
+        </div>
         {/* Botón de Opciones */}
         <button
           onClick={onOpenSettings}
@@ -131,7 +141,7 @@ export const TitleBar: React.FC<TitleBarProps> = ({
               ? 'bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-200 hover:text-white' 
               : 'bg-slate-100 hover:bg-slate-200 border-slate-300 text-slate-800 hover:text-black'
           }`}
-          title="Opciones, Modelos de Antigravity y Conexiones"
+          title="Opciones, Modelos de IA y Conexiones"
         >
           <Settings2 className="w-4 h-4 text-amber-400" />
           <span>Opciones</span>
@@ -153,3 +163,10 @@ export const TitleBar: React.FC<TitleBarProps> = ({
     </header>
   );
 };
+
+function formatWorkTime(ms: number): string {
+  const totalSeconds = Math.floor(Math.max(0, ms) / 1000);
+  const minutes = Math.floor(totalSeconds / 60);
+  const seconds = totalSeconds % 60;
+  return minutes > 0 ? `${minutes} min ${seconds} s` : `${seconds} s`;
+}

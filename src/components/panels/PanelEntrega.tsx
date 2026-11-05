@@ -80,6 +80,7 @@ export const PanelEntrega: React.FC<PanelEntregaProps> = ({
               {focalNative?.openPath && folder && <button onClick={() => openPath(folder)} className="px-4 py-2 rounded-xl text-xs font-bold bg-slate-800 text-slate-200 flex items-center gap-2"><Folder className="w-4 h-4" />Abrir carpeta</button>}
               <button onClick={() => onNavigateToPanel('video')} className="px-4 py-2 rounded-xl text-xs font-bold bg-slate-800 text-slate-200 flex items-center gap-2"><Film className="w-4 h-4" />Volver al editor</button>
               {project.portadaPath && <a href={downloadUrl(fileUrl(project.portadaPath))} download="portada.png" className="px-4 py-2 rounded-xl text-xs font-bold bg-slate-800 text-slate-200 flex items-center gap-2"><Download className="w-4 h-4" />Descargar portada</a>}
+              {project.hojaPath && <a href={downloadUrl(fileUrl(project.hojaPath))} download="hoja.png" className="px-4 py-2 rounded-xl text-xs font-bold bg-slate-800 text-slate-200 flex items-center gap-2"><Download className="w-4 h-4" />Descargar hoja de contactos</a>}
               {focalNative?.openPath && project.videoProjectPath && <button onClick={() => openPath(project.videoProjectPath!)} className="px-4 py-2 rounded-xl text-xs font-bold bg-slate-800 text-slate-200 flex items-center gap-2"><Folder className="w-4 h-4" />Archivos del proyecto</button>}
             </div>
             <dl className="grid grid-cols-2 md:grid-cols-4 gap-3">
@@ -88,8 +89,30 @@ export const PanelEntrega: React.FC<PanelEntregaProps> = ({
                 ['Fotogramas por segundo', metadata?.fps ? `${Number(metadata.fps.toFixed(3))} FPS` : 'Sin medir'],
                 ['Duración', durationText(metadata?.duration)],
                 ['Tamaño del archivo', metadata?.sizeBytes != null ? `${(metadata.sizeBytes / 1048576).toFixed(2)} MB` : 'Sin medir'],
+                ...(metadata?.loudness ? [['Sonoridad EBU R128', `${metadata.loudness.lufs} LUFS · Pico ${metadata.loudness.truePeak} dBTP`]] : []),
               ].map(([label, value]) => <div key={label} className="p-3 rounded-xl bg-slate-950/60 border border-slate-800"><dt className="text-[11px] text-slate-400">{label}</dt><dd className="text-sm font-bold text-slate-200 font-mono mt-1">{value}</dd></div>)}
             </dl>
+            {(project.hojaUrl || project.hojaPath) && (
+              <div className="space-y-2 pt-3 border-t border-slate-800/80">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold text-slate-300 flex items-center gap-1.5">
+                    <span>📸 Hoja de Contactos (Auditoría Visual de Planos y Mascota)</span>
+                  </span>
+                  <a
+                    href={downloadUrl(project.hojaUrl || fileUrl(project.hojaPath!))}
+                    download="hoja.png"
+                    className="text-[11px] text-amber-400 hover:underline flex items-center gap-1 font-bold"
+                  >
+                    <Download className="w-3.5 h-3.5" /> Descargar hoja
+                  </a>
+                </div>
+                <img
+                  src={project.hojaUrl || fileUrl(project.hojaPath!)}
+                  alt="Hoja de contactos del video exportado"
+                  className="w-full rounded-xl border border-slate-800 bg-black/40 object-contain shadow-md"
+                />
+              </div>
+            )}
             <p className="text-xs text-slate-500">Revisión exportada: {metadata?.revision}{metadata?.exportedAt ? ` · ${new Date(metadata.exportedAt).toLocaleString()}` : ''}</p>
           </div>
         )}

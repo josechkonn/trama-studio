@@ -14,7 +14,7 @@
   },
   "build": {
     "appId": "com.focal.studio",
-    "productName": "FOCAL Studio",
+    "productName": "TRAMA Studio",
     "mac": {
       "category": "public.app-category.video",
       "target": [
@@ -29,8 +29,16 @@
       "resources/**/*",
       "server.mjs",
       "voz-aistudio.mjs",
+      "tripo-web-engine.mjs",
+      "marca.json",
       "package.json",
       "!resources/video-runtime/**/*"
+    ],
+    "asarUnpack": [
+      "scripts/**/*",
+      "resources/skills/**/*",
+      "resources/motor/**/*",
+      "resources/python/**/*"
     ],
     "directories": {
       "output": "release"
@@ -41,6 +49,14 @@
         "to": "video-runtime",
         "filter": [
           "**/*"
+        ]
+      },
+      {
+        "from": "resources/video-runtime/node_modules",
+        "to": "video-runtime/node_modules",
+        "filter": [
+          "**/*",
+          "!.cache/**/*"
         ]
       }
     ]

@@ -33,3 +33,7 @@ release/
 Icon?
 ehthumbs.db
 Thumbs.db
+
+# Local render verification artifacts (scripts remain versioned)
+scratch/render-verification/
+scratch/episode-verification/

@@ -6,9 +6,14 @@ Sloth) y la empareja con las palabras del guion. Las que coinciden fijan el tiem
 el guion escribe como se pronuncian) se reparten el hueco entre sus vecinas según su largo. Un beat sin palabras
 (`say` vacío, "…") ocupa la pausa tras la última palabra del anterior.
 
+Antes de emparejar, compara la voz con el guion palabra por palabra y corrige los `say` de guion.json con lo que
+Whisper transcribió (la voz manda): si el locutor dijo «suspendió» y el guion decía «suspensión», el subtítulo
+queda «suspendió». Guarda el guion.json corregido para que los renders siguientes lo lleven.
+
 Escribe src/timeline.json con un solo audio, public/voz/narracion.wav.
 """
 
+import copy
 import difflib
 import json
 import re
@@ -86,10 +91,103 @@ def tiempos(guion_pal: list[str], oidas: list[dict]) -> tuple[list[tuple[float, 
     return fijo, emparejadas
 
 
+# ── Corrección automática: la voz manda ──────────────────────────────────────
+# Antes de emparejar, las palabras que Whisper transcribió distinto del guion se corrigen en guion.json.
+# Así el subtítulo muestra lo que se oye, no lo que el guion decía.
+
+def _con_puntuacion(original: str, nuevo: str) -> str:
+    """Reemplaza el texto pero preserva la puntuación final del token original: «suspensión,» → «suspendió,»."""
+    cola = re.search(r"[^\w]+$", original)
+    return nuevo + (cola.group() if cola else "")
+
+
+def _mmss(s: float) -> str:
+    return f"{int(s // 60)}:{s % 60:04.1f}"
+
+
+def corregir_guion(guion: dict, oidas: list[dict]) -> tuple[dict, list[str]]:
+    """
+    Corrige los `say` del guion con lo que Whisper transcribió (la voz manda). Devuelve el guion actualizado y la
+    lista de cambios hechos.
+    """
+    # Todas las palabras del guion, con su posición (párrafo, beat, posición en el split)
+    tokens, posiciones = [], []
+    for ip, parrafo in enumerate(guion["parrafos"]):
+        for ib, beat in enumerate(parrafo["beats"]):
+            partes = beat["say"].split()
+            for pos, p in enumerate(partes):
+                if re.search(r"\w", p):
+                    tokens.append(p)
+                    posiciones.append((ip, ib, pos))
+
+    a = [normal(p) for p in tokens]
+    b = [normal(w["text"]) for w in oidas]
+    bloques = difflib.SequenceMatcher(None, a, b, autojunk=False).get_matching_blocks()
+
+    correcciones: list[str | None] = list(tokens)  # None = omitir, str = nuevo texto
+    cambios: list[str] = []
+    ga, va = 0, 0
+
+    for bloque in bloques:
+        gi, vi, n = bloque.a, bloque.b, bloque.size
+        tramo_g, tramo_v = tokens[ga:gi], oidas[va:vi]
+
+        if tramo_g and tramo_v and normal(" ".join(tramo_g)) != normal(" ".join(w["text"] for w in tramo_v)):
+            cambios.append(f"  {_mmss(tramo_v[0]['start'])}  «{' '.join(tramo_g)}» → «{' '.join(w['text'] for w in tramo_v)}»")
+            if len(tramo_g) == len(tramo_v):
+                for k in range(len(tramo_g)):
+                    correcciones[ga + k] = _con_puntuacion(tramo_g[k], tramo_v[k]["text"])
+            else:
+                correcciones[ga] = " ".join(w["text"] for w in tramo_v)
+                for k in range(1, len(tramo_g)):
+                    correcciones[ga + k] = None
+        elif tramo_g and not tramo_v:
+            # Palabras vacías (de, la, que) omitidas solas: no vale la pena quitarlas.
+            vacias = {"a", "al", "como", "con", "de", "del", "el", "en", "es", "la", "las", "le", "les", "lo",
+                       "los", "no", "o", "para", "por", "que", "se", "si", "su", "un", "una", "y", "ya"}
+            if any(normal(g) not in vacias for g in tramo_g):
+                cambios.append(f"         «{' '.join(tramo_g)}» → (omitido)")
+                for k in range(len(tramo_g)):
+                    correcciones[ga + k] = None
+
+        ga = gi + n
+        va = vi + n
+
+    if not cambios:
+        return guion, []
+
+    guion_nuevo = copy.deepcopy(guion)
+    idx = 0
+    for ip, parrafo in enumerate(guion_nuevo["parrafos"]):
+        for ib, beat in enumerate(parrafo["beats"]):
+            partes = beat["say"].split()
+            pos_palabras = [pos for pos, p in enumerate(partes) if re.search(r"\w", p)]
+            nuevas, eliminar = list(partes), set()
+            for k, pos in enumerate(pos_palabras):
+                corr = correcciones[idx + k]
+                if corr is None:
+                    eliminar.add(pos)
+                else:
+                    nuevas[pos] = corr
+            beat["say"] = " ".join(p for i, p in enumerate(nuevas) if i not in eliminar)
+            idx += len(pos_palabras)
+
+    return guion_nuevo, cambios
+
+
 def main() -> None:
     guion = json.loads((RAIZ / "guion.json").read_text(encoding="utf8"))
     oidas = json.loads((RAIZ / "fuentes" / "voz" / "palabras.json").read_text(encoding="utf8"))["words"]
     wav = RAIZ / "public" / "voz" / "narracion.wav"
+
+    # Corrige los say del guion con lo que transcribió Whisper antes de emparejar: la voz manda.
+    guion, cambios_voz = corregir_guion(guion, oidas)
+    if cambios_voz:
+        print(f"Subtítulos: {len(cambios_voz)} corrección{'es' if len(cambios_voz) != 1 else ''} (la voz manda):")
+        for c in cambios_voz:
+            print(c)
+        (RAIZ / "guion.json").write_text(json.dumps(guion, ensure_ascii=False, indent=1), encoding="utf8")
+        print()
 
     lista = []  # (parrafo, beat, palabra)
     for parrafo in guion["parrafos"]:

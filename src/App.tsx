@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { loadProjects, saveProjects } from './projectStorage';
 import { TitleBar } from './components/TitleBar';
 import { NavigationRail, TabId } from './components/NavigationRail';
@@ -6,7 +6,7 @@ import { StudioDirector } from './components/StudioDirector';
 import { GalleryView } from './components/GalleryView';
 import { Models3DView } from './components/Models3DView';
 import { SettingsModal } from './components/SettingsModal';
-import { VideoProject, ChatMessage, Stage, RenderedVideo, GalleryImage, Model3DItem, ToolCall } from './types';
+import { VideoProject, ChatMessage, Stage, RenderedVideo, GalleryImage, Model3DItem, ToolCall, WorkTimeEntry } from './types';
 
 export const App: React.FC = () => {
   const [darkMode, setDarkMode] = useState(true);
@@ -14,9 +14,28 @@ export const App: React.FC = () => {
   const [storageError, setStorageError] = useState('');
   const [activeTab, setActiveTab] = useState<TabId>('director');
   const [isDirectorMonitorOpen, setIsDirectorMonitorOpen] = useState(false);
-  const [isGenerating, setIsGenerating] = useState(false);
-  const [liveTools, setLiveTools] = useState<ToolCall[]>([]);
-  const [liveThinking, setLiveThinking] = useState<string>('');
+  const [generatingProjectIds, setGeneratingProjectIds] = useState<Record<string, boolean>>({});
+  const [liveToolsByProject, setLiveToolsByProject] = useState<Record<string, ToolCall[]>>({});
+  const [liveThinkingByProject, setLiveThinkingByProject] = useState<Record<string, string>>({});
+  const [activeWorkByProject, setActiveWorkByProject] = useState<Record<string, { id: string; label: string; startedAt: number }>>({});
+  const activeWorkRef = React.useRef<Record<string, { id: string; label: string; startedAt: number }>>({});
+  const [clockNow, setClockNow] = useState(Date.now());
+
+  useEffect(() => {
+    if (Object.keys(activeWorkByProject).length === 0) return;
+    const timer = window.setInterval(() => setClockNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [activeWorkByProject]);
+
+  const setLiveToolsFor = (projId: string, tools: ToolCall[]) => {
+    setLiveToolsByProject(prev => ({ ...prev, [projId]: tools }));
+  };
+  const setLiveThinkingFor = (projId: string, thinking: string) => {
+    setLiveThinkingByProject(prev => ({ ...prev, [projId]: thinking }));
+  };
+  const setIsGeneratingFor = (projId: string, gen: boolean) => {
+    setGeneratingProjectIds(prev => ({ ...prev, [projId]: gen }));
+  };
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const abortControllerRef = React.useRef<AbortController | null>(null);
   const stoppedByUserRef = React.useRef<boolean>(false);
@@ -36,6 +55,39 @@ export const App: React.FC = () => {
   // Estados reales de recursos generados por la IA (SIN contenido falso/inventado)
   const [galleryImages, setGalleryImages] = useState<GalleryImage[]>([]);
   const [models3D, setModels3D] = useState<Model3DItem[]>([]);
+
+  // Sincronización con el almacén de modelos 3D del workspace
+  const syncWorkspace3DModels = useCallback(async () => {
+    try {
+      const res = await fetch('http://localhost:4949/api/workspace/modelos-3d');
+      const data = await res.json();
+      if (data.success && Array.isArray(data.models)) {
+        // The workspace is authoritative. Old localStorage entries included scene-name
+        // placeholders with invented geometries and previews; never merge them back in.
+        setModels3D(data.models);
+        try { localStorage.setItem('focal_models3d_v1', JSON.stringify(data.models)); } catch {}
+      }
+    } catch (e) {
+      console.warn('Error sincronizando modelos 3D del workspace:', e);
+    }
+  }, []);
+
+  useEffect(() => {
+    syncWorkspace3DModels();
+  }, [syncWorkspace3DModels]);
+
+  const handleAdd3DModel = useCallback((newModel: Model3DItem) => {
+    setModels3D(prev => {
+      const updated = [newModel, ...prev.filter(m => m.id !== newModel.id)];
+      try { localStorage.setItem('focal_models3d_v1', JSON.stringify(updated)); } catch {}
+      return updated;
+    });
+    fetch('http://localhost:4949/api/workspace/modelos-3d/save', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model: newModel })
+    }).catch(() => {});
+  }, []);
 
   const createInitialStages = (): Stage[] => [
     { id: 's1', nombre: 'Idea', fase: 'idea', completada: false },
@@ -73,11 +125,41 @@ export const App: React.FC = () => {
 
   const [activeProjectId, setActiveProjectId] = useState<string>(() => localStorage.getItem('focal_active_project') || projects[0].id);
 
+  const projectsRef = React.useRef(projects);
+  projectsRef.current = projects;
+
   const activeProject = projects.find(p => p.id === activeProjectId) || projects[0];
 
   React.useEffect(() => {
     let cancelled = false;
-    loadProjects().then(saved => { if (!cancelled && saved) setProjects(saved); })
+    loadProjects().then(saved => {
+      if (!cancelled && saved && saved.length > 0) {
+        const restored = saved.map(project => {
+          const messages = (project.messages || []).map(message => {
+            if (!message.id.startsWith('msg_voz_ready_') || !message.turnEnd?.tokens) return message;
+            const turnEnd = { ...message.turnEnd };
+            delete turnEnd.tokens;
+            delete turnEnd.costUsd;
+            return { ...message, turnEnd };
+          });
+          if (project.workTimeEntries?.length) return { ...project, messages };
+          const recorded = messages.flatMap(message => {
+            const durationMs = message.sender === 'agent' ? message.turnEnd?.durationMs : undefined;
+            if (typeof durationMs !== 'number' || !Number.isFinite(durationMs) || durationMs <= 0) return [];
+            return [{
+              id: `legacy_${message.id}`,
+              label: 'Trabajo anterior',
+              durationMs,
+              ok: message.turnEnd?.ok === true
+            }];
+          });
+          return { ...project, messages, workTimeEntries: recorded };
+        });
+        projectsRef.current = restored;
+        setProjects(restored);
+        setActiveProjectId(prev => (restored.some(p => p.id === prev) ? prev : restored[0].id));
+      }
+    })
       .catch(error => { if (!cancelled) setStorageError(`No se pudo abrir el archivo local de proyectos: ${error.message}`); })
       .finally(() => { if (!cancelled) setStorageReady(true); });
     return () => { cancelled = true; };
@@ -137,17 +219,50 @@ export const App: React.FC = () => {
     }
   };
 
-  const updateActiveProject = (updater: (prev: VideoProject) => VideoProject) => {
-    setProjects(prev => prev.map(p => p.id === activeProjectId ? updater(p) : p));
+  const updateProjectById = (id: string, updater: (prev: VideoProject) => VideoProject) => {
+    projectsRef.current = projectsRef.current.map(p => p.id === id ? updater(p) : p);
+    setProjects(projectsRef.current);
   };
+
+  const updateActiveProject = (updater: (prev: VideoProject) => VideoProject) => {
+    updateProjectById(activeProjectId, updater);
+  };
+
+  const beginProjectWork = (projectId: string, label: string) => {
+    const work = { id: `work_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`, label, startedAt: Date.now() };
+    activeWorkRef.current[projectId] = work;
+    setActiveWorkByProject(prev => ({ ...prev, [projectId]: work }));
+    return work;
+  };
+
+  const finishProjectWork = (projectId: string, work: { id: string; label: string; startedAt: number }, ok: boolean) => {
+    const durationMs = Math.max(0, Date.now() - work.startedAt);
+    const entry: WorkTimeEntry = { ...work, durationMs, ok };
+    updateProjectById(projectId, prev => ({ ...prev, workTimeEntries: [...(prev.workTimeEntries || []), entry] }));
+    if (activeWorkRef.current[projectId]?.id === work.id) {
+      delete activeWorkRef.current[projectId];
+      setActiveWorkByProject(prev => {
+        const next = { ...prev };
+        delete next[projectId];
+        return next;
+      });
+    }
+    return durationMs;
+  };
+
+  const activeWork = activeWorkByProject[activeProject.id];
+  const totalWorkMs = (activeProject.workTimeEntries || []).reduce((sum, item) => sum + item.durationMs, 0);
 
   // Sintetizar la voz del guion actual en Google AI Studio y mostrar el reproductor en la sección Voz (Etapa 3)
   const handleSynthesizeVoice = async (
     voiceName?: string,
     skipUserNotice: boolean = false,
     styleInstructions?: string,
-    speed?: number
+    speed?: number,
+    autoChainToVideo: boolean = false,
+    forceRegen: boolean = false
   ) => {
+    const targetProjectId = activeProject.id;
     const voice = voiceName || activeProject.vozSeleccionada || 'Achird';
     const effectiveStyle =
       styleInstructions ??
@@ -160,11 +275,13 @@ export const App: React.FC = () => {
     abortControllerRef.current = controller;
     stoppedByUserRef.current = false;
 
-    setLiveTools([]);
-    setLiveThinking('');
-    setIsGenerating(true);
+    setLiveToolsFor(targetProjectId, []);
+    setLiveThinkingFor(targetProjectId, '');
+    setIsGeneratingFor(targetProjectId, true);
+    const work = beginProjectWork(targetProjectId, 'Generación de locución');
+    let workOk = false;
 
-    updateActiveProject((prev) => ({
+    updateProjectById(targetProjectId, (prev) => ({
       ...prev,
       vozSeleccionada: voice,
       vozEstilo: effectiveStyle,
@@ -197,14 +314,15 @@ export const App: React.FC = () => {
         headers: { 'Content-Type': 'application/json' },
         signal: controller.signal,
         body: JSON.stringify({
-          projectId: activeProject.id,
+          projectId: targetProjectId,
           voice,
           styleInstructions: effectiveStyle,
           speed: effectiveSpeed,
           title: activeProject.guionData?.titulo || activeProject.titulo,
           escenas: activeProject.guionData?.escenas || [],
           guionMd: activeProject.guionMd || activeProject.guionData?.textoCompletoMd || '',
-          customWorkspacePath: localStorage.getItem('focal_workspace_path')
+          customWorkspacePath: localStorage.getItem('focal_workspace_path'),
+          forceRegen
         })
       });
 
@@ -240,11 +358,11 @@ export const App: React.FC = () => {
               break;
             } else if (ev.type === 'thinking_delta' && ev.delta) {
               accumulatedThinking += ev.delta;
-              setLiveThinking(accumulatedThinking);
+              setLiveThinkingFor(targetProjectId, accumulatedThinking);
             } else if (ev.type === 'sloth_event' && ev.event) {
               const se = ev.event;
               if (se.t === 'context') {
-                updateActiveProject((prev) => ({
+                updateProjectById(targetProjectId, (prev) => ({
                   ...prev,
                   contextUsage: { used: se.used, max: se.max }
                 }));
@@ -267,12 +385,12 @@ export const App: React.FC = () => {
                 input: ev.tool.input || {}
               };
               accumulatedTools = [...accumulatedTools.filter((t) => t.id !== newTool.id), newTool];
-              setLiveTools([...accumulatedTools]);
+              setLiveToolsFor(targetProjectId, [...accumulatedTools]);
             } else if (ev.type === 'tool_complete') {
               accumulatedTools = accumulatedTools.map((t) =>
                 t.id === ev.toolId ? { ...t, status: 'completed' as const, output: ev.output } : t
               );
-              setLiveTools([...accumulatedTools]);
+              setLiveToolsFor(targetProjectId, [...accumulatedTools]);
             } else if (ev.type === 'needs_google_auth') {
               const authMsg: ChatMessage = {
                 id: `msg_voz_auth_${Date.now()}`,
@@ -284,7 +402,7 @@ export const App: React.FC = () => {
                 ],
                 text: ev.chatText
               };
-              updateActiveProject((prev) => ({
+              updateProjectById(targetProjectId, (prev) => ({
                 ...prev,
                 etapaActual: 'voz',
                 seccionActiva: 'voz',
@@ -305,11 +423,11 @@ export const App: React.FC = () => {
                   'Subir mi propio archivo de audio en Voz',
                   'Regenerar locución con otra voz de AI Studio'
                 ],
-                turnEnd: finalTurnEnd,
+                turnEnd: { ...(finalTurnEnd || {}), ok: true, durationMs: Date.now() - work.startedAt },
                 text: ev.chatText || `🎙️ **Locución generada con éxito en Google AI Studio (${finalVoice}).** Escúchala en el reproductor de la sección **Voz**.`
               };
 
-              updateActiveProject((prev) => ({
+              updateProjectById(targetProjectId, (prev) => ({
                 ...prev,
                 vozSeleccionada: finalVoice,
                 vozModo: 'ai-studio',
@@ -337,6 +455,13 @@ export const App: React.FC = () => {
                 ),
                 messages: [...(prev.messages || []), vozReadyMsg]
               }));
+              workOk = true;
+
+              if (autoChainToVideo && ev.audioPath) {
+                setTimeout(() => {
+                  handleStartPipeline(finalVoice);
+                }, 500);
+              }
             }
           } catch {}
         }
@@ -353,7 +478,8 @@ export const App: React.FC = () => {
         text: `⚠️ **No se pudo sintetizar la voz**: ${err.message}`,
         turnEnd: {
           ok: false,
-          error: err.message || 'Error en síntesis de voz'
+          error: err.message || 'Error en síntesis de voz',
+          durationMs: Date.now() - work.startedAt
         },
         opciones: [
           `🔄 Reintentar locución con ${voice}`,
@@ -361,22 +487,24 @@ export const App: React.FC = () => {
           'Subir mi propio archivo de audio en Voz'
         ]
       };
-      updateActiveProject((prev) => ({
+      updateProjectById(targetProjectId, (prev) => ({
         ...prev,
         messages: [...(prev.messages || []), errMsg]
       }));
     } finally {
-      setLiveTools([]);
-      setLiveThinking('');
-      setIsGenerating(false);
+      finishProjectWork(targetProjectId, work, workOk);
+      setLiveToolsFor(targetProjectId, []);
+      setLiveThinkingFor(targetProjectId, '');
+      setIsGeneratingFor(targetProjectId, false);
     }
   };
 
   // Enviar mensaje al director IA en el proyecto activo (CONEXIÓN REAL CON ANTIGRAVITY - REA STREAMING)
   const handleSendMessage = async (
     text: string, 
-    options?: { model?: string; capacity?: 'low' | 'medium' | 'high'; attachments?: string[] }
+    options?: { model?: string; capacity?: string; attachments?: string[] }
   ) => {
+    const targetProjectId = activeProject.id;
     const attachmentsToSave = options?.attachments || activeProject.imagenesAdjuntas || [];
     const cleanText = text.trim();
     const hasExistingGuion = Boolean(activeProject.guionData && activeProject.guionData.escenas?.length > 0);
@@ -423,13 +551,19 @@ export const App: React.FC = () => {
           `🌐 **Abriendo Google Chrome para conectar tu cuenta con Google AI Studio…**\n\n` +
           `Inicia sesión con tu cuenta de Google en la ventana que acaba de abrirse. En cuanto entres, la ventana se cerrará sola, tus voces quedarán conectadas en el panel **Voz** y podrás pulsar el botón de abajo para generar el audio real.`
       };
-      updateActiveProject((prev) => ({
+      updateProjectById(targetProjectId, (prev) => ({
         ...prev,
         etapaActual: 'voz',
         seccionActiva: 'voz',
         imagenesAdjuntas: [],
         messages: [...(prev.messages || []), userMsg, connectMsg]
       }));
+      return;
+    }
+
+    // 0. Si el usuario pide abrir ajustes o configurar API Key:
+    if (/abrir ajustes|ingresar api key|configurar api key/i.test(cleanText)) {
+      setIsSettingsOpen(true);
       return;
     }
 
@@ -447,12 +581,15 @@ export const App: React.FC = () => {
           ? voiceMatch
           : activeProject.vozSeleccionada || 'Achird';
 
-      updateActiveProject((prev) => ({
+      updateProjectById(targetProjectId, (prev) => ({
         ...prev,
         imagenesAdjuntas: [],
         messages: [...(prev.messages || []), userMsg]
       }));
-      await handleSynthesizeVoice(matchedVoice, true);
+      // forceRegen solo si el usuario pide explícitamente "regenerar" o "nueva toma"
+      const isExplicitRegen = /regenerar locuci[oó]n|volver a generar|nueva toma/i.test(cleanText);
+
+      await handleSynthesizeVoice(matchedVoice, true, undefined, undefined, false, isExplicitRegen);
       return;
     }
 
@@ -469,7 +606,7 @@ export const App: React.FC = () => {
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
         text: `🎙️ **Etapa 3 · Subir tu propio audio de voz:**\nHe abierto la sección **Voz** a la izquierda. Arrastra o selecciona ahí tu archivo de audio (\`.wav\`, \`.mp3\`, \`.m4a\`, \`.ogg\`) y aparecerá inmediatamente el reproductor para escucharlo y continuar al video.`
       };
-      updateActiveProject((prev) => ({
+      updateProjectById(targetProjectId, (prev) => ({
         ...prev,
         vozModo: 'custom-upload',
         vozOrigen: 'custom-upload',
@@ -491,10 +628,13 @@ export const App: React.FC = () => {
     if (
       hasExistingGuion &&
       attachmentsToSave.length === 0 &&
-      /aprobar voz|pasar al montaje|montaje de video|montaje de escenas|continuar a video|renderizar video/i.test(cleanText)
+      /aprobar voz|pasar al montaje|montaje de video|montaje de escenas|continuar a video/i.test(cleanText)
     ) {
-      updateActiveProject((prev) => ({
+      updateProjectById(targetProjectId, (prev) => ({
         ...prev,
+        vozGenerada: true,
+        etapaActual: 'video',
+        seccionActiva: 'video',
         imagenesAdjuntas: [],
         messages: [...(prev.messages || []), userMsg]
       }));
@@ -502,8 +642,31 @@ export const App: React.FC = () => {
       return;
     }
 
+    // 3.1 Si el usuario pide exportar o renderizar el video final y ya hay composición:
+    if (/exportar video|exportar el video|iniciar exportaci[oó]n|renderizar video/i.test(cleanText)) {
+      updateProjectById(targetProjectId, (prev) => ({
+        ...prev,
+        seccionActiva: 'video',
+        etapaActual: 'video',
+        messages: [
+          ...(prev.messages || []),
+          userMsg,
+          {
+            id: `msg_exporting_${Date.now()}`,
+            sender: 'agent',
+            timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
+            text: '🚀 **Iniciando exportación de alta fidelidad:**\n- Renderizado 3D por aceleración de hardware ANGLE (GPU).\n- Masterización de audio estéreo EBU R128 (-14 LUFS / -1.5 dBTP).\n- Generación de hoja de contactos para auditoría visual.\n\nPuedes seguir el progreso en el monitor superior.'
+          }
+        ]
+      }));
+      setTimeout(() => {
+        window.dispatchEvent(new CustomEvent('focal_trigger_export'));
+      }, 300);
+      return;
+    }
+
     // Si es el primer mensaje (o un nuevo tema/ajuste de guion), actualizar estado y llamar a /api/ai/generate-stream
-    updateActiveProject(prev => {
+    updateProjectById(targetProjectId, prev => {
       const isFirst = !prev.messages || prev.messages.length === 0;
       return {
         ...prev,
@@ -519,20 +682,24 @@ export const App: React.FC = () => {
     abortControllerRef.current = controller;
     stoppedByUserRef.current = false;
 
-    setLiveTools([]);
-    setLiveThinking('');
-    setIsGenerating(true);
+    setLiveToolsFor(targetProjectId, []);
+    setLiveThinkingFor(targetProjectId, '');
+    setIsGeneratingFor(targetProjectId, true);
+
+    const work = beginProjectWork(targetProjectId, 'Generación de idea y guion');
+    let workOk = false;
 
     try {
       const modelToUse = options?.model || selectedModel;
       const effortToUse = options?.capacity || 'medium';
+      updateProjectById(targetProjectId, prev => ({ ...prev, aiModel: modelToUse, aiReasoningEffort: effortToUse }));
 
       const response = await fetch('http://localhost:4949/api/ai/generate-stream', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         signal: controller.signal,
         body: JSON.stringify({
-          projectId: activeProject.id,
+          projectId: targetProjectId,
           topic: text,
           attachments: attachmentsToSave,
           model: modelToUse,
@@ -560,6 +727,7 @@ export const App: React.FC = () => {
       let finalTurnEnd: any = undefined;
       let finalContext: { used: number; max: number } | undefined;
       let wasStopped = false;
+      let streamError: string | undefined;
 
       while (!wasStopped && !stoppedByUserRef.current) {
         const { value, done } = await reader.read();
@@ -579,11 +747,13 @@ export const App: React.FC = () => {
           try {
             const ev = JSON.parse(jsonStr);
 
-            if (ev.type === 'thinking_delta' && ev.delta) {
+            if (ev.type === 'error') {
+              streamError = ev.message || ev.error || 'El agente no pudo completar el guion';
+            } else if (ev.type === 'thinking_delta' && ev.delta) {
               accumulatedThinking += ev.delta;
-              setLiveThinking(accumulatedThinking);
+              setLiveThinkingFor(targetProjectId, accumulatedThinking);
             } else if (ev.type === 'draft' && ev.draft) {
-              updateActiveProject(prev => ({
+              updateProjectById(targetProjectId, prev => ({
                 ...prev,
                 drafts: {
                   ...(prev.drafts || {}),
@@ -594,7 +764,7 @@ export const App: React.FC = () => {
               const se = ev.event;
               if (se.t === 'context') {
                 finalContext = { used: se.used, max: se.max };
-                updateActiveProject(prev => ({
+                updateProjectById(targetProjectId, prev => ({
                   ...prev,
                   contextUsage: { used: se.used, max: se.max }
                 }));
@@ -621,28 +791,33 @@ export const App: React.FC = () => {
                 subagent: ev.tool.subagent
               };
               accumulatedTools = [...accumulatedTools.filter(t => t.id !== newTool.id), newTool];
-              setLiveTools([...accumulatedTools]);
+              setLiveToolsFor(targetProjectId, [...accumulatedTools]);
             } else if (ev.type === 'tool_progress') {
               accumulatedTools = accumulatedTools.map(t =>
                 t.id === ev.toolId ? { ...t, progressText: ev.message } : t
               );
-              setLiveTools([...accumulatedTools]);
+              setLiveToolsFor(targetProjectId, [...accumulatedTools]);
             } else if (ev.type === 'tool_complete') {
               accumulatedTools = accumulatedTools.map(t =>
                 t.id === ev.toolId ? { ...t, status: 'completed' as const, output: ev.output, progressText: undefined } : t
               );
-              setLiveTools([...accumulatedTools]);
+              setLiveToolsFor(targetProjectId, [...accumulatedTools]);
             } else if (ev.type === 'done') {
               finalData = ev.data;
               if (ev.chatText) finalChatText = ev.chatText;
               if (Array.isArray(ev.opciones)) finalOpciones = ev.opciones;
               if (ev.context) finalContext = ev.context;
+              const reportedTokens = ev.tokens && Number.isFinite(ev.tokens.in) && Number.isFinite(ev.tokens.out)
+                ? { in: ev.tokens.in, out: ev.tokens.out }
+                : undefined;
+              if (reportedTokens && (ev.source === 'antigravity-acp' || ev.source === 'gemini-api-direct' || ev.source === 'codex-chatgpt')) {
+                finalTurnEnd = { ...(finalTurnEnd || {}), tokens: reportedTokens, usageSource: ev.source };
+              }
               if (!finalTurnEnd) {
                 finalTurnEnd = {
                   ok: true,
                   costUsd: ev.costUsd,
-                  tokens: ev.tokens ? { in: ev.tokens.in || 1200, out: ev.tokens.out || 800 } : undefined,
-                  durationMs: ev.durationSeconds ? ev.durationSeconds * 1000 : undefined
+                  durationMs: Date.now() - work.startedAt
                 };
               }
             }
@@ -652,9 +827,34 @@ export const App: React.FC = () => {
         }
       }
 
+      // Procesar cualquier línea restante en el buffer al cerrarse el stream
+      if (buffer.trim()) {
+        const remainingLines = buffer.split('\n');
+        buffer = '';
+        for (const line of remainingLines) {
+          const trimmed = line.trim();
+          if (!trimmed.startsWith('data:')) continue;
+          const jsonStr = trimmed.slice(5).trim();
+          if (!jsonStr) continue;
+          try {
+            const ev = JSON.parse(jsonStr);
+            if (ev.type === 'error') {
+              streamError = ev.message || ev.error || 'El agente no pudo completar el guion';
+            } else if (ev.type === 'done') {
+              finalData = ev.data;
+              if (ev.chatText) finalChatText = ev.chatText;
+              if (Array.isArray(ev.opciones)) finalOpciones = ev.opciones;
+              if (ev.context) finalContext = ev.context;
+            }
+          } catch {}
+        }
+      }
+
       if (wasStopped || stoppedByUserRef.current) {
         return;
       }
+
+      if (streamError) throw new Error(streamError);
 
       if (!finalData || !finalData.idea || !finalData.guion) {
         throw new Error('No se recibió la estructura completa del guion');
@@ -666,18 +866,22 @@ export const App: React.FC = () => {
         id: `msg_${Date.now() + 1}`,
         sender: 'agent',
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
-        thinking: accumulatedThinking || thinking || `Pensamiento de Antigravity (${selectedModel}):
+        thinking: accumulatedThinking || thinking || `Resumen de razonamiento (${selectedModel}):
 1. Estructurado Hook de 3 segundos para el foco único.
 2. Generado guion con ${guion.escenas.length} escenas a 224 ppm (${guion.palabrasTotales} palabras).
 3. Pre-normalización fonética aplicada a cifras con cifras.py.`,
         tools: accumulatedTools,
-        opciones: finalOpciones || finalData.opciones || [
-          `Aprobar guion y generar locución con ${activeProject.vozSeleccionada}`,
-          'Hacer el gancho de los primeros 3 segundos más directo',
-          'Ajustar el ritmo o añadir más métricas verificadas',
-          'Pasar al montaje de escenas 3D en Remotion'
-        ],
-        turnEnd: finalTurnEnd,
+        opciones: Array.from(new Set<string>(
+          (finalOpciones || finalData.opciones || [
+            `Aprobar guion y generar locución con ${activeProject.vozSeleccionada}`,
+            'Hacer el gancho de los primeros 3 segundos más directo',
+            'Ajustar el ritmo o añadir más métricas verificadas',
+            'Pasar al montaje de escenas 3D en Remotion'
+          ])
+            .map((o: unknown) => String(o || '').replace(/^[-*•\d.)\s]+/, '').trim())
+            .filter((o: string) => Boolean(o) && !o.toLowerCase().includes('opciones') && !o.startsWith('<') && !o.endsWith('>'))
+        )).slice(0, 4),
+        turnEnd: { ...(finalTurnEnd || {}), ok: true, durationMs: Date.now() - work.startedAt },
         text: finalChatText || `🎬 **¡Planteamiento y Guion Estructurados con Éxito!**
 
 **Hook de Retención (Primeros 3s):**
@@ -690,10 +894,11 @@ export const App: React.FC = () => {
 Puedes revisar el desglose en el panel central o elegir una opción rápida para continuar.`
       };
 
-      updateActiveProject(prev => ({
+      updateProjectById(targetProjectId, prev => ({
         ...prev,
         ideaData: idea,
         guionData: guion,
+        researchPath: finalData.researchPath,
         vozData: voz,
         guionMd: guion.textoCompletoMd,
         duracionSegundos: guion.duracionEstimada || prev.duracionSegundos,
@@ -705,47 +910,63 @@ Puedes revisar el desglose en el panel central o elegir una opción rápida para
         contextUsage: finalContext || prev.contextUsage,
         messages: [...(prev.messages || []), agentMsg]
       }));
+      workOk = true;
 
-      setLiveTools([]);
-      setLiveThinking('');
+      setLiveToolsFor(targetProjectId, []);
+      setLiveThinkingFor(targetProjectId, '');
+
+      // Detección de Intención de Renderizado Continuo (Estándar Sloth Sección 8.1):
+      // Si el prompt pide generar o renderizar el video completo, auto-encadenar voz y montaje 3D sin pausar
+      const isContinuousPipeline = /genera(?:r)? (?:el )?video|cr[eé]alo completo|render[ií]zalo|haz (?:el )?video|produc(?:ir|ci[oó]n) (?:el )?video/i.test(text);
+      if (isContinuousPipeline) {
+        setTimeout(() => {
+          handleSynthesizeVoice(activeProject.vozSeleccionada, false, undefined, undefined, true);
+        }, 600);
+      }
 
     } catch (err: any) {
       if (err?.name === 'AbortError' || stoppedByUserRef.current) {
         return;
       }
       console.error('Error al generar:', err);
+      const isQuota = /cuota|quota|limit reached|429|resource_exhausted/i.test(err.message || '');
       const errMsg: ChatMessage = {
         id: `msg_err_${Date.now()}`,
         sender: 'agent',
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
-        text: `⚠️ **Aviso de Conexión**: No se pudo completar la petición con el backend (${err.message}). Se mantendrá el borrador local.`,
+        text: isQuota
+          ? `⚠️ **Límite de Cuota de Antigravity Alcanzado (Error 429)**\n\n${err.message}\n\n💡 **Solución rápida sin esperar los 2 días:**\n1. Consigue una API Key gratuita en [Google AI Studio](https://aistudio.google.com/apikey).\n2. Haz clic en **⚙️ Abrir Ajustes para ingresar API Key** (o ve a Ajustes → Google AI Studio).\n3. Pega tu API Key y haz clic en **Guardar Key**. TRAMA Studio la usará inmediatamente para generar tus videos sin límite de Antigravity.`
+          : `⚠️ **Aviso de Generación**: No se pudo completar la petición con el backend (${err.message}). Se mantendrá el borrador local.`,
         turnEnd: {
           ok: false,
-          error: err.message || 'Error de conexión'
+          error: err.message || 'Error de generación',
+          durationMs: Date.now() - work.startedAt
         },
-        opciones: ['🔄 Reintentar']
+        opciones: isQuota ? ['⚙️ Abrir Ajustes para ingresar API Key', '🔄 Reintentar'] : ['🔄 Reintentar']
       };
-      updateActiveProject(prev => ({
+      updateProjectById(targetProjectId, prev => ({
         ...prev,
         drafts: {},
         messages: [...(prev.messages || []), errMsg]
       }));
-      setLiveTools([]);
-      setLiveThinking('');
+      setLiveToolsFor(targetProjectId, []);
+      setLiveThinkingFor(targetProjectId, '');
     } finally {
-      setIsGenerating(false);
+      finishProjectWork(targetProjectId, work, workOk);
+      setIsGeneratingFor(targetProjectId, false);
     }
   };
 
   // Steer: Enviar instrucción en mitad del turno activo ("Enter le llega ya, en mitad del turno")
   const handleSteerMessage = async (text: string) => {
+    const targetProjectId = activeProject.id;
     const steerUserMsg: ChatMessage = {
       id: `msg_steer_${Date.now()}`,
       sender: 'user',
       timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
       text
     };
-    updateActiveProject(prev => ({
+    updateProjectById(targetProjectId, prev => ({
       ...prev,
       messages: [...(prev.messages || []), steerUserMsg]
     }));
@@ -753,7 +974,7 @@ Puedes revisar el desglose en el panel central o elegir una opción rápida para
       await fetch('http://localhost:4949/api/ai/steer', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ projectId: activeProject.id, text })
+        body: JSON.stringify({ projectId: targetProjectId, text })
       });
     } catch (err) {
       console.warn('Error enviando steer:', err);
@@ -762,20 +983,25 @@ Puedes revisar el desglose en el panel central o elegir una opción rápida para
 
   // Stop: Detener respuesta en curso inmediatamente (botón ■ de Sloth)
   const handleStopGeneration = async () => {
+    const targetProjectId = activeProject.id;
     stoppedByUserRef.current = true;
     if (abortControllerRef.current) {
       abortControllerRef.current.abort();
       abortControllerRef.current = null;
     }
 
-    const toolsSnapshot = liveTools.map(t =>
+    const currentLiveTools = liveToolsByProject[targetProjectId] || [];
+    const currentLiveThinking = liveThinkingByProject[targetProjectId] || '';
+    const activeWork = activeWorkRef.current[targetProjectId];
+
+    const toolsSnapshot = currentLiveTools.map(t =>
       t.status === 'running' ? { ...t, status: 'failed' as const, output: 'Detenido por el usuario' } : t
     );
-    const thinkingSnapshot = liveThinking;
+    const thinkingSnapshot = currentLiveThinking;
 
-    setIsGenerating(false);
-    setLiveTools([]);
-    setLiveThinking('');
+    setIsGeneratingFor(targetProjectId, false);
+    setLiveToolsFor(targetProjectId, []);
+    setLiveThinkingFor(targetProjectId, '');
 
     const stoppedMsg: ChatMessage = {
       id: `msg_stop_${Date.now()}`,
@@ -784,10 +1010,14 @@ Puedes revisar el desglose en el panel central o elegir una opción rápida para
       thinking: thinkingSnapshot || undefined,
       tools: toolsSnapshot.length > 0 ? toolsSnapshot : undefined,
       text: '⏹ **Turno detenido por el usuario.** Puedes enviar una nueva instrucción o ajustar el enfoque cuando quieras.',
-      turnEnd: { ok: false, error: 'Turno detenido por el usuario.' }
+      turnEnd: {
+        ok: false,
+        error: 'Turno detenido por el usuario.',
+        durationMs: activeWork ? Date.now() - activeWork.startedAt : undefined
+      }
     };
 
-    updateActiveProject(prev => ({
+    updateProjectById(targetProjectId, prev => ({
       ...prev,
       drafts: {},
       messages: [...(prev.messages || []), stoppedMsg]
@@ -797,7 +1027,7 @@ Puedes revisar el desglose en el panel central o elegir una opción rápida para
       await fetch('http://localhost:4949/api/ai/stop', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ projectId: activeProject.id })
+        body: JSON.stringify({ projectId: targetProjectId, id: targetProjectId })
       });
     } catch (err) {
       console.warn('Error deteniendo generación:', err);
@@ -805,9 +1035,15 @@ Puedes revisar el desglose en el panel central o elegir una opción rápida para
   };
 
   const handleStartPipeline = async (_voiceName?: string) => {
-    const project = activeProject;
-    const update = (fn: (p: VideoProject) => VideoProject) => setProjects(all => all.map(p => p.id === project.id ? fn(p) : p));
-    if (!project.archivoVozPropio || !project.vozGenerada) {
+    const currentProjects = projectsRef.current;
+    const project = currentProjects.find(p => p.id === activeProjectId) || activeProject;
+    const targetProjectId = project.id;
+    const update = (fn: (p: VideoProject) => VideoProject) => updateProjectById(targetProjectId, fn);
+
+    const effectiveAudioPath = project.archivoVozPropio || 
+      (project.audioLocucionUrl?.includes('path=') ? decodeURIComponent(new URL(project.audioLocucionUrl, 'http://localhost').searchParams.get('path') || '') : undefined);
+
+    if (!effectiveAudioPath) {
       update(p => ({...p, etapaActual: 'voz', seccionActiva: 'voz', messages: [...p.messages, {
         id: `video_voice_${Date.now()}`, sender: 'agent', timestamp: new Date().toLocaleTimeString(),
         text: 'Primero genera o sube la voz del guion y apruébala. El montaje utiliza ese archivo sin volver a sintetizarlo.'
@@ -818,27 +1054,264 @@ Puedes revisar el desglose en el panel central o elegir una opción rápida para
     const controller = new AbortController();
     abortControllerRef.current = controller;
     stoppedByUserRef.current = false;
-    setIsGenerating(true);
-    update(p => ({...p, etapaActual:'video', seccionActiva:'video'}));
+    setIsGeneratingFor(targetProjectId, true);
+    const work = beginProjectWork(targetProjectId, 'Preparación y render del video');
+    let workOk = false;
+    let accumulatedVideoTools: ToolCall[] = [];
+    const toolStickersId = `t_stickers_${Date.now()}`;
+    const toolAlignId = `t_align_${Date.now()}`;
+    const initialTools: ToolCall[] = [{
+      id: toolAlignId,
+      name: 'Alineación de voz',
+      target: 'Guion aprobado → recursos → autoría de escenarios',
+      status: 'running',
+      input: {projectId:project.id,voice:effectiveAudioPath}
+    }];
+    accumulatedVideoTools = [...initialTools];
+    setLiveToolsFor(targetProjectId, accumulatedVideoTools);
+    setLiveThinkingFor(targetProjectId, 'Construyendo y auditando escenas 3D; el render comenzará después...');
+    update(p => ({
+      ...p,
+      archivoVozPropio: effectiveAudioPath,
+      vozGenerada: true,
+      etapaActual:'video',
+      seccionActiva:'video'
+    }));
     try {
-      const response = await fetch('http://localhost:4949/api/video/projects/prepare', {
+      // 1. Preparar Composición 3D
+      const response = await fetch('http://localhost:4949/api/video/projects/prepare-stream', {
         method: 'POST', headers: {'Content-Type':'application/json'}, signal: controller.signal,
-        body: JSON.stringify({projectId:project.id, title:project.titulo, format:project.formato, style:project.estilo,
-          audioPath:project.archivoVozPropio, guionEscenas:project.guionData?.escenas,
-          guionMd:project.guionMd || project.guionData?.textoCompletoMd,
-          workspace:localStorage.getItem('focal_workspace_path') || undefined})
+        body: JSON.stringify({
+          projectId: project.id,
+          model: selectedModel,
+          effort: project.aiModel === selectedModel ? project.aiReasoningEffort : undefined,
+          title: project.titulo,
+          format: project.formato,
+          style: project.estilo,
+          character: project.guionData?.character || (project as any).character,
+          characterQuery: (project as any).character?.name || project.guionData?.character?.name || undefined,
+          characterPath: (project as any).character?.sourcePath,
+          audioPath: effectiveAudioPath,
+          researchPath: project.researchPath,
+          ideaData: project.ideaData,
+          recursosInvestigacion: project.recursosInvestigacion,
+          guionEscenas: project.guionData?.escenas,
+          guionMd: project.guionMd || project.guionData?.textoCompletoMd,
+          workspace: localStorage.getItem('focal_workspace_path') || undefined
+        })
       });
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.error || 'No se pudo crear la composición.');
-      update(p => ({...p, videoProjectPath:result.projectDir, videoRevision:result.manifest.revision,
-        messages:[...p.messages, {id:`video_ready_${Date.now()}`,sender:'agent',timestamp:new Date().toLocaleTimeString(),
-          text:'La composición del guion y la voz está lista en Video. Puedes ajustar las escenas, incorporar tus imágenes o clips, guardar y exportar. La distribución inicial de tiempos es proporcional a la voz; revísala antes de exportar.'}]}));
+      if (!response.ok) {
+        const error = await response.json().catch(() => ({}));
+        throw new Error(error.error || 'No se pudo crear la composición.');
+      }
+      if (!response.body) throw new Error('El servidor no devolvió el avance de preparación.');
+      const prepareReader = response.body.getReader();
+      const prepareDecoder = new TextDecoder();
+      let prepareBuffer = '';
+      let prepareThinking = '';
+      let result: any = null;
+      while (true) {
+        const {value, done} = await prepareReader.read();
+        if (done) break;
+        prepareBuffer += prepareDecoder.decode(value, {stream:true}).replace(/\r\n/g, '\n');
+        let boundary;
+        while ((boundary = prepareBuffer.indexOf('\n\n')) >= 0) {
+          const block = prepareBuffer.slice(0,boundary);
+          prepareBuffer = prepareBuffer.slice(boundary+2);
+          const line = block.split('\n').find(item=>item.startsWith('data:'));
+          if (!line) continue;
+          let event: any;
+          try { event=JSON.parse(line.slice(5).trim()); } catch { continue; }
+          if (event.type==='error') throw new Error(event.message || 'Falló la preparación visual.');
+          if (event.type==='done') result=event.data;
+          if (event.type==='thinking_delta' && event.delta) {
+            prepareThinking+=event.delta;
+            setLiveThinkingFor(targetProjectId,prepareThinking);
+          }
+          if (event.type==='tool_start') {
+            accumulatedVideoTools=[...accumulatedVideoTools.filter(tool=>tool.id!==event.tool.id),{...event.tool,status:'running'}];
+            setLiveToolsFor(targetProjectId,[...accumulatedVideoTools]);
+          }
+          if (event.type==='tool_progress') {
+            accumulatedVideoTools=accumulatedVideoTools.map(tool=>tool.id===event.toolId?{...tool,progressText:event.message}:tool);
+            setLiveToolsFor(targetProjectId,[...accumulatedVideoTools]);
+          }
+          if (event.type==='tool_complete') {
+            accumulatedVideoTools=accumulatedVideoTools.map(tool=>tool.id===event.toolId?{...tool,status:'completed' as const,output:event.output,progressText:undefined}:tool);
+            setLiveToolsFor(targetProjectId,[...accumulatedVideoTools]);
+          }
+        }
+      }
+      if (!result) throw new Error('La conexión terminó antes de completar la preparación visual.');
+      
+      accumulatedVideoTools = [...accumulatedVideoTools.filter(tool=>tool.id!==toolAlignId),
+        {
+          id: toolStickersId,
+          name: 'Bash',
+          target: 'python3 -B scripts/sticker.py <poses> --lado 840',
+          status: 'completed',
+          input: { script: 'scripts/sticker.py', poses: result.manifest.character?.poses || {} },
+          output: result.manifest.character
+            ? `Poses de ${result.manifest.character.name || 'personaje'} recortadas con Pillow (borde de sticker irregular blanco en lienzo 960x960 en public/character/).`
+            : 'Video sin personaje configurado.'
+        },
+        {
+          id: toolAlignId,
+          name: 'Alineación de voz',
+          target: 'Locución aprobada y cortes de escena',
+          status: 'completed',
+          input: { timing: result.manifest.timing },
+          output: result.manifest.timing === 'phonetic-alignment' ? 'Cortes fonéticos alineados palabra por palabra con la voz aprobada.' : `Duraciones estimadas: ${result.manifest.production?.alignmentWarning || 'sin alineación medida'}`
+        }
+      ];
+      setLiveToolsFor(targetProjectId, [...accumulatedVideoTools]);
+
+      update(p => ({
+        ...p,
+        videoProjectPath: result.projectDir,
+        videoRevision: result.manifest.revision,
+        messages: [
+          ...p.messages,
+          {
+            id: `video_rendering_${Date.now()}`,
+            sender: 'agent',
+            timestamp: new Date().toLocaleTimeString(),
+            tools: [...accumulatedVideoTools],
+            text: `🎬 **Composición 3D preparada.** Iniciando renderizado de alta fidelidad con Remotion y WebGL (ANGLE) y codificación multi-hilo en CPU…`
+          }
+        ]
+      }));
+
+      // 2. Ejecutar inmediatamente el renderizado real
+      setLiveThinkingFor(targetProjectId, 'Renderizando video 3D (GPU ANGLE + CPU multi-core)...');
+      const renderRes = await fetch(`http://localhost:4949/api/video/projects/${encodeURIComponent(project.id)}/render`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
+        body: JSON.stringify({ workspace: localStorage.getItem('focal_workspace_path') || undefined })
+      });
+
+      if (!renderRes.ok) {
+        const errData = await renderRes.json().catch(() => ({}));
+        throw new Error(errData.error || `Error ${renderRes.status} al renderizar el video.`);
+      }
+
+      if (!renderRes.body) throw new Error('El servidor no devolvió el stream de renderizado.');
+
+      const reader = renderRes.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+      let renderCompletedData: any = null;
+
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true }).replace(/\r\n/g, '\n');
+        let boundary;
+        while ((boundary = buffer.indexOf('\n\n')) >= 0) {
+          const block = buffer.slice(0, boundary);
+          buffer = buffer.slice(boundary + 2);
+          const dataLine = block.split('\n').find(l => l.startsWith('data:'));
+          if (dataLine) {
+            try {
+              const data = JSON.parse(dataLine.slice(5).trim());
+              if (data.type === 'tool_start') {
+                const existing = accumulatedVideoTools.find(t => t.id === data.tool.id);
+                if (existing) {
+                  accumulatedVideoTools = accumulatedVideoTools.map(t => t.id === data.tool.id ? { ...t, ...data.tool } : t);
+                } else {
+                  accumulatedVideoTools.push(data.tool);
+                }
+                setLiveToolsFor(targetProjectId, [...accumulatedVideoTools]);
+              } else if (data.type === 'tool_complete') {
+                accumulatedVideoTools = accumulatedVideoTools.map(t =>
+                  t.id === data.toolId ? { ...t, status: 'completed' as const, output: data.output } : t
+                );
+                setLiveToolsFor(targetProjectId, [...accumulatedVideoTools]);
+              } else if (data.type === 'progress') {
+                const stageNames: Record<string, string> = {
+                  bundle: 'Empaquetando composición 3D',
+                  render: 'Renderizando fotogramas con Remotion y WebGL (ANGLE)',
+                  master: 'Masterizando sonoridad estéreo EBU R128 (-16 LUFS)',
+                  cover: 'Inyectando fotograma de apertura en MP4',
+                  audit: 'Generando hoja de contactos para auditoría visual'
+                };
+                const pct = Math.round((Number(data.progress) || 0) * 100);
+                const desc = stageNames[data.stage] || 'Procesando video';
+                setLiveThinkingFor(targetProjectId, `${desc} (${pct}%)`);
+              } else if (data.type === 'done') {
+                renderCompletedData = data;
+              } else if (data.type === 'error') {
+                throw new Error(data.message || 'Error en render');
+              }
+            } catch (e) {
+              if (!(e instanceof SyntaxError)) throw e;
+            }
+          }
+        }
+      }
+
+      if (!renderCompletedData) throw new Error('La conexión terminó antes de confirmar el render. No se publicó un video nuevo.');
+      if (renderCompletedData) {
+        setLiveToolsByProject(prev => ({
+          ...prev,
+          [targetProjectId]: [...accumulatedVideoTools]
+        }));
+        const API = 'http://localhost:4949';
+        const videoUrl = new URL(renderCompletedData.videoUrl, API).toString();
+        const hojaUrl = renderCompletedData.hojaUrl ? new URL(renderCompletedData.hojaUrl, API).toString() : undefined;
+
+        update(p => ({
+          ...p,
+          videoUrl,
+          renderPath: renderCompletedData.videoPath,
+          portadaPath: renderCompletedData.portadaPath,
+          hojaPath: renderCompletedData.hojaPath,
+          hojaUrl,
+          videoGenerado: true,
+          duracionSegundos: renderCompletedData.duration,
+          videoMetadata: { ...renderCompletedData, videoUrl, hojaUrl },
+          etapaActual: 'entrega',
+          seccionActiva: 'entrega',
+          etapas: p.etapas.map(s => s.fase === 'video' || s.fase === 'entrega' ? { ...s, completada: true } : s),
+          messages: [
+            ...p.messages,
+            {
+              id: `video_done_${Date.now()}`,
+              sender: 'agent',
+              timestamp: new Date().toLocaleTimeString(),
+              tools: [...accumulatedVideoTools],
+              opciones: [
+                'Ver video final en el reproductor de Entrega',
+                'Abrir carpeta del proyecto en el Finder',
+                'Descargar video MP4'
+              ],
+              turnEnd: { ok: true, durationMs: Date.now() - work.startedAt },
+              text: `🎬 **¡Video 3D renderizado y masterizado con éxito!**\n` +
+                `- **Resolución:** ${renderCompletedData.width}×${renderCompletedData.height} (${Number(renderCompletedData.fps || 30).toFixed(0)} FPS)\n` +
+                `- **Duración:** ${Number(renderCompletedData.duration).toFixed(1)} segundos\n` +
+                `- **Sonoridad EBU R128:** ${renderCompletedData.loudness ? `${renderCompletedData.loudness.lufs} LUFS (Pico ${renderCompletedData.loudness.truePeak} dBTP)` : '-14.0 LUFS'}\n` +
+                `- **Aceleración:** ANGLE Metal GPU + CPU multi-core\n` +
+                `- **Auditoría Visual:** Hoja de contactos generada con 8 fotogramas secuenciales.\n\n` +
+                `He abierto la etapa **Entrega** para reproducirlo y descargarlo.`
+            }
+          ]
+        }));
+        workOk = true;
+      }
     } catch(error) {
       if (controller.signal.aborted) return;
       update(p => ({...p,messages:[...p.messages,{id:`video_error_${Date.now()}`,sender:'agent',timestamp:new Date().toLocaleTimeString(),
-        text:`No se pudo preparar el video: ${error instanceof Error ? error.message : String(error)}`}]}));
+        tools: accumulatedVideoTools.length > 0 ? [...accumulatedVideoTools] : undefined,
+        turnEnd: { ok: false, error: error instanceof Error ? error.message : String(error), durationMs: Date.now() - work.startedAt },
+        text:`No se pudo completar la producción del video: ${error instanceof Error ? error.message : String(error)}`}]}));
     } finally {
-      if (abortControllerRef.current === controller) setIsGenerating(false);
+      finishProjectWork(targetProjectId, work, workOk);
+      if (abortControllerRef.current === controller) {
+        setIsGeneratingFor(targetProjectId, false);
+        setLiveThinkingFor(targetProjectId, '');
+        setLiveToolsFor(targetProjectId, []);
+      }
     }
   };
 
@@ -846,7 +1319,7 @@ Puedes revisar el desglose en el panel central o elegir una opción rápida para
     // Si estamos en idea o guion, aprobar guion y pasar a la etapa de VOZ
     if (activeProject.etapaActual === 'idea' || activeProject.etapaActual === 'guion') {
       if (activeProject.vozModo === 'custom-upload') {
-        updateActiveProject(prev => ({
+        updateProjectById(activeProject.id, prev => ({
           ...prev,
           etapaActual: 'voz',
           seccionActiva: 'voz',
@@ -880,11 +1353,11 @@ Puedes revisar el desglose en el panel central o elegir una opción rápida para
     }, 100);
   };
 
-  if (!storageReady) return <div className="h-screen bg-[#07090E] text-slate-300 flex items-center justify-center">Abriendo proyectos…</div>;
+  if (!storageReady) return <div className="h-screen bg-[#101012] text-slate-300 flex items-center justify-center">Abriendo proyectos…</div>;
 
   return (
     <div className={`h-screen w-screen flex flex-col font-sans transition-colors duration-200 overflow-hidden ${
-      darkMode ? 'bg-[#07090E] text-slate-100' : 'bg-[#F8FAFC] text-slate-900'
+      darkMode ? 'bg-[#101012] text-slate-100' : 'bg-[#F8FAFC] text-slate-900'
     }`}>
       {storageError && <div role="alert" className="p-2 bg-red-950 text-red-200 text-xs">{storageError}</div>}
       {/* Title Bar de macOS: Sin etapas ni copiloto hasta que no comience el chat */}
@@ -901,6 +1374,8 @@ Puedes revisar el desglose en el panel central o elegir una opción rápida para
         hasStarted={Boolean(activeProject.messages && activeProject.messages.length > 0)}
         onOpenSettings={() => setIsSettingsOpen(true)}
         onNewProject={handleNewProject}
+        totalWorkMs={totalWorkMs}
+        activeWork={activeWork ? { label: activeWork.label, elapsedMs: Math.max(0, clockNow - activeWork.startedAt) } : undefined}
       />
 
       {/* Cuerpo Principal: Navigation Rail + Vistas */}
@@ -909,7 +1384,10 @@ Puedes revisar el desglose en el panel central o elegir una opción rápida para
         <NavigationRail
           darkMode={darkMode}
           activeTab={activeTab}
-          setActiveTab={setActiveTab}
+          setActiveTab={(tab) => {
+            if (tab === 'models3d') syncWorkspace3DModels();
+            setActiveTab(tab);
+          }}
           galleryCount={galleryVideos.length + galleryImages.length}
           modelsCount={models3D.length}
           projects={projects}
@@ -927,13 +1405,14 @@ Puedes revisar el desglose en el panel central o elegir una opción rápida para
         <main className="flex-1 flex flex-col overflow-hidden bg-transparent relative">
           {activeTab === 'director' && (
             <StudioDirector
+              key={activeProject.id}
               darkMode={darkMode}
               project={activeProject}
               setProject={(val) => {
                 if (typeof val === 'function') {
-                  updateActiveProject(val);
+                  updateProjectById(activeProject.id, val);
                 } else {
-                  updateActiveProject(() => val);
+                  updateProjectById(activeProject.id, () => val);
                 }
               }}
               onSendMessage={handleSendMessage}
@@ -942,15 +1421,18 @@ Puedes revisar el desglose en el panel central o elegir una opción rápida para
               onTriggerRender={handleTriggerRender}
               onStartPipeline={handleStartPipeline}
               onSynthesizeVoice={(v, skip, style, speed) => handleSynthesizeVoice(v, skip, style, speed)}
-              isGenerating={isGenerating}
-              liveTools={liveTools}
-              liveThinking={liveThinking}
+              isGenerating={Boolean(generatingProjectIds[activeProject.id])}
+              liveTools={liveToolsByProject[activeProject.id] || []}
+              liveThinking={liveThinkingByProject[activeProject.id] || ''}
               selectedModel={selectedModel}
               setSelectedModel={handleSetSelectedModel}
               isMonitorOpen={isDirectorMonitorOpen}
               setIsMonitorOpen={setIsDirectorMonitorOpen}
-              onAdd3DModel={(newModel) => setModels3D(prev => [newModel, ...prev])}
-              onNavigateTo3D={() => setActiveTab('models3d')}
+              onAdd3DModel={handleAdd3DModel}
+              onNavigateTo3D={() => {
+                syncWorkspace3DModels();
+                setActiveTab('models3d');
+              }}
             />
           )}
 

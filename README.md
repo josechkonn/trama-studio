@@ -1,4 +1,4 @@
-# 🎥 FOCAL Studio
+# 🎥 TRAMA Studio
 > **Next-Gen Autonomous Audiovisual Directing Studio for macOS**  
 > *Crafted under the Apple Design Awards & CleanMyMac 5 aesthetic standards.*
 
@@ -10,9 +10,9 @@
 
 ---
 
-## 🌟 What is FOCAL Studio?
+## 🌟 What is TRAMA Studio?
 
-**FOCAL Studio** is a professional desktop environment built for directors, creators, and AI engineers. Inspired by deep forensic reverse-engineering of modern autonomous video agents (including *Sloth* and *HyperFrames*), FOCAL provides an integrated workspace where an AI director orchestrates the entire audiovisual pipeline:
+**TRAMA Studio** is a professional desktop environment built for directors, creators, and AI engineers. Inspired by deep forensic reverse-engineering of modern autonomous video agents (including *Sloth* and *HyperFrames*), FOCAL provides an integrated workspace where an AI director orchestrates the entire audiovisual pipeline:
 
 1. **Extended Thinking & Director Chat**: Real-time reasoning loop showing chain-of-thought, anti-cliché script validation, and multi-tool orchestration.
 2. **Three-Core Engine Integration**:
@@ -21,7 +21,7 @@
    - **Remotion GPU Pipeline**: Accelerated WebCodecs canvas rendering, zero-reencode thumbnail injection, and EBU R128 (-16 LUFS / -1.5 dBTP) audio mastering.
 3. **CleanMyMac 5 Glassmorphism UI**:
    - 240px Frosted Acrylic Rail Navigation (`bg-[#07090E]/80 backdrop-blur-2xl`).
-   - Deep obsidian dark canvas with Electric Amber (`#F59E0B`) master highlights.
+   - Deep obsidian dark canvas with Coral (`#FF5C64`) master highlights.
    - Dynamic Hero Visual Center with real-time waveform and playback status.
    - Floating Master Action Capsule Button.
 
@@ -79,8 +79,8 @@ npm run dev
 ### Build Desktop App for macOS
 ```bash
 npm run package:mac
-# The standalone FOCAL Studio.app will be generated in:
-# release/mac-arm64/FOCAL Studio.app
+# The standalone TRAMA Studio.app will be generated in:
+# release/mac-arm64/TRAMA Studio.app
 ```
 
 ---

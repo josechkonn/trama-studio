@@ -3,10 +3,38 @@
 import { spawn, spawnSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
 
+const FFMPEG_BIN = (() => {
+  for (const c of ['ffmpeg', '/opt/homebrew/bin/ffmpeg', '/usr/local/bin/ffmpeg', '/opt/local/bin/ffmpeg', '/usr/bin/ffmpeg']) {
+    if (c === 'ffmpeg') {
+      try {
+        const test = spawnSync('ffmpeg', ['-version']);
+        if (test.status === 0) return 'ffmpeg';
+      } catch {}
+    } else if (existsSync(c)) {
+      return c;
+    }
+  }
+  return 'ffmpeg';
+})();
+
+const FFPROBE_BIN = (() => {
+  for (const c of ['ffprobe', '/opt/homebrew/bin/ffprobe', '/usr/local/bin/ffprobe', '/opt/local/bin/ffprobe', '/usr/bin/ffprobe']) {
+    if (c === 'ffprobe') {
+      try {
+        const test = spawnSync('ffprobe', ['-version']);
+        if (test.status === 0) return 'ffprobe';
+      } catch {}
+    } else if (existsSync(c)) {
+      return c;
+    }
+  }
+  return 'ffprobe';
+})();
+
 /** Corre FFmpeg y devuelve su salida de errores (ahí escribe sus medidas). Falla si FFmpeg falla. */
 export function ffmpeg(args) {
   // -nostdin: dentro de un ciclo de la shell, FFmpeg se come la entrada del ciclo.
-  const r = spawnSync('ffmpeg', ['-hide_banner', '-nostdin', '-y', ...args], {
+  const r = spawnSync(FFMPEG_BIN, ['-hide_banner', '-nostdin', '-y', ...args], {
     encoding: 'utf8',
     maxBuffer: 256 * 1024 * 1024
   })
@@ -17,7 +45,7 @@ export function ffmpeg(args) {
 
 /** Un FFmpeg que recibe por la entrada (imágenes por tubería). Devuelve el proceso y una promesa de su fin. */
 export function ffmpegTubo(args) {
-  const p = spawn('ffmpeg', ['-hide_banner', '-y', '-v', 'error', ...args], { stdio: ['pipe', 'inherit', 'inherit'] })
+  const p = spawn(FFMPEG_BIN, ['-hide_banner', '-y', '-v', 'error', ...args], { stdio: ['pipe', 'inherit', 'inherit'] })
   const fin = new Promise((ok, mal) => p.on('close', (c) => (c === 0 ? ok() : mal(new Error(`FFmpeg salió con ${c}`)))))
   return { p, fin }
 }
@@ -29,7 +57,7 @@ export async function escribir(p, buf) {
 
 /** FFprobe en JSON: formato y pistas. */
 export function probar(archivo, extra = []) {
-  const r = spawnSync('ffprobe', ['-v', 'error', '-print_format', 'json', '-show_format', '-show_streams', ...extra, archivo], {
+  const r = spawnSync(FFPROBE_BIN, ['-v', 'error', '-print_format', 'json', '-show_format', '-show_streams', ...extra, archivo], {
     encoding: 'utf8',
     maxBuffer: 64 * 1024 * 1024
   })

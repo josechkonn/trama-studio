@@ -27,6 +27,30 @@ a donde dice la marca. Tres palabras lo sostienen:
 - **Una prueba.** Cada dato es verdadero y se ve con su fuente: el número pegado a lo que mide, la cita corta con su
   dato subrayado, el logo real de quien lo dijo.
 
+## El Pipeline en 11 Pasos Organizado por Fases
+
+Para producir con máxima fidelidad sin demoras innecesarias, la producción se estructura en 3 fases:
+
+### Fase 1: Guion y Dirección Creativa (Turno Inicial con IA)
+1. **Lectura de Guías y Skill:** Inyección de directivas de `GUION.md` y `MUNDO.md` (gancho 0-3s, 224 ppm, mundo 3D sin cortes).
+3. **Investigación Periodística y Cifras Duras:** Búsqueda en vivo (`search_web`) para contrastar métricas primarias oficiales del corte actual.
+5. **Redacción del Guion Maestro:** Redacción con números escritos en palabras y frases cortas.
+7. **Escaleta Técnica JSON:** Desglose escena por escena con dirección de cámara 3D, poses y logos.
+9. **Subtítulos Cinéticos:** Subtítulos con palabras de impacto marcadas entre asteriscos (`*oro*`).
+
+### Fase 1.5: Automatización Local y Persistencia (Backend Inmediato)
+4. **Redacción de Dossier de Investigación:** Se guarda `fuentes/investigacion.md` con la premisa, corte de fecha y tabla de cifras verificadas.
+6. **Normalización Fonética:** Se ejecuta `cifras.py` sobre el guion y los subtítulos para auditar cualquier número en dígitos.
+8. **Glosario de Términos:** Se genera `guiones/terminos.txt` con las marcas y conceptos clave.
+10. **Descarga de Marcas Vectoriales:** Se ejecuta `logos.py` para bajar los logos oficiales a 256px en `public/logos/`.
+11. **Inspección y Verificación Visual:** Se genera la hoja de contactos `fuentes/logos/hoja.png`.
+
+### Fase 2: Producción, Voz y Montaje (Al Aprobar el Guion)
+2. **Descubrimiento y Procesamiento de Recursos:** La IA elige las poses que pide cada escena y decide cuáles necesitan recorte. Ejecuta `sticker.py` solo para esas imágenes; el script detecta halos blancos pegados al contorno y atenúa el borde nuevo. Registra las rutas finales en `src/datos/personaje.json`.
+- **Síntesis de Voz:** Locución con Google AI Studio TTS a -16.0 LUFS.
+- **Alineación Fonética:** Sincronización palabra por palabra con Whisper (`alinear.py`).
+- **Renderizado Remotion:** Exportación del video 3D final.
+
 El primer video, Berachain, está en [`ejemplos/berachain/`](ejemplos/berachain/): ábrelo cuando dudes cómo se resolvió
 algo.
 
@@ -250,8 +274,10 @@ scripts dicen al empezar cuánto tardarán aquí y luego cuánto falta. Lánzalo
    El protagonista, en 3D (ver "El protagonista" en [`MUNDO.md`](MUNDO.md)): si es una moneda, una medalla
    o un sello, sus dos caras con Codex (`texturas/pedido-moneda.txt` y `pedido-otra-cara.txt`) a
    `public/img/moneda_frente.png` y `moneda_atras.png`, que se le pasan a `Moneda` (mientras, lleva unas lisas; sin
-   ChatGPT, en su cara va el logo real del tema). Las poses del personaje que falten, con Codex ("Poses nuevas"); sin
-   ChatGPT, la más parecida de las que tiene. Listo cuando cada cosa que nombra el guion tiene su imagen o su modelo y
+   ChatGPT, en su cara va el logo real del tema). Para cada tramo, elige la pose que expresa la frase entre las
+   disponibles en `src/datos/personaje.json`; genera con Codex solo las que falten ("Selección y preparación de poses").
+   Decide por imagen si ya está lista o si debe pasar por `sticker.py`. Sin ChatGPT, usa la pose disponible más cercana.
+   Listo cuando cada cosa que nombra el guion tiene su imagen o su modelo y
    los miraste.
 6. **El mundo.** Arma `guion.ts`, `Escena3D.tsx`, los capítulos 2D y las poses según [`MUNDO.md`](MUNDO.md). Corre
    `npx tsc --noEmit -p .`, con la primera versión de cada modelo de los subagentes. Cuando llegue la final, compila y
@@ -312,17 +338,58 @@ que salga igual. Tarda 30–85 s y se pueden lanzar varios a la vez. Si no copi�
 que funcionaron: `texturas/` del proyecto (las caras de una moneda o medalla), `personaje/pedidos/` (las poses y la
 boca) y `ejemplos/berachain/texturas/`.
 
-## Poses nuevas
+## Selección y preparación de poses
 
-El perro tiene 19 poses; uno propio, las que se le hicieron ([`personaje/POSES.md`](personaje/POSES.md)): elige la que
-dice lo mismo que la frase. Si el guion pide una que no está (sostener algo nuevo, otro gesto) y hay ChatGPT:
+La IA conectada decide el personaje de la marca (`perro`, uno propio o `ninguno`) y, al escribir
+`PERSONAJE.tramos`, anota para cada cambio la frase que lo provoca, el gesto necesario y la pose disponible que mejor
+lo expresa. Una pose por idea; si el personaje es `ninguno`, no prepara poses. El perro es solo una biblioteca de
+ejemplo, no un requisito del formato ([`personaje/POSES.md`](personaje/POSES.md)).
 
-1. Codex la hace con la foto base del personaje de referencia (el perro: `<skill>/personaje/perro.png`; uno propio:
-   `personajes/<id>/base.png`) y `personaje/pedidos/pose.txt` (la misma foto, el mismo personaje, solo cambia la pose)
-   a `perro/pose_<nombre>.png` del proyecto.
-2. Codex le abre la boca (`personaje/pedidos/boca.txt`) a `perro/bocas/boca_<nombre>.png`, y
-   `python -B scripts/bocas.py <nombre>` pega solo la boca sobre la pose, para que al hablar no tiemble.
-3. `python -B scripts/perro.py` la recorta como sticker (cerrada y abierta con la misma silueta) y la suma a
-   `src/datos/personaje.json`. Si sostiene algo, mide su `ancla` (dónde va lo que enseña).
+Si falta una pose, créala con la imagen base y la descripción del personaje, usando `personaje/pedidos/pose.txt`. Para
+una boca abierta, usa `personaje/pedidos/boca.txt` y prepara ambas versiones con la misma silueta, para que el cambio
+de boca no mueva el contorno. `scripts/bocas.py` sirve para las fuentes guardadas en `perro/`; para otros personajes,
+adapta sus rutas o pega la boca antes del recorte. Guarda las fuentes en una carpeta del proyecto elegida para ese personaje.
 
-Si sirve para otros videos, súmala a la biblioteca de su personaje ("Una pose nueva" en `POSES.md`).
+Antes de recortar cada imagen, inspecciona su transparencia y su borde:
+
+- Si ya es un sticker listo para pantalla, conserva el archivo y registra su ruta en `src/datos/personaje.json`.
+- Si necesita quitar el fondo o añadir borde, ejecuta `python -B scripts/sticker.py <entrada> public/character/<pose>.png`
+  solo para esa imagen. El ajuste automático reduce el contorno nuevo cuando detecta uno blanco previo.
+- Si hay versión de boca abierta, prepárala con la misma silueta de la cerrada y registra ambas rutas bajo la misma
+  pose (`cerrada` y `abierta`). Si sostiene algo, mide y registra su `ancla`.
+
+`scripts/perro.py` es una utilidad opcional para preparar por lotes las fotos del perro de ejemplo; no forma parte del
+flujo general. Si una pose nueva sirve para otros videos, súmala a la biblioteca de su personaje.
+
+En la producción de FOCAL, indica la pose elegida en `pose` de cada escena. `character.poseAssets` permite decidir
+por pose si se reutiliza el archivo (`{"normal":{"mode":"reuse"}}`) o se envía a `sticker.py`
+(`{"normal":{"mode":"sticker"}}`). El modo `auto` reutiliza archivos llamados `*_sticker` o `*_cutout` y recorta
+los demás. Solo se preparan las poses citadas por las escenas; si ninguna indica pose, se usa únicamente `normal` o
+la primera disponible. Una pose nombrada que no exista debe corregirse antes de renderizar.
+
+Una escena puede llevar `poseChanges: [{"at":0,"pose":"normal"},{"at":2.4,"pose":"señala"}]`, con `at` en
+segundos desde su inicio. El guion determina los cambios; evita cambios sin intención expresiva. Declara elementos
+visuales esenciales como `protectedAreas: [{"x":80,"y":500,"w":500,"h":300,"importance":"high"}]` en píxeles
+del formato final. `personaje-encuadre.mjs` mide el solapamiento con esas zonas y con las zonas de texto de la maqueta,
+elige tamaño y posición, y registra `poseCount`, `staticSeconds`, `tooStatic` y `obstruction` en `characterPlan`. El
+render aplica un movimiento leve cuando la pose permanece demasiado tiempo; revisa visualmente cualquier escena con
+`obstruction` alto, porque una caja aproximada no conoce el detalle interno de la imagen.
+
+Para los micro movimientos de voz, la IA decide por escena `characterSpeaking: true|false` según quién habla en ese
+tramo. Si habla el personaje, elige `speakingStyle: "calm"|"conversational"|"emphatic"` según el sentido de la frase;
+si hay voz externa, imagen de apoyo o pausa, usa `false`. `voz_movimiento.py` mide los dBFS del audio aprobado por
+fotograma y el render mueve sutilmente al personaje solo en las escenas activadas. La amplitud sigue el sonido real;
+la decisión narrativa y el estilo pertenecen a la IA.
+
+## Recursos de subtítulos por escena
+
+La IA elige `captionStyle` según la función de la frase: `editorial` para explicación serena, `impacto` para remates,
+`susurro` para duda o tensión y `dato` para cifras. Puede marcar hasta dos palabras o frases literales de la locución
+con `captionHighlights: [{"text":"dato exacto","effect":"subrayado"}]`. Los efectos son `etiqueta` (concepto o
+nombre), `subrayado` (prueba o relación), `brillo` (revelación) y `temblor` (sorpresa o tensión). El validador descarta
+frases que no aparecen en el texto de la escena. Reserva los efectos para momentos que cambian la comprensión;
+el resto de palabras conserva el estilo base. Los tiempos vienen de la alineación de la voz, no de una estimación visual.
+
+## Skills Relacionadas
+- **`composicion-espacios-3d`**: Directrices de escala de personaje (38-45% del viewport con base grounded), ópticas y distancias de cámara 3D (3.5m a 5.5m), prevención de estroboscopios / destellos y jerarquía tipográfica sin saturación.
+- **`video-base`**: Scripts de masterización sonora broadcast EBU R128 (-16 LUFS / -1.5 dBTP), comprobación de calidad y hoja de contactos visual.
