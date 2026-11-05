@@ -313,6 +313,12 @@ export async function inspectResourceDirectory(dir) {
           ext,
           fullPath: join(targetDir, file)
         };
+        // Registrar también alias sin prefijo de personaje (bity_hero → hero)
+        // para que el AI pueda usar nombres cortos canónicos
+        const withoutPrefix = cleanPose.replace(/^[a-z]+_/, '');
+        if (withoutPrefix && withoutPrefix !== cleanPose && !poses[withoutPrefix]) {
+          poses[withoutPrefix] = poses[cleanPose];
+        }
       }
     }
 
@@ -329,7 +335,7 @@ export async function inspectResourceDirectory(dir) {
  * Resuelve y copia dinámicamente los activos/poses del personaje o recurso solicitado
  * desde cualquier ubicación encontrada en el sistema hacia public/character/ del proyecto.
  */
-export async function resolveCharacterAssets(publicDir, characterQuery = 'bity', customHint = null) {
+export async function resolveCharacterAssets(publicDir, characterQuery = null, customHint = null, requestedPoses = [], poseAssets = {}) {
   try {
     const destDir = join(publicDir, 'character');
     await fs.mkdir(destDir, { recursive: true });
@@ -342,8 +348,8 @@ export async function resolveCharacterAssets(publicDir, characterQuery = 'bity',
     }
 
     // 2. Si no hay pista o no funcionó, buscar en el sistema usando el query
-    if (!inspection) {
-      const candidates = await findSystemResources(characterQuery || 'bity');
+    if (!inspection && characterQuery) {
+      const candidates = await findSystemResources(characterQuery);
       for (const cand of candidates) {
         inspection = await inspectResourceDirectory(cand);
         if (inspection && Object.keys(inspection.poses).length > 0) break;
@@ -353,17 +359,88 @@ export async function resolveCharacterAssets(publicDir, characterQuery = 'bity',
     if (!inspection || Object.keys(inspection.poses).length === 0) return null;
 
     const resolvedPoses = {};
-    const skills = resolve(dirname(fileURLToPath(import.meta.url)),'..','skills');
-    const sticker = join(skills,'video-explicativo','plantilla','scripts','sticker.py');
+    const skillsCandidates = [
+      process.resourcesPath ? join(process.resourcesPath, 'app.asar.unpacked', 'resources', 'skills') : null,
+      '/Volumes/Externo/Proyectos/focal-studio/resources/skills',
+      join(os.homedir(), 'Library', 'Application Support', 'FOCAL Studio', 'resources', 'skills'),
+      join(os.homedir(), 'Library', 'Application Support', 'Sloth', 'skills'),
+      resolve(dirname(fileURLToPath(import.meta.url)).replace(/\.asar(?:\/.*)?$/, ''), '..', 'skills')
+    ].filter(Boolean);
+    const skills = skillsCandidates.find(s => existsSync(s) && !s.includes('.asar/')) || skillsCandidates[0];
+
+    const stickerCandidates = [
+      process.resourcesPath ? join(process.resourcesPath, 'app.asar.unpacked', 'scripts', 'sticker.py') : null,
+      '/Volumes/Externo/Proyectos/focal-studio/scripts/sticker.py',
+      join(skills, 'video-explicativo', 'plantilla', 'scripts', 'sticker.py'),
+      join(os.homedir(), 'Library', 'Application Support', 'Sloth', 'skills', 'video-explicativo', 'plantilla', 'scripts', 'sticker.py')
+    ].filter(Boolean);
+    const sticker = stickerCandidates.find(s => existsSync(s) && !s.includes('.asar/')) || stickerCandidates[0];
     const python = process.env.FOCAL_PYTHON_BIN || (existsSync(join(os.homedir(),'.venv','bin','python3')) ? join(os.homedir(),'.venv','bin','python3') : 'python3');
-    for (const [pose, info] of Object.entries(inspection.poses)) {
+    const available = inspection.poses;
+    const selected = [...new Set(requestedPoses.filter(Boolean))];
+    if (!selected.length) selected.push(available.normal ? 'normal' : Object.keys(available)[0]);
+
+    /**
+     * Resuelve el nombre de una pose con fallback fuzzy:
+     * 1. Exacto: available["hero"]
+     * 2. Con prefijo del personaje: available["bity_hero"]
+     * 3. Sufijo: cualquier key que termine en "_hero"
+     * 4. Contiene: cualquier key que contenga "hero"
+     * 5. Auto-corrección con IA (Antigravity) si aún no encuentra
+     */
+    async function resolvePoseName(pose, availablePoses, characterName) {
+      const poseKeys = Object.keys(availablePoses);
+      // 1. Exacto
+      if (availablePoses[pose]) return pose;
+      // 2. Con prefijo del personaje (bity_hero, perro_hero, etc.)
+      if (characterName) {
+        const withPrefix = `${characterName.toLowerCase()}_${pose}`;
+        if (availablePoses[withPrefix]) return withPrefix;
+      }
+      // 3. Sufijo: termina en _<pose>
+      const bySuffix = poseKeys.find(k => k === `_${pose}` || k.endsWith(`_${pose}`));
+      if (bySuffix) return bySuffix;
+      // 4. Contiene la palabra
+      const byContains = poseKeys.find(k => k.includes(pose));
+      if (byContains) return byContains;
+      // 5. Auto-corrección con IA: pedir al modelo que elija la pose más cercana
+      try {
+        const { GoogleGenAI } = await import('@google/genai');
+        const aiClient = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || '' });
+        const aiResp = await aiClient.models.generateContent({
+          model: 'gemini-2.0-flash',
+          contents: [{
+            role: 'user',
+            parts: [{ text: `Eres un asistente de producción de video. El sistema solicitó la pose "${pose}" para el personaje "${characterName || 'personaje'}". Las poses disponibles son: ${poseKeys.join(', ')}. Responde ÚNICAMENTE con el nombre exacto de la pose disponible que mejor corresponda semánticamente. Sin explicaciones, sin comillas, solo el nombre.` }]
+          }]
+        });
+        const suggested = aiResp.candidates?.[0]?.content?.parts?.[0]?.text?.trim().toLowerCase();
+        if (suggested && availablePoses[suggested]) {
+          console.warn(`[recursos] Auto-corrección IA: pose "${pose}" → "${suggested}" para ${characterName}`);
+          return suggested;
+        }
+      } catch (aiErr) {
+        console.warn(`[recursos] Auto-corrección IA falló: ${aiErr.message}`);
+      }
+      // Sin match: lanzar error claro
+      return null;
+    }
+
+    for (const pose of selected) {
+      const resolvedPose = await resolvePoseName(pose, available, characterQuery);
+      if (!resolvedPose) throw new Error(`La pose «${pose}» no existe para ${characterQuery || 'el personaje'}. Disponibles: ${Object.keys(available).join(', ')}`);
+      const info = available[resolvedPose];
       const safePose=pose.replace(/[^a-z0-9_-]/g,'_');
       const destFile=join(destDir,`${safePose}.png`);
       const temp=join(destDir,`.${safePose}-${randomUUID()}.png`);
       try {
-        await exec(python,['-B',sticker,info.fullPath,temp,'--lado','840'],{env:{...process.env,SLOTH_SKILLS:skills},maxBuffer:4*1024*1024});
+        const mode = poseAssets[pose]?.mode || 'auto';
+        if (!['auto', 'reuse', 'sticker'].includes(mode)) throw new Error(`Modo de pose inválido: ${mode}`);
+        const ready = mode === 'reuse' || (mode === 'auto' && /(?:_sticker|_cutout)\.(?:png|webp)$/i.test(info.file));
+        if (ready) await fs.copyFile(info.fullPath,temp);
+        else await exec(python,['-B',sticker,info.fullPath,temp,'--lado','840'],{env:{...process.env,SLOTH_SKILLS:skills},maxBuffer:4*1024*1024});
         await exec(python,['-B','-c',
-          'from PIL import Image, ImageOps; import sys; p=sys.argv[1]; im=Image.open(p).convert("RGBA"); im=ImageOps.contain(im,(920,920)); out=Image.new("RGBA",(960,960)); out.alpha_composite(im,((960-im.width)//2,(960-im.height)//2)); out.save(p)',temp]);
+          'from PIL import Image, ImageOps; import sys; p=sys.argv[1]; im=Image.open(p).convert("RGBA"); im=ImageOps.contain(im,(940,940)); out=Image.new("RGBA",(960,960)); out.alpha_composite(im,((960-im.width)//2,960-im.height)); out.save(p)',temp]);
         await fs.rename(temp,destFile);
       } finally { await fs.rm(temp,{force:true}); }
       resolvedPoses[pose]=`character/${safePose}.png`;
@@ -398,13 +475,13 @@ export async function resolveCharacterAssets(publicDir, characterQuery = 'bity',
 
 /**
  * Enriquece un conjunto de escenas con recursos descargados automáticamente:
- * personaje Bity con poses por escena, logos de marcas, B-roll de Wikimedia, configuración 3D y transiciones.
+ * personaje con poses por escena, logos de marcas, B-roll de Wikimedia, configuración 3D y transiciones.
  */
 export async function enrichScenesWithAssets(scenes, {publicDir, style = 'el-diff', format = 'horizontal', character = null, characterQuery = null, characterHint = null} = {}) {
   if (!Array.isArray(scenes) || !publicDir) return scenes;
 
   const transitions = ['fade', 'slide', 'zoom', 'parallax'];
-  const resolvedChar = character || await resolveCharacterAssets(publicDir, characterQuery || 'bity', characterHint);
+  const resolvedChar = character || (characterQuery || characterHint ? await resolveCharacterAssets(publicDir, characterQuery, characterHint) : null);
   const enriched = [];
 
   for (let i = 0; i < scenes.length; i++) {
@@ -413,26 +490,9 @@ export async function enrichScenesWithAssets(scenes, {publicDir, style = 'el-dif
 
     // 1. Asignar personaje si existe con la pose adecuada para esta escena
     if (resolvedChar && resolvedChar.poses && Object.keys(resolvedChar.poses).length > 0) {
-      let matchedPose = scene.pose;
-      if (!matchedPose || !resolvedChar.poses[matchedPose]) {
-        const textLower = `${scene.nombre || scene.title || ''} ${scene.locucion || scene.text || ''} ${scene.direccionVisual || scene.visual || ''}`.toLowerCase();
-        if (textLower.includes('detective') || textLower.includes('investiga') || textLower.includes('analiz') || textLower.includes('métric') || textLower.includes('problema') || textLower.includes('gancho')) {
-          matchedPose = resolvedChar.poses.detective ? 'detective' : Object.keys(resolvedChar.poses)[0];
-        } else if (textLower.includes('lupa') || textLower.includes('detalle') || textLower.includes('cifra') || textLower.includes('número') || textLower.includes('por ciento')) {
-          matchedPose = resolvedChar.poses.lupa ? 'lupa' : (resolvedChar.poses.detective ? 'detective' : Object.keys(resolvedChar.poses)[0]);
-        } else if (textLower.includes('mentor') || textLower.includes('explica') || textLower.includes('enseña') || textLower.includes('guía') || textLower.includes('sabías')) {
-          matchedPose = resolvedChar.poses.mentor ? 'mentor' : Object.keys(resolvedChar.poses)[0];
-        } else if (textLower.includes('lentes') || textLower.includes('técnic') || textLower.includes('código') || textLower.includes('chip') || textLower.includes('hardware') || textLower.includes('procesador')) {
-          matchedPose = resolvedChar.poses.lentes ? 'lentes' : Object.keys(resolvedChar.poses)[0];
-        } else if (textLower.includes('magia') || textLower.includes('transforma') || textLower.includes('increíble') || textLower.includes('choque') || textLower.includes('futuro') || textLower.includes('clímax')) {
-          matchedPose = resolvedChar.poses.magia ? 'magia' : Object.keys(resolvedChar.poses)[0];
-        } else if (textLower.includes('feliz') || textLower.includes('éxito') || textLower.includes('victoria') || textLower.includes('cierre') || textLower.includes('suscríb') || textLower.includes('adiós') || textLower.includes('próximo')) {
-          matchedPose = resolvedChar.poses.feliz ? 'feliz' : Object.keys(resolvedChar.poses)[0];
-        } else {
-          const available = Object.keys(resolvedChar.poses);
-          matchedPose = available[i % available.length];
-        }
-      }
+      const matchedPose = scene.pose && resolvedChar.poses[scene.pose]
+        ? scene.pose
+        : (resolvedChar.defaultPose || Object.keys(resolvedChar.poses)[0]);
       scene.pose = matchedPose;
       scene.character = {
         name: resolvedChar.name,
@@ -452,30 +512,20 @@ export async function enrichScenesWithAssets(scenes, {publicDir, style = 'el-dif
     }
 
     // 3. Si la escena menciona una marca conocida, descargar su logo oficial
-    if (brands.length > 0) {
+    if (brands.length > 0 && !scene.logo) {
       const primaryBrand = brands[0];
       const logoRel = await fetchBrandLogo(primaryBrand, publicDir);
       if (logoRel) {
         scene.logo = logoRel;
-        if (!scene.media) {
-          scene.model3d = {
-            type: 'coin',
-            brand: primaryBrand,
-            logo: logoRel,
-            spin: i % 2 === 0 ? 'clockwise' : 'counter'
-          };
-        }
       }
     }
 
-    // 4. Para escenas explicativas o con layout 'diagrama', configurar elemento 3D
+    // 4. La IA materializa el objeto solicitado por esta escena.
     if (style === 'explicativo-3d' || scene.layout === 'diagrama') {
       if (!scene.model3d) {
         scene.model3d = {
-          type: brands.length > 0 ? 'coin' : 'diagram',
-          brand: brands[0] || 'focal',
-          logo: scene.logo,
-          wireframe: true
+          type: 'generated',
+          elemento: scene.elemento3D || scene.visual || scene.title || scene.text
         };
       }
     }

@@ -400,6 +400,7 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          projectId: project.id,
           fileName: file.name,
           audioBase64: base64Data,
           title: project.titulo,
@@ -420,6 +421,7 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
         ...prev,
         vozModo: 'custom-upload',
         vozOrigen: 'custom-upload',
+        vozGenerada: true,
         archivoVozPropio: data.audioPath,
         audioLocucionUrl: data.audioUrl,
         vozDuracion: data.duration,
@@ -455,6 +457,7 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
   const handleContinueToVideo = () => {
     setProject((prev) => ({
       ...prev,
+      vozGenerada: true,
       etapaActual: 'video',
       seccionActiva: 'video',
       etapas: prev.etapas.map((e) => (e.fase === 'voz' || e.id === 's3' ? { ...e, completada: true } : e))
@@ -921,7 +924,7 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
 
             {/* HERO CARD DE LA VOZ ACTIVA SELECCIONADA */}
             <div className={`p-5 rounded-2xl border ${
-              darkMode ? 'bg-[#0B0F19] border-slate-800/90' : 'bg-white border-slate-200'
+              darkMode ? 'bg-[#101012] border-slate-800/90' : 'bg-white border-slate-200'
             }`}>
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div className="flex items-center space-x-3.5">
@@ -959,7 +962,7 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
 
             {/* GRILLA VISUAL DE VOCES DESTACADAS (SELECCIÓN RÁPIDA CON 1 CLIC) */}
             <div className={`p-5 rounded-2xl border space-y-3.5 ${
-              darkMode ? 'bg-[#0B0F19] border-slate-800/90' : 'bg-white border-slate-200'
+              darkMode ? 'bg-[#101012] border-slate-800/90' : 'bg-white border-slate-200'
             }`}>
               <div className="flex items-center justify-between pb-2 border-b border-slate-800/70">
                 <span className="text-xs font-black uppercase tracking-wider text-slate-300 flex items-center space-x-2">
@@ -1027,7 +1030,7 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
                     className="w-full px-3.5 py-2.5 rounded-xl bg-[#070A12] border border-slate-700 text-xs font-bold text-slate-100 focus:border-amber-400 outline-none cursor-pointer"
                   >
                     {filteredVoices.map((v) => (
-                      <option key={v.nombre} value={v.nombre} className="bg-[#0B0F19] text-slate-100">
+                      <option key={v.nombre} value={v.nombre} className="bg-[#101012] text-slate-100">
                         {v.nombre} — {v.descripcion} ({v.grupo})
                       </option>
                     ))}
@@ -1064,7 +1067,7 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
 
             {/* PANEL DE CONTROL DE ESTILO Y VELOCIDAD */}
             <div className={`p-5 rounded-2xl border space-y-4 ${
-              darkMode ? 'bg-[#0B0F19] border-slate-800/90' : 'bg-white border-slate-200'
+              darkMode ? 'bg-[#101012] border-slate-800/90' : 'bg-white border-slate-200'
             }`}>
               <div className="flex items-center justify-between pb-2 border-b border-slate-800/70">
                 <span className="text-xs font-black uppercase tracking-wider text-slate-300 flex items-center space-x-2">
@@ -1204,7 +1207,7 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
         {activeMode === 'custom-upload' && (
           <div className="space-y-4 animate-fadeIn">
             <div className={`p-6 sm:p-8 rounded-2xl border space-y-5 ${
-              darkMode ? 'bg-[#0B0F19] border-slate-800/90' : 'bg-white border-slate-200'
+              darkMode ? 'bg-[#101012] border-slate-800/90' : 'bg-white border-slate-200'
             }`}>
               <div className="flex items-center justify-between pb-3 border-b border-slate-800/70">
                 <div className="flex items-center space-x-3">
@@ -1296,7 +1299,7 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
         {/* TEXTO DEL GUION DE REFERENCIA (DESPLEGABLE / VERIFICACIÓN)             */}
         {/* ===================================================================== */}
         <div className={`p-4 rounded-2xl border space-y-3 ${
-          darkMode ? 'bg-[#0B0F19]/90 border-slate-800/80' : 'bg-white border-slate-200'
+          darkMode ? 'bg-[#101012]/90 border-slate-800/80' : 'bg-white border-slate-200'
         }`}>
           <div
             onClick={() => setIsScriptExpanded(!isScriptExpanded)}

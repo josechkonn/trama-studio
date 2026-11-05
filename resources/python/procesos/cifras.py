@@ -79,3 +79,25 @@ def en_letra(texto: str) -> str:
     """El texto con cada cifra dicha con letra; lo demás, igual. Un «%» suelto es «por ciento»."""
     texto = CIFRA.sub(_cifra, texto)
     return re.sub(r"(?<!\w)%", "por ciento", texto)
+
+
+if __name__ == "__main__":
+    import sys
+    from pathlib import Path
+
+    if len(sys.argv) > 1:
+        for arg in sys.argv[1:]:
+            p = Path(arg)
+            if p.is_file():
+                contenido = p.read_text(encoding="utf-8")
+                nuevo = en_letra(contenido)
+                if nuevo != contenido:
+                    p.write_text(nuevo, encoding="utf-8")
+                    print(f"OK: Cifras normalizadas fonéticamente en {p.name}")
+                else:
+                    print(f"OK: Sin cifras pendientes en {p.name}")
+        sys.exit(0)
+
+    raw = sys.stdin.read()
+    sys.stdout.write(en_letra(raw))
+

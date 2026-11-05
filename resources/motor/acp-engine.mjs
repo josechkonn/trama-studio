@@ -4,6 +4,7 @@ import { rm } from 'node:fs/promises';
 import { tmpdir, homedir } from 'node:os';
 import { dirname, join, extname, resolve } from 'node:path';
 import { randomBytes } from 'node:crypto';
+import { DIRECCION_IA } from './direccion-ia.mjs';
 
 export class RpcLineas {
   constructor(nombre, command, args, opciones = {}, eventos = {}) {
@@ -282,8 +283,10 @@ export async function runAcpSession({
   instructions = '',
   onEvent = () => {},
   signal,
+  promptTimeoutMs = 0,
   binary,
-  onReady
+  onReady,
+  validateResponse
 }) {
   if(signal?.aborted)throw new Error('Turno cancelado');
   const { command, args, env } = lanzarAgyAcp(undefined,binary);
@@ -295,8 +298,9 @@ export async function runAcpSession({
     let toolStepCount = 0;
     let accumulatedThinking = '';
     let accumulatedText = '';
-    let tokens = { in: 0, out: 0, total: 0 };
+    let tokens;
     let isEnded = false;
+    let quotaError = null;
     const corrections = [];
     let abortHandler;
 
@@ -376,6 +380,9 @@ export async function runAcpSession({
             case 'tool_call_update': {
               if (u.status === 'completed' || u.status === 'failed') {
                 const out = formatearSalida(u);
+                if (out && /error 429|quota reached|quota_exhausted|resource_exhausted/i.test(out)) {
+                  quotaError = out;
+                }
                 onEvent({
                   type: 'tool_complete',
                   toolId: u.toolCallId,
@@ -410,6 +417,9 @@ export async function runAcpSession({
               const delta = u.content?.type === 'text' ? u.content.text : '';
               if (delta) {
                 accumulatedText += delta;
+                if (/usage limit reached|quota reached|quota_exhausted|resource_exhausted|error 429/i.test(accumulatedText)) {
+                  quotaError = accumulatedText;
+                }
                 onEvent({ type: 'text_delta', delta });
                 onEvent({
                   type: 'sloth_event',
@@ -431,10 +441,10 @@ export async function runAcpSession({
               break;
             }
             case 'usage_update': {
-              if (typeof u.used === 'number') {
+              if (typeof u.used === 'number' && Number.isFinite(u.size) && u.size > 0) {
                 onEvent({
                   type: 'sloth_event',
-                  event: { t: 'context', used: u.used, max: u.size || 1000000 }
+                  event: { t: 'context', used: u.used, max: u.size }
                 });
               }
               break;
@@ -515,19 +525,41 @@ export async function runAcpSession({
         });
 
         // 6. session/prompt (runs the autonomous agent loop!)
-        let promptRes = await rpc.request('session/prompt', { sessionId, prompt: promptBlocks }, 0);
+        let promptRes = await rpc.request('session/prompt', { sessionId, prompt: promptBlocks }, promptTimeoutMs);
         while(corrections.length){
           accumulatedText = '';
           const text=corrections.splice(0).join('\n');
           promptRes=await rpc.request('session/prompt',{sessionId,prompt:[{type:'text',text}]},0);
         }
 
+        if(validateResponse && !validateResponse(accumulatedText)) {
+          const primerTexto = accumulatedText;
+          try {
+            accumulatedText = '';
+            promptRes = await rpc.request('session/prompt',{sessionId,prompt:[{type:'text',text:'IMPORTANTE: La interfaz de FOCAL Studio requiere el objeto JSON del guion para continuar. Devuelve un bloque ```json con el objeto { "idea": {...}, "guion": {...}, "opciones": [...] } según el esquema original.\n'+DIRECCION_IA}]},0);
+            if (!validateResponse(accumulatedText)) {
+              // Si el segundo turno no devolvió el JSON pero el primero tenía el guion en texto o viceversa, conservamos el contenido más rico
+              if (!accumulatedText.trim() || (primerTexto.length > accumulatedText.length && !accumulatedText.includes('{'))) {
+                accumulatedText = primerTexto + '\n\n' + accumulatedText;
+              }
+            }
+          } catch (_) {
+            if (primerTexto) accumulatedText = primerTexto;
+          }
+        }
+
+        if (quotaError && (!accumulatedText || /usage limit reached|quota reached|quota_exhausted|resource_exhausted|error 429/i.test(accumulatedText))) {
+          const resetMatch = quotaError.match(/resets? in ([^.,\n]+)/i);
+          const resetMsg = resetMatch ? ` (se restablece en ${resetMatch[1].trim()})` : '';
+          throw new Error(`Cuota de Antigravity agotada para tu cuenta de Google (Error 429 RESOURCE_EXHAUSTED)${resetMsg}. Puedes ingresar una Gemini API Key en Ajustes → Google AI Studio para continuar de inmediato.`);
+        }
+
         const usage = promptRes?._meta?.usage;
-        if (usage) {
+        if (Number.isFinite(usage?.inputTokens) && Number.isFinite(usage?.outputTokens)) {
           tokens = {
-            in: usage.inputTokens || 0,
-            out: usage.outputTokens || 0,
-            total: (usage.inputTokens || 0) + (usage.outputTokens || 0)
+            in: usage.inputTokens,
+            out: usage.outputTokens,
+            total: usage.inputTokens + usage.outputTokens
           };
         }
 

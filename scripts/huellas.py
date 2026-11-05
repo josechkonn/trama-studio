@@ -27,6 +27,7 @@ guardados en `huellas/.cache`; sin el Python de Sloth, por palabras. El modelo q
 cada cuadro al más cercano del otro video, solo en la zona del medio (el texto de arriba y el perro son iguales a
 propósito en todos).
 """
+from __future__ import annotations
 
 import hashlib
 import json

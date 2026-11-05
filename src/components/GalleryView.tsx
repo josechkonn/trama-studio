@@ -204,7 +204,7 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
                   key={video.id}
                   className={`rounded-2xl border overflow-hidden flex flex-col justify-between group transition-all duration-200 ${
                     darkMode 
-                      ? 'bg-[#0B0F19] border-slate-800/80 hover:border-amber-400/60 hover:shadow-xl hover:shadow-amber-500/10' 
+                      ? 'bg-[#101012] border-slate-800/80 hover:border-amber-400/60 hover:shadow-xl hover:shadow-amber-500/10' 
                       : 'bg-white border-slate-200 hover:border-amber-400 hover:shadow-lg'
                   }`}
                 >
@@ -309,7 +309,7 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
                   key={img.id}
                   className={`rounded-2xl border overflow-hidden flex flex-col justify-between group transition-all duration-200 ${
                     darkMode 
-                      ? 'bg-[#0B0F19] border-slate-800/80 hover:border-amber-400/60 hover:shadow-xl hover:shadow-amber-500/10' 
+                      ? 'bg-[#101012] border-slate-800/80 hover:border-amber-400/60 hover:shadow-xl hover:shadow-amber-500/10' 
                       : 'bg-white border-slate-200 hover:border-amber-400 hover:shadow-lg'
                   }`}
                 >
@@ -434,7 +434,7 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
                 />
               </div>
 
-              <div className="p-4 border-t border-slate-800 flex items-center justify-between bg-[#0B0F19]">
+              <div className="p-4 border-t border-slate-800 flex items-center justify-between bg-[#101012]">
                 <button
                   onClick={() => handleCopyPath(selectedImage.id, selectedImage.url)}
                   className="px-4 py-2 rounded-xl font-bold bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs flex items-center space-x-1.5 border border-slate-700"

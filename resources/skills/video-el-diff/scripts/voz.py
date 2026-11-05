@@ -28,6 +28,7 @@ from pathlib import Path
 
 from cifras import revisar, silencios
 from comun import MODELOS, enlazar_modulos, ffmpeg, marca, proceso, sonoridad, wav16k
+from comprobar_subtitulos import comprobar_subtitulos
 from comprobar_voz import comprobar
 from quitar_titulos import avisar, parrafos
 
@@ -133,6 +134,11 @@ def main() -> None:
     if guion.exists():
         avisar(raiz)
     revisar(palabras, sil)
+    # Comprueba que los subtítulos (el texto del guion) coincidan con lo que Whisper oyó: si la voz dijo algo
+    # distinto del guion, el subtítulo no cuadrará con lo que se oye. Solo avisa si ya hay guion.json (después
+    # de adaptar.py); en la primera pasada de voz.py todavía no existe.
+    if (raiz / "guion.json").exists():
+        comprobar_subtitulos(raiz)
 
 
 if __name__ == "__main__":

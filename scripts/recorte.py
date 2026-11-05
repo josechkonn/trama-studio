@@ -8,6 +8,7 @@ collages.
 Si la foto ya trae transparencia, se respeta su alfa; si no, se recorta con rembg (`isnet-general-use`, ya descargado;
 `birefnet-portrait` pesa 973 MB y la descarga se cortó). Desde otro script: `from recorte import alfa, borde`.
 """
+from __future__ import annotations
 
 import sys
 from pathlib import Path
@@ -44,6 +45,9 @@ def borde(rgba: Image.Image) -> Image.Image:
 
 
 def main() -> None:
+    if "--help" in sys.argv or "-h" in sys.argv:
+        print(__doc__)
+        sys.exit(0)
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
     if len(args) != 2:
         sys.exit(__doc__)

@@ -5,6 +5,7 @@ import {execFile} from 'node:child_process';
 import {existsSync} from 'node:fs';
 
 export const LAYOUTS = ['portada', 'titular', 'cifra', 'lista', 'cita', 'palabras', 'diagrama', 'medio'];
+export const BG_STYLES = ['white', 'paper', 'minimal', 'grid', 'gradient', 'none'];
 const STOP = new Set('para porque cuando donde desde hasta entre sobre según contra durante mediante también entonces aunque mientras siempre nunca todos todas otros otras cualquier puede pueden tiene tienen hacer hacen sobre estas estos aquel aquella nuestro nuestra vuestro vuestra cómo cuál cuáles quién quiénes esto eso aquello había habían será serán están estaba estaban sería tanto tanta muchos muchas mucho mucha poco pocos solo sólo cada'.split(' '));
 const clean = word => word.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}%]+$/gu, '');
 
@@ -46,17 +47,31 @@ function findQuote(text) {
 
 /** Plan determinista a partir del texto: siempre disponible, sin red. */
 export function heuristicPlan(scene, index, total, style) {
-  const plan = {layout: 'titular', emphasis: keywords(scene.text)};
+  const emphasis = keywords(scene.text);
+  const isCover = index === 0 && total > 1;
+  // Determinación dinámica de fondo: blanco editorial o papel arrugado stop-motion por defecto
+  const defaultBg = (index % 2 === 1) ? 'paper' : 'white';
+
+  const plan = {
+    layout: 'titular',
+    emphasis,
+    showTitle: isCover,
+    bgStyle: defaultBg
+  };
   if (scene.media) return {...plan, layout: 'medio'};
-  if (index === 0 && total > 1) return {...plan, layout: 'portada'};
+  if (isCover) return {...plan, layout: 'portada'};
   const quote = findQuote(scene.text);
   if (quote) return {...plan, layout: 'cita', quote};
   const stat = findStat(scene.text);
   if (stat) return {...plan, layout: 'cifra', stat};
   const items = findList(scene.text, scene.visual);
   if (items) return {...plan, layout: 'lista', items};
-  if (style === 'explicativo-3d' && index % 2 === 1) return {...plan, layout: 'diagrama'};
-  return {...plan, layout: index % 3 === 2 ? 'palabras' : 'titular'};
+  if ((scene.model3d || scene.elemento3D) && style === 'explicativo-3d') return {...plan, layout: 'diagrama'};
+  // Favorecer palabras clave si hay términos fuertes detectados y texto ágil
+  if (emphasis.length >= 2 && String(scene.text || '').split(/\s+/).length <= 25) {
+    return {...plan, layout: 'palabras'};
+  }
+  return plan;
 }
 
 const inText = (text, fragment) => {
@@ -67,7 +82,12 @@ const inText = (text, fragment) => {
 /** Valida lo que propone la IA contra el guion de la escena. Lo que no se sostiene se descarta. */
 export function sanitizePlan(scene, proposal, fallback) {
   if (!proposal || typeof proposal !== 'object' || !LAYOUTS.includes(proposal.layout)) return fallback;
-  const plan = {layout: proposal.layout, emphasis: []};
+  const plan = {
+    layout: proposal.layout,
+    emphasis: [],
+    showTitle: typeof proposal.showTitle === 'boolean' ? proposal.showTitle : fallback.showTitle,
+    bgStyle: BG_STYLES.includes(proposal.bgStyle) ? proposal.bgStyle : fallback.bgStyle
+  };
   const source = `${scene.title} ${scene.text}`;
   if (Array.isArray(proposal.emphasis)) plan.emphasis = proposal.emphasis.map(String).filter(w => w.length <= 40 && inText(source, w)).slice(0, 5);
   if (!plan.emphasis.length) plan.emphasis = fallback.emphasis;
@@ -103,15 +123,23 @@ export function crearPlanificadorAgy({agyBin, model = 'gemini-3.8-flash', timeou
   if (!agyBin || !existsSync(agyBin)) return null;
   return (scenes, {title, style, format}) => new Promise((resolvePromise, reject) => {
     const prompt = [
-      'Eres director de arte de videos explicativos. Para cada escena elige UNA maqueta visual y sus datos.',
+      'Eres director de arte cinematográfico de videos explicativos virales (estilo TikTok, Vox, Johnny Harris, Magnates).',
+      'Para cada escena elige la maqueta visual (layout), el estilo de fondo (bgStyle) y los datos visuales.',
       `Video: "${title}". Estilo: ${style}. Formato: ${format}.`,
-      `Maquetas: ${LAYOUTS.join(', ')}.`,
+      `Maquetas (layout): ${LAYOUTS.join(', ')}.`,
       '- portada: título grande (solo para abrir). - titular: título + texto. - cifra: un número grande que la escena DICE literalmente.',
       '- lista: 2 a 6 puntos cortos sacados del texto. - cita: una frase literal del texto. - palabras: 3 a 5 palabras clave animadas.',
       '- diagrama: estructura abstracta 3D. - medio: solo si la escena ya tiene imagen/video.',
+      'Estilos de fondo (bgStyle) - Piensa creativamente y elige el mejor para cada escena (lo más común, viral y recomendado es "white" o "paper"):',
+      '- "white": Fondo blanco limpio editorial de estudio con iluminación diurna (muy común, luminoso y profesional para TikTok/Reels).',
+      '- "paper": Fondo con textura de papel arrugado y micro-movimiento stop-motion orgánico (muy común, estético y con alta retención).',
+      '- "gradient": Degradado radial limpio con acento de marca.',
+      '- "grid": Rejilla 3D técnica en perspectiva (usar puntualmente si el contenido es de servidores/terminales/ciberseguridad).',
+      '- "minimal": Estudio oscuro minimalista.',
+      '- "none": Fondo plano limpio con el color de la escena.',
       'REGLA ESTRICTA: no inventes cifras, nombres ni frases; todo valor debe aparecer en el texto de la escena.',
       'Responde SOLO un array JSON, un objeto por escena y en el mismo orden:',
-      '[{"id":"...","layout":"...","emphasis":["..."],"stat":{"value":"...","label":"..."},"items":["..."],"quote":"..."}]',
+      '[{"id":"...","layout":"...","bgStyle":"white|paper|minimal|grid|gradient","emphasis":["..."],"stat":{"value":"...","label":"..."},"items":["..."],"quote":"..."}]',
       'Escenas:',
       JSON.stringify(scenes.map(scene => ({id: scene.id, title: scene.title, text: scene.text.slice(0, 1500), visual: scene.visual.slice(0, 600), media: Boolean(scene.media)}))),
     ].join('\n');

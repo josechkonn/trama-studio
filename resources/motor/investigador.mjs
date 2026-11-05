@@ -24,14 +24,22 @@ export function extractSearchKeywords(text) {
     || /^(?:ia|inteligencia artificial|noticias de ia|avances de ia)\b/i.test(cleanText);
 
   if (isGenericAiRequest) {
-    return 'inteligencia artificial avances modelos novedades';
+    const aiQueries = [
+      'inteligencia artificial avances modelos novedades when:7d',
+      'inteligencia artificial descubrimientos startups modelos when:7d',
+      'inteligencia artificial chips hardware computacion when:7d',
+      'inteligencia artificial agentes robotica empresas when:7d',
+      'inteligencia artificial modelos lenguaje seguridad when:7d',
+      'inteligencia artificial regulacion impacto economia when:7d'
+    ];
+    return aiQueries[Math.floor(Math.random() * aiQueries.length)];
   }
 
   const stopwords = new Set([
     'busca', 'buscame', 'encuentra', 'dame', 'genera', 'crea', 'haz', 'quiero', 'un', 'una', 'unos', 'unas',
     'el', 'la', 'los', 'las', 'de', 'del', 'al', 'en', 'para', 'con', 'por', 'sobre', 'acerca', 'que', 'sea',
     'importante', 'interesante', 'hoy', 'dia', 'video', 'topic', 'tema', 'noticia', 'personaje', 'mascota', 'avatar',
-    'bity', 'eso', 'si', 'como', 'generar', 'explicar', 'hacer', 'puedas', 'dime', 'muestra',
+    'eso', 'si', 'como', 'generar', 'explicar', 'hacer', 'puedas', 'dime', 'muestra',
     'todas', 'hechas', 'mande', 'tomarlas', 'segun', 'necesites', 'estan', 'están', 'fotos', 'imagenes', 'imágenes',
     'carpeta', 'cat', 'mascot', 'perro', 'gato'
   ]);
@@ -74,7 +82,7 @@ export async function searchRealNews(topic, lang = 'es') {
         const items = [];
         const itemRegex = /<item>[\s\S]*?<title>(.*?)<\/title>[\s\S]*?<link>(.*?)<\/link>[\s\S]*?<pubDate>(.*?)<\/pubDate>[\s\S]*?<source[^>]*>(.*?)<\/source>[\s\S]*?<\/item>/gi;
         let match;
-        while ((match = itemRegex.exec(data)) !== null && items.length < 5) {
+        while ((match = itemRegex.exec(data)) !== null && items.length < 15) {
           items.push({
             title: match[1].replace(/<!\[CDATA\[(.*?)\]\]>/g, '$1').replace(/&amp;/g, '&').trim(),
             link: match[2].trim(),
@@ -95,8 +103,14 @@ export async function searchRealNews(topic, lang = 'es') {
 
   let items = await fetchItems(url);
   if (items.length === 0) {
-    const fallbackUrl = `https://news.google.com/rss/search?q=${encodeURIComponent('inteligencia artificial avances descubrimientos modelos')}&hl=${hl}&gl=${gl}&ceid=${gl}:${hl}`;
+    const fallbackUrl = `https://news.google.com/rss/search?q=${encodeURIComponent('inteligencia artificial avances descubrimientos modelos when:14d')}&hl=${hl}&gl=${gl}&ceid=${gl}:${hl}`;
     items = await fetchItems(fallbackUrl);
+  }
+
+  // Barajar aleatoriamente y seleccionar 5 para garantizar frescura y variedad temática en cada llamada
+  if (items.length > 5) {
+    const shuffled = [...items].sort(() => 0.5 - Math.random());
+    return shuffled.slice(0, 5);
   }
   return items;
 }

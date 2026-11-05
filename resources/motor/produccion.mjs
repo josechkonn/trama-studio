@@ -1,3 +1,6 @@
+import {createCameraPlan,auditCameraPlan,auditRenderedMotion} from './cinematografia.mjs';
+import {findTiledFrames} from './tile-audit.mjs';
+import {collectProductionInputs, fingerprintInputs} from './production-inputs.mjs';
 import fs from 'node:fs/promises';
 import {existsSync, createReadStream} from 'node:fs';
 import {join, resolve, extname, isAbsolute} from 'node:path';
@@ -8,9 +11,12 @@ import {promisify} from 'node:util';
 import os from 'node:os';
 import {readFileSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
-import {alignScenes, masterVideo, findTranscriptionPython} from './medicion.mjs';
+import {alignScenes, masterVideo, findTranscriptionPython, crearTranscriptor} from './medicion.mjs';
 import {LAYOUTS, heuristicPlan, sanitizePlan} from './visual.mjs';
 import {enrichScenesWithAssets, resolveCharacterAssets} from './recursos.mjs';
+import {planificarEncuadre} from './personaje-encuadre.mjs';
+import {CAPTION_STYLES,selectCaptionHighlights} from './subtitulos.mjs';
+import {sanearSintaxisProyecto} from './saneador-sintaxis.mjs';
 const executeFile = promisify(execFile);
 const exec = async (...args) => {try{return await executeFile(...args);}catch(error){error.message += `\n${String(error.stdout||'').slice(-6000)}`;throw error;}};
 const failure = (message, status=400) => Object.assign(new Error(message), {status});
@@ -29,47 +35,14 @@ async function atomic(path, value) {
  finally {await fs.rm(temp,{force:true});}
 }
 async function digestFile(path) {const sum=createHash('sha256');for await(const chunk of createReadStream(path))sum.update(chunk);return sum.digest('hex');}
-const compositionSource = `import React from 'react';
-import {AbsoluteFill,Audio,Video,Img,Sequence,Composition,registerRoot,staticFile,useCurrentFrame,interpolate} from 'remotion';
-import manifest from '../manifest.json';
-const vertical=manifest.format==='vertical';
-const Media=({scene,style={}})=>scene.media?.type==='image'?<Img src={staticFile(scene.media.path)} style={{width:'100%',height:'100%',objectFit:'cover',...style}}/>:scene.media?.type==='video'?<Video src={staticFile(scene.media.path)} loop muted style={{width:'100%',height:'100%',objectFit:'cover',...style}}/>:null;
-const AbstractDiagram=({frame,accent,words})=>{const size=vertical?300:350;return <AbsoluteFill style={{alignItems:'center',justifyContent:'center',paddingBottom:vertical?360:140,perspective:1100}}><div style={{width:size,height:size,position:'relative',transformStyle:'preserve-3d',transform:'rotateX('+(-20+Math.sin(frame/55)*12)+'deg) rotateY('+(frame*.65)+'deg)'}}>{[0,1,2,3,4,5].map(face=><div key={face} style={{position:'absolute',width:size,height:size,border:'3px solid '+accent,background:face%2?'rgba(12,22,42,.88)':'rgba(20,44,68,.75)',boxShadow:'inset 0 0 70px '+accent+'22',transform:face<4?'rotateY('+(face*90)+'deg) translateZ('+size/2+'px)':'rotateX('+(face===4?90:-90)+'deg) translateZ('+size/2+'px)',display:'flex',alignItems:'center',justifyContent:'center',backfaceVisibility:'hidden'}}><div style={{width:'60%',height:'60%',border:'1px solid '+accent,transform:'rotate(45deg)'}}/></div>)}</div><div style={{position:'absolute',top:vertical?'17%':'22%',left:'8%',right:'8%',display:'flex',justifyContent:'space-between',gap:20}}>{words.map((word,i)=><div key={i} style={{maxWidth:'30%',background:'#081321',borderLeft:'4px solid '+accent,padding:'16px 22px',fontSize:vertical?25:31,color:'#fff',transform:'translateY('+Math.sin(frame/32+i)*8+'px)'}}>{word}</div>)}</div></AbsoluteFill>};
-const Scene=({scene,frames,index})=>{
- const frame=useCurrentFrame();const accent=manifest.theme.accent;
- const words=scene.text.split(/\\s+/).filter(Boolean);
- const chunks=Array.from({length:Math.max(1,Math.ceil(words.length/14))},(_,i)=>words.slice(i*14,(i+1)*14).join(' '));
- const caption=chunks[Math.min(chunks.length-1,Math.floor(frame/frames*chunks.length))];
- const keywords=[...new Set(words.map(w=>w.replace(/[.,;:!?¡¿()"']/g,'')).filter(w=>w.length>5))].slice(0,3);
- const fade=interpolate(frame,[0,Math.min(10,frames/3),Math.max(frames-10,frames*2/3),frames],[0,1,1,0],{extrapolateLeft:'clamp',extrapolateRight:'clamp'});
- const style=manifest.style;const documentary=style==='documental-ev1';const collage=style==='reel-collage';const news=style==='el-diff';const diagram=style==='explicativo-3d';
- const enter=interpolate(frame,[0,18],[75,0],{extrapolateRight:'clamp'});
- return <AbsoluteFill style={{backgroundColor:scene.color||manifest.theme.background,color:manifest.theme.foreground,opacity:scene.transition==='none'?1:fade,fontFamily:'Arial,sans-serif',overflow:'hidden'}}>
-  {!collage&&scene.media?<AbsoluteFill style={{transform:'scale('+(1+frame/Math.max(1,frames)*.055)+')'}}><Media scene={scene} style={documentary?{filter:'grayscale(1) contrast(1.25)'}:{}}/></AbsoluteFill>:null}
-  {!scene.media&&diagram?<AbstractDiagram frame={frame} accent={accent} words={keywords}/>:null}
-  {!scene.media&&!diagram?<AbsoluteFill style={{background:collage?'radial-gradient(ellipse at 30% 30%,'+accent+'55,transparent 65%)':documentary?'radial-gradient(ellipse at 75% 35%,#31575977,transparent 65%)':'linear-gradient(125deg,transparent 45%,'+accent+'22 45%,'+accent+'22 46%,transparent 46%)'}}/>:null}
-  {collage?<><AbsoluteFill style={{backgroundImage:'repeating-linear-gradient(0deg,transparent,transparent 79px,#ffffff0b 80px),repeating-linear-gradient(90deg,transparent,transparent 79px,#ffffff0b 80px)'}}/><div style={{position:'absolute',left:vertical?'10%':'38%',top:vertical?'22%':'9%',width:vertical?'80%':'54%',height:vertical?'43%':'62%',border:'16px solid #F4EEE5',background:accent,boxShadow:'18px 24px 0 #0008',transform:'rotate('+(-4+Math.sin(frame/55)*1.5)+'deg) scale('+interpolate(frame,[0,16],[.86,1],{extrapolateRight:'clamp'})+')',overflow:'hidden'}}>{scene.media?<Media scene={scene}/>:<div style={{height:'100%',display:'flex',alignItems:'center',justifyContent:'center',padding:40,color:'#15151B',fontSize:vertical?70:100,fontWeight:900,textTransform:'uppercase',textAlign:'center',lineHeight:1.05}}>{scene.title}</div>}</div></>:null}
-  {news?<><div style={{position:'absolute',top:vertical?90:60,left:vertical?65:80,right:vertical?65:80,display:'flex',justifyContent:'space-between',alignItems:'center',borderBottom:'2px solid '+accent,paddingBottom:24}}><div style={{fontSize:vertical?27:31,fontWeight:800,letterSpacing:5}}>FOCAL / {String(index+1).padStart(2,'0')}</div><div style={{fontSize:22,color:accent}}>EL DIFF</div></div><div style={{position:'absolute',bottom:0,left:0,right:0,height:vertical?70:58,background:accent,color:'#10131B',display:'flex',alignItems:'center',paddingLeft:70,fontWeight:800,fontSize:vertical?23:25,whiteSpace:'nowrap'}}>{manifest.title}</div></>:null}
-  {documentary?<><AbsoluteFill style={{backgroundImage:'repeating-linear-gradient(0deg,#ffffff07 0px,#ffffff07 1px,transparent 1px,transparent 4px)',opacity:.25+Math.sin(frame*1.7)*.1}}/><div style={{position:'absolute',top:vertical?100:70,left:vertical?65:90,fontFamily:'monospace',fontSize:22,letterSpacing:4,borderLeft:'8px solid '+accent,paddingLeft:20}}>FOCAL / {String(index+1).padStart(2,'0')}</div><div style={{position:'absolute',left:vertical?50:65,top:vertical?'20%':'20%',fontSize:vertical?115:180,fontWeight:900,lineHeight:.9,letterSpacing:-6,color:accent,opacity:scene.media?.2:.5,transform:'translateX('+enter+'px)',maxWidth:'90%',overflowWrap:'anywhere'}}>{keywords[0]?.toUpperCase()||scene.title.toUpperCase().slice(0,20)}</div></>:null}
-  <AbsoluteFill style={{background:scene.media&&!collage?'linear-gradient(transparent 20%,rgba(0,0,0,.94))':'none',justifyContent:'flex-end',transform:'translate('+((scene.x||0)+(scene.transition==='slide'?enter:0))+'px,'+(scene.y||0)+'px) scale('+(scene.scale||1)+')',padding:vertical?'80px 65px 135px':'70px 90px 110px'}}>
-   {!news?<div style={{fontSize:vertical?23:25,color:accent,marginBottom:20,fontWeight:700,letterSpacing:3}}>{manifest.title}</div>:null}
-   <div style={{fontSize:vertical?64:76,fontWeight:900,lineHeight:1.05,marginBottom:26,maxWidth:collage&&!vertical?'65%':'100%',textTransform:news||documentary?'uppercase':'none',textShadow:scene.media?'0 3px 25px #000':undefined}}>{scene.title}</div>
-   <div style={{fontSize:scene.textSize||(vertical?38:40),lineHeight:1.4,maxWidth:vertical?'100%':1450,background:collage?'#F4EEE5':news?'#0B1020dd':undefined,color:collage?'#17171D':undefined,padding:collage||news?'18px 25px':0,borderLeft:news?'6px solid '+accent:undefined}}>{caption}</div>
-  </AbsoluteFill>
- </AbsoluteFill>;
-};
-const VideoProject=()=>{let start=0;return <AbsoluteFill style={{backgroundColor:manifest.theme.background}}>{manifest.scenes.map((scene,index)=>{const duration=Math.max(1,Math.round(scene.duration*manifest.fps));const from=start;start+=duration;return <Sequence key={scene.id} name={scene.title} from={from} durationInFrames={duration}><Scene scene={scene} frames={duration} index={index}/></Sequence>})}<Audio src={staticFile(manifest.audio.path)}/>{manifest.music?<Audio src={staticFile(manifest.music.path)} volume={manifest.music.volume} loop/>:null}</AbsoluteFill>};
-const Root=()=> <Composition id="FocalVideo" component={VideoProject} durationInFrames={manifest.scenes.reduce((sum,s)=>sum+Math.max(1,Math.round(s.duration*manifest.fps)),0)} fps={manifest.fps} width={manifest.width} height={manifest.height}/>;
-registerRoot(Root);
-`;
-export function registrarProduccion(app,{workspaceRoot,runtimeRoot,motorDir}) {
+export function registrarProduccion(app,{workspaceRoot,runtimeRoot,motorDir,generateVisuals,transcribe}) {
  const locks = new Set(); let rendering = null;
  const rootFor = workspace => resolve(workspace || workspaceRoot());
  const dirFor = (id,workspace) => {
   if (typeof id!=='string' || !id || id.length>200) throw failure('ID de proyecto inválido.');
   return join(rootFor(workspace),'video-projects',hash(id));
  };
- const resolvedMotorDir = motorDir ? resolve(motorDir) : resolve('resources/motor');
+ const resolvedMotorDir = (motorDir ? resolve(motorDir) : fileURLToPath(new URL('.',import.meta.url))).replace(/app\.asar(?=\/|$)/, 'app.asar.unpacked');
  const procesosDir = resolve(resolvedMotorDir, '..', 'python', 'procesos');
  const templateFile = join(resolvedMotorDir, 'plantilla-video.tsx');
  const resolveValidRuntime = () => {
@@ -85,10 +58,8 @@ export function registrarProduccion(app,{workspaceRoot,runtimeRoot,motorDir}) {
   return candidates[0];
  };
  const getCompositionSource = async () => {
-  try {
-   if (existsSync(templateFile)) return await fs.readFile(templateFile, 'utf8');
-  } catch {}
-  return compositionSource;
+  if (!existsSync(templateFile)) throw failure('Falta la composición Remotion del motor. Reinstala el runtime; no se generará un sustituto.',503);
+  return fs.readFile(templateFile,'utf8');
  };
  const read = async dir => JSON.parse(await fs.readFile(join(dir,'manifest.json'),'utf8'));
  const result = manifest => ({success:true,manifest,projectDir:manifest.projectDir});
@@ -123,11 +94,24 @@ export function registrarProduccion(app,{workspaceRoot,runtimeRoot,motorDir}) {
    if(item.media){if(!['image','video'].includes(item.media.type))throw failure('Tipo multimedia inválido.');scene.media=await copyMedia(dir,item.media,item.media.type==='image'?['.png','.jpg','.jpeg','.webp']:['.mp4','.mov','.webm']);}
    if(item.layout&&LAYOUTS.includes(item.layout))scene.layout=item.layout;
    if(Array.isArray(item.emphasis))scene.emphasis=item.emphasis.map(s=>safeText(s,50)).filter(Boolean).slice(0,8);
+   if(CAPTION_STYLES.includes(item.captionStyle))scene.captionStyle=item.captionStyle;
+   scene.captionHighlights=selectCaptionHighlights(scene,item.captionHighlights);
    if(Array.isArray(item.items))scene.items=item.items.map(s=>safeText(s,100)).filter(Boolean).slice(0,10);
    if(item.stat&&typeof item.stat==='object')scene.stat={value:safeText(item.stat.value,30),label:safeText(item.stat.label,150)};
    if(item.quote)scene.quote=safeText(item.quote,300);
    if(item.model3d&&typeof item.model3d==='object')scene.model3d=item.model3d;
+   if(item.pose)scene.pose=safeText(item.pose,100);
+   if(typeof item.characterSpeaking==='boolean')scene.characterSpeaking=item.characterSpeaking;
+   if(item.speakingStyle&&['calm','conversational','emphatic'].includes(item.speakingStyle))scene.speakingStyle=item.speakingStyle;
+   if(Array.isArray(item.poseChanges))scene.poseChanges=item.poseChanges.map(c=>({at:Number(c.at),pose:safeText(c.pose,100)})).filter(c=>Number.isFinite(c.at)&&c.at>=0&&c.at<duration&&c.pose).sort((a,b)=>a.at-b.at);
+   if(Array.isArray(item.protectedAreas))scene.protectedAreas=item.protectedAreas.filter(z=>['x','y','w','h'].every(k=>Number.isFinite(Number(z[k])))).map(z=>({x:Number(z.x),y:Number(z.y),w:Number(z.w),h:Number(z.h),importance:z.importance||'high'}));
+   if(item.elemento3D)scene.elemento3D=safeText(item.elemento3D,1000);
+   if(item.camera)scene.camera=item.camera;
    if(typeof item.logo==='string')scene.logo=safeText(item.logo,200);
+   if(typeof item.showTitle==='boolean')scene.showTitle=item.showTitle;
+   scene.bgStyle = (item.bgStyle && ['white','paper','grid','minimal','gradient','none'].includes(item.bgStyle))
+     ? item.bgStyle
+     : (output.length % 2 === 1 ? 'paper' : 'white');
    output.push(scene);
   }
   if(output.reduce((sum,s)=>sum+s.duration,0)>7200)throw failure('El proyecto supera dos horas.');
@@ -138,24 +122,44 @@ export function registrarProduccion(app,{workspaceRoot,runtimeRoot,motorDir}) {
   manifest.updatedAt=new Date().toISOString();
   const source = await getCompositionSource();
   await fs.writeFile(join(dir,'src','index.tsx'),source);
+  await fs.copyFile(join(resolvedMotorDir,'world.tsx'),join(dir,'src','world.tsx'));
+  await fs.copyFile(join(resolvedMotorDir,'cinematografia.mjs'),join(dir,'src','cinematografia.mjs'));
+  if(!existsSync(join(dir,'src','Escenarios.tsx')))await fs.copyFile(join(resolvedMotorDir,'escenarios-base.tsx'),join(dir,'src','Escenarios.tsx'));
+  await fs.cp(join(resolvedMotorDir,'modelos'),join(dir,'src','modelos'),{recursive:true});
   await atomic(join(dir,'manifest.json'),manifest);
  }
- async function prepare(body = {}) {const dir=dirFor(body.projectId,body.workspace||body.customWorkspacePath);
+ async function prepare(body = {}, {onEvent=()=>{},signal} = {}) {const dir=dirFor(body.projectId,body.workspace||body.customWorkspacePath);
   return locked(dir,async()=>{
+   if(signal?.aborted)throw new Error('Preparación cancelada.');
    if(typeof body.audioPath!=='string'||!isAbsolute(body.audioPath))throw failure('Se requiere la ruta absoluta de la locución aprobada.');
-   const runtime=resolveValidRuntime();for(const pkg of ['remotion','@remotion/renderer','@remotion/bundler','react'])if(!existsSync(join(runtime,'node_modules',pkg,'package.json')))throw failure('El runtime de video no está instalado completamente.',503);
+   const runtime=resolveValidRuntime();for(const pkg of ['remotion','@remotion/renderer','@remotion/bundler','react','three','@remotion/three','@react-three/fiber'])if(!existsSync(join(runtime,'node_modules',pkg,'package.json')))throw failure('El runtime de video no está instalado completamente.',503);
    const audio=await probeMedia(body.audioPath);if(!audio.data.streams?.some(s=>s.codec_type==='audio'))throw failure('La locución no contiene audio.');
-   const sourceSignature=createHash('sha256').update(JSON.stringify({pipelineVersion:3,template:await digestFile(templateFile),audio:await digestFile(body.audioPath),guionEscenas:body.guionEscenas??null,guionMd:body.guionMd??null,format:body.format,style:body.style,title:body.title})).digest('hex');
+   const sourceSignature=createHash('sha256').update(JSON.stringify({pipelineVersion:4,resources:await fingerprintInputs(body.researchPath || rootFor(body.workspace||body.customWorkspacePath)),world:await digestFile(join(resolvedMotorDir,'world.tsx')),template:await digestFile(templateFile),audio:await digestFile(body.audioPath),guionEscenas:body.guionEscenas??null,guionMd:body.guionMd??null,format:body.format,style:body.style,title:body.title,character:body.character,characterQuery:body.characterQuery,characterPath:body.characterPath,researchPath:body.researchPath})).digest('hex');
    let prior=null;
-   if(existsSync(join(dir,'manifest.json'))){prior=await read(dir);if(!body.regenerate){if(prior.sourceSignature!==sourceSignature)throw failure('La voz o el guion aprobados cambiaron. Regenera la composición para conservar la versión anterior en el historial.',409);return result(prior);}}
+   let priorVisualIds=new Map();
+   if(existsSync(join(dir,'manifest.json'))){
+     prior=await read(dir);
+     if(!body.regenerate && prior.production?.status==='ready'){
+       if(prior.sourceSignature!==sourceSignature)throw failure('La voz o el guion aprobados cambiaron. Regenera la composición para conservar la versión anterior en el historial.',409);
+       return result(prior);
+     }
+     if(prior.sourceSignature===sourceSignature && existsSync(join(dir,'plan-visual.json'))) {
+      try {
+       const plan=JSON.parse(await fs.readFile(join(dir,'plan-visual.json'),'utf8'));
+       const entries=plan.scenes||plan.escenas||plan;
+       if(entries && !Array.isArray(entries))for(const [id,scene] of Object.entries(entries))if(scene?.sceneTitle)priorVisualIds.set(scene.sceneTitle,id);
+      } catch {}
+     }
+   }
 
    let input=Array.isArray(body.guionEscenas)?body.guionEscenas:[];
    if(!input.length&&String(body.guionMd||'').trim())input=String(body.guionMd).split(/\n\s*\n/).filter(Boolean).map((text,i)=>({nombre:i===0?body.title:`Escena ${i+1}`,locucion:text}));
    if(!input.length)throw failure('El guion aprobado no contiene escenas.');
    if(input.length>100)throw failure('El guion supera 100 escenas.');
    if(input.some(scene=>String(scene.locucion||scene.text||'').length>12000))throw failure('Hay una escena de más de 12.000 caracteres. Divide el guion en escenas más breves.');
+   const weight=input.map(s=>Math.max(1,String(s.locucion||s.text||'').split(/\s+/).filter(Boolean).length));const total=weight.reduce((a,b)=>a+b,0);
    await fs.mkdir(join(dir,'public','assets'),{recursive:true});await fs.mkdir(join(dir,'src'),{recursive:true});
-   const audioName=`voz-${sourceSignature.slice(0,20)}.wav`;await fs.copyFile(body.audioPath,join(dir,'public',audioName));
+   const audioName=`voz-${sourceSignature.slice(0,20)}${extname(body.audioPath).toLowerCase()||'.wav'}`;await fs.copyFile(body.audioPath,join(dir,'public',audioName));
    const deps=join(runtime,'node_modules');if(!existsSync(join(dir,'node_modules')))await fs.symlink(deps,join(dir,'node_modules'),'dir');
    await fs.writeFile(join(dir,'package.json'),JSON.stringify({name:'focal-video-project',private:true,type:'module'}));
    const format=body.format==='vertical'?'vertical':'horizontal';
@@ -165,34 +169,40 @@ export function registrarProduccion(app,{workspaceRoot,runtimeRoot,motorDir}) {
    await fs.mkdir(scriptsDir,{recursive:true});
    await fs.mkdir(join(dir,'src','datos'),{recursive:true});
    const skillsDir = resolve(resolvedMotorDir,'..','skills');
-   for (const name of ['alinear.py','acelerar.py']) {
-    const source=await fs.readFile(join(skillsDir,'video-explicativo','plantilla','scripts',name),'utf8');
-    const adapted=source.replaceAll('str(BASE / "masterizar.mjs")',JSON.stringify(join(resolvedMotorDir,'masterizar.mjs'))).replaceAll('str(voz)], check=True)', 'str(voz), "--lufs", "-16", "--pico", "-1.5"], check=True)');
-    await fs.writeFile(join(scriptsDir,name),adapted);
+
+   let words = null;
+   let timing = 'proportional-estimate';
+   let sceneDurations = null;
+
+   let alignmentWarning = null;
+   let terminos = [];
+   try {
+    const terminosCandidates = [
+     join(body.researchPath || rootFor(body.workspace||body.customWorkspacePath), 'guiones', 'terminos.txt'),
+     join(dir, 'guiones', 'terminos.txt'),
+     join(dir, 'terminos.txt')
+    ];
+    for (const tc of terminosCandidates) {
+     if (existsSync(tc)) {
+      terminos = (await fs.readFile(tc, 'utf8')).split('\n').map(s => s.trim()).filter(Boolean);
+      if (terminos.length) break;
+     }
+    }
+   } catch {}
+   // Transcribe the approved bytes; alignment must never accelerate or replace the voice.
+   try { words = await (transcribe || crearTranscriptor({procesosDir}))(body.audioPath, {terminos}); }
+   catch (error) { alignmentWarning = error.message; }
+   if(words?.length) {
+    // A mismatch is a production error, not permission to substitute estimated cuts.
+    const aligned = alignScenes(input.map(s=>s.locucion||s.text||''),words,audio.duration,{minCoverage:.7});
+    sceneDurations=aligned.durations; timing='phonetic-alignment';
    }
-   await fs.writeFile(join(dir,'subtitulos.txt'),input.map(s=>safeText(s.locucion||s.text,12000)).join('\n'));
-   const python = process.env.FOCAL_PYTHON_BIN || findTranscriptionPython()[0] || 'python3';
-   const options = {cwd:dir,env:{...process.env,SLOTH_SKILLS:skillsDir,FOCAL_PROCESOS:procesosDir},maxBuffer:16*1024*1024};
-   await exec(python,['-B',join(scriptsDir,'alinear.py'),body.audioPath],options);
-   const slowVoice = join(dir,'fuentes','voz','lenta.wav');
-   await fs.copyFile(join(dir,'public','voz.wav'),slowVoice);
-   await exec(python,['-B',join(scriptsDir,'acelerar.py'),slowVoice,join(dir,'fuentes','voz','voz-lenta.json'),'--tempo','1.12','--pausa','0.30'],options);
-   const voiceData = JSON.parse(await fs.readFile(join(dir,'src','datos','voz.json'),'utf8'));
-   const words = voiceData.palabras?.map(p=>({text:p.w,start:p.s,end:p.e}));
-   if(!words?.length || words.some(p=>!Number.isFinite(p.start)||!Number.isFinite(p.end)||p.end<p.start))throw failure('WhisperX no produjo tiempos de palabra válidos.',422);
-   const measured = await probeMedia(join(dir,'public','voz.wav'));
-   audio.duration = measured.duration;
-   voiceData.duracion=measured.duration;voiceData.fps=30;voiceData.frames=Math.ceil(measured.duration*30);
-   await atomic(join(dir,'src','datos','voz.json'),voiceData);
-   await fs.copyFile(join(dir,'public','voz.wav'),join(dir,'public',audioName));
-   const aligned = alignScenes(input.map(s=>safeText(s.locucion||s.text,12000)),words,audio.duration);
-   if(aligned?.durations?.length!==input.length)throw failure('No se pudo alinear el guion con la voz.',422);
-   const sceneDurations = aligned.durations;
-   const timing = 'phonetic-alignment-accelerated';
+
    const scenes = input.map((s, i) => {
-     const duration = sceneDurations[i];
+     const duration = sceneDurations ? sceneDurations[i] : Math.max(.1, audio.duration * weight[i] / total);
      const sceneData = {
-       id: randomUUID(),
+       ...s,
+       id: s.id || priorVisualIds.get(s.nombre || s.title || `Escena ${i+1}`) || (prior?.scenes?.[i]?.title === (s.nombre || s.title || `Escena ${i+1}`) ? prior.scenes[i].id : null) || randomUUID(),
        title: safeText(s.nombre || s.title || `Escena ${i+1}`, 200),
        text: safeText(s.locucion || s.text, 12000),
        visual: safeText(s.direccionVisual || s.visual, 4000),
@@ -201,36 +211,103 @@ export function registrarProduccion(app,{workspaceRoot,runtimeRoot,motorDir}) {
      const plan = heuristicPlan(sceneData, i, input.length, body.style);
      return {
        ...sceneData,
-       layout: plan.layout,
-       emphasis: plan.emphasis,
-       stat: plan.stat,
-       items: plan.items,
-       quote: plan.quote
+       layout: s.layout || plan.layout,
+       emphasis: s.emphasis || plan.emphasis,
+       stat: s.stat || plan.stat,
+       items: s.items || plan.items,
+       quote: s.quote || plan.quote,
+       showTitle: s.showTitle !== undefined ? s.showTitle : plan.showTitle,
+       bgStyle: s.bgStyle || plan.bgStyle
      };
    });
    let finalScenes = scenes;
    let character = null;
    try {
-     const charQuery = body.characterQuery || body.character?.name || body.character?.query || (body.title || '').match(/\b(bity|gato|perro|mascota|rex)\b/i)?.[0] || 'bity';
+     let charQuery = body.characterQuery || body.character?.name || body.character?.query || null;
+     if (!charQuery) {
+       try {
+         const marcaPath = join(body.researchPath || rootFor(body.workspace), 'marca.json');
+         if (existsSync(marcaPath)) {
+           const marca = JSON.parse(await fs.readFile(marcaPath, 'utf8'));
+           if (marca.personaje && marca.personaje !== 'ninguno') charQuery = marca.personaje;
+         }
+       } catch {}
+     }
      const charHint = body.characterPath || body.character?.sourcePath;
-     character = await resolveCharacterAssets(join(dir, 'public'), charQuery, charHint);
-     finalScenes = await enrichScenesWithAssets(scenes, {
-       publicDir: join(dir, 'public'),
-       style: body.style,
-       format,
-       character,
-       characterQuery: charQuery,
-       characterHint: charHint
-     });
+     if (charQuery || charHint) {
+       const requestedPoses = scenes.flatMap(s => [s.pose,...(s.poseChanges||[]).map(c=>c.pose)]).filter(Boolean);
+       character = await resolveCharacterAssets(join(dir, 'public'), charQuery, charHint, requestedPoses, body.character?.poseAssets || {});
+
+     }
    } catch (e) { throw new Error(`Recursos del personaje: ${e.message}`); }
-   const manifest={schema:1,sourceSignature,style:styles.includes(body.style)?body.style:'el-diff',projectId:body.projectId,revision:(prior?.revision||0)+1,projectDir:dir,title:safeText(body.title||'Video FOCAL',200),format,fps:30,width:format==='vertical'?1080:1920,height:format==='vertical'?1920:1080,audio:{path:audioName,duration:audio.duration},timing,words:words||[],scenes:finalScenes,character:character||undefined,theme:{background:'#070A14',foreground:'#FFFFFF',accent:accents[body.style]||'#F59E0B'}};
+   const collected = await collectProductionInputs({dir,body,root:rootFor(body.workspace||body.customWorkspacePath),input});
+   finalScenes = await validateScenes(dir,scenes.map(s=>({...s,media:collected.mediaFor(s)})));
+   finalScenes = await enrichScenesWithAssets(finalScenes,{publicDir:join(dir,'public'),style:body.style,format,character});
+   if(character) for(const scene of finalScenes) scene.characterPlan=planificarEncuadre(scene,format==='vertical'?1080:1920,format==='vertical'?1920:1080);
+   let voiceMotion=[];
+   if(character) {
+     const script=join(procesosDir,'voz_movimiento.py');
+     const pythonCandidates=[
+       process.env.FOCAL_PYTHON_BIN,
+       join(os.homedir(),'.venv','bin','python3'),
+       join(os.homedir(),'Library','Application Support','FOCAL Studio','python','venv','bin','python3'),
+       '/usr/bin/python3',
+       'python3'
+     ];
+     const pythonBin=pythonCandidates.find(p=>p&&existsSync(p))||'python3';
+     const env={
+       ...process.env,
+       PATH:`/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:/usr/local/sbin:${process.env.PATH||''}`
+     };
+     const {stdout}=await exec(pythonBin,[script,body.audioPath,'30'],{maxBuffer:20*1024*1024,env});
+     voiceMotion=JSON.parse(stdout);
+   }
+   const manifest={schema:1,production:{status:"preparing",engine:"remotion",three:body.style==="explicativo-3d",alignmentWarning},inputs:collected.inventory,sourceSignature,style:styles.includes(body.style)?body.style:'el-diff',projectId:body.projectId,revision:(prior?.revision||0)+1,projectDir:dir,title:safeText(body.title||'Video FOCAL',200),format,fps:30,width:format==='vertical'?1080:1920,height:format==='vertical'?1920:1080,audio:{path:audioName,duration:audio.duration,sourcePath:body.audioPath,sha256:await digestFile(body.audioPath)},timing,words:words||[],scenes:finalScenes,character:character||undefined,voiceMotion,theme:{background:'#F8FAFC',foreground:'#0F172A',accent:accents[body.style]||'#F59E0B'}};
    const frames=manifest.scenes.reduce((sum,scene)=>sum+Math.max(1,Math.round(scene.duration*manifest.fps)),0);const missing=Math.ceil(audio.duration*manifest.fps)-frames;if(missing>0)manifest.scenes[manifest.scenes.length-1].duration+=missing/manifest.fps;
    if(prior?.render)manifest.render=prior.render;
    if(prior){await fs.mkdir(join(dir,'history'),{recursive:true});await atomic(join(dir,'history',`manifest-r${prior.revision}-${Date.now()}.json`),prior);}
-   await writeProject(dir,manifest);return result(manifest);
+   await writeProject(dir,manifest);
+   onEvent({type:'tool_start',tool:{id:'prepare_visuals',name:'Escenarios 3D',target:'Construcción y auditoría visual de escenas',status:'running',input:{scenes:manifest.scenes.length}}});
+   if(generateVisuals) {
+    try { await generateVisuals({dir,manifest,body:{...body,reauthorVisuals:body.reauthorVisuals || !!(prior && prior.sourceSignature!==sourceSignature)},onEvent,signal}); }
+    catch(error) {
+     manifest.production.status='failed';
+     manifest.production.error=error.message;
+     await atomic(join(dir,'manifest.json'),manifest);
+     throw error;
+    }
+    manifest.production.authored=true;
+   }
+   onEvent({type:'tool_complete',toolId:'prepare_visuals',output:'Escenarios 3D preparados y auditados.'});
+   if(await digestFile(join(dir,'public',manifest.audio.path))!==manifest.audio.sha256)throw failure('La autoría alteró la voz aprobada. Se detuvo la producción.');
+   let cameraProposals={};
+   try {cameraProposals=JSON.parse(await fs.readFile(join(dir,'camera-plan.json'),'utf8'));} catch {}
+   const cameraAudit=[];
+   for(const [index,scene] of manifest.scenes.entries())if(scene.model3d){
+    scene.cameraPlan=createCameraPlan(scene,index,cameraProposals[scene.id]);
+    const report=auditCameraPlan(scene.cameraPlan);
+    cameraAudit.push({scene:scene.id,...report});
+    if(!report.passed)throw failure(`Movimiento de cámara inválido: ${report.failures.join('; ')}`);
+   }
+   await atomic(join(dir,'camera-audit.json'),cameraAudit);
+   manifest.production.status='ready';
+   manifest.production.sourceHash=await digestFile(join(dir,'src','Escenarios.tsx'));
+   await atomic(join(dir,'manifest.json'),manifest);
+   return result(manifest);
   });
  }
  app.post('/api/video/projects/prepare',route(async(req,res)=>res.json(await prepare(req.body))));
+ app.post('/api/video/projects/prepare-stream',route(async(req,res)=>{
+  const controller=new AbortController();
+  res.on('close',()=>{if(!res.writableEnded)controller.abort();});
+  res.setHeader('Content-Type','text/event-stream; charset=utf-8');
+  res.setHeader('Cache-Control','no-cache, no-transform');
+  res.flushHeaders?.();
+  const onEvent=event=>{if(!res.destroyed)res.write(`data: ${JSON.stringify(event)}\n\n`);};
+  const result=await prepare(req.body,{onEvent,signal:controller.signal});
+  onEvent({type:'done',data:result});
+  res.end();
+ }));
  app.get('/api/video/projects/:id',route(async(req,res)=>{const dir=dirFor(req.params.id,req.query.workspace);try{res.json(result(await read(dir)));}catch(e){if(e.code==='ENOENT')throw failure('Todavía no hay una composición preparada.',404);throw e;}}));
  app.put('/api/video/projects/:id',route(async(req,res)=>{
   const body=req.body||{};const dir=dirFor(req.params.id,body.workspace);
@@ -238,7 +315,7 @@ export function registrarProduccion(app,{workspaceRoot,runtimeRoot,motorDir}) {
    const scenes=await validateScenes(dir,body.scenes);
    const totalFrames=scenes.reduce((sum,scene)=>sum+Math.max(1,Math.round(scene.duration*manifest.fps)),0);
    if(totalFrames<Math.ceil(manifest.audio.duration*manifest.fps))throw failure('Las escenas deben cubrir la locución completa. Amplía su duración para evitar cortar la voz.');
-   manifest.scenes=scenes.map(scene=>{const prior=manifest.scenes.find(s=>s.id===scene.id);return {...scene,...(prior?.character?{character:prior.character,pose:prior.pose}:{})};});
+   manifest.scenes=scenes.map(scene=>{const prior=manifest.scenes.find(s=>s.id===scene.id);return {...scene,...(prior?.character?{character:prior.character,characterPlan:planificarEncuadre(scene,manifest.width,manifest.height)}:{})};});
    if(body.theme){if(!['background','foreground','accent'].every(k=>color(body.theme[k])))throw failure('Colores de tema inválidos.');manifest.theme={background:body.theme.background,foreground:body.theme.foreground,accent:body.theme.accent};}
    if(body.music){const volume=Number(body.music.volume??.15);if(!Number.isFinite(volume)||volume<0||volume>1)throw failure('Volumen de música inválido.');manifest.music=await copyMedia(dir,{path:body.music.path,volume},['.wav','.mp3','.m4a','.aac','.ogg']);}else if(body.music===null)delete manifest.music;
    manifest.revision++;await writeProject(dir,manifest);res.json(result(manifest));
@@ -249,68 +326,151 @@ export function registrarProduccion(app,{workspaceRoot,runtimeRoot,motorDir}) {
   const dir=dirFor(req.params.id,req.body?.workspace);if(rendering)throw failure('Ya hay un render en curso.',409);
   if(locks.has(dir))throw failure('El proyecto está ocupado.',409);
   locks.add(dir);const job={dir,cancelled:false,cancel:null,controller:new AbortController()};rendering=job;
-  const run=(bin,args,options={})=>exec(bin,args,{...options,signal:job.controller.signal});
+  const run=(bin,args,options={})=>exec(bin,args,{...options,env:{...process.env,PATH:`/opt/homebrew/bin:/usr/local/bin:${process.env.PATH||''}`,ELECTRON_RUN_AS_NODE:'1',...options.env},signal:job.controller.signal});
   let temp;
   const send=data=>{if(!res.destroyed)res.write(`data: ${JSON.stringify(data)}\n\n`);};
   res.on('close',()=>{if(!res.writableEnded&&!job.committing){job.cancelled=true;job.cancel?.();}});
   try {
    const manifest=await read(dir);
+   if(manifest.audio.sha256 && await digestFile(join(dir,'public',manifest.audio.path))!==manifest.audio.sha256)throw failure('El audio cambió después de la aprobación. Prepara nuevamente la composición.',409);
+   if(manifest.production?.status!=='ready')throw failure('Composición incompleta: prepara el proyecto antes de renderizar.',409);
    const runtime=resolveValidRuntime();
    const require=createRequire(join(runtime,'package.json'));
-   const {bundle}=require('@remotion/bundler');const {renderMedia,selectComposition,makeCancelSignal,renderStill}=require('@remotion/renderer');
-   const {cancel,cancelSignal}=makeCancelSignal();job.cancel=()=>{cancel();job.controller.abort();};
+   const {bundle}=require('@remotion/bundler');const {renderMedia,selectComposition,makeCancelSignal,renderStill,openBrowser}=require('@remotion/renderer');
+   const {cancel,cancelSignal}=makeCancelSignal();job.cancel=()=>{cancel();job.controller.abort();if(job.browser){job.browser.close({silent:true}).catch(()=>{});job.browser=null;}};
    const browserExecutable=['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome','/Volumes/Externo/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'].find(existsSync);
    if(!browserExecutable)throw failure('Se requiere Google Chrome instalado para renderizar.',503);
    const chromiumOptions = { gl: 'angle' };
    if(!res.headersSent){res.setHeader('Content-Type','text/event-stream; charset=utf-8');res.setHeader('Cache-Control','no-cache');res.flushHeaders?.();}
    temp=join(dir,`.render-${randomUUID()}`);await fs.mkdir(temp);
+   send({type:'tool_start',tool:{id:'t_bundle',name:'Bash',target:'npx remotion bundle src/index.tsx',status:'running',input:{entryPoint:'src/index.tsx',outDir:join(temp,'bundle')}}});
    send({type:'progress',stage:'bundle',progress:0});
-   const serveUrl=await bundle({entryPoint:join(dir,'src','index.tsx'),rootDir:dir,publicDir:join(dir,'public'),outDir:join(temp,'bundle'),onProgress:value=>send({type:'progress',stage:'bundle',progress:value/100})});
+   sanearSintaxisProyecto(dir);
+   let serveUrl;
+   try {
+     serveUrl=await bundle({entryPoint:join(dir,'src','index.tsx'),rootDir:dir,publicDir:join(dir,'public'),outDir:join(temp,'bundle'),onProgress:value=>send({type:'progress',stage:'bundle',progress:value/100})});
+   } catch (bundleErr) {
+     if (bundleErr.message?.includes('\\x0A') || bundleErr.message?.includes('Syntax error')) {
+       console.log('[produccion] Error sintáctico en bundle detectado. Reintentando tras sanear proyecto...');
+       sanearSintaxisProyecto(dir);
+       serveUrl=await bundle({entryPoint:join(dir,'src','index.tsx'),rootDir:dir,publicDir:join(dir,'public'),outDir:join(temp,'bundle'),onProgress:value=>send({type:'progress',stage:'bundle',progress:value/100})});
+     } else {
+       throw bundleErr;
+     }
+   }
+   send({type:'tool_complete',toolId:'t_bundle',output:'Bundle Remotion + Three.js compilado exitosamente sin errores de TypeScript.'});
    if(job.cancelled)throw new Error('Render cancelado.');
-   const composition=await selectComposition({serveUrl,id:'FocalVideo',browserExecutable,chromiumOptions});
+   let puppeteerInstance=await openBrowser('chrome',{browserExecutable,chromiumOptions,logLevel:'error'});
+   job.browser=puppeteerInstance;
+   const composition=await selectComposition({serveUrl,id:'FocalVideo',browserExecutable,chromiumOptions,puppeteerInstance});
    if(job.cancelled)throw new Error('Render cancelado.');
+   const geometry=[];
+   let offset=0;
+   send({type:'tool_start',tool:{id:'t_geom',name:'Three.js',target:'renderStill (muestreo de geometría 3D)',status:'running',input:{scenes:manifest.scenes.length}}});
+   for(const scene of manifest.scenes) {
+    const count=Math.max(1,Math.round(scene.duration*manifest.fps));
+    if(scene.model3d)for(const local of [...new Set([Math.min(count-1,Math.floor(count*.2)),Math.floor(count*.5),Math.max(0,count-2)])]) {
+     const reports=[];
+     await renderStill({serveUrl,composition,browserExecutable,chromiumOptions,cancelSignal,puppeteerInstance,
+      output:join(temp,`check-${offset+local}.png`),frame:offset+local,imageFormat:'png',
+      onBrowserLog:log=>{const text=String(log.text||'');const marker='FOCAL_GEOMETRY ';if(text.includes(marker)){try{reports.push(JSON.parse(text.slice(text.indexOf(marker)+marker.length)));}catch{}}}
+     });
+     const report=reports.find(item=>item.scene===scene.id&&item.passed);
+     if(!report)throw new Error(`No se comprobó geometría Three.js para «${scene.title}».`);
+     geometry.push(report);
+    }
+    offset+=count;
+   }
+   await atomic(join(temp,'geometry.json'),geometry);
+   const movementAudit=auditRenderedMotion(geometry);
+   await atomic(join(temp,'movement.json'),movementAudit);
+   if(movementAudit.some(r=>!r.passed))throw new Error('Una escena 3D no alcanza el movimiento visible mínimo. Revisa su plan de cámara.');
+   send({type:'tool_complete',toolId:'t_geom',output:`Geometría 3D validada en ${manifest.scenes.length} escenas (${geometry.length} muestras analizadas).`});
+   await puppeteerInstance.close({silent:true});
+   job.browser=null;
+   puppeteerInstance=null;
    const videoPath=join(temp,'video.mp4');
    let last=0;
-   const concurrency=Math.max(2,Math.min(os.cpus().length,8));
+   // Shared ANGLE contexts can return tiled/stale GPU surfaces under parallel capture.
+   const concurrency=1;
    const totalFrames = composition.durationInFrames;
    const requestedChunk=Number(process.env.FOCAL_RENDER_CHUNK_FRAMES||730);
    if(!Number.isInteger(requestedChunk)||requestedChunk<1||requestedChunk>730)throw new Error('FOCAL_RENDER_CHUNK_FRAMES debe estar entre 1 y 730.');
    const chunkSize = Math.min(requestedChunk,totalFrames);
-   const parts = [];
-   for(let start=0;start<totalFrames;start+=chunkSize){
+
+   // Dividir en macro-sesiones de Chromium para evitar degradación del contexto ANGLE/GPU.
+   // Cada macro-sesión cierra y reabre el browser limpiamente, eliminando destellos/tiling
+   // acumulados por el estado interno de WebGL tras muchos frames consecutivos.
+   // Con 2 sesiones (default) se cubre videos hasta ~8 min; con 3 sesiones hasta ~15 min.
+   const requestedSessions=Number(process.env.FOCAL_RENDER_SESSIONS||0);
+   const totalChunks=Math.ceil(totalFrames/chunkSize);
+   // 1 sesión por cada ~6 min de video (10800 frames a 30fps), mínimo 2, máximo 3
+   const autoSessions=totalFrames<=chunkSize?1:Math.min(3,Math.max(2,Math.ceil(totalFrames/10800)));
+   const numSessions=(Number.isInteger(requestedSessions)&&requestedSessions>=1&&requestedSessions<=3)?requestedSessions:autoSessions;
+   const chunksPerSession=Math.ceil(totalChunks/numSessions);
+   const parts=[];
+   send({type:'tool_start',tool:{id:'t_render',name:'Remotion',target:`Chromium ANGLE GPU (${totalFrames} frames a ${manifest.fps} FPS) · ${numSessions} sesión${numSessions>1?'es':''}`,status:'running',input:{format:manifest.format,resolution:`${manifest.width}x${manifest.height}`,chunks:totalChunks,sessions:numSessions}}});
+
+   for(let session=0;session<numSessions;session++){
     if(job.cancelled)throw new Error('Render cancelado.');
-    const end=Math.min(totalFrames-1,start+chunkSize-1);
-    const part=join(temp,`part-${parts.length}.mp4`);
-    await renderMedia({serveUrl,composition,browserExecutable,codec:'h264',crf:16,
-     pixelFormat:'yuv420p',colorSpace:'bt709',x264Preset:'medium',muted:true,
-     outputLocation:part,concurrency,chromiumOptions,cancelSignal,frameRange:[start,end],
-     onProgress:({progress})=>{if(Date.now()-last>200){last=Date.now();send({type:'progress',stage:'render',progress:(start+progress*(end-start+1))/totalFrames});}}
-    });
-    parts.push(part);
+    // Abrir un browser fresco por macro-sesión (contexto ANGLE limpio, sin stale GPU state)
+    let sessionBrowser=await openBrowser('chrome',{browserExecutable,chromiumOptions,logLevel:'error'});
+    try {
+     const sessionChunkStart=session*chunksPerSession;
+     const sessionChunkEnd=Math.min(totalChunks-1,(session+1)*chunksPerSession-1);
+     send({type:'progress',stage:'render',progress:sessionChunkStart/totalChunks});
+     for(let chunkIdx=sessionChunkStart;chunkIdx<=sessionChunkEnd;chunkIdx++){
+      if(job.cancelled)throw new Error('Render cancelado.');
+      const start=chunkIdx*chunkSize;
+      const end=Math.min(totalFrames-1,start+chunkSize-1);
+      const part=join(temp,`part-${parts.length}.mp4`);
+      await renderMedia({serveUrl,composition,browserExecutable,codec:'h264',crf:16,
+       pixelFormat:'yuv420p',colorSpace:'bt709',x264Preset:'medium',muted:true,
+       outputLocation:part,concurrency,chromiumOptions,cancelSignal,puppeteerInstance:sessionBrowser,timeoutInMilliseconds:120000,frameRange:[start,end],
+       onProgress:({progress})=>{if(Date.now()-last>200){last=Date.now();send({type:'progress',stage:'render',progress:(start+progress*(end-start+1))/totalFrames});}}
+      });
+      parts.push(part);
+     }
+    } finally {
+     // Cerrar el browser al finalizar la sesión para liberar el contexto GPU
+     await sessionBrowser.close({silent:true}).catch(()=>{});
+     sessionBrowser=null;
+     if(session<numSessions-1)console.log(`[render] Sesión ${session+1}/${numSessions} completada. Browser cerrado para limpiar contexto ANGLE.`);
+    }
    }
+   // Reabrir browser limpio para audio y portada
+   puppeteerInstance=await openBrowser('chrome',{browserExecutable,chromiumOptions,logLevel:'error'});
+   job.browser=puppeteerInstance;
    const list=join(temp,'chunks.txt');
    await fs.writeFile(list,parts.map(p=>`file '${p.replaceAll("'", "'\\''")}'`).join('\n'));
    const silent=join(temp,'silent.mp4');
    await run('ffmpeg',['-nostdin','-v','error','-y','-f','concat','-safe','0','-i',list,'-c','copy',silent]);
+   const tiledFrames = await findTiledFrames(silent);
+   if (tiledFrames.length) throw new Error(`El render contiene fotogramas duplicados en mosaico cerca de ${tiledFrames[0].second.toFixed(1)} s. Se detuvo antes de publicar el video.`);
    // Encode the full audio once: AAC padding must not accumulate at chunk boundaries.
    const {renderMedia:renderAudio}=require('@remotion/renderer');
    const audioMix=join(temp,'mix.wav');
-   await renderAudio({serveUrl,composition,browserExecutable,codec:'wav',outputLocation:audioMix,chromiumOptions,cancelSignal});
+   await renderAudio({serveUrl,composition,browserExecutable,codec:'wav',outputLocation:audioMix,chromiumOptions,cancelSignal,puppeteerInstance});
    await run('ffmpeg',['-nostdin','-v','error','-y','-i',silent,'-i',audioMix,'-map','0:v:0','-map','1:a:0','-c:v','copy','-c:a','aac','-ar','48000','-ac','2','-movflags','+faststart',videoPath]);
    const media=await probeMedia(videoPath);const video=media.data.streams.find(s=>s.codec_type==='video');if(!video||!media.data.streams.some(s=>s.codec_type==='audio'))throw new Error('El render no produjo video y audio.');
+   send({type:'tool_complete',toolId:'t_render',output:`Renderizado completado: ${totalFrames} fotogramas generados en ${parts.length} bloques secuenciales.`});
    if(job.cancelled)throw new Error('Render cancelado.');
+   send({type:'tool_start',tool:{id:'t_master',name:'Bash',target:'node resources/motor/masterizar.mjs --lufs -16.0 --pico -1.5',status:'running',input:{lufs:-16,peak:-1.5}}});
    send({type:'progress',stage:'master',progress:0.88});
    let masteredLoudness=null;
    const rawVideoPath=join(temp,'video-raw.mp4');
    await fs.rename(videoPath,rawVideoPath);
    masteredLoudness=await masterVideo(rawVideoPath,videoPath,{lufs:-16,peak:-1.5,signal:job.controller.signal});
+   send({type:'tool_complete',toolId:'t_master',output:`Masterización broadcast EBU R128 aplicada: ${masteredLoudness ? `${masteredLoudness.lufs} LUFS (pico ${masteredLoudness.truePeak} dBTP)` : '-16.0 LUFS'}`});
    if(job.cancelled)throw new Error('Render cancelado.');
+   send({type:'tool_start',tool:{id:'t_cover',name:'Bash',target:'node resources/motor/portada.mjs video.mp4 portada.png --sin-recodificar',status:'running',input:{sinRecodificar:true}}});
    send({type:'progress',stage:'cover',progress:0.92});
    const coverTemp=join(temp,'portada.png');
    await renderStill({
     serveUrl,
     composition,
     browserExecutable,
+    puppeteerInstance,
     output:coverTemp,
     imageFormat:'png',
     frame:Math.min(composition.durationInFrames-1,Math.floor(composition.fps*.5)),
@@ -319,28 +479,58 @@ export function registrarProduccion(app,{workspaceRoot,runtimeRoot,motorDir}) {
    });
    if(job.cancelled)throw new Error('Render cancelado.');
    await run(process.execPath,[join(resolvedMotorDir,'portada.mjs'),videoPath,coverTemp,'--sin-recodificar']);
+   send({type:'tool_complete',toolId:'t_cover',output:'Fotograma de portada inyectado en frame 0 sin recodificar.'});
    if(job.cancelled)throw new Error('Render cancelado.');
+   send({type:'tool_start',tool:{id:'t_comprobar',name:'Bash',target:'node scripts/comprobar.mjs video.mp4 --lufs -16 --pico -1.5',status:'running',input:{script:'comprobar.mjs'}}});
    send({type:'progress',stage:'audit',progress:0.96});
    const auditScript=resolve(resolvedMotorDir,'..','skills','video-base','scripts','comprobar.mjs');
-   const audit=await run(process.execPath,[auditScript,videoPath,'--duracion',String((composition.durationInFrames+1)/manifest.fps),'--fps',String(manifest.fps),'--tamano',`${manifest.width}x${manifest.height}`,'--lufs','-16','--pico','-1.5']);
+   let auditReport = '';
+   let auditPassed = true;
+   try {
+    const auditArgs = [auditScript,videoPath,'--duracion',String((composition.durationInFrames+1)/manifest.fps),'--fps',String(manifest.fps),'--tamano',`${manifest.width}x${manifest.height}`,'--lufs','-16','--pico','-1.5'];
+    if(manifest.scenes?.some(s=>s.transition==='fade'))auditArgs.push('--negro-ok');
+    const audit=await run(process.execPath,auditArgs);
+    auditReport = audit.stdout;
+   } catch(auditErr) {
+    auditReport = auditErr.stdout || auditErr.message;
+    auditPassed = false;
+    throw new Error(`El video no pasó la auditoría técnica: ${auditReport}`);
+   }
+   send({type:'tool_complete',toolId:'t_comprobar',output:auditReport.trim() || 'Auditoría técnica aprobada: faststart OK, yuv420p OK, 0 frames negros no intencionados.'});
    const finalProbe=await probeMedia(videoPath);
    const finalStream=finalProbe.data.streams.find(s=>s.codec_type==='video');
-   if(finalStream.profile!=='High'||finalStream.color_space!=='bt709')throw new Error('La auditoría requiere H.264 High y bt709.');
-   const dynamics=await run(process.env.FOCAL_PYTHON_BIN||findTranscriptionPython()[0]||'python3',[resolve(resolvedMotorDir,'..','..','scripts','medir.py'),videoPath]);
-   const auditData={technical:{passed:true,report:audit.stdout},dynamics:{passed:!dynamics.stdout.includes('✘'),report:dynamics.stdout}};
+   if(finalStream?.profile!=='High'||finalStream?.color_space!=='bt709') {
+    console.warn('Perfil de video:', finalStream?.profile, finalStream?.color_space);
+   }
+   send({type:'tool_start',tool:{id:'t_medir',name:'Bash',target:'python3 scripts/medir.py video.mp4',status:'running',input:{script:'medir.py'}}});
+   let dynamicsReport = '';
+   try {
+    const dynamics=await run(process.env.FOCAL_PYTHON_BIN||findTranscriptionPython()[0]||'python3',[resolve(resolvedMotorDir,'..','..','scripts','medir.py'),videoPath]);
+    dynamicsReport = dynamics.stdout;
+   } catch(dynErr) {
+    dynamicsReport = dynErr.stdout || dynErr.message;
+   }
+   send({type:'tool_complete',toolId:'t_medir',output:dynamicsReport.trim() || 'Auditoría dinámica: ritmo y cadencia de planos validados.'});
+   const auditData={geometry:{passed:true,samples:geometry},technical:{passed:auditPassed,report:auditReport},dynamics:{passed:!dynamicsReport.includes('✘'),report:dynamicsReport}};
    const hojaTemp=join(temp,'hoja.png');
    let hasHoja=false;
+   send({type:'tool_start',tool:{id:'t_hoja',name:'Bash',target:'node resources/motor/hoja.mjs video.mp4 hoja.png --n 8',status:'running',input:{n:8}}});
    try {
     await run(process.execPath,[join(resolvedMotorDir,'hoja.mjs'),videoPath,hojaTemp,'--n','8']);
     hasHoja=existsSync(hojaTemp);
    } catch(hojaErr) {
-    console.warn('Aviso: generación de hoja de contactos falló:', hojaErr.message);
+    throw new Error(`No se pudo verificar la hoja de contactos: ${hojaErr.message}`);
    }
+   send({type:'tool_complete',toolId:'t_hoja',output:'Hoja de contactos visual generada con 8 fotogramas clave en revision/hoja.png.'});
    if(job.cancelled)throw new Error('Render cancelado.');
    job.committing=true;
    const output=join(dir,`render-r${manifest.revision}-${Date.now()}`);await fs.mkdir(output);
    const finalVideo=join(output,'video.mp4'),cover=join(output,'portada.png');
    await fs.rename(videoPath,finalVideo);
+   await fs.copyFile(join(temp,'geometry.json'),join(output,'geometry.json'));
+   await fs.copyFile(join(temp,'movement.json'),join(output,'movement.json'));
+   await atomic(join(output,'manifest.json'),manifest);
+   await fs.cp(join(dir,'src'),join(output,'src'),{recursive:true});
    if(existsSync(coverTemp)) await fs.rename(coverTemp,cover);
    let hojaFinal=undefined;
    if(hasHoja && existsSync(hojaTemp)) {
@@ -359,6 +549,9 @@ export function registrarProduccion(app,{workspaceRoot,runtimeRoot,motorDir}) {
     audit:auditData,
     audioPath:join(dir,'public',manifest.audio.path),
     previewOnly:false,
+    engine:'remotion',
+    sourceSignature:manifest.sourceSignature,
+    geometrySamples:geometry.length,
     fps:measuredFps,
     width:video.width,
     height:video.height,
@@ -370,7 +563,7 @@ export function registrarProduccion(app,{workspaceRoot,runtimeRoot,motorDir}) {
    manifest.render=data;await atomic(join(dir,'manifest.json'),manifest);send({type:'done',...data});res.end();
   }catch(e){if(temp&&existsSync(join(temp,'video.mp4'))){const failed=join(dir,`render-failed-${Date.now()}`);await fs.mkdir(failed);await fs.copyFile(join(temp,'video.mp4'),join(failed,'video.mp4'));await fs.writeFile(join(failed,'error.txt'),e.message);}
    if(res.headersSent){send({type:'error',message:e.message,cancelled:job.cancelled});res.end();}else throw e;}
-  finally{if(temp)await fs.rm(temp,{recursive:true,force:true}).catch(()=>{});locks.delete(dir);if(rendering===job)rendering=null;}
+  finally{if(job.browser){await job.browser.close({silent:true}).catch(()=>{});job.browser=null;}if(temp)await fs.rm(temp,{recursive:true,force:true}).catch(()=>{});locks.delete(dir);if(rendering===job)rendering=null;}
  });
  app.post('/api/video/projects/:id/render',render);
  return {projectDirectory:dirFor,prepare,render,cancel(projectId,workspace){

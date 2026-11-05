@@ -4,6 +4,27 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { iniciarNavegadorVoz, vincularVentanaNavegadorVoz } from './navegador-voz.js';
 
+// Asegurar rutas estándar de macOS en PATH (Homebrew Apple Silicon, Homebrew Intel, MacPorts, etc.)
+const standardPaths = [
+  '/opt/homebrew/bin',
+  '/opt/homebrew/sbin',
+  '/usr/local/bin',
+  '/usr/local/sbin',
+  '/opt/local/bin',
+  join(os.homedir(), '.local', 'bin'),
+  join(os.homedir(), 'bin')
+];
+const currentPaths = (process.env.PATH || '').split(':');
+for (const p of standardPaths) {
+  if (!currentPaths.includes(p)) {
+    currentPaths.unshift(p);
+  }
+}
+process.env.PATH = currentPaths.filter(Boolean).join(':');
+
+// Keep existing preferences and sessions after the product rename.
+app.setPath('userData', join(app.getPath('appData'), 'focal-studio'));
+
 // Asegurar instancia única para evitar bucles de apertura
 const gotTheLock = app.requestSingleInstanceLock();
 if (!gotTheLock) {
@@ -32,7 +53,7 @@ function createWindow() {
     height: 900,
     minWidth: 800,
     minHeight: 520,
-    backgroundColor: '#07090E',
+    backgroundColor: '#101012',
     titleBarStyle: 'hiddenInset',
     trafficLightPosition: { x: 18, y: 18 },
     webPreferences: {
@@ -75,7 +96,7 @@ ipcMain.handle('select-directory', async (event, defaultPath) => {
   if (!mainWindow) return null;
   const result = await dialog.showOpenDialog(mainWindow, {
     properties: ['openDirectory', 'createDirectory'],
-    title: 'Seleccionar Carpeta para Videos y Recursos de FOCAL Studio',
+    title: 'Seleccionar Carpeta para Videos y Recursos de TRAMA Studio',
     defaultPath: defaultPath || app.getPath('movies'),
     buttonLabel: 'Seleccionar Carpeta'
   });
@@ -109,7 +130,7 @@ app.on('second-instance', () => {
 });
 
 app.whenReady().then(async () => {
-  const appSupportDir = join(os.homedir(), 'Library', 'Application Support', 'FOCAL Studio');
+  const appSupportDir = join(os.homedir(), 'Library', 'Application Support', 'TRAMA Studio');
   await iniciarNavegadorVoz(appSupportDir).catch((e) => {
     console.error('Error iniciando navegador integrado de voz:', e);
   });

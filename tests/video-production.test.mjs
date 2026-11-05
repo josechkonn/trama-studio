@@ -18,7 +18,7 @@ let temporary, workspace, audioPath, imagePath, api;
 function connect(root = workspace) {
   const routes = new Map();
   const app = Object.fromEntries(['get','post','put'].map(method => [method, (path, fn) => routes.set(`${method} ${path}`, fn)]));
-  registrarProduccion(app, {workspaceRoot: () => root, runtimeRoot: () => runtime});
+  registrarProduccion(app, {workspaceRoot: () => root, runtimeRoot: () => runtime, transcribe: async()=>{throw new Error('Fixture sinusoidal sin habla');}});
   return async (method, path, body = {}, params = {}, query = {}) => {
     const handler = routes.get(`${method} ${path}`);
     assert.ok(handler, `registered route ${method} ${path}`);
@@ -71,7 +71,7 @@ test('prepare retains actual script and audio, covers measured voice and is idem
   const text = 'Texto real del guion. '.repeat(100);
   const body = {guionEscenas: [{nombre: 'Escena larga real', locucion: text, direccionVisual: 'Usar una fotografía.'}]};
   const first = await prepare('actual-project', body);
-  assert.equal(first.statusCode, 200);
+  assert.equal(first.statusCode, 200, first.value?.error);
   const manifest = first.value.manifest;
   assert.equal(manifest.scenes[0].text, text);
   assert.equal(manifest.scenes[0].title, 'Escena larga real');
@@ -83,6 +83,56 @@ test('prepare retains actual script and audio, covers measured voice and is idem
   const repeated = await prepare('actual-project', body);
   assert.equal(repeated.value.manifest.revision, manifest.revision);
   assert.equal(repeated.value.manifest.projectDir, manifest.projectDir);
+});
+
+test('regeneration keeps scene IDs and reuses IDs from an existing visual plan', async () => {
+  const first = await prepare('stable-scene-ids');
+  assert.equal(first.statusCode, 200);
+  const scene = first.value.manifest.scenes[0];
+  const plan = {[scene.id]: {sceneTitle: scene.title}};
+  await fs.writeFile(join(first.value.projectDir, 'plan-visual.json'), JSON.stringify(plan));
+  const second = await prepare('stable-scene-ids', {regenerate: true});
+  assert.equal(second.statusCode, 200, second.value?.error);
+  assert.equal(second.value.manifest.scenes[0].id, scene.id);
+});
+
+test('prepare stream forwards authoring tools before preparation finishes', async () => {
+  const routes = new Map();
+  let started;
+  const authoringStarted = new Promise(resolve => { started = resolve; });
+  let release;
+  const waitForRelease = new Promise(resolve => { release = resolve; });
+  const app = Object.fromEntries(['get','post','put'].map(method => [method,(path,handler)=>routes.set(`${method} ${path}`,handler)]));
+  registrarProduccion(app, {
+    workspaceRoot:()=>workspace,
+    runtimeRoot:()=>runtime,
+    transcribe:async()=>[],
+    generateVisuals:async({onEvent})=>{
+      onEvent({type:'tool_start',tool:{id:'file-read',name:'Read',target:'src/Escenarios.tsx'}});
+      started();
+      await waitForRelease;
+      onEvent({type:'tool_complete',toolId:'file-read',output:'Archivo leído'});
+    }
+  });
+  const res = new EventEmitter();
+  Object.assign(res,{
+    headersSent:false,writableEnded:false,lines:[],
+    setHeader(){},flushHeaders(){this.headersSent=true;},
+    write(line){this.lines.push(line);return true;},
+    end(){this.writableEnded=true;},
+    status(value){this.statusCode=value;return this;},
+    json(value){this.value=value;this.writableEnded=true;return this;}
+  });
+  const pending = routes.get('post /api/video/projects/prepare-stream')({body:{
+    projectId:'streamed-project',title:'Prueba de eventos',style:'el-diff',audioPath,
+    guionEscenas:[{nombre:'Escena',locucion:'Esta es la voz.'}]
+  }},res);
+  await authoringStarted;
+  assert.ok(res.lines.some(line=>line.includes('"file-read"')));
+  assert.ok(!res.lines.some(line=>line.includes('"type":"done"')));
+  release();
+  await pending;
+  assert.ok(res.lines.some(line=>line.includes('"type":"done"')));
 });
 
 test('optimistic revision rejects stale writes without replacing the saved manifest', async () => {
@@ -145,7 +195,7 @@ test('same project ID remains independent across workspaces and reloads after se
   const otherWorkspace = join(temporary, 'second-workspace');
   const first = await prepare('workspace-project');
   const second = await prepare('workspace-project', {workspace: otherWorkspace, title: 'Otro espacio'});
-  assert.equal(first.statusCode, 200);
+  assert.equal(first.statusCode, 200, first.value?.error);
   assert.equal(second.statusCode, 200);
   assert.notEqual(first.value.projectDir, second.value.projectDir);
   const restarted = connect();
@@ -257,7 +307,46 @@ test('enrichScenesWithAssets detects brands, downloads logos and configures 3D e
 
   assert.equal(enriched.length, 2);
   assert.ok(enriched[0].transition, 'Debe asignar transición cinemática');
-  assert.equal(enriched[0].model3d?.type, 'coin', 'Debe asignar modelo 3D coin para marcas');
+  assert.equal(enriched[0].model3d?.type, 'generated', 'La escena requiere un modelo 3D específico');
+  assert.equal(enriched[0].model3d?.elemento, 'Avance de Apple');
   assert.ok(enriched[1].model3d, 'Debe configurar model3d en escenas explicativas');
 });
 
+
+test('prepare preserves collected media, visual instructions, pose and explicit geometry without a character', async () => {
+ const scene={nombre:'Recurso aprobado',locucion:'Esta es la imagen aprobada.',direccionVisual:'Mostrar la imagen del laboratorio.',media:{path:imagePath,type:'image'},pose:'lupa',elemento3D:'laboratorio',model3d:{type:'mesh',path:'laboratorio.glb'}};
+ const prepared=await prepare('preserve-collected',{guionEscenas:[scene]});
+ assert.equal(prepared.statusCode,200,prepared.value?.error);
+ const saved=prepared.value.manifest.scenes[0];
+ assert.equal(saved.pose,'lupa');assert.equal(saved.elemento3D,'laboratorio');
+ assert.deepEqual(saved.model3d,scene.model3d);
+ assert.deepEqual(await fs.readFile(join(prepared.value.projectDir,'public',saved.media.path)),await fs.readFile(imagePath));
+ assert.match(prepared.value.manifest.production.alignmentWarning,/sin habla/);
+});
+
+test('research snapshots are project-specific and reject another script', async () => {
+ const research=join(temporary,'research');
+ await fs.mkdir(join(research,'guiones'),{recursive:true});
+ await fs.mkdir(join(research,'fuentes'),{recursive:true});
+ const scenes=[{nombre:'Investigación',locucion:'La investigación corresponde a este episodio.'}];
+ await fs.writeFile(join(research,'guiones/segments.json'),JSON.stringify(scenes));
+ await fs.writeFile(join(research,'fuentes/dossier.md'),'Fuente conservada');
+ const prepared=await prepare('research-snapshot',{researchPath:research,guionEscenas:scenes});
+ assert.equal(prepared.statusCode,200,prepared.value?.error);
+ const artifact=prepared.value.manifest.inputs.find(x=>x.source.endsWith('dossier.md'));
+ assert.ok(artifact.sha256);assert.equal(await fs.readFile(join(prepared.value.projectDir,artifact.path),'utf8'),'Fuente conservada');
+ const wrong=await prepare('wrong-research',{researchPath:research});
+ assert.equal(wrong.value.success,false);assert.match(wrong.value.error,/otro guion/);
+});
+
+test('a transcript from another script stops production instead of hiding the mismatch', async () => {
+ const api=registrarProduccion({get(){},post(){},put(){}},{workspaceRoot:()=>workspace,runtimeRoot:()=>runtime,transcribe:async()=>[{text:'incompatible',start:0,end:.8}]});
+ await assert.rejects(()=>api.prepare({projectId:'mismatch',audioPath,guionEscenas:[{locucion:'Texto aprobado completamente distinto.'}]}),/coincide/);
+});
+
+test('failed authoring is not reused as a completed composition', async () => {
+ const api=registrarProduccion({get(){},post(){},put(){}},{workspaceRoot:()=>workspace,runtimeRoot:()=>runtime,transcribe:async()=>[],generateVisuals:async()=>{throw new Error('Autoría incompleta');}});
+ const body={projectId:'failed-author',audioPath,guionEscenas:[{locucion:'El escenario que se debe construir.'}]};
+ await assert.rejects(()=>api.prepare(body),/Autoría incompleta/);
+ await assert.rejects(()=>api.prepare(body),/incompleta/);
+});

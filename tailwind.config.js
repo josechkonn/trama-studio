@@ -1,4 +1,6 @@
 /** @type {import('tailwindcss').Config} */
+import colors from 'tailwindcss/colors.js';
+
 export default {
   content: [
     "./index.html",
@@ -8,6 +10,8 @@ export default {
   theme: {
     extend: {
       colors: {
+        slate: colors.zinc,
+        amber: {50:'#fff1f2',100:'#ffe4e6',200:'#fecdd3',300:'#ffa1a8',400:'#ff7b83',500:'#ff5c64',600:'#dc3545',700:'#b92738',800:'#982536',900:'#7f2433',950:'#4c101c'},
         focal: {
           50: '#eff6ff',
           100: '#dbeafe',
@@ -24,10 +28,10 @@ export default {
           amber: '#f59e0b',
         },
         dark: {
-          base: '#0B0F19', // Deep Obsidian
-          surface: '#111827', // Window Panels
-          card: '#1F2937', // Elements
-          elevated: '#263345',
+          base: '#101012', // Deep Obsidian
+          surface: '#19191C', // Window Panels
+          card: '#242427', // Elements
+          elevated: '#303034',
           border: 'rgba(255, 255, 255, 0.08)',
           hover: 'rgba(255, 255, 255, 0.04)',
         },

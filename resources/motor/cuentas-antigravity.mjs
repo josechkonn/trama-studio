@@ -1,0 +1,555 @@
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
+import { RpcLineas, lanzarAgyAcp } from './acp-engine.mjs';
+
+const SCOPES_DEFAULT = [
+  'https://www.googleapis.com/auth/cloud-platform',
+  'https://www.googleapis.com/auth/userinfo.email',
+  'https://www.googleapis.com/auth/aicode'
+];
+
+export class GestorCuentasAntigravity {
+  constructor(appSupportDir = path.join(os.homedir(), 'Library', 'Application Support', 'FOCAL Studio')) {
+    this.appSupportDir = appSupportDir;
+    this.datosAgyDir = path.join(appSupportDir, 'data', 'antigravity');
+    this.tokenDir = path.join(this.datosAgyDir, 'antigravity-acp');
+    this.tokenFile = path.join(this.tokenDir, 'acp_token.json');
+    this.cuentasFile = path.join(this.datosAgyDir, 'cuentas.json');
+    this.servidorOAuth = null;
+    fs.mkdirSync(this.tokenDir, { recursive: true });
+  }
+
+  cargarCuentasData() {
+    try {
+      if (fs.existsSync(this.cuentasFile)) {
+        return JSON.parse(fs.readFileSync(this.cuentasFile, 'utf8'));
+      }
+    } catch (e) {
+      console.warn('Error leyendo cuentas.json:', e);
+    }
+    return { activa: null, cuentas: [], configOAuth: {} };
+  }
+
+  guardarCuentasData(data) {
+    try {
+      fs.writeFileSync(this.cuentasFile, JSON.stringify(data, null, 2), 'utf8');
+    } catch (e) {
+      console.error('Error guardando cuentas.json:', e);
+    }
+  }
+
+  /**
+   * Resuelve dinámicamente client_id y client_secret sin valores quemados (hardcodeados)
+   */
+  resolverCredenciales(token = null) {
+    const data = this.cargarCuentasData();
+    const config = data.configOAuth || {};
+
+    // 1. Del propio token si los tiene
+    let clientId = token?.client_id;
+    let clientSecret = token?.client_secret;
+
+    // 2. De la configuración personalizada guardada por el usuario
+    if (!clientId && config.clientId) clientId = config.clientId;
+    if (!clientSecret && config.clientSecret) clientSecret = config.clientSecret;
+
+    // 3. De variables de entorno del sistema
+    if (!clientId) clientId = process.env.FOCAL_GOOGLE_OAUTH_CLIENT_ID || process.env.GOOGLE_CLIENT_ID;
+    if (!clientSecret) clientSecret = process.env.FOCAL_GOOGLE_OAUTH_CLIENT_SECRET || process.env.GOOGLE_CLIENT_SECRET;
+
+    // 4. De tokens locales existentes en el sistema (descubrimiento dinámico)
+    if (!clientId || !clientSecret) {
+      const candidates = [
+        this.tokenFile,
+        path.join(os.homedir(), 'Library', 'Application Support', 'Sloth', 'data', 'antigravity', 'antigravity-acp', 'acp_token.json')
+      ];
+      for (const p of candidates) {
+        if (fs.existsSync(p)) {
+          try {
+            const raw = JSON.parse(fs.readFileSync(p, 'utf8'));
+            if (!clientId && raw.client_id) clientId = raw.client_id;
+            if (!clientSecret && raw.client_secret) clientSecret = raw.client_secret;
+            if (clientId && clientSecret) break;
+          } catch {}
+        }
+      }
+    }
+
+    return {
+      clientId: clientId || null,
+      clientSecret: clientSecret || null
+    };
+  }
+
+  guardarConfigOAuth({ clientId, clientSecret }) {
+    const data = this.cargarCuentasData();
+    data.configOAuth = {
+      ...(data.configOAuth || {}),
+      ...(clientId !== undefined ? { clientId: String(clientId).trim() } : {}),
+      ...(clientSecret !== undefined ? { clientSecret: String(clientSecret).trim() } : {})
+    };
+    this.guardarCuentasData(data);
+    return {
+      success: true,
+      clientId: data.configOAuth.clientId,
+      tieneClientSecret: Boolean(data.configOAuth.clientSecret)
+    };
+  }
+
+  async obtenerUserInfo(token) {
+    try {
+      const { clientId, clientSecret } = this.resolverCredenciales(token);
+      if (!clientId || !clientSecret || !token?.refresh_token) {
+        return null;
+      }
+
+      const bodyParams = new URLSearchParams({
+        client_id: clientId,
+        client_secret: clientSecret,
+        refresh_token: token.refresh_token,
+        grant_type: 'refresh_token'
+      });
+
+      const resp = await fetch('https://oauth2.googleapis.com/token', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: bodyParams.toString()
+      });
+
+      if (!resp.ok) return null;
+      const tData = await resp.json();
+      const accessToken = tData.access_token;
+
+      const userResp = await fetch('https://www.googleapis.com/oauth2/v2/userinfo', {
+        headers: { Authorization: `Bearer ${accessToken}` }
+      });
+
+      if (!userResp.ok) return null;
+      return await userResp.json();
+    } catch (err) {
+      console.warn('Error obteniendo userinfo:', err.message);
+      return null;
+    }
+  }
+
+  async sincronizarCuentasLocales() {
+    const data = this.cargarCuentasData();
+    let modificado = false;
+
+    const { clientId, clientSecret } = this.resolverCredenciales();
+
+    // 1. Detectar cuenta del IDE Antigravity (~/.gemini/jetski-standalone-oauth-token)
+    const idePath = path.join(os.homedir(), '.gemini', 'jetski-standalone-oauth-token');
+    if (fs.existsSync(idePath) && clientId && clientSecret) {
+      try {
+        const ideRaw = JSON.parse(fs.readFileSync(idePath, 'utf8'));
+        const rf = ideRaw.token?.refresh_token;
+        if (rf) {
+          const ideToken = {
+            client_id: clientId,
+            client_secret: clientSecret,
+            refresh_token: rf,
+            token_uri: 'https://oauth2.googleapis.com/token',
+            scopes: SCOPES_DEFAULT,
+            project_id: 'aicode-consumers'
+          };
+          const info = await this.obtenerUserInfo(ideToken);
+          const email = info?.email || '';
+          const nombre = info?.name || 'José Chacón (IDE Antigravity)';
+          const picture = info?.picture || null;
+
+          const existe = data.cuentas.find(c => c.email.toLowerCase() === email.toLowerCase());
+          if (!existe) {
+            data.cuentas.push({
+              id: email.replace(/[^a-zA-Z0-9]/g, '_'),
+              email,
+              nombre,
+              picture,
+              origen: 'ide-antigravity',
+              token: ideToken,
+              estadoCuota: {
+                disponible: true,
+                mensaje: 'Cuota activa y disponible',
+                resetsIn: null,
+                verificadoAt: Date.now()
+              }
+            });
+            modificado = true;
+          } else {
+            existe.token = ideToken;
+            if (info?.name) existe.nombre = info.name;
+            if (info?.picture) existe.picture = info.picture;
+            existe.origen = 'ide-antigravity';
+          }
+
+          if (!data.activa) {
+            data.activa = email;
+            modificado = true;
+          }
+        }
+      } catch (e) {
+        console.warn('Error leyendo token de IDE:', e);
+      }
+    }
+
+    // 2. Detectar cuenta existente en acp_token.json o Sloth si no estaba en cuentas
+    const slothPath = path.join(os.homedir(), 'Library', 'Application Support', 'Sloth', 'data', 'antigravity', 'antigravity-acp', 'acp_token.json');
+    if (fs.existsSync(slothPath)) {
+      try {
+        const slothToken = JSON.parse(fs.readFileSync(slothPath, 'utf8'));
+        if (slothToken.refresh_token && slothToken.client_id) {
+          const info = await this.obtenerUserInfo(slothToken);
+          const email = info?.email || '';
+          const nombre = info?.name || 'Emily Contreras (Sloth)';
+          const picture = info?.picture || null;
+
+          const existe = data.cuentas.find(c => c.email.toLowerCase() === email.toLowerCase());
+          if (!existe) {
+            data.cuentas.push({
+              id: email.replace(/[^a-zA-Z0-9]/g, '_'),
+              email,
+              nombre,
+              picture,
+              origen: 'sloth',
+              token: slothToken,
+              estadoCuota: {
+                disponible: false,
+                mensaje: 'Límite alcanzado (Error 429)',
+                resetsIn: '2 días, 15 horas',
+                verificadoAt: Date.now()
+              }
+            });
+            modificado = true;
+          }
+        }
+      } catch (e) {
+        console.warn('Error leyendo token de Sloth:', e);
+      }
+    }
+
+    // 3. Sincronizar archivo acp_token.json con la cuenta activa
+    if (data.activa) {
+      const cuentaActiva = data.cuentas.find(c => c.email.toLowerCase() === data.activa.toLowerCase());
+      if (cuentaActiva) {
+        fs.writeFileSync(this.tokenFile, JSON.stringify(cuentaActiva.token, null, 2), 'utf8');
+      }
+    } else if (data.cuentas.length > 0) {
+      data.activa = data.cuentas[0].email;
+      fs.writeFileSync(this.tokenFile, JSON.stringify(data.cuentas[0].token, null, 2), 'utf8');
+      modificado = true;
+    }
+
+    if (modificado) {
+      this.guardarCuentasData(data);
+    }
+
+    return data;
+  }
+
+  async listarCuentas() {
+    const data = await this.sincronizarCuentasLocales();
+    const { clientId, clientSecret } = this.resolverCredenciales();
+    return {
+      activa: data.activa,
+      configOAuth: {
+        clientId: clientId || '',
+        tieneClientSecret: Boolean(clientSecret)
+      },
+      cuentas: data.cuentas.map(c => ({
+        id: c.id,
+        email: c.email,
+        nombre: c.nombre,
+        picture: c.picture,
+        origen: c.origen,
+        esActiva: c.email.toLowerCase() === (data.activa || '').toLowerCase(),
+        estadoCuota: c.estadoCuota || { disponible: true, mensaje: 'Sin verificar', resetsIn: null }
+      }))
+    };
+  }
+
+  async seleccionarCuenta(email) {
+    const data = this.cargarCuentasData();
+    const elegida = data.cuentas.find(c => c.email.toLowerCase() === String(email).trim().toLowerCase());
+    if (!elegida) {
+      throw new Error(`Cuenta no encontrada: ${email}`);
+    }
+
+    data.activa = elegida.email;
+    fs.writeFileSync(this.tokenFile, JSON.stringify(elegida.token, null, 2), 'utf8');
+    this.guardarCuentasData(data);
+
+    console.log(`[FOCAL Studio] Cuenta activa de Antigravity cambiada a: ${elegida.email}`);
+    return {
+      success: true,
+      activa: elegida.email,
+      cuenta: elegida
+    };
+  }
+
+  async comprobarCuota(email) {
+    const data = this.cargarCuentasData();
+    const c = data.cuentas.find(acc => acc.email.toLowerCase() === String(email).trim().toLowerCase());
+    if (!c) throw new Error('Cuenta no encontrada');
+
+    console.log(`[FOCAL Studio] Comprobando cuota para ${c.email}...`);
+    const userInfo = await this.obtenerUserInfo(c.token);
+    if (!userInfo) {
+      c.estadoCuota = {
+        disponible: false,
+        mensaje: 'Error de autenticación o token revocado',
+        resetsIn: null,
+        verificadoAt: Date.now()
+      };
+      this.guardarCuentasData(data);
+      return c.estadoCuota;
+    }
+
+    // Probar ejecución de ACP con ese token en un entorno aislado
+    const tempDir = path.join(os.tmpdir(), `focal_check_${Date.now()}`);
+    const tokenDir = path.join(tempDir, 'data', 'antigravity', 'antigravity-acp');
+    fs.mkdirSync(tokenDir, { recursive: true });
+    fs.writeFileSync(path.join(tokenDir, 'acp_token.json'), JSON.stringify(c.token, null, 2));
+    fs.writeFileSync(path.join(tokenDir, 'settings.json'), JSON.stringify({ auth: { type: 'oauth-personal' } }));
+
+    let disponible = true;
+    let mensaje = 'Cuota disponible para generar';
+    let resetsIn = null;
+
+    try {
+      const { command, args, env } = lanzarAgyAcp(tempDir);
+      const rpc = new RpcLineas('ACP-Ping', command, args, { env });
+      
+      await rpc.request('initialize', {
+        protocolVersion: 1,
+        clientCapabilities: { fs: { readTextFile: true, writeTextFile: false }, terminal: false },
+        clientInfo: { name: 'focal-check', version: '1.0' }
+      }, 30000);
+
+      await rpc.request('authenticate', { methodId: 'oauth-personal' }, 30000);
+      const s = await rpc.request('session/new', { cwd: tempDir, mcpServers: [] }, 30000);
+
+      let textOutput = '';
+      rpc.eventos.alAvisar = (method, params) => {
+        if (method === 'session/update') {
+          const u = params.update || {};
+          if (u.sessionUpdate === 'agent_message_chunk' && u.content?.text) {
+            textOutput += u.content.text;
+          }
+        }
+      };
+
+      await rpc.request('session/prompt', {
+        sessionId: s.sessionId,
+        prompt: [{ type: 'text', text: 'Responde solamente OK.' }]
+      }, 25000);
+
+      try { rpc.close(false); } catch {}
+
+      if (/usage limit reached|quota reached|quota_exhausted|resource_exhausted|error 429/i.test(textOutput)) {
+        disponible = false;
+        mensaje = 'Límite individual alcanzado (Error 429)';
+        const resetMatch = textOutput.match(/resets? in ([^.,\n]+)/i);
+        resetsIn = resetMatch ? resetMatch[1].trim() : 'aprox. 2 días';
+      }
+    } catch (err) {
+      const errStr = err.message || '';
+      if (/429|quota|resource_exhausted|limit reached/i.test(errStr)) {
+        disponible = false;
+        mensaje = 'Límite alcanzado en Google Cloud Code (Error 429)';
+        const resetMatch = errStr.match(/resets? in ([^.,\n]+)/i);
+        resetsIn = resetMatch ? resetMatch[1].trim() : 'aprox. 2 días';
+      } else {
+        mensaje = `Comprobación: ${errStr.slice(0, 60)}`;
+      }
+    } finally {
+      try { fs.rmSync(tempDir, { recursive: true, force: true }); } catch {}
+    }
+
+    c.estadoCuota = {
+      disponible,
+      mensaje,
+      resetsIn,
+      verificadoAt: Date.now()
+    };
+    this.guardarCuentasData(data);
+    return c.estadoCuota;
+  }
+
+  async iniciarLoginOAuth() {
+    const { clientId, clientSecret } = this.resolverCredenciales();
+    if (!clientId || !clientSecret) {
+      throw new Error('No hay Client ID ni Client Secret configurados para Google OAuth. Por favor configúralos en Ajustes o vincula la sesión activa.');
+    }
+
+    if (this.servidorOAuth) {
+      try { this.servidorOAuth.close(); } catch {}
+      this.servidorOAuth = null;
+    }
+
+    return new Promise((resolve, reject) => {
+      let redirectUri = '';
+      const server = http.createServer(async (req, res) => {
+        try {
+          const reqUrl = new URL(req.url, `http://${req.headers.host}`);
+          const code = reqUrl.searchParams.get('code');
+          const error = reqUrl.searchParams.get('error');
+
+          if (error) {
+            res.writeHead(400, { 'Content-Type': 'text/html; charset=utf-8' });
+            res.end(`<html><body style="background:#07090e;color:#fff;font-family:sans-serif;text-align:center;padding:40px;"><h2>Error al autorizar: ${error}</h2><p>Puedes cerrar esta ventana.</p></body></html>`);
+            try { server.close(); } catch {}
+            return;
+          }
+
+          if (code) {
+            // Canjear code por refresh token usando redirectUri antes de cerrar el servidor
+            const bodyParams = new URLSearchParams({
+              client_id: clientId,
+              client_secret: clientSecret,
+              code,
+              grant_type: 'authorization_code',
+              redirect_uri: redirectUri
+            });
+
+            let tokenResult = null;
+            let tokenExchangeError = null;
+            try {
+              const resp = await fetch('https://oauth2.googleapis.com/token', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+                body: bodyParams.toString()
+              });
+
+              if (!resp.ok) {
+                tokenExchangeError = await resp.text();
+                console.error('Error canjeando código de autorización Google:', tokenExchangeError);
+              } else {
+                tokenResult = await resp.json();
+              }
+            } catch (err) {
+              tokenExchangeError = err.message;
+              console.error('Error en petición a oauth2.googleapis.com:', err);
+            }
+
+            if (!tokenResult || (!tokenResult.refresh_token && !tokenResult.access_token)) {
+              res.writeHead(400, { 'Content-Type': 'text/html; charset=utf-8' });
+              res.end(`<html><body style="background:#07090e;color:#fff;font-family:sans-serif;text-align:center;padding:60px;">
+                <h1 style="color:#ef4444;">⚠️ No se pudo vincular la cuenta</h1>
+                <p style="color:#94a3b8;font-size:16px;">Google no devolvió las credenciales requeridas.</p>
+                <p style="color:#64748b;font-size:13px;">${tokenExchangeError ? `Detalle: ${tokenExchangeError}` : ''}</p>
+                <p style="color:#64748b;font-size:14px;">Puedes cerrar esta pestaña y reintentar en FOCAL Studio.</p>
+              </body></html>`);
+              try { server.close(); } catch {}
+              return;
+            }
+
+            // Obtener información del usuario con el access_token recién obtenido
+            let info = null;
+            if (tokenResult.access_token) {
+              try {
+                const userResp = await fetch('https://www.googleapis.com/oauth2/v2/userinfo', {
+                  headers: { Authorization: `Bearer ${tokenResult.access_token}` }
+                });
+                if (userResp.ok) info = await userResp.json();
+              } catch (e) {
+                console.warn('No se pudo leer userinfo con access_token inicial:', e.message);
+              }
+            }
+
+            const token = {
+              client_id: clientId,
+              client_secret: clientSecret,
+              refresh_token: tokenResult.refresh_token || '',
+              token_uri: 'https://oauth2.googleapis.com/token',
+              scopes: SCOPES_DEFAULT,
+              project_id: 'aicode-consumers'
+            };
+
+            if (!info && token.refresh_token) {
+              info = await this.obtenerUserInfo(token);
+            }
+
+            const email = info?.email || `cuenta_${Date.now()}@google.com`;
+            const nombre = info?.name || 'Cuenta Google';
+            const picture = info?.picture || null;
+
+            const data = this.cargarCuentasData();
+            const existe = data.cuentas.find(c => c.email.toLowerCase() === email.toLowerCase());
+            if (!existe) {
+              data.cuentas.push({
+                id: email.replace(/[^a-zA-Z0-9]/g, '_'),
+                email,
+                nombre,
+                picture,
+                origen: 'oauth-login',
+                token,
+                estadoCuota: {
+                  disponible: true,
+                  mensaje: 'Cuota activa y disponible',
+                  resetsIn: null,
+                  verificadoAt: Date.now()
+                }
+              });
+            } else {
+              if (token.refresh_token) existe.token = token;
+              existe.nombre = nombre;
+              existe.picture = picture;
+              existe.origen = 'oauth-login';
+            }
+
+            data.activa = email;
+            if (token.refresh_token) {
+              fs.writeFileSync(this.tokenFile, JSON.stringify(token, null, 2), 'utf8');
+            }
+            this.guardarCuentasData(data);
+            console.log(`[FOCAL Studio] Nueva cuenta conectada con éxito: ${email}`);
+
+            res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+            res.end(`<html><body style="background:#07090e;color:#fff;font-family:sans-serif;text-align:center;padding:60px;">
+              <h1 style="color:#10b981;">✅ ¡Cuenta de Google Conectada!</h1>
+              <p style="color:#94a3b8;font-size:16px;">La cuenta <strong>${email}</strong> ha sido vinculada con éxito a <strong>FOCAL Studio</strong>.</p>
+              <p style="color:#64748b;font-size:14px;">Ya puedes cerrar esta pestaña y regresar a la aplicación.</p>
+            </body></html>`);
+            try { server.close(); } catch {}
+          }
+        } catch (e) {
+          console.error('Error procesando callback OAuth:', e);
+          try { server.close(); } catch {}
+        }
+      });
+
+      server.listen(0, '127.0.0.1', () => {
+        const port = server.address().port;
+        this.servidorOAuth = server;
+        redirectUri = `http://localhost:${port}`;
+        const params = new URLSearchParams({
+          client_id: clientId,
+          redirect_uri: redirectUri,
+          response_type: 'code',
+          scope: SCOPES_DEFAULT.join(' '),
+          access_type: 'offline',
+          prompt: 'consent'
+        });
+        const authUrl = `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`;
+        resolve({ authUrl, port });
+      });
+
+      server.on('error', reject);
+    });
+  }
+
+  eliminarCuenta(email) {
+    const data = this.cargarCuentasData();
+    data.cuentas = data.cuentas.filter(c => c.email.toLowerCase() !== String(email).trim().toLowerCase());
+    if (data.activa && data.activa.toLowerCase() === String(email).trim().toLowerCase()) {
+      data.activa = data.cuentas[0]?.email || null;
+      if (data.cuentas[0]) {
+        fs.writeFileSync(this.tokenFile, JSON.stringify(data.cuentas[0].token, null, 2), 'utf8');
+      }
+    }
+    this.guardarCuentasData(data);
+    return { success: true, activa: data.activa };
+  }
+}

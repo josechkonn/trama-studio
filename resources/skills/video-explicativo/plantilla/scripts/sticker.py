@@ -8,6 +8,7 @@ Vuelve una imagen un recorte de collage: borde blanco grueso y cortado a mano (u
 - Con `--caja`: la imagen va sobre un pedazo de papel rectangular de bordes chuecos. Para logos de solo letras
   (Nasdaq, Balancer) y capturas, que con borde de silueta pierden los huecos entre letras.
 - `--borde`: grosor del borde en fracción del lado mayor. `--lado`: tamaño máximo de la salida.
+- Detecta un halo blanco ya pegado a la silueta y reduce el borde nuevo para evitar acumularlo.
 
 La sombra no va aquí: la pone el video (CSS), así cambia con el tema.
 """
@@ -23,6 +24,27 @@ sys.path.insert(0, str(Path(os.environ.get("SLOTH_SKILLS") or Path.home() / ".cl
 from recorte import alfa  # noqa: E402
 
 BLANCO = (255, 255, 255)
+
+
+def ajustar_borde(rgba: Image.Image, borde: float) -> tuple[float, float]:
+    """Reduce el borde añadido si ya hay un halo blanco junto al contorno de la imagen."""
+    rgb = np.asarray(rgba.convert("RGB"), dtype=np.uint8)
+    alfa = np.asarray(rgba.getchannel("A"), dtype=np.uint8)
+    mascara = Image.fromarray(np.where(alfa > 100, 255, 0).astype(np.uint8))
+    # Franja interior de la silueta: ahí suele quedar el borde blanco de un sticker previo.
+    radio = max(2, int(max(rgba.size) * 0.025))
+    erosionada = mascara
+    for _ in range(max(1, radio // 3)):
+        erosionada = erosionada.filter(ImageFilter.MinFilter(7))
+    franja = (np.asarray(mascara) > 0) & (np.asarray(erosionada) == 0) & (alfa > 100)
+    pixeles = rgb[franja]
+    if len(pixeles) < 20:
+        return borde, 0.0
+    casi_blancos = (pixeles.min(axis=1) >= 218) & ((pixeles.max(axis=1) - pixeles.min(axis=1)) <= 38)
+    proporcion = float(casi_blancos.mean())
+    # Atenúa gradualmente; con un halo claro conserva solo una línea fina nueva.
+    factor = 1.0 - 0.8 * np.clip((proporcion - 0.12) / 0.48, 0.0, 1.0)
+    return borde * float(factor), proporcion
 
 
 def ruido(tam: tuple[int, int], escala: float, semilla: int) -> np.ndarray:
@@ -84,11 +106,12 @@ def main() -> None:
     im = Image.open(entrada)
     rgba = im.convert("RGBA") if "--caja" in opciones else alfa(entrada)
     rgba.thumbnail((lado, lado), Image.LANCZOS)
+    borde_ajustado, blanco = ajustar_borde(rgba, borde)
     semilla = sum(map(ord, entrada.stem))
-    hecho = caja(rgba, borde, semilla) if "--caja" in opciones else contorno(rgba, borde, semilla)
+    hecho = caja(rgba, borde_ajustado, semilla) if "--caja" in opciones else contorno(rgba, borde_ajustado, semilla)
     salida.parent.mkdir(parents=True, exist_ok=True)
     hecho.save(salida, optimize=True)
-    print(salida, hecho.size)
+    print(salida, hecho.size, f"borde={borde_ajustado:.4f} (original={borde:.4f}, halo_blanco={blanco:.0%})")
 
 
 if __name__ == "__main__":

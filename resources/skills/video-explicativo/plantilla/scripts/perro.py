@@ -18,7 +18,7 @@ from pathlib import Path
 
 from PIL import Image
 
-from sticker import contorno
+from sticker import ajustar_borde, contorno
 
 RAIZ = Path(__file__).resolve().parent.parent
 ORIGEN = RAIZ / "perro"
@@ -42,7 +42,8 @@ def sticker(foto: Image.Image, a: Image.Image, semilla: int) -> Image.Image:
     rgba.putalpha(a)
     rgba = rgba.crop(a.getbbox())
     rgba.thumbnail((LADO - 80, LADO - 60), Image.LANCZOS)
-    recorte = contorno(rgba, 0.03, semilla)
+    borde, blanco = ajustar_borde(rgba, 0.03)
+    recorte = contorno(rgba, borde, semilla)
     recorte.thumbnail((LADO, LADO), Image.LANCZOS)
     lienzo = Image.new("RGBA", (LADO, LADO), (0, 0, 0, 0))
     lienzo.alpha_composite(recorte, ((LADO - recorte.width) // 2, LADO - recorte.height))

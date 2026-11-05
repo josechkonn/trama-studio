@@ -2,6 +2,7 @@ import { existsSync, readFileSync, watch } from 'node:fs';
 import { resolve, join, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { randomUUID } from 'node:crypto';
+import { compilarConAutoCorreccion, sanearSintaxisProyecto } from './saneador-sintaxis.mjs';
 
 // The preview compiles the selected project's actual Composition and dependencies.
 export function registrarMotor(app, motorDir) {
@@ -26,7 +27,7 @@ export const registerRoot = r => { globalThis.__slothRaiz = r };
 export const Composition = p => { (globalThis.__slothComposiciones ??= []).push(p); return null };
 export const Still = p => { (globalThis.__slothComposiciones ??= []).push({...p, durationInFrames:1, fps:30, still:true}); return null };
 export const Folder = ({children}) => children;`;
-      const result = await esbuild.build({
+      const result = await compilarConAutoCorreccion(esbuild, {
         stdin: { contents: readFileSync(join(motorDir, 'motor-pagina.jsx'), 'utf8'), resolveDir: folder, loader: 'jsx' },
         absWorkingDir: folder, bundle: true, write: false, format: 'iife', platform: 'browser', jsx: 'automatic',
         define: { 'process.env.NODE_ENV': '"production"' }, logLevel: 'silent',
@@ -36,7 +37,7 @@ export const Folder = ({children}) => children;`;
           b.onResolve({filter:/^remotion$/}, a => a.namespace === 'focal' || /[\\/]node_modules[\\/]/.test(a.importer) ? undefined : {path:'remotion',namespace:'focal'});
           b.onLoad({filter:/.*/,namespace:'focal'}, () => ({contents:bridge,resolveDir:folder,loader:'js'}));
         }}],
-      });
+      }, folder);
       const id = randomUUID();
       // Bound memory: reopening a project replaces its prior compiled preview.
       for (const [key, value] of sessions) if (value.projectId === req.body.projectId) discard(key);
@@ -45,7 +46,10 @@ export const Folder = ({children}) => children;`;
       for (const directory of ['src','public']) {
         if (!existsSync(join(folder,directory))) continue;
         try {
-          const watcher = watch(join(folder,directory),{recursive:true},()=>{session.changed=true;});
+          const watcher = watch(join(folder,directory),{recursive:true},()=>{
+            sanearSintaxisProyecto(folder);
+            session.changed=true;
+          });
           watcher.on('error',()=>{session.changed=true;}); watcher.unref(); session.watchers.push(watcher);
         } catch { /* Manual reload remains available on hosts without file watching. */ }
       }
@@ -79,6 +83,6 @@ export const Folder = ({children}) => children;`;
   app.get('/api/video/preview/:id/', (req,res) => {
     if (!sessions.has(req.params.id)) return res.sendStatus(404);
     const base=`/api/video/preview/${req.params.id}`;
-    res.set('Cache-Control','no-store').type('html').send(`<!doctype html><html><meta charset="utf-8"><style>html,body,#raiz{margin:0;height:100%;background:#000;overflow:hidden}</style><div id="raiz"></div><script>window.remotion_staticBase=${JSON.stringify(base+'/public')};const report=e=>parent.postMessage({vivo:'error',mensaje:String(e?.message??e).slice(0,400)},'*');addEventListener('error',e=>report(e.error??e.message));addEventListener('unhandledrejection',e=>report(e.reason));</script><script src="${base}/motor.js"></script></html>`);
+    res.set('Cache-Control','no-store').type('html').send(`<!doctype html><html><meta charset="utf-8"><style>html,body,#raiz{margin:0;height:100%;background:#F8FAFC;overflow:hidden}</style><div id="raiz"></div><script>window.remotion_staticBase=${JSON.stringify(base+'/public')};const report=e=>parent.postMessage({vivo:'error',mensaje:String(e?.message??e).slice(0,400)},'*');addEventListener('error',e=>report(e.error??e.message));addEventListener('unhandledrejection',e=>report(e.reason));</script><script src="${base}/motor.js"></script></html>`);
   });
 }

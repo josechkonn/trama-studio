@@ -7,6 +7,7 @@ El Python de Sloth y sus procesos (yt-dlp, WhisperX), para los scripts de Python
 Siempre con -E -s -B -X utf8, las mismas banderas de la app: sin -B, Python reescribe sus .pyc, la app cree que el
 entorno se dañó y vuelve a bajar 4 GB. Ya pasó dos veces.
 """
+from __future__ import annotations
 
 import json
 import os

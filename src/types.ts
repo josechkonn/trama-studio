@@ -15,7 +15,57 @@ export interface ProjectIdea {
   enfoque: string;
   audiencia: string;
   puntosClave: string[];
-  cifrasClave?: { dato: string; valor: string; fuente?: string }[];
+  cifrasClave?: { dato: string; valor: string; fuente?: string; fonetica?: string }[];
+}
+
+export interface CapturaInvestigacion {
+  url: string;
+  frase: string;
+  png: string;
+  urlImg: string;
+  dominio: string;
+  px?: [number, number];
+  letra_1080?: number;
+}
+
+export interface FuenteInvestigacion {
+  url: string;
+  titulo: string;
+  dominio: string;
+  fecha?: string | null;
+  palabras?: number | null;
+  archivo?: string;
+  citas?: string[];
+}
+
+export interface LogoInvestigacion {
+  nombre: string;
+  archivo: string;
+  urlImg: string;
+  esSvg: boolean;
+}
+
+export interface RecorteInvestigacion {
+  nombre: string;
+  archivo: string;
+  urlImg: string;
+}
+
+export interface CifraInvestigacion {
+  dato: string;
+  valor: string;
+  fuente?: string;
+  fonetica?: string;
+  cuadra?: boolean;
+}
+
+export interface RecursosInvestigacion {
+  capturas: CapturaInvestigacion[];
+  hojaCapturas?: string | null;
+  fuentes: FuenteInvestigacion[];
+  logos: LogoInvestigacion[];
+  recortes: RecorteInvestigacion[];
+  cifras: CifraInvestigacion[];
 }
 
 export interface ProjectScene {
@@ -27,6 +77,13 @@ export interface ProjectScene {
   locucion: string;
   direccionVisual: string;
   elemento3D?: string;
+  pose?: string;
+  poseChanges?: { at: number; pose: string }[];
+  characterSpeaking?: boolean;
+  speakingStyle?: 'calm' | 'conversational' | 'emphatic';
+  protectedAreas?: { x: number; y: number; w: number; h: number; importance: 'high' | 'medium' | 'low' }[];
+  captionStyle?: 'editorial' | 'impacto' | 'susurro' | 'dato';
+  captionHighlights?: { text: string; effect: 'etiqueta' | 'subrayado' | 'brillo' | 'temblor' }[];
   palabras: number;
 }
 
@@ -37,6 +94,13 @@ export interface ProjectGuion {
   ppm: number;
   escenas: ProjectScene[];
   textoCompletoMd: string;
+  character?: {
+    name?: string;
+    sourcePath?: string;
+    poseNames?: string[];
+    poses?: Record<string, any>;
+    poseAssets?: Record<string, { mode: 'reuse' | 'sticker' | 'auto' }>;
+  } | null;
 }
 
 export interface AIStudioVoiceItem {
@@ -91,11 +155,20 @@ export interface ContextUsage {
   max: number;
 }
 
+export interface WorkTimeEntry {
+  id: string;
+  label: string;
+  startedAt?: number;
+  durationMs: number;
+  ok: boolean;
+}
+
 export interface TurnEndMeta {
   ok: boolean;
   error?: string;
   costUsd?: number;
   tokens?: { in: number; out: number };
+  usageSource?: 'antigravity-acp' | 'gemini-api-direct' | 'codex-chatgpt';
   durationMs?: number;
   caida?: boolean;
 }
@@ -124,6 +197,9 @@ export interface VideoMetadata {
   videoPath?: string;
   videoUrl?: string;
   portadaPath?: string;
+  hojaPath?: string;
+  hojaUrl?: string;
+  loudness?: { lufs: number; truePeak: number; target: number; peakCeiling: number };
   exportedAt?: string;
 }
 
@@ -139,6 +215,8 @@ export interface VideoProject {
   panelActivo?: StudioPanelId;
   etapas: Stage[];
   ideaData?: ProjectIdea;
+  recursosInvestigacion?: RecursosInvestigacion;
+  researchPath?: string;
   guionData?: ProjectGuion;
   vozData?: ProjectVozInfo;
   guionMd?: string;
@@ -150,6 +228,8 @@ export interface VideoProject {
   imagenesAdjuntas: string[];
   renderPath?: string;
   portadaPath?: string;
+  hojaPath?: string;
+  hojaUrl?: string;
   videoProjectPath?: string;
   videoRevision?: number;
   videoMetadata?: VideoMetadata;
@@ -164,6 +244,7 @@ export interface VideoProject {
   tokensConsumed?: number;
   messages: ChatMessage[];
   aiModel?: string;
+  aiReasoningEffort?: string;
   aiSpeed?: AISpeed;
   tripo3dActive?: boolean;
   tripo3dPrompt?: string;
@@ -172,6 +253,7 @@ export interface VideoProject {
   contextUsage?: ContextUsage;
   sessionId?: string;
   waveformPeaks?: number[];
+  workTimeEntries?: WorkTimeEntry[];
 }
 
 export interface RenderedVideo {
@@ -207,8 +289,8 @@ export interface Model3DItem {
   nombre: string;
   categoria: 'Shaders Metal' | 'Nodos & Redes' | 'Hardware' | 'Logos & Procedural' | 'Tripo AI 3D';
   formato: 'GLTF / GLB' | 'React Three Fiber' | 'Shader Metal';
-  vertices: number;
-  caras: number;
+  vertices?: number;
+  caras?: number;
   fecha: string;
   descripcion: string;
   codigoSnippet?: string;
@@ -227,6 +309,7 @@ export interface TripoConfig {
   pbr: boolean;
   textureResolution: 1024 | 2048 | 4096;
   faceLimit?: number;
+  useNanoBanana?: boolean;
 }
 
 export interface TripoTaskData {
@@ -234,10 +317,13 @@ export interface TripoTaskData {
   prompt: string;
   type?: 'text-to-model' | 'image-to-model' | string;
   status: 'queued' | 'running' | 'success' | 'failed';
+  stage?: 'generating-image' | 'uploading-image' | 'generating-3d' | 'completed' | 'failed';
   progress?: number;
   modelUrl?: string;
   localPath?: string;
   thumbnailUrl?: string;
+  nanoImageUrl?: string;
+  nanoPrompt?: string;
   renderedVertices?: number;
   renderedFaces?: number;
 }

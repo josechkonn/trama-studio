@@ -1,0 +1,29 @@
+{
+  "nombre": "Reloj despertador",
+  "resumen": "Despertador vintage de dos campanas",
+  "categoria": "Objetos",
+  "descripcion": "Reloj despertador mecánico vintage de latón con dos campanas, patas, esfera crema con números y agujas.",
+  "hace": [
+    "da la hora",
+    "campanea y vibra con alarma"
+  ],
+  "etiquetas": [
+    "reloj",
+    "despertador",
+    "alarma",
+    "campanas",
+    "tiempo",
+    "vintage",
+    "laton"
+  ],
+  "exporta": [
+    "RelojDespertadorProps",
+    "RelojDespertador"
+  ],
+  "usa": [],
+  "iconos": [],
+  "cuadro": 12,
+  "origen": "three-ai-object-test",
+  "creado": "2026-11-05",
+  "actualizado": "2026-11-05"
+}

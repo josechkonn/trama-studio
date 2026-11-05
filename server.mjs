@@ -2,6 +2,7 @@ import {createHash} from 'node:crypto';
 import zlib from 'node:zlib';
 import {authorVisuals} from './resources/motor/autor-visual.mjs';
 import express from 'express';
+import { isCodexModel, registerCodexRoutes, runCodexSession } from './resources/motor/codex-engine.mjs';
 import { runAcpSession } from './resources/motor/acp-engine.mjs';
 import { GestorCuentasAntigravity } from './resources/motor/cuentas-antigravity.mjs';
 import { registrarMotor } from './resources/motor/servidor.mjs';
@@ -136,6 +137,8 @@ const PORT = process.env.PORT || 4949;
 
 app.use(cors());
 app.use(express.json({ limit: '100mb' }));
+const codexConnection = registerCodexRoutes(app);
+process.once('exit', () => codexConnection.close());
 registrarMotor(app, FOCAL_MOTOR_DIR);
 const produccion = registrarProduccion(app, {
   workspaceRoot: () => workspaceConfig.rootPath || join(os.homedir(), 'Movies', 'FOCAL Studio'),
@@ -143,7 +146,12 @@ const produccion = registrarProduccion(app, {
   motorDir: FOCAL_MOTOR_DIR,
   generateVisuals: args => authorVisuals({...args,run:async({dir,prompt,body,images=[]})=>{
     const {baseModel,validEffort}=resolveAgyModel(body.model,body.effort);
-    return ejecutarAcp({...body,images,customWorkspacePath:dir,text:prompt,model:baseModel,effort:validEffort});
+    try {
+      return await ejecutarAcp({...body,images,signal:args.signal,customWorkspacePath:dir,text:prompt,model:baseModel,effort:validEffort,promptTimeoutMs:20*60*1000},args.onEvent);
+    } catch(error) {
+      if(error.message?.includes('session/prompt'))throw new Error('La autoría visual dejó de responder durante 20 minutos. Se detuvo ese turno; vuelve a intentar la preparación para continuar con los archivos guardados.');
+      throw error;
+    }
   }})
 });
 app.use(express.urlencoded({ limit: '100mb', extended: true }));
@@ -290,38 +298,6 @@ async function obtenerModelos3DWorkspace() {
 
   const modelsMap = new Map();
 
-  // 1. Modelos nativos del motor Three.js (resources/motor/modelos)
-  const motorModelosDir = resolveExternalPath('resources', 'motor', 'modelos');
-  if (motorModelosDir && existsSync(motorModelosDir)) {
-    try {
-      const files = await fs.readdir(motorModelosDir);
-      for (const f of files) {
-        if (f.endsWith('.tsx') && !f.includes('comun')) {
-          const nameClean = f.replace(/\.tsx$/, '');
-          const id = `motor_${nameClean}`;
-          const isServer = nameClean.toLowerCase().includes('servidor');
-          const codeSnippet = `import { ${nameClean.charAt(0).toUpperCase() + nameClean.slice(1)} } from './modelos/${nameClean}';\n<${nameClean.charAt(0).toUpperCase() + nameClean.slice(1)} pos={[0, 0, 0]} actividad={1} />`;
-          modelsMap.set(id, {
-            id,
-            nombre: isServer ? 'Rack Servidores GPU AI (Datacenter)' : `Módulo 3D: ${nameClean}`,
-            categoria: isServer ? 'Hardware' : 'Nodos & Redes',
-            formato: 'React Three Fiber',
-            fecha: 'Motor Three.js',
-            descripcion: isServer
-              ? 'Rack de servidores de alta densidad para entrenamiento de IA con bahías GPU, ventilación chasis y matriz LED de actividad.'
-              : `Componente procedural React Three Fiber optimizado para el motor cinematográfico FOCAL.`,
-            colorPrimario: isServer ? '#00F0FF' : '#38BDF8',
-            geometria: isServer ? 'cylinder-server' : 'cube-quantum',
-            codigoSnippet: codeSnippet,
-            source: 'procedural'
-          });
-        }
-      }
-    } catch (err) {
-      console.warn('Error leyendo motor/modelos:', err);
-    }
-  }
-
   // 2. Proyectos de video en el workspace (video-projects)
   const videoProjectsDir = join(root, 'video-projects');
   if (existsSync(videoProjectsDir)) {
@@ -393,6 +369,7 @@ async function obtenerModelos3DWorkspace() {
                   descripcion: elemDesc || `Modelo Three.js procedural generado para el video "${planVisual?.episodio || 'FOCAL'}" (${base}).`,
                   colorPrimario: col,
                   geometria: geom,
+                  thumbnailUrl: existsSync(join(modelosDir, `${base}.png`)) ? `http://localhost:4949/api/workspace/file?path=${encodeURIComponent(join(modelosDir, `${base}.png`))}` : undefined,
                   codigoSnippet: `// Importa y usa el modelo Three.js generado:\nimport { ${base} } from './modelos/${base}';\n<${base} />`,
                   source: 'procedural'
                 };
@@ -428,7 +405,8 @@ async function obtenerModelos3DWorkspace() {
         if (f.endsWith('.json')) {
           try {
             const data = JSON.parse(await fs.readFile(join(modelosDir, f), 'utf8'));
-            if (data?.id && data?.nombre) {
+            const stem = f.slice(0, -5);
+            if (data?.id && data?.nombre && (existsSync(join(modelosDir, `${stem}.tsx`)) || existsSync(join(modelosDir, `${stem}.glb`)) || (data.sourcePath && existsSync(data.sourcePath)))) {
               modelsMap.set(data.id, data);
             }
           } catch {}
@@ -753,7 +731,7 @@ app.post('/api/pipeline/start', async (req, res) => {
       throw new Error('Se requiere projectId, guionEscenas y existingAudioPath aprobados. La producción no reutiliza otro guion ni genera una voz sustituta.');
     const workspace=body.workspace||body.customWorkspacePath||workspaceConfig.rootPath;
     sendEvent({type:'progress',stage:'prepare',progress:0});
-    await produccion.prepare({...body,audioPath:body.existingAudioPath,workspace});
+    await produccion.prepare({...body,audioPath:body.existingAudioPath,workspace},{onEvent:sendEvent});
     req.params={...req.params,id:body.projectId};req.body={...body,workspace};
     await produccion.render(req,res);
   } catch (err) {
@@ -846,7 +824,6 @@ app.post('/api/voice/synthesize-stream', async (req, res) => {
       .slice(0, 30) || 'proyecto';
 
     emitSloth({ t: 'turn_start', at: startedAt });
-    emitSloth({ t: 'context', used: 18400, max: 1000000 });
 
     // Regla idéntica a Sloth (VOZ.md): Si no hay sesión de Google AI Studio activa, NO falsificar audio con TTS local
     if (!motorVoz.estaConectado()) {
@@ -872,7 +849,43 @@ app.post('/api/voice/synthesize-stream', async (req, res) => {
     await fs.mkdir(audioDir, { recursive: true });
     await fs.mkdir(fuentesDir, { recursive: true });
 
+    const forceRegen = req.body?.forceRegen === true;
     const audioOut = join(audioDir, `locucion_${safeTitle}_${voiceName.toLowerCase()}.wav`);
+
+    // ── Reutilizar audio existente si ya fue generado y no se pide regenerar ──
+    if (!forceRegen && existsSync(audioOut)) {
+      const stat = await fs.stat(audioOut);
+      if (stat.size > 10000) { // WAV válido (>10 KB)
+        const durationSec = await measureAudioDuration(audioOut);
+        const audioUrl = `/api/workspace/file?path=${encodeURIComponent(audioOut)}&t=${Date.now()}`;
+        project.archivoVozPropio = audioOut;
+        project.audioLocucionUrl = audioUrl;
+        project.etapaActual = 'voz';
+        const estadoVozActual = motorVoz.estadoPublico();
+        const origenCuenta = estadoVozActual.cuenta || 'API Key Gemini 3.8 TTS';
+        sendEvent({
+          type: 'done',
+          audioPath: audioOut,
+          audioUrl: `http://localhost:${PORT}${audioUrl}`,
+          duration: durationSec,
+          voice: voiceName,
+          origen: 'ai-studio',
+          reutilizado: true,
+          opciones: [
+            'Aprobar voz y pasar al montaje de Video 3D',
+            'Regenerar locución con otra voz de AI Studio',
+            'Subir mi propio archivo de audio en Voz'
+          ],
+          chatText:
+            `🎙️ **Audio ya disponible — reutilizando locución existente (${voiceName})**\n\n` +
+            `- **Archivo:** \`audio/locuciones/locucion_${safeTitle}_${voiceName.toLowerCase()}.wav\`\n` +
+            `- **Duración:** \`${durationSec}s\`\n\n` +
+            `Si quieres una nueva toma, selecciona **«Regenerar locución»** en las opciones.`
+        });
+        return res.end();
+      }
+    }
+
     const cifrasPath = resolveExternalPath('scripts', 'cifras.py');
     const pythonBin = existsSync(FOCAL_PYTHON_BIN)
       ? FOCAL_PYTHON_BIN
@@ -1041,13 +1054,10 @@ app.post('/api/voice/synthesize-stream', async (req, res) => {
     activeProject = project;
 
     const durationMs = Date.now() - startedAt;
-    emitSloth({ t: 'context', used: 21400, max: 1000000 });
     emitSloth({
       t: 'turn_end',
       at: Date.now(),
       ok: true,
-      costUsd: 0,
-      tokens: { in: 1620, out: 640 },
       durationMs
     });
 
@@ -1066,7 +1076,6 @@ app.post('/api/voice/synthesize-stream', async (req, res) => {
       origen: 'ai-studio',
       phoneticText,
       opciones,
-      context: { used: 21400, max: 1000000 },
       chatText:
         `🎙️ **¡Locución real generada en Google AI Studio con la voz ${vozFinal}!**\n\n` +
         `- **Cuenta AI Studio:** \`${origenCuenta}\`\n` +
@@ -1816,7 +1825,7 @@ app.get('/api/tripo/task/:taskId', async (req, res) => {
 });
 
 // Resolver modelos 3D volumétricos para escenas de Remotion durante la etapa de video
-async function ejecutarAcp(body,onEvent=()=>{},res=null) {
+async function ejecutarAcp(body,onEvent=()=>{},res=null,validateResponse=null) {
   const projectId=body.projectId || 'default';
   if(activeRuns.has(projectId))throw Object.assign(new Error('El proyecto tiene un turno activo. Usa steer.'),{status:409});
   const cwd=body.customWorkspacePath || workspaceConfig.rootPath;
@@ -1827,9 +1836,12 @@ async function ejecutarAcp(body,onEvent=()=>{},res=null) {
   res?.on('close',disconnect);
   try {
     await fs.mkdir(cwd,{recursive:true});
-    return await runAcpSession({cwd,binary:FOCAL_ACP_BIN,model:body.model,effort:body.effort,
-      userPrompt:body.text,instructions:FOCAL_INSTRUCCIONES,images:body.images||[],signal:controller.signal,
-      onEvent,onReady:session=>Object.assign(run,{rpc:session.rpc,acpSessionId:session.sessionId,steer:session.steer})});
+    const runSession = isCodexModel(body.model) ? runCodexSession : runAcpSession;
+    return await runSession({cwd,binary:FOCAL_ACP_BIN,model:body.model,effort:body.effort,
+      userPrompt:body.text,instructions:FOCAL_INSTRUCCIONES,images:body.images||[],signal:body.signal ? AbortSignal.any([controller.signal,body.signal]) : controller.signal,
+      promptTimeoutMs:body.promptTimeoutMs,
+      onEvent,onReady:session=>Object.assign(run,{rpc:session.rpc,acpSessionId:session.sessionId,steer:session.steer}),
+      validateResponse});
   } finally {
     res?.off('close',disconnect);
     if(activeRuns.get(projectId)===run)activeRuns.delete(projectId);
@@ -1842,7 +1854,7 @@ app.post('/api/chat',async(req,res)=>{
     const run=activeRuns.get(body.projectId||'default');
     if(run){
       if(!run.steer)return res.status(409).json({success:false,error:'La sesión todavía no admite correcciones.'});
-      run.steer(body.text);return res.json({success:true,mode:'steered'});
+      await run.steer(body.text);return res.json({success:true,mode:'steered'});
     }
     const result=await ejecutarAcp(body,()=>{},res);
     res.json({success:true,reply:result.chatText,thinking:result.thinking,tokens:result.tokens,sessionId:result.sessionId});
@@ -2463,7 +2475,8 @@ app.post('/api/ai/steer', async (req, res) => {
     return res.json({ success: true, mode: 'idle', message: 'No había turno activo; se procesará como nuevo turno.' });
   }
   if(!run.steer)return res.status(409).json({success:false,error:'No hay un turno ACP preparado para recibir correcciones.'});
-  run.steer(String(text).trim());
+  try { await run.steer(String(text).trim()); }
+  catch (error) { return res.status(409).json({ success: false, error: error.message }); }
   run.steeredMessages.push(String(text).trim());
   if (run.sendEvent) {
     run.sendEvent({
@@ -2534,6 +2547,7 @@ app.post('/api/ai/stop', async (req, res) => {
 });
 
 function resolveAgyModel(model, effort) {
+  if (isCodexModel(model)) return { baseModel: model, validEffort: effort };
   const validEffort = (effort === 'low' || effort === 'high') ? effort : 'medium';
   let baseModel = (model || 'gemini-3.8-flash').replace(/-(low|medium|high)$/, '');
 
@@ -2564,19 +2578,186 @@ function resolveAgyModel(model, effort) {
 }
 
 function extractJsonFromText(text) {
-  if (!text) return null;
-  const jsonBlock = text.match(/```(?:json)?\s*([\s\S]*?)\s*```/);
-  const rawCandidate = jsonBlock ? jsonBlock[1].trim() : text.trim();
+  if (!text || typeof text !== 'string') return null;
+  const trimmed = text.trim();
+  if (!trimmed) return null;
+
+  // 1. Intento directo si es JSON puro
   try {
-    return JSON.parse(rawCandidate);
-  } catch (err) {
-    const start = rawCandidate.indexOf('{');
-    const end = rawCandidate.lastIndexOf('}');
-    if (start !== -1 && end !== -1 && end > start) {
-      return JSON.parse(rawCandidate.substring(start, end + 1));
+    const direct = JSON.parse(trimmed);
+    if (direct && typeof direct === 'object') return direct;
+  } catch (_) {}
+
+  // 2. Buscar bloques ```json ... ``` o ``` ... ```
+  const codeBlockRegex = /```(?:json)?\s*([\s\S]*?)\s*```/g;
+  let match;
+  while ((match = codeBlockRegex.exec(trimmed)) !== null) {
+    const candidate = match[1].trim();
+    try {
+      const parsed = JSON.parse(candidate);
+      if (parsed && typeof parsed === 'object') return parsed;
+    } catch (_) {
+      const start = candidate.indexOf('{');
+      const end = candidate.lastIndexOf('}');
+      if (start !== -1 && end !== -1 && end > start) {
+        try {
+          const subParsed = JSON.parse(candidate.substring(start, end + 1));
+          if (subParsed && typeof subParsed === 'object') return subParsed;
+        } catch (_) {}
+      }
     }
-    throw err;
   }
+
+  // 3. Buscar el primer '{' y el último '}' en todo el texto
+  const start = trimmed.indexOf('{');
+  const end = trimmed.lastIndexOf('}');
+  if (start !== -1 && end !== -1 && end > start) {
+    try {
+      const parsed = JSON.parse(trimmed.substring(start, end + 1));
+      if (parsed && typeof parsed === 'object') return parsed;
+    } catch (_) {}
+  }
+
+  return null;
+}
+
+function parseMarkdownGuionToData(text, defaults = {}) {
+  if (!text || typeof text !== 'string') return null;
+  const topic = defaults.topic || 'Proyecto de Video';
+  const durationSeconds = Number(defaults.durationSeconds) || 60;
+  const selectedVoice = defaults.selectedVoice || 'Fola';
+
+  let titulo = topic;
+  const titleMatch = text.match(/(?:###\s*\*\*T[ií]tulo:\*\*|T[ií]tulo:\s*|#\s+)(.+)/i);
+  if (titleMatch) {
+    titulo = titleMatch[1].replace(/[*_#]/g, '').trim();
+  }
+
+  const escenas = [];
+  const lines = text.split('\n');
+  const tableRows = lines.filter(l => l.trim().startsWith('|') && !l.includes('---'));
+  
+  if (tableRows.length > 1) {
+    let startIndex = 0;
+    if (/tiempo|time|duraci[oó]n|escena/i.test(tableRows[0])) {
+      startIndex = 1;
+    }
+    
+    for (let i = startIndex; i < tableRows.length; i++) {
+      const cols = tableRows[i].split('|').map(c => c.trim()).filter((_, idx, arr) => idx > 0 && idx < arr.length - 1);
+      if (cols.length >= 2) {
+        let timeStr = cols[0].replace(/[*_]/g, '').trim();
+        let visualStr = cols.length >= 3 ? cols[1].replace(/[*_]/g, '').trim() : '';
+        let audioStr = cols[cols.length >= 3 ? 2 : 1].replace(/[*_«»"']/g, '').trim();
+
+        let tInicio = '00:00';
+        let tFin = '00:05';
+        let dur = 5;
+        const timeMatch = timeStr.match(/(\d{1,2}:\d{2})\s*[-–—]\s*(\d{1,2}:\d{2})/);
+        if (timeMatch) {
+          tInicio = timeMatch[1];
+          tFin = timeMatch[2];
+          const [m1, s1] = tInicio.split(':').map(Number);
+          const [m2, s2] = tFin.split(':').map(Number);
+          dur = Math.max(2, (m2 * 60 + s2) - (m1 * 60 + s1));
+        }
+
+        if (audioStr.length > 5) {
+          escenas.push({
+            numero: escenas.length + 1,
+            nombre: `Escena ${escenas.length + 1}`,
+            tiempoInicio: tInicio,
+            tiempoFin: tFin,
+            duracionSegundos: dur,
+            locucion: audioStr,
+            direccionVisual: visualStr || `Cámara en movimiento mostrando ${topic}`,
+            poseChanges: [],
+            characterSpeaking: false,
+            speakingStyle: 'conversational',
+            protectedAreas: [],
+            captionStyle: 'editorial',
+            captionHighlights: [],
+            elemento3D: 'objeto-central',
+            logo: 'principal',
+            palabras: audioStr.split(/\s+/).length
+          });
+        }
+      }
+    }
+  }
+
+  if (escenas.length === 0) {
+    const sceneBlocks = text.split(/(?:Escena\s*\d+|Plano\s*\d+|##\s*Escena|\*\*\d{1,2}:\d{2})/i);
+    if (sceneBlocks.length > 1) {
+      for (let i = 1; i < sceneBlocks.length; i++) {
+        const blk = sceneBlocks[i].trim();
+        const locMatch = blk.match(/(?:Locuci[oó]n|Audio|Voz|Texto):\s*([^\n]+)/i) || [null, blk.slice(0, 150)];
+        const loc = locMatch[1].replace(/[*_«»"']/g, '').trim();
+        if (loc.length > 5) {
+          escenas.push({
+            numero: escenas.length + 1,
+            nombre: `Escena ${escenas.length + 1}`,
+            tiempoInicio: '00:00',
+            tiempoFin: '00:05',
+            duracionSegundos: Math.max(3, Math.round(loc.split(/\s+/).length / 3.7)),
+            locucion: loc,
+            direccionVisual: `Cámara orbital enfocada en ${topic}`,
+            poseChanges: [],
+            characterSpeaking: false,
+            speakingStyle: 'conversational',
+            protectedAreas: [],
+            captionStyle: 'editorial',
+            captionHighlights: [],
+            elemento3D: 'objeto-central',
+            logo: 'principal',
+            palabras: loc.split(/\s+/).length
+          });
+        }
+      }
+    }
+  }
+
+  if (escenas.length === 0) return null;
+
+  const totalPalabras = escenas.reduce((acc, e) => acc + (e.palabras || 0), 0);
+  const duracionTotal = escenas.reduce((acc, e) => acc + (e.duracionSegundos || 0), 0) || durationSeconds;
+  const hook = escenas[0]?.locucion || `Descubre todo sobre ${topic}`;
+
+  return {
+    idea: {
+      tema: titulo,
+      premisa: text.slice(0, 200).replace(/[*#]/g, '').trim(),
+      hook,
+      enfoque: 'Noticia y Análisis',
+      audiencia: 'Público interesado en tecnología e innovación',
+      puntosClave: escenas.map(e => e.locucion.slice(0, 60)),
+      cifrasClave: [],
+      fuentes: [],
+      marcas: []
+    },
+    guion: {
+      titulo,
+      duracionEstimada: duracionTotal,
+      palabrasTotales: totalPalabras,
+      ppm: 224,
+      escenas,
+      character: null,
+      textoCompletoMd: text
+    },
+    voz: {
+      textoFonetico: escenas.map(e => e.locucion).join(' '),
+      vozRecomendada: selectedVoice,
+      lufsObjetivo: -16.0,
+      ppm: 224
+    },
+    respuestaChat: `🎬 **¡Planteamiento y Guion Estructurados con Éxito!**\n\n**Título:** «${titulo}»\n**Hook:** «${hook}»\n\nHe organizado la escaleta en ${escenas.length} escenas cinematográficas con un tiempo estimado de ~${duracionTotal} segundos.`,
+    opciones: [
+      `Aprobar guion y generar locución con ${selectedVoice}`,
+      'Hacer el gancho inicial más agresivo y polémico',
+      'Añadir más datos técnicos y métricas reales',
+      'Pasar directo a escenas 3D en Remotion'
+    ]
+  };
 }
 
 function resolveFocalSkillForStyle(style) {
@@ -2591,7 +2772,31 @@ function resolveFocalSkillForStyle(style) {
   return { skillName, skillPath, exists: existsSync(skillPath) };
 }
 
-function buildFocalPrompt({ topic, style, format, durationSeconds, selectedVoice, steeredNotes = [], characterInfo = null, realNews = [] }) {
+function getRecentWorkspaceTopics(workspaceRoot) {
+  const guionesDir = join(workspaceRoot, 'guiones');
+  const topics = [];
+  if (existsSync(guionesDir)) {
+    try {
+      const files = readdirSync(guionesDir)
+        .filter(f => f.startsWith('guion_') && f.endsWith('.md'))
+        .sort((a, b) => b.localeCompare(a))
+        .slice(0, 8);
+      for (const f of files) {
+        try {
+          const content = readFileSync(join(guionesDir, f), 'utf8');
+          const firstLine = content.split('\n').find(l => l.startsWith('# '));
+          if (firstLine) {
+            const clean = firstLine.replace(/^#\s*(?:Guion Maestro:\s*)?/i, '').trim();
+            if (clean && !topics.includes(clean)) topics.push(clean);
+          }
+        } catch {}
+      }
+    } catch {}
+  }
+  return topics;
+}
+
+function buildFocalPrompt({ topic, style, format, durationSeconds, selectedVoice, steeredNotes = [], characterInfo = null, realNews = [], previousTopics = [] }) {
   const { skillName, skillPath } = resolveFocalSkillForStyle(style);
   const steeredSection = steeredNotes.length > 0
     ? `\nINDICACIONES ENVIADAS EN MITAD DEL TURNO POR EL USUARIO (PRIORIDAD MÁXIMA):\n${steeredNotes.map(s => `- ${s}`).join('\n')}\n`
@@ -2599,6 +2804,18 @@ function buildFocalPrompt({ topic, style, format, durationSeconds, selectedVoice
 
   const fechaActual = new Intl.DateTimeFormat('es-ES', { month: 'long', year: 'numeric' }).format(new Date());
   const corteLabel = fechaActual.charAt(0).toUpperCase() + fechaActual.slice(1);
+
+  // Detección de si el usuario pide explícitamente repetir o regenerar el mismo tema
+  const userWantsRepetition = /(?:mismo tema|repite|repetir|repite el tema|mismo enfoque|con el mismo tema|rehacer el mismo)/i.test(topic || '');
+
+  const previousTopicsSection = (previousTopics.length > 0 && !userWantsRepetition)
+    ? `\nHISTORIAL DE TEMAS Y GUIONES RECIENTES EN EL WORKSPACE (OBLIGATORIO - REGLA DE UNICIDAD Y NO REPETICIÓN):
+Los siguientes temas ya fueron producidos en episodios previos:
+${previousTopics.map((t, idx) => `  ${idx + 1}. "${t}"`).join('\n')}
+
+IMPORTANTE - NO REPETIR:
+El usuario ha solicitado un nuevo contenido. A menos que el prompt pida explícitamente repetir un tema previo, TIENES ESTRICTAMENTE PROHIBIDO repetir estas premisas, ganchos o historias. Selecciona una noticia, avance, tecnología, empresa o ángulo COMPLETAMENTE DISTINTO y fresco de la investigación en vivo.\n`
+    : '';
 
   // Carga dinámica de la marca del canal si existe (NUNCA hardcodear nombres o personajes fijos)
   let marca = null;
@@ -2633,7 +2850,7 @@ function buildFocalPrompt({ topic, style, format, durationSeconds, selectedVoice
 
   const reglaCierrePrompt = despedidaFinal
     ? `6. **Remate final potente**: Cierra obligatoriamente con la frase de despedida de la marca del canal ("${despedidaFinal}").`
-    : `6. **Remate final potente**: Si la marca define una frase de cierre en marca.json, úsala; de lo contrario, cierra con una frase lapidaria que resuma la tesis o el impacto decisivo del tema en el mundo real.`;
+    : `6. **Remate final potente**: Cierra con una frase lapidaria que resuma la tesis o el impacto decisivo del tema en el mundo real. No inventes ni incluyas un nombre de canal, noticiero, marca o despedida de marca que el usuario no haya definido explícitamente.`;
 
   const tripoPipelineRule = (style === 'explicativo-3d' && tripoConfig.enabled)
     ? `\nPIPELINE DE MODELOS 3D VOLUMÉTRICOS ACTIVADO (Nano Banana + Tripo 3D AI):
@@ -2651,6 +2868,7 @@ El usuario te ha dado este tema o instrucción para producir un video en FOCAL S
 "${topic}"
 ${steeredSection}
 ${newsSection}
+${previousTopicsSection}
 ESPECIFICACIONES TÉCNICAS Y CINEMATOGRÁFICAS:
 - Estilo: ${style} (${skillName})
 - Formato: ${format === 'horizontal' ? '16:9 YouTube Horizontal' : '9:16 Shorts/Reels/TikTok'}
@@ -2694,6 +2912,7 @@ Eres el Director y Productor Principal de FOCAL Studio. Ejecuta con tus herramie
 1. **Identidad del Canal y Marca**:
    - Usa run_command para ejecutar: python3 -B scripts/marca.py ver (o read_file sobre marca.json).
    - Adapta el tono al nicho del canal, el estilo de habla y el remate de despedida definido en marca.json (si existe).
+   - Los campos de marca vacíos significan que el video no tiene nombre ni despedida de canal. En ese caso, no inventes ni recuperes nombres de canal o despedidas de videos anteriores.
 
 2. **Andamiaje e Inspección de Herramientas**:
    - Usa run_command con: python3 -B scripts/nuevo.py --help (o cat scripts/nuevo.py) para comprender las opciones de formato (--formato vertical|horizontal) y estructura.
@@ -2704,7 +2923,7 @@ Eres el Director y Productor Principal de FOCAL Studio. Ejecuta con tus herramie
 
 4. **Calibración con Guías y Episodios Previos**:
    - Consulta las guías de estilo con read_file sobre "${skillPath}" (o GUION.md / MUNDO.md) para refrescar las reglas de 0-3s, ritmo de 224 ppm y mundo 3D continuo.
-   - Si existen guiones anteriores en guiones/, inspecciona uno brevemente con read_file para calibrar el ritmo y la estructura.
+   - Si existen guiones anteriores en guiones/, puedes inspeccionar uno brevemente solo para calibrar el ritmo y la estructura técnica, pero NUNCA reutilices su historia, tema ni gancho. Crea una entrega completamente original.
 
 5. **Investigación Periodística y Extracción de Fuentes Primarias**:
    - Formula búsquedas web (search_web) con términos precisos para contrastar métricas primarias, fechas reales e hitos verificados de corte actual (${corteLabel}).
@@ -2742,8 +2961,11 @@ En este turno inicial, ejecuta exhaustivamente con tus herramientas los pasos 1 
 
 AL FINALIZAR LA EJECUCIÓN DE TODAS TUS HERRAMIENTAS:
 ${DIRECCION_IA}
-El JSON siguiente ilustra la estructura: sustituye las elecciones de ejemplo por tus decisiones para cada escena. No dejes false ni listas vacías por copiar el ejemplo si el guion necesita actuación o énfasis.
-Presenta tu mensaje de respuesta con un resumen conciso en español, seguido de la estructura JSON requerida para sincronizar los paneles de FOCAL Studio:
+El JSON siguiente ilustra la estructura requerida: sustituye los valores de ejemplo por tus decisiones para cada escena.
+IMPORTANTE: Tu respuesta DEBE concluir obligatoriamente con el bloque JSON delimitado por comillas triples markdown (\`\`\`json y \`\`\`) para que la interfaz cargue el proyecto.
+Presenta tu mensaje de respuesta con un resumen conciso en español, seguido del bloque JSON:
+
+\`\`\`json
 {
   "idea": {
     "tema": "Título atractivo y conciso de investigación",
@@ -2794,8 +3016,8 @@ Presenta tu mensaje de respuesta con un resumen conciso en español, seguido de 
     "lufsObjetivo": -16.0,
     "ppm": 224
   },
-  "thinking": "Razonamiento paso a paso sobre el enfoque de investigación, el gancho de los primeros 3 segundos, las cifras primarias verificadas y el diseño del mundo 3D...",
-  "respuestaChat": "Resumen directo en español presentando el enfoque y el guion propuestos sin etiquetas xml, cerrando con una pregunta sobre cómo continuar.",
+  "thinking": "Razonamiento paso a paso sobre el enfoque de investigación...",
+  "respuestaChat": "Resumen directo en español presentando el enfoque y el guion propuestos sin etiquetas xml.",
   "opciones": [
     "Aprobar guion y generar locución con ${selectedVoice}",
     "Hacer el gancho inicial más agresivo y polémico",
@@ -2803,6 +3025,7 @@ Presenta tu mensaje de respuesta con un resumen conciso en español, seguido de 
     "Pasar directo a escenas 3D en Remotion"
   ]
 }
+\`\`\`
 Termina tu respuesta con las opciones en el bloque <opciones>...</opciones>.`;
 }
 
@@ -2920,10 +3143,9 @@ async function generarGuionConGeminiApiDirecta({ prompt, images = [], apiKey, se
   return {
     data,
     chatText: data.respuestaChat || `🎬 **¡Planteamiento y Guion Estructurados con Éxito (Gemini API)!**\n\n**Hook:** «${data.idea.hook}»`,
-    tokens: {
-      in: result.usageMetadata?.promptTokenCount || 1200,
-      out: result.usageMetadata?.candidatesTokenCount || 800
-    }
+    tokens: Number.isFinite(result.usageMetadata?.promptTokenCount) && Number.isFinite(result.usageMetadata?.candidatesTokenCount)
+      ? { in: result.usageMetadata.promptTokenCount, out: result.usageMetadata.candidatesTokenCount }
+      : undefined
   };
 }
 
@@ -2973,6 +3195,7 @@ async function generarConAcp(req,res,stream) {
         projectData.realNews = realNews;
       } catch (_) {}
     }
+    const previousTopics = getRecentWorkspaceTopics(workspace);
     const {baseModel,validEffort}=resolveAgyModel(body.model,body.effort);
     const prompt = buildFocalPrompt({
       topic: body.topic || 'Analiza los adjuntos',
@@ -2982,7 +3205,8 @@ async function generarConAcp(req,res,stream) {
       selectedVoice: body.selectedVoice || 'Fola',
       steeredNotes: body.steeredNotes || [],
       characterInfo: body.characterInfo || null,
-      realNews
+      realNews,
+      previousTopics
     });
     const started=Date.now();
 
@@ -2991,26 +3215,77 @@ async function generarConAcp(req,res,stream) {
     let usedDirectGemini = false;
 
     try {
-      output=await ejecutarAcp({...body,model:baseModel,effort:validEffort,text:prompt,images},stream?send:()=>{},res,text=>Boolean(extractJsonFromText(text)));
-      data=extractJsonFromText(output.chatText);
+      const validateGuion = (text) => {
+        const parsed = extractJsonFromText(text);
+        if (parsed?.guion && parsed?.idea) return true;
+        const mdParsed = parseMarkdownGuionToData(text);
+        return Boolean(mdParsed?.guion && mdParsed?.idea);
+      };
+      output = await ejecutarAcp(
+        { ...body, model: baseModel, effort: validEffort, text: prompt, images },
+        stream ? send : () => {},
+        res,
+        validateGuion
+      );
+      data = extractJsonFromText(output?.chatText);
+      if (!data?.guion || !data?.idea) {
+        data = parseMarkdownGuionToData(output?.chatText, {
+          topic: body.topic,
+          durationSeconds: body.durationSeconds,
+          selectedVoice: body.selectedVoice
+        });
+      }
     } catch (acpErr) {
+      if (isCodexModel(body.model)) throw acpErr;
       const errStr = (acpErr?.message || '') + ' ' + (output?.chatText || '');
       const isQuota = /quota|limit reached|resource_exhausted|429/i.test(errStr);
-      if (isQuota) {
-        const apiKey = obtenerGeminiApiKey();
-        if (apiKey) {
-          console.log('[FOCAL Studio] Cuota de Antigravity agotada. Conmutando a Gemini API directa con API Key...');
-          const geminiRes = await generarGuionConGeminiApiDirecta({ prompt, images, apiKey, send: stream ? send : () => {} });
-          data = geminiRes.data;
-          output = { chatText: geminiRes.chatText, tokens: geminiRes.tokens };
-          usedDirectGemini = true;
-        } else {
-          const resetMatch = errStr.match(/resets? in ([^.,\n]+)/i);
-          const resetMsg = resetMatch ? ` (se restablece en ${resetMatch[1].trim()})` : '';
-          throw new Error(`Cuota de Antigravity agotada para tu cuenta de Google (Error 429 RESOURCE_EXHAUSTED)${resetMsg}. Puedes ingresar una Gemini API Key gratuita en Ajustes → Google AI Studio para continuar de inmediato sin esperar.`);
-        }
+      const apiKey = obtenerGeminiApiKey();
+      if (apiKey) {
+        console.log(`[FOCAL Studio] ${isQuota ? 'Cuota de Antigravity agotada' : 'Error en ACP (' + acpErr.message + ')'}. Conmutando a Gemini API directa con API Key...`);
+        const geminiRes = await generarGuionConGeminiApiDirecta({ prompt, images, apiKey, send: stream ? send : () => {} });
+        data = geminiRes.data;
+        output = { chatText: geminiRes.chatText, tokens: geminiRes.tokens };
+        usedDirectGemini = true;
+      } else if (isQuota) {
+        const resetMatch = errStr.match(/resets? in ([^.,\n]+)/i);
+        const resetMsg = resetMatch ? ` (se restablece en ${resetMatch[1].trim()})` : '';
+        throw new Error(`Cuota de Antigravity agotada para tu cuenta de Google (Error 429 RESOURCE_EXHAUSTED)${resetMsg}. Puedes ingresar una Gemini API Key gratuita en Ajustes → Google AI Studio para continuar de inmediato sin esperar.`);
       } else {
         throw acpErr;
+      }
+    }
+
+    if (!data?.guion || !data?.idea) {
+      try {
+        const guionesDir = join(cwd, 'guiones');
+        if (existsSync(guionesDir)) {
+          const files = (await fs.readdir(guionesDir))
+            .filter(f => f.endsWith('.json'))
+            .map(f => ({ name: f, time: statSync(join(guionesDir, f)).mtimeMs }))
+            .sort((a, b) => b.time - a.time);
+          if (files.length > 0 && files[0].time >= started - 5000) {
+            const fileContent = await fs.readFile(join(guionesDir, files[0].name), 'utf-8');
+            const fileData = extractJsonFromText(fileContent) || parseMarkdownGuionToData(fileContent, {
+              topic: body.topic,
+              durationSeconds: body.durationSeconds,
+              selectedVoice: body.selectedVoice
+            });
+            if (fileData?.guion && fileData?.idea) {
+              data = fileData;
+            }
+          }
+        }
+      } catch (_) {}
+    }
+
+    if (!data?.guion || !data?.idea) {
+      const apiKey = obtenerGeminiApiKey();
+      if (apiKey && !usedDirectGemini && !isCodexModel(body.model)) {
+        console.log('[FOCAL Studio] ACP no devolvió un guion estructurado. Conmutando a Gemini API directa de respaldo...');
+        const geminiRes = await generarGuionConGeminiApiDirecta({ prompt, images, apiKey, send: stream ? send : () => {} });
+        data = geminiRes.data;
+        output = { chatText: geminiRes.chatText, tokens: geminiRes.tokens };
+        usedDirectGemini = true;
       }
     }
 
@@ -3021,7 +3296,7 @@ async function generarConAcp(req,res,stream) {
         const resetMsg = resetMatch ? ` (se restablece en ${resetMatch[1].trim()})` : '';
         throw new Error(`Cuota de Antigravity agotada para tu cuenta de Google (Error 429 RESOURCE_EXHAUSTED)${resetMsg}. Puedes ingresar una Gemini API Key gratuita en Ajustes → Google AI Studio para continuar de inmediato sin esperar.`);
       }
-      throw new Error('ACP no devolvió un guion estructurado válido.');
+      throw new Error('El modelo generó la respuesta pero no estructuró las escenas. Puedes reintentar o ingresar una Gemini API Key en Ajustes.');
     }
 
     await saveGeneratedArtifacts(cwd,data);
@@ -3034,7 +3309,7 @@ async function generarConAcp(req,res,stream) {
     const {limpio,opciones}=parseFocalOpciones(data.respuestaChat||data.chatText||output.chatText);
     const result={
       success:true,
-      source: usedDirectGemini ? 'gemini-api-direct' : 'antigravity-acp',
+      source: isCodexModel(body.model) ? 'codex-chatgpt' : usedDirectGemini ? 'gemini-api-direct' : 'antigravity-acp',
       data,
       chatText:limpio,
       opciones:data.opciones||opciones,
