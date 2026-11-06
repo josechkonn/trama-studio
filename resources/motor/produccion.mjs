@@ -48,7 +48,11 @@ export function registrarProduccion(app,{workspaceRoot,runtimeRoot,motorDir,gene
  const resolveValidRuntime = () => {
   const candidates = [
    resolve(typeof runtimeRoot === 'function' ? runtimeRoot() : runtimeRoot),
+   '/Volumes/Externo/Applications/TRAMA Studio.app/Contents/Resources/video-runtime',
+   '/Volumes/Externo/Proyectos/trama-studio/resources/video-runtime',
+   '/Volumes/Externo/Applications/FOCAL Studio.app/Contents/Resources/video-runtime',
    '/Volumes/Externo/Proyectos/focal-studio/resources/video-runtime',
+   join(os.homedir(), 'Library', 'Application Support', 'TRAMA Studio', 'video-runtime'),
    join(os.homedir(), 'Library', 'Application Support', 'FOCAL Studio', 'video-runtime'),
    resolve('resources/video-runtime')
   ];
@@ -160,8 +164,22 @@ export function registrarProduccion(app,{workspaceRoot,runtimeRoot,motorDir,gene
    const weight=input.map(s=>Math.max(1,String(s.locucion||s.text||'').split(/\s+/).filter(Boolean).length));const total=weight.reduce((a,b)=>a+b,0);
    await fs.mkdir(join(dir,'public','assets'),{recursive:true});await fs.mkdir(join(dir,'src'),{recursive:true});
    const audioName=`voz-${sourceSignature.slice(0,20)}${extname(body.audioPath).toLowerCase()||'.wav'}`;await fs.copyFile(body.audioPath,join(dir,'public',audioName));
-   const deps=join(runtime,'node_modules');if(!existsSync(join(dir,'node_modules')))await fs.symlink(deps,join(dir,'node_modules'),'dir');
-   await fs.writeFile(join(dir,'package.json'),JSON.stringify({name:'focal-video-project',private:true,type:'module'}));
+   const deps=join(runtime,'node_modules');
+   const targetLink=join(dir,'node_modules');
+   let needsLink=true;
+   try {
+    const lstat=await fs.lstat(targetLink);
+    if(lstat.isSymbolicLink()){
+     const dest=await fs.readlink(targetLink).catch(()=>null);
+     if(dest===deps&&existsSync(targetLink))needsLink=false;
+     else await fs.unlink(targetLink).catch(()=>{});
+    }else needsLink=false;
+   }catch{needsLink=true;}
+   if(needsLink){
+    try{await fs.symlink(deps,targetLink,'dir');}
+    catch(err){if(err.code==='EEXIST'){await fs.rm(targetLink,{recursive:true,force:true}).catch(()=>{});await fs.symlink(deps,targetLink,'dir');}else throw err;}
+   }
+   await fs.writeFile(join(dir,'package.json'),JSON.stringify({name:'trama-video-project',private:true,type:'module'}));
    const format=body.format==='vertical'?'vertical':'horizontal';
    const accents={'el-diff':'#F59E0B','explicativo-3d':'#38BDF8','reel-collage':'#F472B6','documental-ev1':'#EF4444'};
    const styles=['el-diff','explicativo-3d','reel-collage','documental-ev1'];
@@ -248,8 +266,12 @@ export function registrarProduccion(app,{workspaceRoot,runtimeRoot,motorDir,gene
    if(character) {
      const script=join(procesosDir,'voz_movimiento.py');
      const pythonCandidates=[
+       process.env.TRAMA_PYTHON_BIN,
        process.env.FOCAL_PYTHON_BIN,
+       join(os.homedir(),'Library','Application Support','TRAMA Studio','piezas','python','venv','bin','python3'),
+       join(os.homedir(),'Library','Application Support','TRAMA Studio','python','venv','bin','python3'),
        join(os.homedir(),'.venv','bin','python3'),
+       join(os.homedir(),'Library','Application Support','FOCAL Studio','piezas','python','venv','bin','python3'),
        join(os.homedir(),'Library','Application Support','FOCAL Studio','python','venv','bin','python3'),
        '/usr/bin/python3',
        'python3'
@@ -262,7 +284,7 @@ export function registrarProduccion(app,{workspaceRoot,runtimeRoot,motorDir,gene
      const {stdout}=await exec(pythonBin,[script,body.audioPath,'30'],{maxBuffer:20*1024*1024,env});
      voiceMotion=JSON.parse(stdout);
    }
-   const manifest={schema:1,production:{status:"preparing",engine:"remotion",three:body.style==="explicativo-3d",alignmentWarning},inputs:collected.inventory,sourceSignature,style:styles.includes(body.style)?body.style:'el-diff',projectId:body.projectId,revision:(prior?.revision||0)+1,projectDir:dir,title:safeText(body.title||'Video FOCAL',200),format,fps:30,width:format==='vertical'?1080:1920,height:format==='vertical'?1920:1080,audio:{path:audioName,duration:audio.duration,sourcePath:body.audioPath,sha256:await digestFile(body.audioPath)},timing,words:words||[],scenes:finalScenes,character:character||undefined,voiceMotion,theme:{background:'#F8FAFC',foreground:'#0F172A',accent:accents[body.style]||'#F59E0B'}};
+   const manifest={schema:1,production:{status:"preparing",engine:"remotion",three:body.style==="explicativo-3d",alignmentWarning},inputs:collected.inventory,sourceSignature,style:styles.includes(body.style)?body.style:'el-diff',projectId:body.projectId,revision:(prior?.revision||0)+1,projectDir:dir,title:safeText(body.title||'Video TRAMA',200),format,fps:30,width:format==='vertical'?1080:1920,height:format==='vertical'?1920:1080,audio:{path:audioName,duration:audio.duration,sourcePath:body.audioPath,sha256:await digestFile(body.audioPath)},timing,words:words||[],scenes:finalScenes,character:character||undefined,voiceMotion,theme:{background:'#F8FAFC',foreground:'#0F172A',accent:accents[body.style]||'#F59E0B'}};
    const frames=manifest.scenes.reduce((sum,scene)=>sum+Math.max(1,Math.round(scene.duration*manifest.fps)),0);const missing=Math.ceil(audio.duration*manifest.fps)-frames;if(missing>0)manifest.scenes[manifest.scenes.length-1].duration+=missing/manifest.fps;
    if(prior?.render)manifest.render=prior.render;
    if(prior){await fs.mkdir(join(dir,'history'),{recursive:true});await atomic(join(dir,'history',`manifest-r${prior.revision}-${Date.now()}.json`),prior);}
@@ -362,7 +384,12 @@ export function registrarProduccion(app,{workspaceRoot,runtimeRoot,motorDir,gene
    if(job.cancelled)throw new Error('Render cancelado.');
    let puppeteerInstance=await openBrowser('chrome',{browserExecutable,chromiumOptions,logLevel:'error'});
    job.browser=puppeteerInstance;
-   const composition=await selectComposition({serveUrl,id:'FocalVideo',browserExecutable,chromiumOptions,puppeteerInstance});
+   let composition;
+   try {
+    composition=await selectComposition({serveUrl,id:'TramaVideo',browserExecutable,chromiumOptions,puppeteerInstance});
+   } catch {
+    composition=await selectComposition({serveUrl,id:'FocalVideo',browserExecutable,chromiumOptions,puppeteerInstance});
+   }
    if(job.cancelled)throw new Error('Render cancelado.');
    const geometry=[];
    let offset=0;
