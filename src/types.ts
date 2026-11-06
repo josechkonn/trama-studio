@@ -83,6 +83,7 @@ export interface ProjectScene {
   speakingStyle?: 'calm' | 'conversational' | 'emphatic';
   protectedAreas?: { x: number; y: number; w: number; h: number; importance: 'high' | 'medium' | 'low' }[];
   captionStyle?: 'editorial' | 'impacto' | 'susurro' | 'dato';
+  fondo?: { descripcion?: string; luminancia?: 'claro' | 'oscuro'; paleta?: string[]; movimiento?: number; sombra?: boolean; foco?: { x: number; y: number }; motivo?: string; tipo?: string; variante?: string };
   captionHighlights?: { text: string; effect: 'etiqueta' | 'subrayado' | 'brillo' | 'temblor' }[];
   palabras: number;
 }
@@ -350,6 +351,8 @@ export interface ToolCall {
   progressText?: string;
   input: Record<string, any>;
   output?: string;
+  /** Imágenes producidas por el paso (p. ej. poses generadas con Nano Banana). */
+  images?: string[];
   status: 'running' | 'completed' | 'failed';
   parent?: string;
   startedAt?: number;

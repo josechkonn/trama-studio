@@ -14,7 +14,7 @@ export interface BrandPalette {
   lightBorder: string;      // #E2E8F0
 }
 
-export const FOCAL_PALETTE: BrandPalette = {
+export const TRAMA_PALETTE: BrandPalette = {
   brandAccent: '#3B82F6',
   brandIris: '#6366F1',
   brandCyan: '#06B6D4',

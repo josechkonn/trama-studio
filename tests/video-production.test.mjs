@@ -350,3 +350,13 @@ test('failed authoring is not reused as a completed composition', async () => {
  await assert.rejects(()=>api.prepare(body),/Autoría incompleta/);
  await assert.rejects(()=>api.prepare(body),/incompleta/);
 });
+
+test('a retry reuses the transcription of the same approved voice', async () => {
+ let calls=0;
+ const words=[{text:'Una',start:0,end:.2},{text:'voz',start:.2,end:.5},{text:'medida.',start:.5,end:.9}];
+ const api=registrarProduccion({get(){},post(){},put(){}},{workspaceRoot:()=>workspace,runtimeRoot:()=>runtime,transcribe:async()=>{calls++;return words;},generateVisuals:async()=>{throw new Error('Autoría cortada');}});
+ const body={projectId:'retry-transcript',audioPath,guionEscenas:[{locucion:'Una voz medida.'}]};
+ await assert.rejects(()=>api.prepare(body),/cortada/);
+ await assert.rejects(()=>api.prepare(body),/cortada/);
+ assert.equal(calls,1);
+});

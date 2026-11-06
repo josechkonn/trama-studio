@@ -160,8 +160,8 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
   useEffect(() => {
     cargarEstadoVoz();
     const handler = () => cargarEstadoVoz();
-    window.addEventListener('focal_voz_updated', handler);
-    return () => window.removeEventListener('focal_voz_updated', handler);
+    window.addEventListener('trama_voz_updated', handler);
+    return () => window.removeEventListener('trama_voz_updated', handler);
   }, [cargarEstadoVoz]);
 
   // Polling mientras el usuario se autentica en la ventana de Chrome
@@ -190,7 +190,7 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
       const r = await fetch('http://localhost:4949/api/voz/desconectar', { method: 'POST' });
       const data = await r.json();
       setVozStatus((prev) => ({ ...prev, ...data }));
-      window.dispatchEvent(new CustomEvent('focal_voz_updated'));
+      window.dispatchEvent(new CustomEvent('trama_voz_updated'));
     } catch {}
   };
 
@@ -404,7 +404,7 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
           fileName: file.name,
           audioBase64: base64Data,
           title: project.titulo,
-          customWorkspacePath: localStorage.getItem('focal_workspace_path')
+          customWorkspacePath: localStorage.getItem('trama_workspace_path')
         })
       });
 

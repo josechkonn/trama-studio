@@ -21,7 +21,7 @@ export const PanelEntrega: React.FC<PanelEntregaProps> = ({
 }) => {
   const [error, setError] = useState('');
   const [mediaError, setMediaError] = useState(false);
-  const focalNative = (window as any).focalNative;
+  const tramaNative = (window as any).tramaNative;
   const metadata = project.videoMetadata;
   const videoUrl = mediaUrl(project.videoUrl) || (project.renderPath ? fileUrl(project.renderPath) : undefined);
   const isVideoReady = Boolean(project.videoGenerado && videoUrl && metadata);
@@ -32,7 +32,7 @@ export const PanelEntrega: React.FC<PanelEntregaProps> = ({
   const openPath = async (path: string) => {
     setError('');
     try {
-      await focalNative.openPath(path);
+      await tramaNative.openPath(path);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'No se pudo abrir el archivo.');
     }
@@ -77,11 +77,11 @@ export const PanelEntrega: React.FC<PanelEntregaProps> = ({
             {error && <p role="alert" className="text-xs text-red-400">{error}</p>}
             <div className="flex flex-wrap gap-2">
               <a href={downloadUrl(videoUrl!)} download={filename} className="px-4 py-2 rounded-xl text-xs font-bold bg-amber-500 text-slate-950 flex items-center gap-2"><Download className="w-4 h-4" />Descargar MP4</a>
-              {focalNative?.openPath && folder && <button onClick={() => openPath(folder)} className="px-4 py-2 rounded-xl text-xs font-bold bg-slate-800 text-slate-200 flex items-center gap-2"><Folder className="w-4 h-4" />Abrir carpeta</button>}
+              {tramaNative?.openPath && folder && <button onClick={() => openPath(folder)} className="px-4 py-2 rounded-xl text-xs font-bold bg-slate-800 text-slate-200 flex items-center gap-2"><Folder className="w-4 h-4" />Abrir carpeta</button>}
               <button onClick={() => onNavigateToPanel('video')} className="px-4 py-2 rounded-xl text-xs font-bold bg-slate-800 text-slate-200 flex items-center gap-2"><Film className="w-4 h-4" />Volver al editor</button>
               {project.portadaPath && <a href={downloadUrl(fileUrl(project.portadaPath))} download="portada.png" className="px-4 py-2 rounded-xl text-xs font-bold bg-slate-800 text-slate-200 flex items-center gap-2"><Download className="w-4 h-4" />Descargar portada</a>}
               {project.hojaPath && <a href={downloadUrl(fileUrl(project.hojaPath))} download="hoja.png" className="px-4 py-2 rounded-xl text-xs font-bold bg-slate-800 text-slate-200 flex items-center gap-2"><Download className="w-4 h-4" />Descargar hoja de contactos</a>}
-              {focalNative?.openPath && project.videoProjectPath && <button onClick={() => openPath(project.videoProjectPath!)} className="px-4 py-2 rounded-xl text-xs font-bold bg-slate-800 text-slate-200 flex items-center gap-2"><Folder className="w-4 h-4" />Archivos del proyecto</button>}
+              {tramaNative?.openPath && project.videoProjectPath && <button onClick={() => openPath(project.videoProjectPath!)} className="px-4 py-2 rounded-xl text-xs font-bold bg-slate-800 text-slate-200 flex items-center gap-2"><Folder className="w-4 h-4" />Archivos del proyecto</button>}
             </div>
             <dl className="grid grid-cols-2 md:grid-cols-4 gap-3">
               {[

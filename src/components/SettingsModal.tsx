@@ -73,7 +73,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   // Configuración Tripo 3D
   const [tripoConfig, setTripoConfig] = useState<TripoConfig>(() => {
-    const saved = localStorage.getItem('focal_tripo_config');
+    const saved = localStorage.getItem('trama_tripo_config');
     if (saved) {
       try { return JSON.parse(saved); } catch (e) {}
     }
@@ -280,7 +280,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   // Ruta raíz de almacenamiento configurada
   const [workspacePath, setWorkspacePath] = useState<string>(() => {
-    return localStorage.getItem('focal_workspace_path') || '/Volumes/Externo/FOCAL Studio Workspace';
+    return localStorage.getItem('trama_workspace_path') || '/Volumes/Externo/TRAMA Studio Workspace';
   });
 
   const refreshVozStatus = () => {
@@ -328,7 +328,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       .then(data => {
         if (data.rootPath) {
           setWorkspacePath(data.rootPath);
-          localStorage.setItem('focal_workspace_path', data.rootPath);
+          localStorage.setItem('trama_workspace_path', data.rootPath);
         }
       })
       .catch(() => {});
@@ -344,7 +344,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               ...data.config,
               apiKey: data.config.apiKey || prev.apiKey
             };
-            localStorage.setItem('focal_tripo_config', JSON.stringify(merged));
+            localStorage.setItem('trama_tripo_config', JSON.stringify(merged));
             return merged;
           });
         }
@@ -440,12 +440,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   // Selector nativo de carpetas de macOS
   const handlePickDirectory = async () => {
     try {
-      const focalNative = (window as any).focalNative;
-      if (focalNative?.selectDirectory) {
-        const chosen = await focalNative.selectDirectory(workspacePath);
+      const tramaNative = (window as any).tramaNative;
+      if (tramaNative?.selectDirectory) {
+        const chosen = await tramaNative.selectDirectory(workspacePath);
         if (chosen) {
           setWorkspacePath(chosen);
-          localStorage.setItem('focal_workspace_path', chosen);
+          localStorage.setItem('trama_workspace_path', chosen);
           syncWorkspace(chosen);
         }
       } else {
@@ -453,7 +453,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         const manual = prompt('Introduce la ruta absoluta de la carpeta:', workspacePath);
         if (manual) {
           setWorkspacePath(manual);
-          localStorage.setItem('focal_workspace_path', manual);
+          localStorage.setItem('trama_workspace_path', manual);
           syncWorkspace(manual);
         }
       }
@@ -464,9 +464,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   // Abrir la carpeta actual en Finder
   const handleOpenFinder = () => {
-    const focalNative = (window as any).focalNative;
-    if (focalNative?.openPath) {
-      focalNative.openPath(workspacePath);
+    const tramaNative = (window as any).tramaNative;
+    if (tramaNative?.openPath) {
+      tramaNative.openPath(workspacePath);
     } else {
       fetch('http://localhost:4949/api/workspace/open', {
         method: 'POST',
@@ -516,15 +516,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   };
 
   const handleSave = () => {
-    localStorage.setItem('focal_workspace_path', workspacePath);
+    localStorage.setItem('trama_workspace_path', workspacePath);
     syncWorkspace(workspacePath);
-    localStorage.setItem('focal_tripo_config', JSON.stringify(tripoConfig));
+    localStorage.setItem('trama_tripo_config', JSON.stringify(tripoConfig));
     fetch('http://localhost:4949/api/tripo/config', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(tripoConfig)
     }).catch(() => {});
-    window.dispatchEvent(new CustomEvent('focal_tripo_updated', { detail: tripoConfig }));
+    window.dispatchEvent(new CustomEvent('trama_tripo_updated', { detail: tripoConfig }));
 
     setSavedSuccess(true);
     setTimeout(() => {
@@ -685,7 +685,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   <span className="font-semibold text-slate-500">Rutas rápidas:</span>
                   <button
                     onClick={() => {
-                      const p = '/Volumes/Externo/FOCAL Studio Workspace';
+                      const p = '/Volumes/Externo/TRAMA Studio Workspace';
                       setWorkspacePath(p);
                       syncWorkspace(p);
                     }}
@@ -695,7 +695,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   </button>
                   <button
                     onClick={() => {
-                      const p = '/Users/josechacon/Movies/FOCAL Studio';
+                      const p = '/Users/josechacon/Movies/TRAMA Studio';
                       setWorkspacePath(p);
                       syncWorkspace(p);
                     }}
@@ -1081,7 +1081,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             .then((r) => r.json())
                             .then((d) => {
                               setAiStudioStatus((prev) => ({ ...prev, ...d }));
-                              window.dispatchEvent(new CustomEvent('focal_voz_updated'));
+                              window.dispatchEvent(new CustomEvent('trama_voz_updated'));
                             });
                         }}
                         className="px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-700 text-[11px] font-bold text-slate-200 hover:bg-slate-800"
@@ -1095,7 +1095,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             .then((r) => r.json())
                             .then((d) => {
                               setAiStudioStatus((prev) => ({ ...prev, ...d }));
-                              window.dispatchEvent(new CustomEvent('focal_voz_updated'));
+                              window.dispatchEvent(new CustomEvent('trama_voz_updated'));
                             });
                         }}
                         className="px-2.5 py-1 rounded-lg bg-red-950/50 border border-red-500/30 text-[11px] font-bold text-red-300 hover:bg-red-900/50"
@@ -1177,7 +1177,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         const d = await r.json();
                         setAiStudioStatus((prev) => ({ ...prev, ...d }));
                         setGeminiApiKeyInput('');
-                        window.dispatchEvent(new CustomEvent('focal_voz_updated'));
+                        window.dispatchEvent(new CustomEvent('trama_voz_updated'));
                       } finally {
                         setSavingGeminiKey(false);
                       }
@@ -1261,8 +1261,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       onChange={(e) => {
                         const updated = { ...tripoConfig, enabled: e.target.checked };
                         setTripoConfig(updated);
-                        localStorage.setItem('focal_tripo_config', JSON.stringify(updated));
-                        window.dispatchEvent(new CustomEvent('focal_tripo_updated', { detail: updated }));
+                        localStorage.setItem('trama_tripo_config', JSON.stringify(updated));
+                        window.dispatchEvent(new CustomEvent('trama_tripo_updated', { detail: updated }));
                       }}
                       className="sr-only peer"
                     />

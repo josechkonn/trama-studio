@@ -11,7 +11,32 @@ import {
   Box
 } from 'lucide-react';
 import { VideoProject } from '../types';
-import { FocalLogo } from './FocalLogo';
+import { TramaLogo } from './TramaLogo';
+
+
+/** Última actividad de un proyecto: el mayor instante que se pueda leer de sus ids (`proj_<ms>`, `msg_..._<ms>`) y de sus tiempos de trabajo. */
+export function actividadDe(p: VideoProject): number {
+  const ahora = Date.now();
+  let mejor = 0;
+  const probar = (n: number) => { if (Number.isFinite(n) && n > 1e12 && n <= ahora + 86400000 && n > mejor) mejor = n; };
+  for (const hit of p.id.match(/\d{13}/g) || []) probar(Number(hit));
+  for (const m of p.messages || []) for (const hit of m.id.match(/\d{13}/g) || []) probar(Number(hit));
+  for (const w of p.workTimeEntries || []) probar((w.startedAt || 0) + (w.durationMs || 0));
+  return mejor;
+}
+
+const GRUPOS = ['Hoy', 'Ayer', 'Última semana', 'Último mes', 'Otros'] as const;
+
+export function grupoDe(ts: number, ahora = new Date()): typeof GRUPOS[number] {
+  if (!ts) return 'Otros';
+  const inicioHoy = new Date(ahora.getFullYear(), ahora.getMonth(), ahora.getDate()).getTime();
+  const dia = 86400000;
+  if (ts >= inicioHoy) return 'Hoy';
+  if (ts >= inicioHoy - dia) return 'Ayer';
+  if (ts >= inicioHoy - 7 * dia) return 'Última semana';
+  if (ts >= inicioHoy - 30 * dia) return 'Último mes';
+  return 'Otros';
+}
 
 export type TabId = 'director' | 'gallery' | 'models3d';
 
@@ -42,6 +67,21 @@ export const NavigationRail: React.FC<NavigationRailProps> = ({
   onDeleteProject,
   onOpenSettings
 }) => {
+  const grupos = React.useMemo(() => {
+    const ahora = new Date();
+    const mapa = new Map<string, { proj: VideoProject; ts: number }[]>();
+    for (const proj of projects) {
+      const ts = actividadDe(proj);
+      const g = grupoDe(ts, ahora);
+      if (!mapa.has(g)) mapa.set(g, []);
+      mapa.get(g)!.push({ proj, ts });
+    }
+    return GRUPOS.filter(g => mapa.has(g)).map(g => ({
+      nombre: g,
+      items: mapa.get(g)!.sort((a, b) => b.ts - a.ts).map(x => x.proj)
+    }));
+  }, [projects]);
+
   const tools = [
     {
       id: 'director' as TabId,
@@ -72,12 +112,12 @@ export const NavigationRail: React.FC<NavigationRailProps> = ({
         : 'bg-[#F8FAFC]/95 border-slate-200 text-slate-800'
     } backdrop-blur-2xl`}>
       {/* Parte Superior: Branding + Herramientas */}
-      <div className="p-4 space-y-6 flex-1 overflow-y-auto">
+      <div className="p-4 space-y-4 flex-1 min-h-0 flex flex-col">
         {/* Brand Header con el Logo Oficial TRAMA Studio */}
-        <div className="px-2 pt-1 flex items-center justify-between">
+        <div className="px-2 pt-1 flex items-center justify-between flex-shrink-0">
           <div className="flex items-center space-x-3">
             <div className="flex-shrink-0 shadow-lg shadow-amber-500/10">
-              <FocalLogo className="w-9 h-9" />
+              <TramaLogo className="w-9 h-9" />
             </div>
             <div>
               <h1 className="text-sm font-extrabold tracking-wider flex items-center space-x-1.5">
@@ -90,7 +130,7 @@ export const NavigationRail: React.FC<NavigationRailProps> = ({
         </div>
 
         {/* Módulos de Herramientas */}
-        <div className="space-y-1.5">
+        <div className="space-y-1.5 flex-shrink-0">
           <div className="px-2.5 text-xs font-bold text-slate-400 uppercase tracking-widest mb-1">
             Herramientas
           </div>
@@ -140,8 +180,8 @@ export const NavigationRail: React.FC<NavigationRailProps> = ({
         </div>
 
         {/* Sección de Proyectos (Cada Chat es un Proyecto) */}
-        <div className="space-y-2 pt-3 border-t border-slate-800/60">
-          <div className="px-2.5 flex items-center justify-between">
+        <div className="flex flex-col flex-1 min-h-0 pt-3 border-t border-slate-800/60">
+          <div className="px-2.5 pb-2 flex items-center justify-between flex-shrink-0">
             <span className="text-xs font-bold text-slate-400 uppercase tracking-widest flex items-center space-x-1.5">
               <FolderGit2 className="w-3.5 h-3.5 text-amber-400" />
               <span>Proyectos ({projects.length})</span>
@@ -156,39 +196,46 @@ export const NavigationRail: React.FC<NavigationRailProps> = ({
             </button>
           </div>
 
-          <div className="space-y-1 max-h-52 overflow-y-auto">
-            {projects.map((proj) => {
-              const isSelected = activeProjectId === proj.id;
-              return (
-                <div
-                  key={proj.id}
-                  onClick={() => onSelectProject(proj.id)}
-                  className={`group w-full px-3 py-2.5 rounded-xl text-left flex items-center justify-between cursor-pointer border transition-all ${
-                    isSelected
-                      ? 'bg-slate-800/90 border-slate-700 text-amber-400 shadow-sm'
-                      : 'text-slate-400 hover:bg-slate-800/40 hover:text-slate-200 border-transparent'
-                  }`}
-                >
-                  <div className="flex items-center space-x-2.5 truncate min-w-0">
-                    <MessageSquare className={`w-4 h-4 flex-shrink-0 ${isSelected ? 'text-amber-400' : 'text-slate-500'}`} />
-                    <span className="text-sm font-medium truncate">{proj.titulo}</span>
-                  </div>
-
-                  {projects.length > 1 && onDeleteProject && (
-                    <button
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onDeleteProject(proj.id);
-                      }}
-                      className="opacity-0 group-hover:opacity-100 p-1 text-slate-500 hover:text-red-400 transition-opacity"
-                      title="Eliminar proyecto"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  )}
+          <div className="flex-1 min-h-0 overflow-y-auto -mx-1 px-1 space-y-3 pb-2">
+            {grupos.map((grupo) => (
+              <div key={grupo.nombre} className="space-y-1">
+                <div className="px-2.5 text-[11px] font-bold text-slate-500 uppercase tracking-widest">
+                  {grupo.nombre}
                 </div>
-              );
-            })}
+                {grupo.items.map((proj) => {
+                  const isSelected = activeProjectId === proj.id;
+                  return (
+                    <div
+                      key={proj.id}
+                      onClick={() => onSelectProject(proj.id)}
+                      className={`group w-full px-3 py-2.5 rounded-xl text-left flex items-center justify-between cursor-pointer border transition-all ${
+                        isSelected
+                          ? 'bg-slate-800/90 border-slate-700 text-amber-400 shadow-sm'
+                          : 'text-slate-400 hover:bg-slate-800/40 hover:text-slate-200 border-transparent'
+                      }`}
+                    >
+                      <div className="flex items-center space-x-2.5 truncate min-w-0">
+                        <MessageSquare className={`w-4 h-4 flex-shrink-0 ${isSelected ? 'text-amber-400' : 'text-slate-500'}`} />
+                        <span className="text-sm font-medium truncate" title={proj.titulo}>{proj.titulo}</span>
+                      </div>
+
+                      {projects.length > 1 && onDeleteProject && (
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onDeleteProject(proj.id);
+                          }}
+                          className="opacity-0 group-hover:opacity-100 p-1 text-slate-500 hover:text-red-400 transition-opacity"
+                          title="Eliminar proyecto"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            ))}
           </div>
         </div>
       </div>

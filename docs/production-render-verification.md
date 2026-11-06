@@ -13,7 +13,7 @@ Cada exportación conserva el MP4, portada, hoja de contactos, `geometry.json`, 
 ## Comprobaciones locales
 
 - `node --test tests/video-production.test.mjs`
-- `FOCAL_NO_LISTEN=1 node --test tests/*.test.mjs`
+- `TRAMA_NO_LISTEN=1 node --test tests/*.test.mjs`
 - `npm run build`
 - `node scratch/verify-real-render.mjs` crea un video sintético de tres segundos con dos racks reutilizados de la biblioteca modelos-3d. No llama a un servicio de IA.
 

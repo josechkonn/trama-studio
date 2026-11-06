@@ -1,8 +1,8 @@
-# Clonación y Especificación Técnica del Flujo de Trabajo: Sloth a FOCAL Studio
+# Clonación y Especificación Técnica del Flujo de Trabajo: Sloth a TRAMA Studio
 
 > **Documento de Auditoría, Arquitectura y Especificación para Codex**  
 > **Fecha de Elaboración:** Noviembre 2026  
-> **Objetivo:** Documentar con precisión quirúrgica el flujo de trabajo, los comandos CLI, las llamadas a herramientas y la generación de archivos ejecutados por Sloth Studio en la creación de videos explicativos con mundo 3D y personaje (Bity), contrastándolo con FOCAL Studio y estableciendo la clonación técnica completa del pipeline.
+> **Objetivo:** Documentar con precisión quirúrgica el flujo de trabajo, los comandos CLI, las llamadas a herramientas y la generación de archivos ejecutados por Sloth Studio en la creación de videos explicativos con mundo 3D y personaje (el personaje), contrastándolo con TRAMA Studio y estableciendo la clonación técnica completa del pipeline.
 
 ---
 
@@ -10,10 +10,10 @@
 
 ### 1.1 El Problema Observado
 Al proporcionar el mismo prompt:
-> *"Busca un topic importante hoy en dia que sea interesante acerca de la ia o uso de la IA y genera el video con eso , eso si como personaje quiero a bity que es el que te mande, todas las imagenes de el ya hechas estan en gifrey cat mascot, para que puedas tomarlas segun la escena que necesites"*
+> *"Busca un topic importante hoy en dia que sea interesante acerca de la ia o uso de la IA y genera el video con eso , eso si como personaje quiero a personaje que es el que te mande, todas las imagenes de el ya hechas estan en gifrey cat mascot, para que puedas tomarlas segun la escena que necesites"*
 
 - **Sloth Studio** ejecutó una secuencia masiva y exhaustiva (95 pasos de herramientas en el primer turno, acumulando 367 llamadas a herramientas a lo largo de la sesión).
-- **FOCAL Studio** inicialmente ejecutaba solo 10-11 pasos en 0.5s (debido a fallbacks o bucles sintéticos), y luego de las primeras correcciones pasó a 19-23 pasos, generando el guion e investigación pero omitiendo artefactos secundarios indispensables para el motor de video.
+- **TRAMA Studio** inicialmente ejecutaba solo 10-11 pasos en 0.5s (debido a fallbacks o bucles sintéticos), y luego de las primeras correcciones pasó a 19-23 pasos, generando el guion e investigación pero omitiendo artefactos secundarios indispensables para el motor de video.
 
 ### 1.2 Causa Raíz
 Sloth no trata el prompt inicial como una simple "petición de guion", sino como un **arranque de producción integral de Remotion**:
@@ -45,7 +45,7 @@ Se auditaron los siguientes bloques de herramientas en el Turno 0 (95 llamadas e
 - **Paso 8 [Bash]:** `python3 -B -X utf8 scripts/marca.py ver`
   - *Propósito:* Extrae la paleta cromática de la marca (`PALETA`), fuentes tipográficas y reglas de cierre.
 - **Paso 9 [Bash]:** `find /Users/josechacon -iname "*gifrey*" -o -iname "*quillfrey*" -o -iname "*cat mascot*"`
-  - *Propósito:* Búsqueda en el sistema de los archivos de origen de la mascota Bity.
+  - *Propósito:* Búsqueda en el sistema de los archivos de origen de la mascota el personaje.
 - **Pasos 10-17 [Bash]:** Inspección de hojas de referencia de personaje (`NUEVO.md`, `personaje.json`).
 - **Paso 18 [Bash]:** `python3 -B scripts/nuevo.py busca-topic-importante-hoy`
   - *Propósito:* Clona la plantilla base de Remotion hacia la carpeta del proyecto, vinculando por symlink `node_modules` desde la caché global (`~/.cache/sloth-modulos/video-explicativo-.../node_modules`) para arranque instantáneo (0.1s).
@@ -58,7 +58,7 @@ Se auditaron los siguientes bloques de herramientas en el Turno 0 (95 llamadas e
   # Carga de poses, detección de canal alfa y cálculo de bounding box
   ```
 - **Pasos 31-37 [Bash / Python PIL]:**
-  - Recorta las 7 poses de Bity (`normal`, `lentes`, `mentor`, `magia`, `feliz`, `lupa`, `detective`).
+  - Recorta las 7 poses de el personaje (`normal`, `lentes`, `mentor`, `magia`, `feliz`, `lupa`, `detective`).
   - Agrega borde blanco de sticker (tijera) a 960×960 px.
   - Guarda los archivos limpios en `busca-topic-importante-hoy/public/perro/` (o `public/character/`).
 
@@ -100,9 +100,9 @@ Se auditaron los siguientes bloques de herramientas en el Turno 0 (95 llamadas e
 
 ---
 
-## 3. Matriz de Equivalencias: Sloth vs FOCAL Studio
+## 3. Matriz de Equivalencias: Sloth vs TRAMA Studio
 
-| Componente / Función | En Sloth Studio | En FOCAL Studio (Clonado y Mejorado) |
+| Componente / Función | En Sloth Studio | En TRAMA Studio (Clonado y Mejorado) |
 | :--- | :--- | :--- |
 | **Protocolo de Agente** | Servidor ACP (`agy-acp-server`) | `agy` CLI (`--output-format stream-json` / ACP Zed Spoofing) |
 | **Búsqueda Web** | Google Search / WebSearch integrado | `searchRealNews` (Google News RSS en vivo sin fechas fijas) |
@@ -170,7 +170,7 @@ Para que Codex o cualquier agente replique con 100% de exactitud el pipeline, la
   "skill": "video-explicativo",
   "modelo": "gemini-3.8-flash",
   "voz": "Achird",
-  "personaje": "Bity",
+  "personaje": "el personaje",
   "escenas_total": 7,
   "palabras_total": 211,
   "pasos_herramientas": 19
@@ -214,27 +214,27 @@ Registra una efectividad del noventa y cuatro por ciento resolviendo *vulnerabil
    ```
 3. **Despliegue a Applications:**
    ```bash
-   pkill -f "FOCAL Studio" || true
-   rm -rf "/Volumes/Externo/Applications/FOCAL Studio.app"
-   cp -R "release/mac-arm64/FOCAL Studio.app" "/Volumes/Externo/Applications/"
-   open "/Volumes/Externo/Applications/FOCAL Studio.app"
+   pkill -f "TRAMA Studio" || true
+   rm -rf "/Volumes/Externo/Applications/TRAMA Studio.app"
+   cp -R "release/mac-arm64/TRAMA Studio.app" "/Volumes/Externo/Applications/"
+   open "/Volumes/Externo/Applications/TRAMA Studio.app"
    ```
 
 ---
 
 ## 7. Matriz de Auditoría Forense de Brechas (GAPS) Respecto a Sloth
 
-A partir de la auditoría en vivo del Subagente 2 sobre los endpoints de FOCAL Studio (`http://127.0.0.1:4949`) frente a la sesión real de Sloth (`mvzl8umfzta8.jsonl`), se identifican los siguientes vacíos y su estado:
+A partir de la auditoría en vivo del Subagente 2 sobre los endpoints de TRAMA Studio (`http://127.0.0.1:4949`) frente a la sesión real de Sloth (`mvzl8umfzta8.jsonl`), se identifican los siguientes vacíos y su estado:
 
-| Elemento Clave | En Sloth | En FOCAL Studio | Brecha Técnica y Solución Requerida |
+| Elemento Clave | En Sloth | En TRAMA Studio | Brecha Técnica y Solución Requerida |
 | :--- | :---: | :---: | :--- |
-| **`terminos.txt`** | **SÍ** | **Implementado** | En Sloth alimenta directamente a WhisperX (`alinear.py`) para evitar alucinaciones fonéticas. En FOCAL ya se genera en `guiones/terminos.txt`; debe enlazarse como vocabulario forzado en el endpoint de voz. |
-| **`subtitulos.txt`** | **SÍ** | **Implementado** | En Sloth el template Remotion anima sintaxis `{logos/x.png}` y `*oro*`. En FOCAL ya se genera en `guiones/subtitulos.txt`; `plantilla-video.tsx` debe mapear los tags cinéticos. |
-| **Portada YouTube (`portada.png`)** | **SÍ** | **Parcial** | Sloth compone una miniatura 16:9 con Bity en un tercio, titular de contraste y fondo 3D, e inyecta en frame 0. FOCAL tiene `portada.mjs`; se recomienda añadir generador visual de banner previo. |
-| **Revisión Visual (`hoja.mjs`)** | **SÍ** | **Parcial** | Sloth exige la **Ley 7**: renderiza borradores (`borrador-1.png`, `borrador-2.png`) y pasa auditoría de subagente antes del master. En FOCAL `hoja.mjs` existe; se debe invocar antes del render final. |
-| **Comprobación de Calidad** | **SÍ** | **Parcial** | Sloth ejecuta `comprobar.mjs` verificando `faststart` (moov atom al inicio), espacio `yuv420p` y duración. En FOCAL el script está listo en `scripts/comprobar.mjs`. |
-| **Auto-encadenamiento (Workflow Chaining)** | **SÍ** | **Diseñado** | Sloth ejecuta las 9 fases (de investigación hasta render final) de un tirón. FOCAL pausaba en el guion para confirmación UI. El plan para Codex describe cómo activar el modo continuo. |
-| **Exportación DaVinci Resolve** | **SÍ** | **Propuesto** | Sloth incluye `generate_davinci_timeline.py` para entregar FCPXML/EDL. FOCAL puede exponer `/api/video/export/davinci` usando el servidor MCP de DaVinci ya conectado. |
+| **`terminos.txt`** | **SÍ** | **Implementado** | En Sloth alimenta directamente a WhisperX (`alinear.py`) para evitar alucinaciones fonéticas. En TRAMA ya se genera en `guiones/terminos.txt`; debe enlazarse como vocabulario forzado en el endpoint de voz. |
+| **`subtitulos.txt`** | **SÍ** | **Implementado** | En Sloth el template Remotion anima sintaxis `{logos/x.png}` y `*oro*`. En TRAMA ya se genera en `guiones/subtitulos.txt`; `plantilla-video.tsx` debe mapear los tags cinéticos. |
+| **Portada YouTube (`portada.png`)** | **SÍ** | **Parcial** | Sloth compone una miniatura 16:9 con el personaje en un tercio, titular de contraste y fondo 3D, e inyecta en frame 0. TRAMA tiene `portada.mjs`; se recomienda añadir generador visual de banner previo. |
+| **Revisión Visual (`hoja.mjs`)** | **SÍ** | **Parcial** | Sloth exige la **Ley 7**: renderiza borradores (`borrador-1.png`, `borrador-2.png`) y pasa auditoría de subagente antes del master. En TRAMA `hoja.mjs` existe; se debe invocar antes del render final. |
+| **Comprobación de Calidad** | **SÍ** | **Parcial** | Sloth ejecuta `comprobar.mjs` verificando `faststart` (moov atom al inicio), espacio `yuv420p` y duración. En TRAMA el script está listo en `scripts/comprobar.mjs`. |
+| **Auto-encadenamiento (Workflow Chaining)** | **SÍ** | **Diseñado** | Sloth ejecuta las 9 fases (de investigación hasta render final) de un tirón. TRAMA pausaba en el guion para confirmación UI. El plan para Codex describe cómo activar el modo continuo. |
+| **Exportación DaVinci Resolve** | **SÍ** | **Propuesto** | Sloth incluye `generate_davinci_timeline.py` para entregar FCPXML/EDL. TRAMA puede exponer `/api/video/export/davinci` usando el servidor MCP de DaVinci ya conectado. |
 
 ---
 
@@ -246,7 +246,7 @@ Para que Codex implemente la ejecución continua autónoma sin interrupción cua
 flowchart TD
     A["Turn 0: Prompt del Usuario"] --> B["Fase 1: Investigación RSS & huella.json"]
     B --> C["Fase 2: Guion 224 ppm, terminos.txt & subtitulos.txt"]
-    C --> D["Fase 3: Descarga Logos 256px & Bity stickers 960px"]
+    C --> D["Fase 3: Descarga Logos 256px & el personaje stickers 960px"]
     D --> E["Fase 4: Síntesis TTS Google AI Studio (Voz Fola/Achird)"]
     E --> F["Fase 5: Alineación Palabra por Palabra (WhisperX / alinear.py)"]
     F --> G["Fase 6: Compilación Remotion 3D & Borrador hoja.mjs"]
@@ -287,8 +287,8 @@ Sloth soluciona esto dividiendo la composición en 3 fragmentos iguales:
    ```
 
 ### 9.3 Algoritmo de Stickers con Borde Blanco de Tijera (`sticker.py`)
-Sloth procesa las poses de Bity con Pillow y NumPy calculando la dilatación morfológica del canal alfa para generar un borde blanco grueso (12-16px) irregular con sombra tenue, simulando una calcomanía física.
-- **Acción para Codex:** Copiar e integrar `sticker.py` en `resources/motor/recursos.mjs` para que cada pose de Bity en `public/character/` se normalice a 960×960 px con este acabado de calcomanía.
+Sloth procesa las poses de el personaje con Pillow y NumPy calculando la dilatación morfológica del canal alfa para generar un borde blanco grueso (12-16px) irregular con sombra tenue, simulando una calcomanía física.
+- **Acción para Codex:** Copiar e integrar `sticker.py` en `resources/motor/recursos.mjs` para que cada pose de el personaje en `public/character/` se normalice a 960×960 px con este acabado de calcomanía.
 
 ### 9.4 Cadena Fonética WhisperX (`alinear.py` + `acelerar.py`)
 Sloth no utiliza estimaciones de duración promedio por palabra. Ejecuta:
@@ -297,4 +297,4 @@ Sloth no utiliza estimaciones de duración promedio por palabra. Ejecuta:
 
 ---
 
-Este documento constituye la referencia definitiva para que **Codex** o futuros desarrolladores mantengan la paridad absoluta entre el motor de Sloth y FOCAL Studio.
+Este documento constituye la referencia definitiva para que **Codex** o futuros desarrolladores mantengan la paridad absoluta entre el motor de Sloth y TRAMA Studio.

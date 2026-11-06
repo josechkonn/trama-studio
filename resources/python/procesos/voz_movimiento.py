@@ -23,8 +23,8 @@ def resolver_ffmpeg():
             return candidato
 
     posibles_remotion = [
-        os.path.expanduser('~/Library/Application Support/FOCAL Studio/video-runtime/node_modules/@remotion/compositor-darwin-arm64/ffmpeg'),
-        os.path.expanduser('~/Library/Application Support/FOCAL Studio/video-runtime/node_modules/@remotion/compositor-darwin-x64/ffmpeg'),
+        os.path.expanduser('~/Library/Application Support/TRAMA Studio/video-runtime/node_modules/@remotion/compositor-darwin-arm64/ffmpeg'),
+        os.path.expanduser('~/Library/Application Support/TRAMA Studio/video-runtime/node_modules/@remotion/compositor-darwin-x64/ffmpeg'),
     ]
     for candidato in posibles_remotion:
         if os.path.isfile(candidato) and os.access(candidato, os.X_OK):

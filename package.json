@@ -1,5 +1,5 @@
 {
-  "name": "focal-studio",
+  "name": "trama-studio",
   "version": "1.0.0",
   "private": true,
   "type": "module",
@@ -13,7 +13,7 @@
     "video:setup": "npm install --prefix resources/video-runtime --no-audit --no-fund"
   },
   "build": {
-    "appId": "com.focal.studio",
+    "appId": "com.trama.studio",
     "productName": "TRAMA Studio",
     "mac": {
       "category": "public.app-category.video",

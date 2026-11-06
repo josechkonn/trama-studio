@@ -1,9 +1,20 @@
-// Composición de un proyecto de video de FOCAL. Se copia tal cual a <proyecto>/src/index.tsx; todo lo que cambia está en
+// Composición de un proyecto de video de TRAMA. Se copia tal cual a <proyecto>/src/index.tsx; todo lo que cambia está en
 // manifest.json, que llega como props (así el editor puede previsualizar el borrador sin guardar ni recompilar).
 import React, {useMemo} from 'react';
-import {AbsoluteFill, Audio, Video, Img, Sequence, Composition, registerRoot, staticFile, useCurrentFrame, interpolate, spring} from 'remotion';
+import {AbsoluteFill, Audio, Video, Img, Sequence, Composition, registerRoot, staticFile, useCurrentFrame, interpolate, spring, getInputProps} from 'remotion';
 import manifest from '../manifest.json';
 import {World} from './world';
+import {FondoEscena} from './fondos-kit';
+import {normalizarFondo, fondoDesdeBgStyle} from './fondos-catalogo.mjs';
+// Fondos programados por la IA conectada (uno por escena). Si falta alguno se usa el respaldo del kit.
+import * as FondosIA from './Fondos';
+const fondosIA: Record<string, any> = (FondosIA as any).fondos || (FondosIA as any).default || {};
+// Modo de auditoría: llega por inputProps de cada renderStill (no por los props ya resueltos de la composición).
+const modoAuditoria = (p: any): 'real' | 'solo-fondo' | 'escena' | 'blanco' | 'negro' => {
+  let desdeEntrada: any = null;
+  try { desdeEntrada = (getInputProps() as any)?.auditoria; } catch {}
+  return (desdeEntrada?.modo || p?.auditoria?.modo || 'real');
+};
 
 type Media = {path: string; type: 'image' | 'video'};
 type Model3D = {type: 'generated' | 'glb'; elemento?: string; glbPath?: string};
@@ -14,7 +25,7 @@ type Scene = {
   x?: number; y?: number; scale?: number; textSize?: number; transition?: 'fade' | 'slide' | 'zoom' | 'parallax' | 'none';
   layout?: string; emphasis?: string[]; items?: string[]; stat?: {value: string; label?: string}; quote?: string;
   model3d?: Model3D; logo?: string; pose?: string; poseChanges?: {at:number;pose:string}[]; character?: CharacterData; characterPlan?: CharacterPlan; characterSpeaking?: boolean; speakingStyle?: 'calm'|'conversational'|'emphatic'; captionStyle?: 'editorial'|'impacto'|'susurro'|'dato'; captionHighlights?: {text:string;effect:'etiqueta'|'subrayado'|'brillo'|'temblor'}[];
-  showTitle?: boolean; bgStyle?: 'white' | 'paper' | 'grid' | 'minimal' | 'gradient' | 'none';
+  showTitle?: boolean; bgStyle?: 'white' | 'paper' | 'grid' | 'minimal' | 'gradient' | 'none'; fondo?: any;
 };
 type Word = {text: string; start: number; end: number};
 type Props = {
@@ -22,6 +33,8 @@ type Props = {
   audio: {path: string; duration: number}; music?: {path: string; volume: number}; scenes: Scene[]; words?: Word[];
   captions?: boolean; theme: {background: string; foreground: string; accent: string};
   character?: CharacterData; voiceMotion?: {dbfs:number;level:number}[];
+  // Solo para las comprobaciones de fondo: 'solo-fondo' (sin 3D, textos ni personaje), 'blanco'/'negro' (3D sobre color liso).
+  auditoria?: {modo: 'real' | 'solo-fondo' | 'escena' | 'blanco' | 'negro'};
 };
 
 const framesOf = (p: Props) => p.scenes.map(s => Math.max(1, Math.round(s.duration * p.fps)));
@@ -35,7 +48,8 @@ const MediaFill = ({media, style = {}}: {media?: Media; style?: React.CSSPropert
   return media.type === 'video' ? <Video src={staticFile(media.path)} loop muted style={css}/> : <Img src={staticFile(media.path)} style={css}/>;
 };
 
-/** Fondo de Estudio Cinemático Adaptativo: Soporta blanco editorial, papel arrugado stop-motion, minimalista, rejilla 3D o degradado */
+// (El fondo de cada escena lo dibuja el motor de fondos: src/fondos-kit.tsx + src/Fondos.tsx.)
+
 const StudioBackground = ({
   frame, accent, vertical, bgStyle = 'paper', background = '#F4EFE6'
 }: {
@@ -72,39 +86,47 @@ const StudioBackground = ({
   }
 
   if (bgStyle === 'paper') {
-    // Micro-movimiento stop-motion de papel arrugado (cambia sutilmente cada 4 cuadros = 7.5 fps)
-    const step = Math.floor(frame / 4);
-    const jX = (((step * 7) % 7) - 3) * 1.8;
-    const jY = (((step * 11) % 7) - 3) * 1.8;
-    const jRot = (((step * 13) % 9) - 4) * 0.15;
-    const jScale = 1.015 + (((step * 17) % 5) * 0.003);
+    // Papel arrugado REAL (foto de un folio doblado, public/fondos/papel-arrugado.jpg) con vida propia:
+    //  1. deriva lenta y continua de la cámara sobre el papel,
+    //  2. «temblor» stop-motion (cambia cada 3 cuadros) en posición, giro y escala,
+    //  3. una segunda copia, invertida y a otra velocidad, multiplicada encima: los pliegues se desplazan unos
+    //     sobre otros (paralaje) y el papel parece respirar,
+    //  4. una luz rasante que barre el papel y hace nacer y morir las sombras de las arrugas.
+    // Todo sale del número de cuadro (determinista), sin azar.
+    const W = vertical ? 1080 : 1920, H = vertical ? 1920 : 1080;
+    const zoom = 1.35;
+    const k = Math.max(W / 3000, H / 4200) * zoom;
+    const iw = 3000 * k, ih = 4200 * k;
+    const holguraX = (iw - W) / 2, holguraY = (ih - H) / 2;
+    const t = frame / 30;
+    const step = Math.floor(frame / 3);
+    const hash = (n: number) => { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
+    const jX = (hash(step) - .5) * 9, jY = (hash(step + 91) - .5) * 9;
+    const jRot = (hash(step + 17) - .5) * .5, jEsc = 1 + hash(step + 53) * .012;
+    // Deriva: recorre el papel en un vaivén lento (≈ 26 s por ciclo) sin salirse nunca de la foto.
+    const dX = Math.sin(t * .24) * holguraX * .55, dY = Math.cos(t * .19) * holguraY * .55;
+    const dX2 = Math.cos(t * .31 + 1.3) * holguraX * .45, dY2 = Math.sin(t * .27 + .6) * holguraY * .45;
+    const barrido = ((t % 14) / 14) * 200 - 50;   // -50 % → 150 %: la luz cruza el cuadro cada 14 s
+    const img: React.CSSProperties = { position: 'absolute', left: (W - iw) / 2, top: (H - ih) / 2, width: iw, height: ih, maxWidth: 'none', pointerEvents: 'none' };
 
     return (
-      <AbsoluteFill style={{overflow: 'hidden', background: '#F3EFE6'}}>
-        {/* Capa base de papel con micro-desplazamiento stop-motion */}
-        <div style={{
-          position: 'absolute',
-          inset: -35,
-          transform: `translate(${jX}px, ${jY}px) rotate(${jRot}deg) scale(${jScale})`,
-          transformOrigin: '50% 50%',
-          backgroundImage: `
-            linear-gradient(135deg, rgba(255,255,255,0.55) 0%, transparent 40%, rgba(0,0,0,0.05) 70%, rgba(255,255,255,0.3) 100%),
-            linear-gradient(${((step * 43) % 180)}deg, transparent 46%, rgba(0,0,0,0.045) 49%, rgba(255,255,255,0.45) 51%, transparent 55%),
-            linear-gradient(${((step * 89) % 180) + 70}deg, transparent 44%, rgba(0,0,0,0.04) 48%, rgba(255,255,255,0.4) 52%, transparent 56%)
-          `,
-          pointerEvents: 'none'
-        }} />
+      <AbsoluteFill style={{overflow: 'hidden', background: '#F2F0EC'}}>
+        {/* Capa base: el papel, con deriva + temblor stop-motion */}
+        <div style={{position: 'absolute', inset: 0, transform: `translate(${jX}px, ${jY}px) rotate(${jRot}deg) scale(${jEsc})`, transformOrigin: '50% 50%'}}>
+          <Img src={staticFile('fondos/papel-arrugado.jpg')} style={{...img, transform: `translate(${dX}px, ${dY}px)`, filter: 'contrast(1.22) brightness(.98)'}} />
+        </div>
 
-        {/* Pliegues orgánicos y arrugas que cambian dinámicamente en stop-motion */}
+        {/* Segunda copia invertida, a otra velocidad y multiplicada: los pliegues se cruzan y se mueven */}
+        <div style={{position: 'absolute', inset: 0, mixBlendMode: 'multiply', opacity: .5}}>
+          <Img src={staticFile('fondos/papel-arrugado.jpg')} style={{...img, transform: `translate(${dX2}px, ${dY2}px) rotate(180deg) scaleX(-1)`, filter: 'contrast(1.1)'}} />
+        </div>
+
+        {/* Luz rasante que barre el papel */}
         <div style={{
-          position: 'absolute', inset: -20,
-          opacity: 0.22,
-          backgroundImage: `
-            radial-gradient(ellipse at ${((step * 29) % 70) + 15}% ${((step * 41) % 70) + 15}%, rgba(0,0,0,0.18) 0%, transparent 55%),
-            radial-gradient(ellipse at ${((step * 59) % 70) + 20}% ${((step * 19) % 70) + 20}%, rgba(255,255,255,0.3) 0%, transparent 45%),
-            linear-gradient(${(step * 53) % 360}deg, transparent 46%, rgba(0,0,0,0.08) 50%, transparent 54%)
-          `,
-          pointerEvents: 'none'
+          position: 'absolute', top: '-10%', bottom: '-10%', left: 0, width: '200%',
+          transform: `translateX(${-barrido}%)`,
+          background: 'linear-gradient(100deg, rgba(60,52,44,0.10) 0%, rgba(255,255,255,0) 30%, rgba(255,255,255,0.42) 50%, rgba(255,255,255,0) 70%, rgba(60,52,44,0.09) 100%)',
+          mixBlendMode: 'soft-light', pointerEvents: 'none'
         }} />
 
         {/* Resplandor ambiental de acento */}
@@ -118,7 +140,7 @@ const StudioBackground = ({
         {/* Viñeta cálida editorial */}
         <div style={{
           position: 'absolute', inset: 0,
-          background: 'radial-gradient(circle at 50% 50%, transparent 52%, rgba(60,50,40,0.13) 100%)',
+          background: 'radial-gradient(circle at 50% 50%, transparent 54%, rgba(60,50,40,0.14) 100%)',
           pointerEvents: 'none'
         }} />
       </AbsoluteFill>
@@ -510,6 +532,13 @@ function Layout({scene, frame, frames, p, index, isLight}: {scene: Scene; frame:
 }
 
 function SceneView({scene, frames, index, p}: {scene: Scene; frames: number; index: number; p: Props}) {
+  // Palabras de la locución con tiempo relativo a la escena: la coreografía 3D golpea en cada palabra clave.
+  const escena3d = React.useMemo(() => {
+    const inicio = framesOf(p).slice(0, index).reduce((a, b) => a + b, 0) / p.fps;
+    const palabras = (p.words || []).filter(w => w.start >= inicio - 0.05 && w.start < inicio + scene.duration)
+      .map(w => ({text: w.text, t: Math.max(0, w.start - inicio), fin: Math.max(0, w.end - inicio)}));
+    return {...scene, palabras};
+  }, [scene, index, p.words, p.fps]);
   const frame = useCurrentFrame();
   const vertical = p.format === 'vertical';
   const globalFrame=framesOf(p).slice(0,index).reduce((a,b)=>a+b,0)+frame;
@@ -541,33 +570,39 @@ function SceneView({scene, frames, index, p}: {scene: Scene; frames: number; ind
     transitionStyle = {transform: `translateX(${pan}px)`};
   }
 
-  const effectiveBgStyle = (scene.bgStyle && ['white', 'paper', 'minimal', 'grid', 'gradient', 'none'].includes(scene.bgStyle))
-    ? scene.bgStyle
-    : (index % 2 === 1 ? 'paper' : 'white');
-  const isLight = effectiveBgStyle === 'white' || effectiveBgStyle === 'paper';
-  const defaultBg = effectiveBgStyle === 'white' ? '#F8FAFC' : effectiveBgStyle === 'paper' ? '#F3EFE6' : (p.theme?.background || '#F8FAFC');
-  const currentBg = scene.color || defaultBg;
+  // Fondo de la escena: el que decidió la IA (scene.fondo, normalizado por el servidor) o, en borradores antiguos,
+  // el bgStyle de siempre convertido; si no hay nada, se elige por el tema de la escena.
+  const fondo = React.useMemo(() => {
+    const crudo = scene.fondo || fondoDesdeBgStyle(scene.bgStyle, scene.color);
+    return crudo?.claro !== undefined && crudo?.respaldo ? crudo : normalizarFondo(crudo, scene, index).fondo;
+  }, [scene, index]);
+  const modo = modoAuditoria(p);
+  const isLight = modo === 'blanco' ? true : modo === 'negro' ? false : fondo.claro !== false;
+  const currentBg = modo === 'blanco' ? '#FFFFFF' : modo === 'negro' ? '#000000' : (fondo.paleta?.[0] || (isLight ? '#F6F5F2' : '#111318'));
   const currentFg = isLight ? '#0F172A' : (p.theme?.foreground || '#FFFFFF');
+  const escenaConFondo = React.useMemo(() => ({...escena3d, fondo}), [escena3d, fondo]);
+  const mostrar3D = modo !== 'solo-fondo';
+  const mostrarCapas = modo === 'real';
 
   const hasMedia = scene.media && usable(scene.media.path);
   return <AbsoluteFill style={{backgroundColor: currentBg, color: currentFg, ...transitionStyle, fontFamily: 'Inter, Arial, sans-serif', overflow: 'hidden'}}>
-    {/* Fondo cinematográfico adaptativo */}
-    {hasMedia ? (
+    {/* Fondo de la escena (motor de fondos) */}
+    {modo === 'blanco' || modo === 'negro' ? null : hasMedia ? (
       <AbsoluteFill style={{transform: `scale(${1 + frame / Math.max(1, frames) * .06})`}}>
         <MediaFill media={scene.media} />
         <AbsoluteFill style={{background: 'linear-gradient(180deg, rgba(0,0,0,.35) 0%, rgba(0,0,0,.2) 40%, rgba(0,0,0,.92) 100%)'}}/>
       </AbsoluteFill>
     ) : (
-      <StudioBackground frame={frame} accent={accent} vertical={vertical} bgStyle={effectiveBgStyle} background={currentBg} />
+      <FondoEscena propios={fondosIA} frame={frame} fps={p.fps} width={p.width} height={p.height} fondo={fondo} escena={scene}/>
     )}
 
-    {scene.model3d ? <div style={{position:'absolute',top:0,left:0,width:p.width,height:p.height}}><World scene={scene} width={p.width} height={p.height} fps={p.fps}/></div> : null}
+    {scene.model3d && mostrar3D ? <div style={{position:'absolute',top:0,left:0,width:p.width,height:p.height}}><World scene={escenaConFondo} width={p.width} height={p.height} fps={p.fps}/></div> : null}
 
     {/* Maquetación del contenido de la escena */}
-    <Layout scene={scene} frame={frame} frames={frames} p={p} index={index} isLight={isLight}/>
+    {mostrarCapas ? <Layout scene={scene} frame={frame} frames={frames} p={p} index={index} isLight={isLight}/> : null}
 
     {/* Personaje / Presentador dinámico sincronizado */}
-    <PersonajePresenter frame={frame} fps={p.fps} character={scene.character || p.character || (manifest as any).character} pose={scene.pose} plan={scene.characterPlan} vertical={vertical} voiceLevel={voiceLevel} speaking={scene.characterSpeaking===true} speakingStyle={scene.speakingStyle} />
+    {mostrarCapas ? <PersonajePresenter frame={frame} fps={p.fps} character={scene.character || p.character || (manifest as any).character} pose={scene.pose} plan={scene.characterPlan} vertical={vertical} voiceLevel={voiceLevel} speaking={scene.characterSpeaking===true} speakingStyle={scene.speakingStyle} /> : null}
   </AbsoluteFill>;
 }
 
@@ -698,7 +733,7 @@ const VideoProject = (p: Props) => {
       const from = start; start += frames[index];
       return <Sequence key={scene.id} name={scene.title || `Escena ${index + 1}`} from={from} durationInFrames={frames[index]}><SceneView scene={scene} frames={frames[index]} index={index} p={p}/></Sequence>;
     })}
-    {p.words?.length && p.captions !== false ? <Captions p={p}/> : null}
+    {p.words?.length && p.captions !== false && modoAuditoria(p) === 'real' ? <Captions p={p}/> : null}
     {usable(p.audio.path) ? <Audio src={staticFile(p.audio.path)}/> : null}
     {p.music && usable(p.music.path) ? <Audio src={staticFile(p.music.path)} volume={p.music.volume} loop/> : null}
   </AbsoluteFill>;
@@ -707,9 +742,6 @@ const VideoProject = (p: Props) => {
 const Root = () => (
   <>
     <Composition id="TramaVideo" component={VideoProject as any} defaultProps={manifest as any}
-      calculateMetadata={({props}: {props: any}) => ({durationInFrames: totalFrames(props), fps: props.fps, width: props.width, height: props.height})}
-      durationInFrames={totalFrames(manifest as any)} fps={(manifest as any).fps} width={(manifest as any).width} height={(manifest as any).height}/>
-    <Composition id="FocalVideo" component={VideoProject as any} defaultProps={manifest as any}
       calculateMetadata={({props}: {props: any}) => ({durationInFrames: totalFrames(props), fps: props.fps, width: props.width, height: props.height})}
       durationInFrames={totalFrames(manifest as any)} fps={(manifest as any).fps} width={(manifest as any).width} height={(manifest as any).height}/>
   </>

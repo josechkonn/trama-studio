@@ -18,7 +18,7 @@ const appData = () => join(os.homedir(), 'Library', 'Application Support');
 
 /** Un Python con onnx_asr (Parakeet) y, si hay, torch para el alineador. El más reciente de los entornos conocidos. */
 export function findTranscriptionPython() {
-  const roots = ['FOCAL Studio', 'youtube', 'Sloth'].map(name => join(appData(), name, 'piezas', 'python'));
+  const roots = ['TRAMA Studio', 'youtube', 'Sloth'].map(name => join(appData(), name, 'piezas', 'python'));
   const found = [];
   for (const root of roots) {
     if (!existsSync(root)) continue;
@@ -32,7 +32,7 @@ export function findTranscriptionPython() {
 
 /** La carpeta de modelos que ya tiene Parakeet descargado. */
 export function findModelsDir() {
-  for (const name of ['FOCAL Studio', 'youtube', 'Sloth']) {
+  for (const name of ['TRAMA Studio', 'youtube', 'Sloth']) {
     const dir = join(appData(), name, 'modelos');
     if (existsSync(dir) && readdirSync(dir).some(entry => entry.startsWith('parakeet'))) return dir;
   }
@@ -78,7 +78,7 @@ export function crearTranscriptor({procesosDir}) {
     const models = findModelsDir();
     if (!pythons.length) throw new Error('No hay un entorno de Python con Parakeet instalado para medir la voz.');
     if (!models) throw new Error('No están descargados los modelos de transcripción (Parakeet).');
-    const temp = join(os.tmpdir(), `focal-voz-${randomUUID()}.wav`);
+    const temp = join(os.tmpdir(), `trama-voz-${randomUUID()}.wav`);
     try {
       await exec(ffmpegBin(), ['-v', 'error', '-y', '-i', audioPath, '-ar', '16000', '-ac', '1', '-c:a', 'pcm_s16le', temp]);
       const aligner = existsSync(join(models, 'voxpopuli-es')) ? 'voxpopuli-es' : undefined;

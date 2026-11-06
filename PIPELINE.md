@@ -1,6 +1,6 @@
-# Directiva Maestra de Producción de FOCAL Studio (Los 11 Pasos del Pipeline en 2 Fases)
+# Directiva Maestra de Producción de TRAMA Studio (Los 11 Pasos del Pipeline en 2 Fases)
 
-Este documento formaliza el estándar de producción de video de FOCAL Studio (heredado y perfeccionado del estándar de Sloth, `GUION.md` y `MUNDO.md`), organizando los **11 pasos esenciales** en su momento exacto de ejecución dentro del ciclo de vida del proyecto para garantizar la máxima calidad técnica, periodística y visual con ejecución real de herramientas.
+Este documento formaliza el estándar de producción de video de TRAMA Studio (heredado y perfeccionado del estándar de Sloth, `GUION.md` y `MUNDO.md`), organizando los **11 pasos esenciales** en su momento exacto de ejecución dentro del ciclo de vida del proyecto para garantizar la máxima calidad técnica, periodística y visual con ejecución real de herramientas.
 
 ---
 

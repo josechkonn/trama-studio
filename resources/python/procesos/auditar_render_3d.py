@@ -70,8 +70,11 @@ def audit(path: Path):
     def rgb(x, y):
         i = (y * width + x) * bpp
         return pixels[i:i + 3]
-    corners = [rgb(2, 2), rgb(width - 3, 2), rgb(2, height - 3), rgb(width - 3, height - 3)]
-    background = tuple(sorted(c[i] for c in corners)[len(corners)//2] for i in range(3))
+    # El fondo se estima con la franja superior (las esquinas inferiores pueden estar
+    # tapadas por un piso, que es justo lo que queremos detectar aparte).
+    top = [rgb(int(width * f), 2) for f in (0.01, 0.1, 0.25, 0.5, 0.75, 0.9, 0.99)]
+    top += [rgb(2, int(height * f)) for f in (0.1, 0.3)] + [rgb(width - 3, int(height * f)) for f in (0.1, 0.3)]
+    background = tuple(sorted(c[i] for c in top)[len(top)//2] for i in range(3))
     step = max(1, min(width, height) // 180)
     count = foreground = edge = 0
     min_x, min_y, max_x, max_y = width, height, -1, -1
@@ -98,7 +101,45 @@ def audit(path: Path):
             c = rgb(x, y)
             variance += sum((c[i] - mean[i]) ** 2 for i in range(3)) / 3
     variance = (variance / max(1, ((height + step*2 - 1)//(step*2)) * ((width + step*2 - 1)//(step*2)))) ** .5
+    # Piso oscuro: franja inferior ancha, casi negra y uniforme, sobre un fondo más claro.
+    def luma(c):
+        return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+    bg_luma = luma(background)
+    band_rows = [y for y in range(int(height * .78), height - 2, step)]
+    dark_rows = 0
+    for y in band_rows:
+        dark = sum(1 for x in range(0, width, step * 2) if luma(rgb(x, y)) < 45)
+        if dark / max(1, len(range(0, width, step * 2))) > .7:
+            dark_rows += 1
+    dark_floor_ratio = dark_rows / max(1, len(band_rows))
+    # Horizonte: una frontera horizontal que cruza todo el ancho (borde de un plano de piso).
+    horizon = False
+    for y in range(int(height * .35), int(height * .95), step):
+        above = [luma(rgb(x, max(0, y - step))) for x in range(0, width, step * 4)]
+        below = [luma(rgb(x, min(height - 1, y + step))) for x in range(0, width, step * 4)]
+        jumps = sum(1 for a, b in zip(above, below) if abs(a - b) > 40)
+        if jumps / max(1, len(above)) > .85:
+            horizon = True
+            break
+    # Detalle: densidad de bordes dentro de la caja del objeto (un objeto de una sola forma lisa da muy poco).
+    detail = 0.0
+    if max_x >= 0:
+        edges = samples = 0
+        for y in range(min_y, max_y - step, step):
+            for x in range(min_x, max_x - step, step):
+                a, b, c = luma(rgb(x, y)), luma(rgb(x + step, y)), luma(rgb(x, y + step))
+                samples += 1
+                if abs(a - b) > 18 or abs(a - c) > 18:
+                    edges += 1
+        detail = edges / max(1, samples)
     issues = []
+    if dark_floor_ratio > .5 and bg_luma > 70:
+        issues.append("piso oscuro/negro en la parte inferior: elimina cualquier plano de suelo")
+    if horizon:
+        issues.append("línea de horizonte recta de lado a lado: probablemente un plano de piso visible")
+    warnings = []
+    if max_x >= 0 and detail < .05:
+        warnings.append("objeto con poco detalle interno (superficies lisas, sin piezas, relieves ni textura)")
     if occupancy < .012:
         issues.append("objeto casi invisible o render vacío")
     if occupancy > .88:
@@ -110,7 +151,8 @@ def audit(path: Path):
     return {"image": str(path), "width": width, "height": height,
             "foregroundRatio": round(occupancy, 4), "foregroundBounds": bbox,
             "edgeRatio": round(edge_ratio, 4), "contrastStdDev": round(variance, 2),
-            "passed": not issues, "issues": issues}
+            "darkFloorRatio": round(dark_floor_ratio, 3), "horizonLine": horizon, "detailDensity": round(detail, 4),
+            "passed": not issues, "issues": issues, "warnings": warnings}
 
 
 def main():

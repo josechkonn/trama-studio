@@ -6,7 +6,7 @@ import { createInterface } from 'node:readline';
 
 export const isCodexModel = model => typeof model === 'string' && model.startsWith('codex:');
 export function findCodexBinary() {
-  if (process.env.FOCAL_CODEX_BIN) return process.env.FOCAL_CODEX_BIN;
+  if (process.env.TRAMA_CODEX_BIN) return process.env.TRAMA_CODEX_BIN;
   const executable = process.platform === 'win32' ? 'codex.exe' : 'codex';
   const paths = (process.env.PATH || '').split(delimiter).map(dir => join(dir, executable));
   for (const root of ['/Applications', join(homedir(), 'Applications'), '/Volumes/Externo/Applications']) {
@@ -21,7 +21,7 @@ export function findCodexBinary() {
 // Only the official CLI owns credentials; no tokens cross the HTTP/UI boundary.
 export class CodexRpc {
   constructor(binary = findCodexBinary()) {
-    if (!binary) throw new Error('Instala Codex CLI o configura FOCAL_CODEX_BIN para conectar ChatGPT.');
+    if (!binary) throw new Error('Instala Codex CLI o configura TRAMA_CODEX_BIN para conectar ChatGPT.');
     this.pending = new Map();
     this.listeners = new Set();
     this.sequence = 0;
@@ -39,7 +39,7 @@ export class CodexRpc {
         if (message.id !== undefined) {
           // Never silently grant permission requests from local tools or plugins.
           const result = message.method.endsWith('/requestApproval') ? { decision: 'decline' } : null;
-          this.write(result ? { id: message.id, result } : { id: message.id, error: { code: -32601, message: 'Esta solicitud requiere interacción no disponible en FOCAL.' } });
+          this.write(result ? { id: message.id, result } : { id: message.id, error: { code: -32601, message: 'Esta solicitud requiere interacción no disponible en TRAMA.' } });
         } else {
           for (const listener of this.listeners) listener(message.method, message.params || {});
         }
@@ -52,7 +52,7 @@ export class CodexRpc {
         else pending.resolve(message.result);
       }
     });
-    this.ready = this.request('initialize', { clientInfo: { name: 'focal_studio', title: 'FOCAL Studio', version: '1.0.0' } })
+    this.ready = this.request('initialize', { clientInfo: { name: 'trama_studio', title: 'TRAMA Studio', version: '1.0.0' } })
       .then(() => this.write({ method: 'initialized', params: {} }));
   }
   write(message) { if (!this.closed) this.child.stdin.write(JSON.stringify(message) + '\n'); }
@@ -129,7 +129,7 @@ export function registerCodexRoutes(app, { createRpc = () => new CodexRpc() } = 
     login = null;
     return {};
   }));
-  // Login shares the user's local Codex account; do not expose global logout in FOCAL.
+  // Login shares the user's local Codex account; do not expose global logout in TRAMA.
   return { close: () => rpc?.close() };
 }
 

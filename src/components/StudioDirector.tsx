@@ -325,6 +325,17 @@ export const OperationsLog: React.FC<OperationsLogProps> = ({
                   </span>
                 </div>
 
+                {/* Imágenes producidas por el paso (siempre visibles, sin expandir) */}
+                {t.images && t.images.length > 0 && (
+                  <div className="ml-4 flex flex-wrap gap-2 py-1">
+                    {t.images.map((src, i) => (
+                      <a key={i} href={src} target="_blank" rel="noreferrer" className="block rounded-lg overflow-hidden border border-slate-700/80 bg-slate-900/80 hover:border-amber-400/60 transition-colors">
+                        <img src={src} alt={`Resultado ${i + 1}`} className="w-24 h-24 object-contain" />
+                      </a>
+                    ))}
+                  </div>
+                )}
+
                 {/* Cuerpo expandido de la herramienta (JSON input + output truncado a 6000 chars) */}
                 {isToolOpen && (
                   <div className="ml-4 p-2 rounded-xl bg-slate-950/90 border border-slate-800/90 space-y-1.5 text-[10px] text-slate-300 overflow-x-auto">
@@ -437,7 +448,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
   // Ancho y Estado Colapsable del Chat Director
   const [chatWidth, setChatWidth] = useState<number>(() => {
     try {
-      const saved = localStorage.getItem('focal_chat_width');
+      const saved = localStorage.getItem('trama_chat_width');
       return saved ? parseInt(saved, 10) : 420;
     } catch {
       return 420;
@@ -452,7 +463,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
       const newWidth = window.innerWidth - e.clientX;
       if (newWidth >= 300 && newWidth <= 720) {
         setChatWidth(newWidth);
-        try { localStorage.setItem('focal_chat_width', newWidth.toString()); } catch {}
+        try { localStorage.setItem('trama_chat_width', newWidth.toString()); } catch {}
       }
     };
     const handleMouseUp = () => setIsDraggingDivider(false);
@@ -466,7 +477,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
 
   // Estado y Configuración de Tripo 3D AI
   const [tripoConfig, setTripoConfig] = useState<TripoConfig>(() => {
-    const saved = localStorage.getItem('focal_tripo_config');
+    const saved = localStorage.getItem('trama_tripo_config');
     if (saved) {
       try { return JSON.parse(saved); } catch (e) {}
     }
@@ -511,8 +522,8 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
       if (e.detail) setTripoConfig(e.detail);
       consultarTripoWeb();
     };
-    window.addEventListener('focal_tripo_updated', handleTripoUpdate);
-    return () => window.removeEventListener('focal_tripo_updated', handleTripoUpdate);
+    window.addEventListener('trama_tripo_updated', handleTripoUpdate);
+    return () => window.removeEventListener('trama_tripo_updated', handleTripoUpdate);
   }, []);
 
   // Cierra los dropdowns al hacer clic fuera
@@ -765,7 +776,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
             if (isCompleted) {
               clearInterval(pollInterval);
               const glbFileName = pollData.fileName || `tripo_${realTaskId.substring(0, 8)}.glb`;
-              const localPath = pollData.localPath || `/Volumes/Externo/FOCAL Studio Workspace/modelos-3d/${glbFileName}`;
+              const localPath = pollData.localPath || `/Volumes/Externo/TRAMA Studio Workspace/modelos-3d/${glbFileName}`;
 
               if (onAdd3DModel) {
                 onAdd3DModel({
@@ -1267,8 +1278,8 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                     onClick={() => {
                       const updated = { ...tripoConfig, enabled: true };
                       setTripoConfig(updated);
-                      localStorage.setItem('focal_tripo_config', JSON.stringify(updated));
-                      window.dispatchEvent(new CustomEvent('focal_tripo_updated', { detail: updated }));
+                      localStorage.setItem('trama_tripo_config', JSON.stringify(updated));
+                      window.dispatchEvent(new CustomEvent('trama_tripo_updated', { detail: updated }));
                       setTripoModeActive(true);
                     }}
                     className="w-full py-1.5 rounded-lg text-xs font-bold bg-amber-500 hover:bg-amber-400 text-slate-950 transition-colors"
@@ -1362,7 +1373,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
               const val = e.target.value;
               if (val === '__connect_google__') {
                 fetch('http://localhost:4949/api/voz/conectar', { method: 'POST' })
-                  .then(() => window.dispatchEvent(new CustomEvent('focal_voz_updated')))
+                  .then(() => window.dispatchEvent(new CustomEvent('trama_voz_updated')))
                   .catch(() => {});
                 return;
               }

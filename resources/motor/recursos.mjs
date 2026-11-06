@@ -1,4 +1,4 @@
-// Gestor automático de recursos visuales y elementos 3D para FOCAL Studio.
+// Gestor automático de recursos visuales y elementos 3D para TRAMA Studio.
 // Inspecciona el guion y la dirección visual de cada escena, busca y descarga logos reales de marcas/empresas,
 // recupera material contextual B-roll (Wikimedia Commons) y genera configuraciones de modelos 3D y transiciones.
 
@@ -12,6 +12,7 @@ import {promisify} from 'node:util';
 import os from 'node:os';
 
 const exec = promisify(execFile);
+import {poseMasCercana,elegirReferencias,generarPoseNanoBanana,quitarFondo,slugPersonaje,describirPose} from './poses-ia.mjs';
 
 // Diccionario de marcas y dominios de referencia para resolución inmediata de logos vectoriales / alta resolución
 const BRAND_DOMAINS = {
@@ -163,7 +164,7 @@ export async function fetchContextualMedia(query, publicDir) {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 5000);
     const res = await fetch(apiUrl, {
-      headers: {'User-Agent': 'FOCALStudio/1.0 (contact@focalstudio.ai)'},
+      headers: {'User-Agent': 'TRAMAStudio/1.0'},
       signal: controller.signal
     });
     clearTimeout(timeout);
@@ -246,9 +247,10 @@ export async function findSystemResources(query) {
     } catch {}
   }
 
-  // Puntuación de relevancia
+  // Puntuación de relevancia (nunca se usan activos de la instalación antigua de FOCAL Studio)
   const scored = [];
   for (const p of found) {
+    if (/\/(FOCAL Studio|focal-studio)(\/|$)/i.test(p)) continue;
     let score = 0;
     const lower = p.toLowerCase();
     for (const t of terms) {
@@ -313,7 +315,7 @@ export async function inspectResourceDirectory(dir) {
           ext,
           fullPath: join(targetDir, file)
         };
-        // Registrar también alias sin prefijo de personaje (bity_hero → hero)
+        // Registrar también alias sin prefijo de personaje (personaje_hero → hero)
         // para que el AI pueda usar nombres cortos canónicos
         const withoutPrefix = cleanPose.replace(/^[a-z]+_/, '');
         if (withoutPrefix && withoutPrefix !== cleanPose && !poses[withoutPrefix]) {
@@ -335,16 +337,82 @@ export async function inspectResourceDirectory(dir) {
  * Resuelve y copia dinámicamente los activos/poses del personaje o recurso solicitado
  * desde cualquier ubicación encontrada en el sistema hacia public/character/ del proyecto.
  */
-export async function resolveCharacterAssets(publicDir, characterQuery = null, customHint = null, requestedPoses = [], poseAssets = {}) {
+/** Carpetas cuyo nombre coincide (sin importar mayúsculas, espacios, guiones ni guiones bajos) con el que dijo el usuario. */
+export async function buscarCarpetaPorNombre(nombre) {
+  const norm = (t) => String(t).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '');
+  const objetivo = norm(nombre);
+  if (objetivo.length < 3) return [];
+  const palabras = String(nombre).toLowerCase().split(/[^a-z0-9áéíóúñ]+/).filter(w => w.length > 2);
+  const encontrados = new Set();
+  const consultas = [palabras.sort((a, b) => b.length - a.length)[0] || objetivo];
+  for (const t of consultas) {
+    try {
+      const { stdout } = await exec('mdfind', [`kMDItemFSName == "*${t}*"c`], { timeout: 4000 });
+      for (const l of stdout.split('\n')) if (l.trim()) encontrados.add(l.trim());
+    } catch {}
+  }
+  const raices = ['/Volumes/Externo', join(os.homedir(), 'Documents'), join(os.homedir(), 'Downloads'), join(os.homedir(), 'Desktop'), join(os.homedir(), 'Pictures'), join(os.homedir(), 'Movies')].filter(existsSync);
+  for (const r of raices) {
+    try {
+      const { stdout } = await exec('find', [r, '-maxdepth', '5', '-type', 'd', '-iname', `*${consultas[0]}*`], { timeout: 5000 });
+      for (const l of stdout.split('\n')) if (l.trim()) encontrados.add(l.trim());
+    } catch {}
+  }
+  return [...encontrados]
+    .filter(p => !/\/(FOCAL Studio|focal-studio)(\/|$)/i.test(p) && norm(basename(p)).includes(objetivo))
+    .sort((a, b) => a.length - b.length);
+}
+
+export async function resolveCharacterAssets(publicDir, characterQuery = null, customHint = null, requestedPoses = [], poseAssets = {}, opciones = {}) {
+  const {onEvent = () => {}, obtenerApiKey = () => null, bibliotecaDir = null, signal, carpetaHint = null, pedido = false, descripcion = ''} = opciones;
   try {
     const destDir = join(publicDir, 'character');
     await fs.mkdir(destDir, { recursive: true });
 
     let inspection = null;
+    const pythonBin = process.env.TRAMA_PYTHON_BIN || (existsSync(join(os.homedir(),'.venv','bin','python3')) ? join(os.homedir(),'.venv','bin','python3') : 'python3');
+
+    async function crearPersonajeNuevo() {
+      const apiKey = await Promise.resolve(obtenerApiKey()).catch(() => null);
+      const nombre = characterQuery.charAt(0).toUpperCase() + characterQuery.slice(1);
+      const toolId = `personaje_nuevo_${Date.now()}`;
+      const dir = join(bibliotecaDir, slugPersonaje(characterQuery) || 'personaje');
+      // Ya creado en otro video: se reutiliza el mismo personaje.
+      const previo = existsSync(dir) ? await inspectResourceDirectory(dir) : null;
+      if (previo && Object.keys(previo.poses).length) return previo;
+      if (!apiKey) {
+        onEvent({type: 'tool_start', tool: {id: toolId, name: 'Personaje', target: `«${nombre}» no existe`, status: 'running', input: {personaje: nombre}}});
+        onEvent({type: 'tool_complete', toolId, output: `«${nombre}» no existe en tu equipo y no hay API key de Gemini para crearlo con Nano Banana: el video va sin presentador.`});
+        return null;
+      }
+      onEvent({type: 'tool_start', tool: {id: toolId, name: 'Nano Banana', target: `Creando al personaje nuevo «${nombre}»`, status: 'running', input: {personaje: nombre, descripcion}}});
+      try {
+        await fs.mkdir(dir, {recursive: true});
+        const destino = join(dir, 'normal.png');
+        const {ruta, modelo} = await generarPoseNanoBanana({apiKey, personaje: nombre, pose: 'normal', salida: destino, signal, descripcion});
+        await quitarFondo(pythonBin, ruta, destino);
+        await fs.rm(ruta, {force: true});
+        const url = `http://localhost:4949/api/workspace/file?path=${encodeURIComponent(destino)}&t=${Date.now()}`;
+        onEvent({type: 'tool_complete', toolId, output: `Personaje «${nombre}» creado con ${modelo}. Guardado en ${dir}; sus demás poses se generan a partir de esta imagen.`, images: [url]});
+        onEvent({type: 'imagen_generada', url, titulo: `Personaje nuevo: ${nombre}`, detalle: `Creado con Nano Banana (${modelo}). Se reutilizará en próximos videos.`, ruta: destino});
+        return await inspectResourceDirectory(dir);
+      } catch (error) {
+        onEvent({type: 'tool_complete', toolId, output: `No se pudo crear a «${nombre}» (${error.message}): el video va sin presentador.`});
+        return null;
+      }
+    }
 
     // 1. Probar pista explícita si el usuario la proporcionó
     if (customHint && existsSync(customHint)) {
       inspection = await inspectResourceDirectory(customHint);
+    }
+
+    // 1b. Carpeta que el usuario nombró en su mensaje («las imágenes están en gifrey cat mascot»)
+    if (!inspection && carpetaHint) {
+      for (const cand of await buscarCarpetaPorNombre(carpetaHint)) {
+        const insp = await inspectResourceDirectory(cand);
+        if (insp && Object.keys(insp.poses).length > 0) { inspection = insp; break; }
+      }
     }
 
     // 2. Si no hay pista o no funcionó, buscar en el sistema usando el query
@@ -356,13 +424,18 @@ export async function resolveCharacterAssets(publicDir, characterQuery = null, c
       }
     }
 
+    // 3. El usuario pidió un personaje que no existe en ningún sitio: se crea uno nuevo con Nano Banana.
+    if ((!inspection || Object.keys(inspection.poses).length === 0) && pedido && characterQuery && bibliotecaDir) {
+      inspection = await crearPersonajeNuevo();
+    }
+
     if (!inspection || Object.keys(inspection.poses).length === 0) return null;
 
     const resolvedPoses = {};
     const skillsCandidates = [
       process.resourcesPath ? join(process.resourcesPath, 'app.asar.unpacked', 'resources', 'skills') : null,
-      '/Volumes/Externo/Proyectos/focal-studio/resources/skills',
-      join(os.homedir(), 'Library', 'Application Support', 'FOCAL Studio', 'resources', 'skills'),
+      '/Volumes/Externo/Proyectos/trama-studio/resources/skills',
+      join(os.homedir(), 'Library', 'Application Support', 'TRAMA Studio', 'resources', 'skills'),
       join(os.homedir(), 'Library', 'Application Support', 'Sloth', 'skills'),
       resolve(dirname(fileURLToPath(import.meta.url)).replace(/\.asar(?:\/.*)?$/, ''), '..', 'skills')
     ].filter(Boolean);
@@ -370,20 +443,30 @@ export async function resolveCharacterAssets(publicDir, characterQuery = null, c
 
     const stickerCandidates = [
       process.resourcesPath ? join(process.resourcesPath, 'app.asar.unpacked', 'scripts', 'sticker.py') : null,
-      '/Volumes/Externo/Proyectos/focal-studio/scripts/sticker.py',
+      '/Volumes/Externo/Proyectos/trama-studio/scripts/sticker.py',
       join(skills, 'video-explicativo', 'plantilla', 'scripts', 'sticker.py'),
       join(os.homedir(), 'Library', 'Application Support', 'Sloth', 'skills', 'video-explicativo', 'plantilla', 'scripts', 'sticker.py')
     ].filter(Boolean);
     const sticker = stickerCandidates.find(s => existsSync(s) && !s.includes('.asar/')) || stickerCandidates[0];
-    const python = process.env.FOCAL_PYTHON_BIN || (existsSync(join(os.homedir(),'.venv','bin','python3')) ? join(os.homedir(),'.venv','bin','python3') : 'python3');
-    const available = inspection.poses;
+    const python = process.env.TRAMA_PYTHON_BIN || (existsSync(join(os.homedir(),'.venv','bin','python3')) ? join(os.homedir(),'.venv','bin','python3') : 'python3');
+    const available = {...inspection.poses};
+    // Poses generadas antes con Nano Banana para este personaje (biblioteca del workspace).
+    const slug = slugPersonaje(characterQuery || basename(inspection.dir));
+    const dirGeneradas = bibliotecaDir ? join(bibliotecaDir, slug || 'personaje') : null;
+    if (dirGeneradas && existsSync(dirGeneradas)) {
+      for (const f of await fs.readdir(dirGeneradas)) {
+        if (!/\.png$/i.test(f) || f.includes('.cruda.')) continue;
+        const key = f.replace(/\.png$/i, '').toLowerCase();
+        if (!available[key]) available[key] = {file: f, fullPath: join(dirGeneradas, f), generada: true};
+      }
+    }
     const selected = [...new Set(requestedPoses.filter(Boolean))];
     if (!selected.length) selected.push(available.normal ? 'normal' : Object.keys(available)[0]);
 
     /**
      * Resuelve el nombre de una pose con fallback fuzzy:
      * 1. Exacto: available["hero"]
-     * 2. Con prefijo del personaje: available["bity_hero"]
+     * 2. Con prefijo del personaje: available["personaje_hero"]
      * 3. Sufijo: cualquier key que termine en "_hero"
      * 4. Contiene: cualquier key que contenga "hero"
      * 5. Auto-corrección con IA (Antigravity) si aún no encuentra
@@ -392,7 +475,7 @@ export async function resolveCharacterAssets(publicDir, characterQuery = null, c
       const poseKeys = Object.keys(availablePoses);
       // 1. Exacto
       if (availablePoses[pose]) return pose;
-      // 2. Con prefijo del personaje (bity_hero, perro_hero, etc.)
+      // 2. Con prefijo del personaje (personaje_hero, perro_hero, etc.)
       if (characterName) {
         const withPrefix = `${characterName.toLowerCase()}_${pose}`;
         if (availablePoses[withPrefix]) return withPrefix;
@@ -403,8 +486,8 @@ export async function resolveCharacterAssets(publicDir, characterQuery = null, c
       // 4. Contiene la palabra
       const byContains = poseKeys.find(k => k.includes(pose));
       if (byContains) return byContains;
-      // 5. Auto-corrección con IA: pedir al modelo que elija la pose más cercana
-      try {
+      // 5. (desactivado) la elección de la pose más parecida ahora es local y determinista: poseMasCercana()
+      if (false) try {
         const { GoogleGenAI } = await import('@google/genai');
         const aiClient = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || '' });
         const aiResp = await aiClient.models.generateContent({
@@ -426,9 +509,46 @@ export async function resolveCharacterAssets(publicDir, characterQuery = null, c
       return null;
     }
 
+    const nombreVisible = characterQuery ? characterQuery.charAt(0).toUpperCase() + characterQuery.slice(1) : 'el personaje';
+    /** Pose que no existe: Nano Banana con referencias → si no se puede, la pose más parecida. Nunca lanza. */
+    async function obtenerPoseFaltante(pose) {
+      const toolId = `pose_${slugPersonaje(pose)}_${Date.now().toString(36)}`;
+      const apiKey = await Promise.resolve(obtenerApiKey()).catch(() => null);
+      const referencias = elegirReferencias(available, 3);
+      if (apiKey && referencias.length && dirGeneradas) {
+        onEvent({type: 'tool_start', tool: {id: toolId, name: 'Nano Banana', target: `Generando la pose «${pose}» de ${nombreVisible} con ${referencias.length} referencias`, status: 'running', input: {pose, descripcion: describirPose(pose), referencias: referencias.map(r => basename(r))}}});
+        try {
+          await fs.mkdir(dirGeneradas, {recursive: true});
+          const destino = join(dirGeneradas, `${slugPersonaje(pose)}.png`);
+          const {ruta, modelo} = await generarPoseNanoBanana({apiKey, referencias, personaje: nombreVisible, pose, salida: destino, signal});
+          await quitarFondo(python, ruta, destino);
+          await fs.rm(ruta, {force: true});
+          const key = slugPersonaje(pose);
+          available[key] = {file: basename(destino), fullPath: destino, generada: true};
+          if (key !== pose) available[pose] = available[key];
+          const url = `http://localhost:4949/api/workspace/file?path=${encodeURIComponent(destino)}&t=${Date.now()}`;
+          onEvent({type: 'tool_complete', toolId, output: `Pose «${pose}» generada con ${modelo} a partir de ${referencias.length} poses existentes. Guardada en ${destino} para reutilizarla en próximos videos.`, images: [url]});
+          onEvent({type: 'imagen_generada', url, titulo: `Nueva pose de ${nombreVisible}: «${pose}»`, detalle: `Generada con Nano Banana (${modelo}) usando ${referencias.length} poses como referencia.`, ruta: destino});
+          return pose;
+        } catch (error) {
+          const sustituta = poseMasCercana(pose, available);
+          onEvent({type: 'tool_complete', toolId, output: `No se pudo generar la pose «${pose}» (${error.message}). Se usa «${sustituta}».`});
+          console.warn(`[recursos] Nano Banana no generó la pose ${pose}:`, error.message);
+          return sustituta;
+        }
+      }
+      const sustituta = poseMasCercana(pose, available);
+      const motivo = !referencias.length ? 'no hay imágenes de referencia del personaje' : !apiKey ? 'no hay API key de Gemini para Nano Banana' : 'no hay carpeta de biblioteca';
+      console.warn(`[recursos] La pose «${pose}» no existe para ${nombreVisible}; se usa «${sustituta}» (${motivo}).`);
+      onEvent({type: 'tool_start', tool: {id: toolId, name: 'Poses', target: `Pose «${pose}» → «${sustituta}»`, status: 'running', input: {pose, sustituta, motivo}}});
+      onEvent({type: 'tool_complete', toolId, output: `La pose «${pose}» no existe para ${nombreVisible}; se usa la más parecida, «${sustituta}» (${motivo}).`});
+      return sustituta;
+    }
+
     for (const pose of selected) {
-      const resolvedPose = await resolvePoseName(pose, available, characterQuery);
-      if (!resolvedPose) throw new Error(`La pose «${pose}» no existe para ${characterQuery || 'el personaje'}. Disponibles: ${Object.keys(available).join(', ')}`);
+      let resolvedPose = await resolvePoseName(pose, available, characterQuery);
+      if (!resolvedPose) resolvedPose = await obtenerPoseFaltante(pose);
+      if (!resolvedPose) continue;
       const info = available[resolvedPose];
       const safePose=pose.replace(/[^a-z0-9_-]/g,'_');
       const destFile=join(destDir,`${safePose}.png`);

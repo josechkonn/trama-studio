@@ -55,12 +55,13 @@ Se escribe directo en `src/modelos/<id>.tsx` del proyecto, con estas reglas, par
 - **No frena el render**: nada de `delayRender` propio. Las letras ya las carga el video (`tema.ts`, con su espera); un
   texto en un lienzo mira `document.fonts.check` y se vuelve a dibujar cuando llega la letra. En nuevo-10 uno esperaba
   una letra que nunca llegó y tumbó el borrador.
-- **De buena calidad**: biseles (`RoundedBoxGeometry`, `bevel`), materiales con brillo (`clearcoat`), que dé sombra
+- **De buena calidad** (mínimo 12 mallas, 3 materiales, una superficie con información; ver `modelado-threejs-detallado`): biseles (`RoundedBoxGeometry`, `bevel`), materiales con brillo (`clearcoat`), que dé sombra
   (`castShadow`). Si un objeto real tiene detalle que lo hace reconocible, que lo lleve.
-- **Un escenario con piso propio** (una pantalla, un cuarto) lo pone a ras, entre 0.001 y 0.003 y con `polygonOffset`
-  −1 como mucho, y la sombra del mundo (a 0.004) cae encima; o claramente encima, a 0.01 o más, con `receiveShadow`, y
-  da sus propias sombras. En medio, o a ras con más `polygonOffset`, se pelea con la sombra y las sombras aparecen y
-  se van de un cuadro a otro (`pantalla-inicio` en nuevo-10).
+- **Sin piso, nunca.** Ningún modelo trae suelo, losa, tarima, pedestal ancho, `planeGeometry` horizontal ni
+  `gridHelper`. El motor (`world.tsx`) pone la sombra de contacto transparente y la luz principal; el modelo solo
+  pone `castShadow` en sus piezas. Una pieza plana que sea parte del objeto (placa de un chip, bandeja) lleva
+  `userData={{parteDelObjeto: true}}` y no es más ancha que el resto. Detalle, materiales y evaluación: skill
+  `modelado-threejs-detallado`.
 - **Sus archivos** (texturas, un `.glb`, un SVG) en `public/modelos/<id>/`, leídos con
   `staticFile("modelos/<id>/…")` y `useLoader` (`TextureLoader`, `GLTFLoader`, `SVGLoader`). Las texturas, con Codex
   (como las caras de la moneda); un `.glb` hecho fuera vale si su licencia deja usarlo. Un ícono de Phosphor no se

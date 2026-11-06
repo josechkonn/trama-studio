@@ -1,9 +1,9 @@
 import type { VideoProject } from './types';
-const KEY = 'focal_projects_v1';
+const KEY = 'trama_projects_v1';
 let database: Promise<IDBDatabase> | undefined;
 function open() {
   database ??= new Promise<IDBDatabase>((resolve, reject) => {
-    const request = indexedDB.open('focal-projects', 1);
+    const request = indexedDB.open('trama-projects', 1);
     request.onupgradeneeded = () => request.result.createObjectStore('state');
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => { database = undefined; reject(request.error); };

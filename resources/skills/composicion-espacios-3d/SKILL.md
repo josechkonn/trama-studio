@@ -9,7 +9,7 @@ description: >-
 
 # Composición Cinematográfica de Espacios 3D (Remotion & Three.js)
 
-Esta skill establece las **Leyes Visuales de Cinematografía, Escala y Puesta en Escena** para Remotion y Three.js en FOCAL Studio. Su objetivo es erradicar los defectos comunes de composición: elementos miniaturizados en la distancia, personajes recortados o diminutos, iluminación parpadeante y transiciones con destellos a negro.
+Esta skill establece las **Leyes Visuales de Cinematografía, Escala y Puesta en Escena** para Remotion y Three.js en TRAMA Studio. Su objetivo es erradicar los defectos comunes de composición: elementos miniaturizados en la distancia, personajes recortados o diminutos, iluminación parpadeante y transiciones con destellos a negro.
 
 ---
 
@@ -31,7 +31,7 @@ lejanos en el vacío. o cola en el encuadre.  de cámara continuo.      boxShado
 
 ---
 
-### 1. Ley de la Proximidad Focal (Anti-Miniaturización)
+### 1. Ley de la Proximidad Trama (Anti-Miniaturización)
 * **El Problema:** Colocar la cámara a 15–20 metros del centro hace que los objetos 3D parezcan maquetas de juguete o puntos flotando en la nada.
 * **La Regla:**
   * **Planos Medios Heroicos:** La cámara debe ubicarse entre **$3.5\text{ m}$ y $5.5\text{ m}$** de la mira focal (`target`).
@@ -42,7 +42,7 @@ lejanos en el vacío. o cola en el encuadre.  de cámara continuo.      boxShado
 ---
 
 ### 2. Ley de la Escala y Apoyo del Personaje (Mascota / Presentador)
-* **El Problema:** El personaje (gato Bity u otro) aparece diminuto ($20\%-25\%$ de la pantalla), flotando en el aire o con las patas/cola cortadas por coordenadas negativas de `bottom`.
+* **El Problema:** El personaje (mascota u otro) aparece diminuto ($20\%-25\%$ de la pantalla), flotando en el aire o con las patas/cola cortadas por coordenadas negativas de `bottom`.
 * **La Regla en 16:9 Horizontal (1920×1080):**
   * **Dimensiones:** Ancho $680\text{ px}$ a $760\text{ px}$, Alto $740\text{ px}$ a $820\text{ px}$ (ocupando entre el $38\%$ y el $45\%$ de la altura del viewport).
   * **Posicionamiento:** Anclado en el tercio derecho (`right: 50px`, `bottom: 0px`).

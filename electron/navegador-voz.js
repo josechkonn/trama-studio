@@ -1,5 +1,5 @@
 /**
- * FOCAL Studio — Navegador Integrado Oculto para Google AI Studio TTS
+ * TRAMA Studio — Navegador Integrado Oculto para Google AI Studio TTS
  * (Arquitectura idéntica a `electron/navegador.ts` + `electron/relevo.ts` de Sloth)
  *
  * Ejecuta `aistudio.google.com/generate-speech` en un `WebContentsView` oculto real de Electron

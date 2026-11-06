@@ -5,6 +5,23 @@ import { tmpdir, homedir } from 'node:os';
 import { dirname, join, extname, resolve } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { DIRECCION_IA } from './direccion-ia.mjs';
+import { fileURLToPath } from 'node:url';
+
+/** MCP `archivos-pc`: la IA busca y trae al proyecto archivos del computador del usuario (personajes, logos, fotos). */
+function mcpArchivosPc(cwd) {
+  try {
+    let script = fileURLToPath(new URL('./archivos-mcp.mjs', import.meta.url));
+    // En la app empaquetada el motor vive fuera del asar (asarUnpack): un proceso hijo no puede leer dentro de él.
+    if (script.includes('app.asar' + '/') && !script.includes('app.asar.unpacked')) script = script.replace('app.asar' + '/', 'app.asar.unpacked/');
+    if (!existsSync(script)) return [];
+    return [{
+      name: 'archivos-pc',
+      command: process.execPath,
+      args: [script],
+      env: [{ name: 'ELECTRON_RUN_AS_NODE', value: '1' }, { name: 'TRAMA_PROYECTO', value: String(cwd) }]
+    }];
+  } catch { return []; }
+}
 
 export class RpcLineas {
   constructor(nombre, command, args, opciones = {}, eventos = {}) {
@@ -39,6 +56,7 @@ export class RpcLineas {
   }
 
   leer(trozo) {
+    this.rearmarRelojes();
     this.resto += trozo;
     let i;
     while ((i = this.resto.indexOf('\n')) >= 0) {
@@ -87,15 +105,35 @@ export class RpcLineas {
     }
   }
 
+  /**
+   * El plazo de una petición es de INACTIVIDAD, no de duración total: cada mensaje que llega del agente
+   * (avisos de herramientas, texto, pensamiento) lo reinicia. Un turno largo que sigue trabajando no se corta;
+   * solo se corta el que lleva `ms` sin dar señales. Tope absoluto: 3 horas.
+   */
+  rearmarRelojes() {
+    const ahora = Date.now();
+    for (const [id, p] of this.pendientes) {
+      if (!p.ms) continue;
+      clearTimeout(p.reloj);
+      if (ahora - p.inicio > 3 * 3600 * 1000) { this.pendientes.delete(id); p.mal(new Error(`${this.nombre} no contestó a tiempo (${p.metodo}).`)); continue; }
+      p.reloj = this.programarReloj(id, p);
+    }
+  }
+
+  programarReloj(id, p) {
+    return setTimeout(() => {
+      this.pendientes.delete(id);
+      p.mal(new Error(`${this.nombre} no contestó a tiempo (${p.metodo}).`));
+    }, p.ms);
+  }
+
   request(method, params = {}, timeoutMs = 60000) {
     if (this.terminado) return Promise.reject(new Error(`${this.nombre} ya está cerrado.`));
     const id = ++this.siguiente;
     return new Promise((ok, mal) => {
-      const reloj = timeoutMs ? setTimeout(() => {
-        this.pendientes.delete(id);
-        mal(new Error(`${this.nombre} no contestó a tiempo (${method}).`));
-      }, timeoutMs) : undefined;
-      this.pendientes.set(id, { ok, mal, reloj });
+      const p = { ok, mal, ms: timeoutMs || 0, metodo: method, inicio: Date.now(), reloj: undefined };
+      if (p.ms) p.reloj = this.programarReloj(id, p);
+      this.pendientes.set(id, p);
       this.escribir({ jsonrpc: '2.0', id, method, params });
     });
   }
@@ -202,12 +240,12 @@ function formatearSalida(u) {
 /**
  * Lanza el servidor ACP de Antigravity garantizando autenticación OAuth personal
  */
-export function lanzarAgyAcp(baseAppSupport = join(homedir(), 'Library', 'Application Support', 'FOCAL Studio'), binary = process.env.FOCAL_ACP_BIN) {
+export function lanzarAgyAcp(baseAppSupport = join(homedir(), 'Library', 'Application Support', 'TRAMA Studio'), binary = process.env.TRAMA_ACP_BIN) {
   const exeCandidates = [
     ...(binary ? [binary] : []),
     join(baseAppSupport, 'piezas', 'agentes', 'antigravity', '1.4.1', 'agy_acp_server.par'),
     join(homedir(), 'Library', 'Application Support', 'Sloth', 'piezas', 'agentes', 'antigravity', '1.4.1', 'agy_acp_server.par'),
-    '/Volumes/Externo/Applications/FOCAL Studio.app/Contents/Resources/agy_acp_server.par'
+    '/Volumes/Externo/Applications/TRAMA Studio.app/Contents/Resources/agy_acp_server.par'
   ];
 
   const exe = binary || exeCandidates.find(p => existsSync(p));
@@ -237,8 +275,8 @@ export function lanzarAgyAcp(baseAppSupport = join(homedir(), 'Library', 'Applic
           const t = JSON.parse(readFileSync(jetski, 'utf8'));
           const rf = t?.token?.refresh_token;
           if (rf) {
-            const clientId = process.env.FOCAL_GOOGLE_OAUTH_CLIENT_ID;
-            const clientSecret = process.env.FOCAL_GOOGLE_OAUTH_CLIENT_SECRET;
+            const clientId = process.env.TRAMA_GOOGLE_OAUTH_CLIENT_ID;
+            const clientSecret = process.env.TRAMA_GOOGLE_OAUTH_CLIENT_SECRET;
             if (clientId && clientSecret) {
               writeFileSync(tokenFile, JSON.stringify({
                 client_id: clientId,
@@ -286,7 +324,8 @@ export async function runAcpSession({
   promptTimeoutMs = 0,
   binary,
   onReady,
-  validateResponse
+  validateResponse,
+  keepOpen = false
 }) {
   if(signal?.aborted)throw new Error('Turno cancelado');
   const { command, args, env } = lanzarAgyAcp(undefined,binary);
@@ -474,7 +513,7 @@ export async function runAcpSession({
         await rpc.request('authenticate', { methodId: 'oauth-personal' }, 180000);
 
         // 3. session/new
-        const sessionRes = await rpc.request('session/new', { cwd, mcpServers: [] }, 120000);
+        const sessionRes = await rpc.request('session/new', { cwd, mcpServers: mcpArchivosPc(cwd) }, 120000);
         sessionId = sessionRes.sessionId;
         onReady?.({rpc,sessionId,steer(text){
           if(isEnded)throw new Error('La sesión ya terminó.');
@@ -506,12 +545,15 @@ export async function runAcpSession({
 
         // 5. Build prompt with skill instructions and user text
         const fullPromptText = instructions
-          ? `<focal>\n${instructions}\n</focal>\n\n${userPrompt}`
+          ? `<trama>\n${instructions}\n</trama>\n\n${userPrompt}`
           : userPrompt;
 
+        // Un turno sobre la sesión abierta; con keepOpen se repite sobre el mismo contexto (lo ya leído no se vuelve a leer).
+        const turno = async (texto, imgs, plazo) => {
+        accumulatedText = ''; accumulatedThinking = ''; quotaError = null; toolStepCount = 0; tokens = undefined;
         const promptBlocks = [
-          { type: 'text', text: fullPromptText },
-          ...images.map(img => ({
+          { type: 'text', text: texto },
+          ...imgs.map(img => ({
             type: 'image',
             mimeType: IMAGE_TYPES[extname(img).toLowerCase()] || 'image/png',
             data: readFileSync(img).toString('base64')
@@ -525,7 +567,7 @@ export async function runAcpSession({
         });
 
         // 6. session/prompt (runs the autonomous agent loop!)
-        let promptRes = await rpc.request('session/prompt', { sessionId, prompt: promptBlocks }, promptTimeoutMs);
+        let promptRes = await rpc.request('session/prompt', { sessionId, prompt: promptBlocks }, plazo);
         while(corrections.length){
           accumulatedText = '';
           const text=corrections.splice(0).join('\n');
@@ -536,7 +578,7 @@ export async function runAcpSession({
           const primerTexto = accumulatedText;
           try {
             accumulatedText = '';
-            promptRes = await rpc.request('session/prompt',{sessionId,prompt:[{type:'text',text:'IMPORTANTE: La interfaz de FOCAL Studio requiere el objeto JSON del guion para continuar. Devuelve un bloque ```json con el objeto { "idea": {...}, "guion": {...}, "opciones": [...] } según el esquema original.\n'+DIRECCION_IA}]},0);
+            promptRes = await rpc.request('session/prompt',{sessionId,prompt:[{type:'text',text:'IMPORTANTE: La interfaz de TRAMA Studio requiere el objeto JSON del guion para continuar. Devuelve un bloque ```json con el objeto { "idea": {...}, "guion": {...}, "opciones": [...] } según el esquema original.\n'+DIRECCION_IA}]},0);
             if (!validateResponse(accumulatedText)) {
               // Si el segundo turno no devolvió el JSON pero el primero tenía el guion en texto o viceversa, conservamos el contenido más rico
               if (!accumulatedText.trim() || (primerTexto.length > accumulatedText.length && !accumulatedText.includes('{'))) {
@@ -563,16 +605,32 @@ export async function runAcpSession({
           };
         }
 
-        isEnded = true;
-        cleanup();
-
-        resolvePromise({
+        return {
           sessionId,
           toolSteps: toolStepCount,
           thinking: accumulatedThinking,
           chatText: accumulatedText,
           tokens,
           stopReason: promptRes?.stopReason || 'end_turn'
+        };
+        };
+
+        const primero = await turno(fullPromptText, images, promptTimeoutMs);
+        if (!keepOpen) {
+          isEnded = true;
+          cleanup();
+          resolvePromise(primero);
+          return;
+        }
+        const cerrar = () => { if (!isEnded) { isEnded = true; cleanup(); } };
+        resolvePromise({
+          ...primero,
+          cerrar,
+          continuar: async ({ userPrompt: texto, images: imgs = [], promptTimeoutMs: plazo = promptTimeoutMs }) => {
+            if (isEnded) throw Object.assign(new Error('La sesión ACP ya terminó.'), { code: 'SESION_CERRADA' });
+            try { return await turno(texto, imgs, plazo); }
+            catch (err) { cerrar(); throw signal?.aborted ? new Error('Turno cancelado por el usuario') : err; }
+          }
         });
       } catch (err) {
         isEnded = true;

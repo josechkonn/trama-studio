@@ -11,7 +11,7 @@ const SCOPES_DEFAULT = [
 ];
 
 export class GestorCuentasAntigravity {
-  constructor(appSupportDir = path.join(os.homedir(), 'Library', 'Application Support', 'FOCAL Studio')) {
+  constructor(appSupportDir = path.join(os.homedir(), 'Library', 'Application Support', 'TRAMA Studio')) {
     this.appSupportDir = appSupportDir;
     this.datosAgyDir = path.join(appSupportDir, 'data', 'antigravity');
     this.tokenDir = path.join(this.datosAgyDir, 'antigravity-acp');
@@ -56,8 +56,8 @@ export class GestorCuentasAntigravity {
     if (!clientSecret && config.clientSecret) clientSecret = config.clientSecret;
 
     // 3. De variables de entorno del sistema
-    if (!clientId) clientId = process.env.FOCAL_GOOGLE_OAUTH_CLIENT_ID || process.env.GOOGLE_CLIENT_ID;
-    if (!clientSecret) clientSecret = process.env.FOCAL_GOOGLE_OAUTH_CLIENT_SECRET || process.env.GOOGLE_CLIENT_SECRET;
+    if (!clientId) clientId = process.env.TRAMA_GOOGLE_OAUTH_CLIENT_ID || process.env.GOOGLE_CLIENT_ID;
+    if (!clientSecret) clientSecret = process.env.TRAMA_GOOGLE_OAUTH_CLIENT_SECRET || process.env.GOOGLE_CLIENT_SECRET;
 
     // 4. De tokens locales existentes en el sistema (descubrimiento dinámico)
     if (!clientId || !clientSecret) {
@@ -280,7 +280,7 @@ export class GestorCuentasAntigravity {
     fs.writeFileSync(this.tokenFile, JSON.stringify(elegida.token, null, 2), 'utf8');
     this.guardarCuentasData(data);
 
-    console.log(`[FOCAL Studio] Cuenta activa de Antigravity cambiada a: ${elegida.email}`);
+    console.log(`[TRAMA Studio] Cuenta activa de Antigravity cambiada a: ${elegida.email}`);
     return {
       success: true,
       activa: elegida.email,
@@ -293,7 +293,7 @@ export class GestorCuentasAntigravity {
     const c = data.cuentas.find(acc => acc.email.toLowerCase() === String(email).trim().toLowerCase());
     if (!c) throw new Error('Cuenta no encontrada');
 
-    console.log(`[FOCAL Studio] Comprobando cuota para ${c.email}...`);
+    console.log(`[TRAMA Studio] Comprobando cuota para ${c.email}...`);
     const userInfo = await this.obtenerUserInfo(c.token);
     if (!userInfo) {
       c.estadoCuota = {
@@ -307,7 +307,7 @@ export class GestorCuentasAntigravity {
     }
 
     // Probar ejecución de ACP con ese token en un entorno aislado
-    const tempDir = path.join(os.tmpdir(), `focal_check_${Date.now()}`);
+    const tempDir = path.join(os.tmpdir(), `trama_check_${Date.now()}`);
     const tokenDir = path.join(tempDir, 'data', 'antigravity', 'antigravity-acp');
     fs.mkdirSync(tokenDir, { recursive: true });
     fs.writeFileSync(path.join(tokenDir, 'acp_token.json'), JSON.stringify(c.token, null, 2));
@@ -324,7 +324,7 @@ export class GestorCuentasAntigravity {
       await rpc.request('initialize', {
         protocolVersion: 1,
         clientCapabilities: { fs: { readTextFile: true, writeTextFile: false }, terminal: false },
-        clientInfo: { name: 'focal-check', version: '1.0' }
+        clientInfo: { name: 'trama-check', version: '1.0' }
       }, 30000);
 
       await rpc.request('authenticate', { methodId: 'oauth-personal' }, 30000);
@@ -439,7 +439,7 @@ export class GestorCuentasAntigravity {
                 <h1 style="color:#ef4444;">⚠️ No se pudo vincular la cuenta</h1>
                 <p style="color:#94a3b8;font-size:16px;">Google no devolvió las credenciales requeridas.</p>
                 <p style="color:#64748b;font-size:13px;">${tokenExchangeError ? `Detalle: ${tokenExchangeError}` : ''}</p>
-                <p style="color:#64748b;font-size:14px;">Puedes cerrar esta pestaña y reintentar en FOCAL Studio.</p>
+                <p style="color:#64748b;font-size:14px;">Puedes cerrar esta pestaña y reintentar en TRAMA Studio.</p>
               </body></html>`);
               try { server.close(); } catch {}
               return;
@@ -504,12 +504,12 @@ export class GestorCuentasAntigravity {
               fs.writeFileSync(this.tokenFile, JSON.stringify(token, null, 2), 'utf8');
             }
             this.guardarCuentasData(data);
-            console.log(`[FOCAL Studio] Nueva cuenta conectada con éxito: ${email}`);
+            console.log(`[TRAMA Studio] Nueva cuenta conectada con éxito: ${email}`);
 
             res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
             res.end(`<html><body style="background:#07090e;color:#fff;font-family:sans-serif;text-align:center;padding:60px;">
               <h1 style="color:#10b981;">✅ ¡Cuenta de Google Conectada!</h1>
-              <p style="color:#94a3b8;font-size:16px;">La cuenta <strong>${email}</strong> ha sido vinculada con éxito a <strong>FOCAL Studio</strong>.</p>
+              <p style="color:#94a3b8;font-size:16px;">La cuenta <strong>${email}</strong> ha sido vinculada con éxito a <strong>TRAMA Studio</strong>.</p>
               <p style="color:#64748b;font-size:14px;">Ya puedes cerrar esta pestaña y regresar a la aplicación.</p>
             </body></html>`);
             try { server.close(); } catch {}
