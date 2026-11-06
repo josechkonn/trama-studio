@@ -704,7 +704,14 @@ const VideoProject = (p: Props) => {
   </AbsoluteFill>;
 };
 
-const Root = () => <Composition id="FocalVideo" component={VideoProject as any} defaultProps={manifest as any}
-  calculateMetadata={({props}: {props: any}) => ({durationInFrames: totalFrames(props), fps: props.fps, width: props.width, height: props.height})}
-  durationInFrames={totalFrames(manifest as any)} fps={(manifest as any).fps} width={(manifest as any).width} height={(manifest as any).height}/>;
+const Root = () => (
+  <>
+    <Composition id="TramaVideo" component={VideoProject as any} defaultProps={manifest as any}
+      calculateMetadata={({props}: {props: any}) => ({durationInFrames: totalFrames(props), fps: props.fps, width: props.width, height: props.height})}
+      durationInFrames={totalFrames(manifest as any)} fps={(manifest as any).fps} width={(manifest as any).width} height={(manifest as any).height}/>
+    <Composition id="FocalVideo" component={VideoProject as any} defaultProps={manifest as any}
+      calculateMetadata={({props}: {props: any}) => ({durationInFrames: totalFrames(props), fps: props.fps, width: props.width, height: props.height})}
+      durationInFrames={totalFrames(manifest as any)} fps={(manifest as any).fps} width={(manifest as any).width} height={(manifest as any).height}/>
+  </>
+);
 registerRoot(Root);

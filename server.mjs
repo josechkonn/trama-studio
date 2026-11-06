@@ -43,15 +43,34 @@ process.env.PATH = currentPaths.filter(Boolean).join(':');
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 
+const TRAMA_APP_SUPPORT = join(os.homedir(), 'Library', 'Application Support', 'TRAMA Studio');
 const FOCAL_APP_SUPPORT = join(os.homedir(), 'Library', 'Application Support', 'FOCAL Studio');
-const FOCAL_ACP_BIN = process.env.FOCAL_ACP_BIN || join(FOCAL_APP_SUPPORT, 'piezas', 'agentes', 'antigravity', '1.4.1', 'agy_acp_server.par');
+const APP_SUPPORT = existsSync(TRAMA_APP_SUPPORT) ? TRAMA_APP_SUPPORT : FOCAL_APP_SUPPORT;
+
+const ACP_BIN_CANDIDATES = [
+  process.env.TRAMA_ACP_BIN,
+  process.env.FOCAL_ACP_BIN,
+  join(TRAMA_APP_SUPPORT, 'piezas', 'agentes', 'antigravity', '1.4.1', 'agy_acp_server.par'),
+  join(FOCAL_APP_SUPPORT, 'piezas', 'agentes', 'antigravity', '1.4.1', 'agy_acp_server.par')
+].filter(Boolean);
+const FOCAL_ACP_BIN = ACP_BIN_CANDIDATES.find(p => existsSync(p)) || ACP_BIN_CANDIDATES[0];
+
+function getDefaultWorkspace() {
+  const tramaWorkspace = join(os.homedir(), 'Movies', 'TRAMA Studio');
+  const focalWorkspace = join(os.homedir(), 'Movies', 'FOCAL Studio');
+  if (existsSync(tramaWorkspace)) return tramaWorkspace;
+  if (existsSync(focalWorkspace)) return focalWorkspace;
+  return tramaWorkspace;
+}
 
 function resolveExternalPath(...segments) {
   const candidates = [
     join(__dirname.replace(/app\.asar(?=\/|$)/, 'app.asar.unpacked'), ...segments),
     ...(process.resourcesPath ? [join(process.resourcesPath, ...segments), join(process.resourcesPath, ...segments.slice(1))] : []),
+    join(TRAMA_APP_SUPPORT, ...segments),
     join(FOCAL_APP_SUPPORT, ...segments),
     join(__dirname, '..', ...segments),
+    join('/Volumes/Externo/Proyectos/trama-studio', ...segments),
     join('/Volumes/Externo/Proyectos/focal-studio', ...segments),
     join(__dirname, ...segments)
   ];
@@ -66,8 +85,13 @@ function resolveExternalPath(...segments) {
 function resolveVideoRuntime() {
   const candidates = [
     ...(process.resourcesPath ? [join(process.resourcesPath, 'video-runtime'), join(process.resourcesPath, 'resources', 'video-runtime')] : []),
+    '/Volumes/Externo/Applications/TRAMA Studio.app/Contents/Resources/video-runtime',
+    '/Volumes/Externo/Proyectos/trama-studio/resources/video-runtime',
+    join(TRAMA_APP_SUPPORT, 'video-runtime'),
+    join(TRAMA_APP_SUPPORT, 'resources', 'video-runtime'),
     join(FOCAL_APP_SUPPORT, 'video-runtime'),
     join(FOCAL_APP_SUPPORT, 'resources', 'video-runtime'),
+    '/Volumes/Externo/Applications/FOCAL Studio.app/Contents/Resources/video-runtime',
     '/Volumes/Externo/Proyectos/focal-studio/resources/video-runtime',
     join(__dirname, 'resources', 'video-runtime'),
     join(__dirname, '..', 'resources', 'video-runtime'),
@@ -82,7 +106,18 @@ function resolveVideoRuntime() {
 }
 
 const FOCAL_SKILLS_DIR = resolveExternalPath('resources', 'skills');
-const FOCAL_PYTHON_BIN = join(FOCAL_APP_SUPPORT, 'python', 'venv', 'bin', 'python3');
+const PYTHON_CANDIDATES = [
+  process.env.TRAMA_PYTHON_BIN,
+  process.env.FOCAL_PYTHON_BIN,
+  join(TRAMA_APP_SUPPORT, 'piezas', 'python', 'venv', 'bin', 'python3'),
+  join(TRAMA_APP_SUPPORT, 'python', 'venv', 'bin', 'python3'),
+  join(FOCAL_APP_SUPPORT, 'piezas', 'python', 'venv', 'bin', 'python3'),
+  join(FOCAL_APP_SUPPORT, 'python', 'venv', 'bin', 'python3'),
+  join(os.homedir(), '.venv', 'bin', 'python3'),
+  '/usr/bin/python3',
+  'python3'
+].filter(Boolean);
+const FOCAL_PYTHON_BIN = PYTHON_CANDIDATES.find(p => existsSync(p)) || 'python3';
 const FOCAL_MOTOR_DIR = resolveExternalPath('resources', 'motor');
 
 // Instrucciones de sistema de FOCAL Studio
@@ -141,7 +176,7 @@ const codexConnection = registerCodexRoutes(app);
 process.once('exit', () => codexConnection.close());
 registrarMotor(app, FOCAL_MOTOR_DIR);
 const produccion = registrarProduccion(app, {
-  workspaceRoot: () => workspaceConfig.rootPath || join(os.homedir(), 'Movies', 'FOCAL Studio'),
+  workspaceRoot: () => workspaceConfig.rootPath || getDefaultWorkspace(),
   runtimeRoot: () => resolveVideoRuntime(),
   motorDir: FOCAL_MOTOR_DIR,
   generateVisuals: args => authorVisuals({...args,run:async({dir,prompt,body,images=[]})=>{
@@ -157,15 +192,15 @@ const produccion = registrarProduccion(app, {
 app.use(express.urlencoded({ limit: '100mb', extended: true }));
 
 // Motor Real de Google AI Studio TTS (arquitectura idéntica a Sloth `server/voz/index.ts`)
-const motorVoz = crearMotorVozAIStudio(FOCAL_APP_SUPPORT);
+const motorVoz = crearMotorVozAIStudio(APP_SUPPORT);
 motorVoz.registrarRutasExpress(app);
 
 // Motor Automatizado de Tripo 3D Studio Web (usa tus tokens web de studio.tripo3d.ai)
-const motorTripoWeb = crearMotorTripoWeb(FOCAL_APP_SUPPORT);
+const motorTripoWeb = crearMotorTripoWeb(APP_SUPPORT);
 motorTripoWeb.registrarRutasExpress(app);
 
 // Gestor Multi-Cuenta de Antigravity (Selector de cuentas y medidor de límites)
-const gestorCuentas = new GestorCuentasAntigravity(FOCAL_APP_SUPPORT);
+const gestorCuentas = new GestorCuentasAntigravity(APP_SUPPORT);
 if(process.env.FOCAL_NO_LISTEN !== '1')void gestorCuentas.sincronizarCuentasLocales().catch(error=>console.warn('No se pudieron sincronizar las cuentas:',error.message));
 
 app.get('/api/antigravity/cuentas', async (req, res) => {
@@ -244,7 +279,7 @@ app.delete('/api/antigravity/cuenta', (req, res) => {
 
 // Workspace configurado y carpetas organizadas
 let workspaceConfig = {
-  rootPath: process.env.FOCAL_WORKSPACE_DIR || join(os.homedir(), 'Movies', 'FOCAL Studio'),
+  rootPath: process.env.TRAMA_WORKSPACE_DIR || process.env.FOCAL_WORKSPACE_DIR || getDefaultWorkspace(),
   subfolders: [
     { id: 'videos_16_9', path: 'videos/16-9', desc: 'Videos maestros 16:9 YouTube (1080p 60fps)' },
     { id: 'videos_9_16', path: 'videos/9-16', desc: 'Videos verticales 9:16 Shorts / Reels / TikTok' },
@@ -669,11 +704,11 @@ app.post('/api/voice/synthesize', async (req, res) => {
       return res.status(409).json({
         success: false,
         needsAuth: true,
-        error: 'No hay cuenta de Google conectada en FOCAL Studio. Haz clic en «Conectar cuenta de Google» en la sección Voz (o en Opciones → Google AI Studio).'
+        error: 'No hay cuenta de Google conectada en TRAMA Studio. Haz clic en «Conectar cuenta de Google» en la sección Voz (o en Opciones → Google AI Studio).'
       });
     }
 
-    const workspaceRoot = req.body.workspace || req.body.customWorkspacePath || workspaceConfig.rootPath || process.env.FOCAL_WORKSPACE_PATH || join(os.homedir(), 'Movies', 'FOCAL Studio');
+    const workspaceRoot = req.body.workspace || req.body.customWorkspacePath || workspaceConfig.rootPath || process.env.TRAMA_WORKSPACE_PATH || process.env.FOCAL_WORKSPACE_PATH || getDefaultWorkspace();
     const locucionesDir = join(workspaceRoot, 'audio', 'locuciones');
     await fs.mkdir(locucionesDir, { recursive: true });
 
