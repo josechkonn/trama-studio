@@ -255,7 +255,8 @@ export function Aparece({name, progreso, children, desde = [0, -0.1, 0]}: {name?
  return <group name={name} scale={s} position={[desde[0] * k, desde[1] * k, desde[2] * k]}>{children}</group>;
 }
 
-/** Rótulo 3D que siempre mira a cámara (anodo, cátodo, electrón…). Texto real del guion. */
+/** Rótulo 3D que siempre mira a cámara (anodo, cátodo, electrón…). Texto real del guion.
+ *  El motor (world.tsx) lo mantiene dentro del cuadro y lo aparta si se monta sobre otro rótulo, el personaje o los subtítulos. */
 export function Etiqueta3D({name, texto, posicion = [0, 0, 0], progreso = 1, alto = 0.09, color = '#ffffff', fondo = 'rgba(14,17,22,0.86)', acento = '#7fd4ff'}: {
  name?: string; texto: string; posicion?: [number, number, number]; progreso?: number; alto?: number; color?: string; fondo?: string; acento?: string;
 }) {
@@ -275,7 +276,8 @@ export function Etiqueta3D({name, texto, posicion = [0, 0, 0], progreso = 1, alt
  }, [texto, color, fondo, acento]);
  if (!tex || progreso <= 0) return null;
  const s = curvas.rebote(clamp01(progreso));
- return <sprite name={name || `etiqueta-${texto}`} position={posicion} scale={[alto * aspecto * s, alto * s, 1]} renderOrder={10}>
+ // userData.base: world.tsx parte de aquí en cada cuadro y separa en pantalla los rótulos que se montarían.
+ return <sprite name={name || `etiqueta-${texto}`} position={posicion} userData={{etiqueta: true, base: posicion, escala: [alto * aspecto * s, alto * s, 1], texto}} scale={[alto * aspecto * s, alto * s, 1]} renderOrder={10}>
   <spriteMaterial map={tex} transparent depthTest={false}/>
  </sprite>;
 }

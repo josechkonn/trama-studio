@@ -8,6 +8,7 @@ import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {fileURLToPath} from 'node:url';
 import {generateModelPreviews} from './vistas-modelos.mjs';
+import {auditarEscena} from './auditoria-escena.mjs';
 import {auditarDinamismo,manifestConCamara,visualsHash,firmaRender,leerCache,guardarCache,borrarCache} from './dinamismo.mjs';
 import {compilarConAutoCorreccion, sanearSintaxisProyecto} from './saneador-sintaxis.mjs';
 const execFileAsync=promisify(execFile);
@@ -188,7 +189,7 @@ export async function authorVisuals({dir,manifest,body,run}) {
   } catch {}
  }
  if(!alreadyValid) {
-  const protectedFiles=['manifest.json','src/index.tsx','src/world.tsx','src/cinematografia.mjs','src/coreografia.tsx','src/fondos-kit.tsx','src/fondos-catalogo.mjs'];
+  const protectedFiles=['manifest.json','src/index.tsx','src/world.tsx','src/cinematografia.mjs','src/encuadre-escena.mjs','src/coreografia.tsx','src/fondos-kit.tsx','src/fondos-catalogo.mjs'];
   const originals=await Promise.all(protectedFiles.map(file=>fs.readFile(join(dir,file))));
   const hash=b=>createHash('sha256').update(b).digest('hex');
  const modelosScript=resolveUnpackedPath('../skills/modelos-3d/scripts/modelos.py');
@@ -198,6 +199,7 @@ export async function authorVisuals({dir,manifest,body,run}) {
  const modeloReferencia=resolveUnpackedPath('../skills/modelos-3d/modelos/reloj-despertador/reloj-despertador.tsx');
  const skillCoreografia=resolveUnpackedPath('../skills/coreografia-3d-dinamica/SKILL.md');
  const comprobador=resolveUnpackedPath('./comprobar-dinamismo.mjs');
+ const comprobadorEscena=resolveUnpackedPath('./comprobar-escena.mjs');
  const skillFondos=resolveUnpackedPath('../skills/fondos-de-escena/SKILL.md');
  const comprobadorFondos=resolveUnpackedPath('./comprobar-fondos.mjs');
  // Resumen del manifiesto para la IA: todo lo que decide el escenario, sin la envolvente de voz (voiceMotion)
@@ -245,12 +247,12 @@ Envuelve el protagonista y sus piezas esenciales en un grupo React Three Fiber c
 Puedes crear módulos en src/modelos/ y usar comun si corresponde. Puedes cargar GLB, imágenes y texturas de los recursos recolectados: copia los archivos necesarios de inputs/ a public/assets/ con nombres únicos, carga mediante staticFile y useLoader/Suspense. Si la escena ya incluye un GLB solicitado expresamente, úsalo como objeto protagonista con useLoader(GLTFLoader, staticFile('assets/...')) y <primitive object={gltf.scene} />. No inventes marcas, cifras o fuentes.
 La cámara y la comprobación geométrica Box3/proyección están en world.tsx; el origen y las dimensiones deben ser finitos. No importes World desde Escenarios. Tu componente recibe la escena aprobada; selecciona combinando scene.id y palabras clave de scene.title (ej. scene.id === "..." || scene.title?.toLowerCase().includes("...")), y define siempre un escenario por defecto como fallback en lugar de lanzar un error con throw si el ID cambia al actualizar el guion.
 No hagas una moneda genérica para todas las escenas. Construye el lugar, ambiente y los objetos que se describen. No sustituyas recursos reales por formas abstractas vacías. Diseña con variedad cinematográfica: iluminación dramática o ambiental según el tema, superficies texturizadas y coloca capturas, interfaces y logos recolectados sobre pantallas, paneles o elementos del escenario. Evita composiciones monótonas o genéricas.
-Escribe también camera-plan.json: un objeto cuyas claves sean scene.id y valores {"moves":[{"type":"macro","target":"conector","duration":1.2},{"type":"reveal","duration":1},{"type":"whip","duration":.3},{"type":"vuelta","duration":1.6}]}. Cada movimiento es un golpe de ritmo de 0.3 a 2.5 s alineado con la locución (usa los tiempos de scene.palabras). Tipos: push-in, pull-out, truck, orbit, rise, tilt, macro (primerísimo plano, admite "target" = name de una pieza), reveal (aleja y muestra todo), whip (barrido rápido, 0.25-0.4 s, para cambiar de idea), dolly-through (la cámara entra en el objeto antes de un corte al interior), vuelta (órbita amplia de ~90°). El motor ejecuta la cámara: no la muevas tú. No simules dinamismo pulsando la escala del protagonista; el dinamismo lo dan las piezas que se mueven y los cambios de estado. Compón al menos dos planos de profundidad para que haya paralaje. En plan-visual.json lista, por escena, la secuencia de golpes: segundo, palabra, qué pieza hace qué y qué movimiento de cámara la acompaña.
+Escribe también camera-plan.json: un objeto cuyas claves sean scene.id y valores {"moves":[{"type":"macro","target":"conector","duration":1.2},{"type":"reveal","duration":1},{"type":"whip","duration":.3},{"type":"vuelta","duration":1.6}]}. Cada movimiento es un golpe de ritmo de 0.3 a 2.5 s alineado con la locución (usa los tiempos de scene.palabras). Tipos: push-in, pull-out, truck, orbit, rise, tilt, macro (primerísimo plano, EXIGE "target" = name de una pieza), reveal (aleja y muestra todo), whip (barrido rápido, 0.25-0.4 s, para cambiar de idea), dolly-through (la cámara entra en el objeto; solo como ÚLTIMO golpe de la escena, antes del corte), vuelta (órbita amplia de ~90°). El motor ejecuta la cámara: no la muevas tú. ENFOQUE: en cada golpe "target" es lo importante en ese momento (la pieza de la que habla la voz en ese segundo); el motor garantiza que ese target se vea entero y aleja la cámara si el zoom lo recortaría. Sin target, lo importante es el objeto completo y también se verá entero. Por eso: pon target en todo push-in/macro que hable de una pieza concreta, usa exactamente el name de una pieza existente (un name inexistente se informa como error) y no encadenes zooms sin motivo. RÓTULOS: usa <Etiqueta3D> solo para nombrar piezas visibles; el motor los separa si se montan y los aparta del personaje y los subtítulos, pero no pongas más de 3-4 a la vez. No simules dinamismo pulsando la escala del protagonista; el dinamismo lo dan las piezas que se mueven y los cambios de estado. Compón al menos dos planos de profundidad para que haya paralaje. En plan-visual.json lista, por escena, la secuencia de golpes: segundo, palabra, qué pieza hace qué y qué movimiento de cámara la acompaña.
 FONDOS: programa en src/Fondos.tsx (export const fondos = {'<scene.id>': Componente}) el fondo de CADA escena del video, no solo las 3D. Parte de scene.fondo en escenas-ia.json (descripcion, paleta, movimiento, foco, claro, sombra: lo decidió el guion) y hazlo realidad con tu propio criterio: puedes combinar piezas de './fondos-kit' o dibujar lo que la escena pida con SVG/CSS (el espacio si habla de un satélite, el fondo marino si habla de un cable submarino, una textura o un plano liso si la escena es abstracta). Elige los colores del fondo pensando en los del objeto 3D que construiste: debe despegarse (halo o contraluz detrás del objeto si hace falta) y dejar despejadas la zona del objeto y la franja de subtítulos. Mantén claro/oscuro tal como está declarado en scene.fondo.claro (de eso depende el color de los textos). Todo depende de frame; sin Math.random. Si una escena queda fuera, el motor dibuja un respaldo genérico.
 Escenas del video y su fondo decidido: ${JSON.stringify(manifest.scenes.map(s=>({id:s.id,title:s.title,model3d:!!s.model3d,fondo:s.fondo&&{descripcion:s.fondo.descripcion,paleta:s.fondo.paleta,movimiento:s.fondo.movimiento,claro:s.fondo.claro,sombra:s.fondo.sombra,motivo:s.fondo.motivo}})))}.
 Para medir tus fondos antes de entregar ejecuta node ${comprobadorFondos} ${dir} (renderiza cada escena con y sin fondo y mide contraste, ruido, legibilidad y movimiento).
 Escribe plan-visual.json con una entrada por scene.id: dirección, objeto focal, detalles que lo hacen reconocible, materiales, recursos utilizados y por qué, dimensiones en metros y modelo de biblioteca buscado o reutilizado. Señala recursos faltantes y falla si son imprescindibles, sin inventarlos.
-Comprueba que compila con el esbuild local. Si quieres medir tú mismo el ritmo antes de entregar, ejecuta node ${comprobador} ${dir} (renderiza muestras y mide dinamismo de píxeles y piezas). El sistema renderizará muestras reales y te las devolverá para revisión visual iterativa; no simules capturas ni declares aprobada una escena que no hayas visto.
+Comprueba que compila con el esbuild local. Si quieres medir tú mismo el ritmo antes de entregar, ejecuta node ${comprobador} ${dir} (renderiza muestras y mide dinamismo de píxeles y piezas). Para la composición ejecuta node ${comprobadorEscena} ${dir} (o --estatico para solo revisar planes): mide si lo enfocado se ve entero, si los rótulos 3D se montan, si el personaje tapa el foco y si el fondo deja barras en los bordes. El sistema renderizará muestras reales y te las devolverá para revisión visual iterativa; no simules capturas ni declares aprobada una escena que no hayas visto.
 No hay objetivo de velocidad; completa todas las escenas. Al terminar responde únicamente con un resumen de los archivos escritos.
 Escenas requeridas: ${JSON.stringify(required.map(s=>({id:s.id,title:s.title,visual:s.visual,elemento3D:s.elemento3D})))}`;
  const runId=randomUUID();
@@ -277,6 +279,10 @@ Escenas requeridas: ${JSON.stringify(required.map(s=>({id:s.id,title:s.title,vis
   audit.dinamismo=dinamismo;
   audit.dinamismoIssues=(dinamismo?.scenes||[]).flatMap(sc=>sc.issues.map(issue=>`${sc.scene}: ${issue}`));
   audit.fondoIssues=(audit.fondos?.scenes||[]).flatMap(sc=>sc.issues.map(issue=>`${sc.scene}: fondo: ${issue}`));
+  // Composición: zoom que esconde lo importante, rótulos montados, barras en los bordes, personaje encima del foco.
+  audit.escena=await auditarEscena({dir,manifest,outDir:join(audit.dir,'escena'),serveUrl:audit.serveUrl}).catch(error=>{console.warn('[autor-visual] No se pudo comprobar la composición:',error.message);return null;});
+  // Personaje y poses los coloca el motor: se informan, pero solo bloquea lo que la IA puede corregir.
+  audit.escenaIssues=(audit.escena?.scenes||[]).flatMap(sc=>sc.issues.filter(i=>!/^(personaje|poses):/.test(i)).map(issue=>`${sc.scene}: ${issue}`));
   await fs.writeFile(join(audit.dir,'audit.json'),JSON.stringify(audit,null,2));
   return audit;
  };
@@ -305,7 +311,7 @@ Escenas requeridas: ${JSON.stringify(required.map(s=>({id:s.id,title:s.title,vis
  } else {
   // Ronda 0: construcción de los escenarios (completando lo que un intento cortado ya dejó escrito).
   const continuar=escenariosPrevios&&!body?.reauthorVisuals?`\nYA HAY TRABAJO DE UN INTENTO ANTERIOR INTERRUMPIDO en src/Escenarios.tsx, src/Fondos.tsx, src/modelos/, camera-plan.json y plan-visual.json. Léelo primero: conserva lo que ya cumple todo lo anterior, corrige lo que no y completa lo que falte, en lugar de empezar de cero.`:'';
-  await run({dir,prompt:prompt+continuar,body,images:[]});
+  await run({dir,prompt:prompt+continuar,body,images:[],etapa:'construccion'});
   await restaurarProtegidos();
   await compilar();
   lastAudit=await auditar(0);
@@ -333,6 +339,8 @@ Dinamismo medido (4 muestras/s, píxeles + telemetría de piezas): ${JSON.string
 Fondos medidos por escena (contraste del objeto ΔE/ΔL y % de contorno fundido, ruido detrás del objeto vs detalle del objeto, ruido/varianza en la franja de subtítulos, luminancia L*, movimiento en 1 s): ${JSON.stringify((lastAudit.fondos?.scenes||[]).map(sc=>({scene:sc.scene,...sc.metricas,avisos:sc.warnings})))}.
 Problemas de FONDO que BLOQUEAN el PASS (se corrigen en src/Fondos.tsx): ${lastAudit.fondoIssues?.length?JSON.stringify(lastAudit.fondoIssues):'ninguno'}.
 Problemas de dinamismo que BLOQUEAN el PASS: ${lastAudit.dinamismoIssues?.length?JSON.stringify(lastAudit.dinamismoIssues):'ninguno'}.
+Problemas de COMPOSICIÓN que BLOQUEAN el PASS (cámara → camera-plan.json y names de piezas; rótulos → posiciones/cantidad de Etiqueta3D en src/Escenarios.tsx; bordes → src/Fondos.tsx no debe desplazar su capa base sin cubrir todo el cuadro): ${lastAudit.escenaIssues?.length?JSON.stringify(lastAudit.escenaIssues):'ninguno'}.
+Personaje y poses (los coloca el motor; solo informativo): ${JSON.stringify((lastAudit.escena?.scenes||[]).filter(sc=>sc.personaje||sc.poses).map(sc=>({scene:sc.scene,recorrido:sc.personaje?.recorrido,poses:sc.poses?.poses})))}.
 Además de un fotograma por escena se adjuntan tiras de contacto (6 momentos de cada escena, de izquierda a derecha) en este orden: ${JSON.stringify((lastAudit.dinamismo?.scenes||[]).filter(sc=>sc.tira).map(sc=>sc.scene))}. Úsalas para juzgar el movimiento.
 Historial de rondas anteriores (no repitas errores ni deshagas mejoras): ${historial.length?JSON.stringify(historial):'esta es la primera evaluación'}.
 Tareas:
@@ -343,17 +351,17 @@ Tareas:
 No marques PASS por compilar ni sobre una imagen que no hayas mirado.`;
   const antes=await visualsHash(dir);
   const imagenes=[...lastAudit.frames.map(item=>item.path),...(lastAudit.dinamismo?.scenes||[]).map(sc=>sc.tira).filter(Boolean)];
-  const result=await run({dir,prompt:feedback,body,images:imagenes});
+  const result=await run({dir,prompt:feedback,body,images:imagenes,etapa:`ronda-${ronda}`});
   await restaurarProtegidos();
   const cambioCodigo=antes!==await visualsHash(dir);
   const evaluacion=await leerEvaluacion(dir,ronda);
   const bajas=puntuacionesBajas(evaluacion);
   const dijoPass=/VISUAL_QA\s*:\s*PASS/i.test(result?.chatText||'');
-  historial.push({ronda,veredicto:dijoPass?'PASS':'RETRY',cambioCodigo,puntuacionesBajas:bajas,defectosAutomaticos:defectos,dinamismo:lastAudit.dinamismoIssues||[],fondos:lastAudit.fondoIssues||[],
+  historial.push({ronda,veredicto:dijoPass?'PASS':'RETRY',cambioCodigo,puntuacionesBajas:bajas,defectosAutomaticos:defectos,dinamismo:lastAudit.dinamismoIssues||[],fondos:lastAudit.fondoIssues||[],composicion:lastAudit.escenaIssues||[],
    escenas:(evaluacion?.escenas||[]).map(e=>({id:e.id,defectos:e.defectos,cambios:e.cambios})),
    resumen:String(result?.chatText||'').slice(-1200)});
   const dinamismoPendiente=lastAudit.dinamismoIssues||[];
-  const fondoPendiente=lastAudit.fondoIssues||[];
+  const fondoPendiente=[...(lastAudit.fondoIssues||[]),...(lastAudit.escenaIssues||[])];
   if(dijoPass&&!cambioCodigo&&!defectos.length&&!bajas.length&&!dinamismoPendiente.length&&!fondoPendiente.length) {accepted=true;acceptedRound=ronda;aprobadoPor='ia+auditorias';break;}
   if(dijoPass&&(defectos.length||bajas.length||dinamismoPendiente.length||fondoPendiente.length))console.warn(`[autor-visual] Ronda ${ronda}: la IA dijo PASS pero hay defectos (${[...defectos,...bajas,...dinamismoPendiente,...fondoPendiente].join('; ')}). Se exige otra corrección.`);
   if(cambioCodigo) {
@@ -381,7 +389,7 @@ No marques PASS por compilar ni sobre una imagen que no hayas mirado.`;
  for(let attempt=0;missing.length&&attempt<2;attempt++) {
   const requested=missing.map(scene=>({id:scene.id,title:scene.title,visual:scene.visual,elemento3D:scene.elemento3D}));
   const repairPrompt=`Corrige exclusivamente el archivo plan-visual.json de esta producción. La generación y revisión visual de los escenarios ya terminó. El plan actual no cubre estas escenas aprobadas: ${JSON.stringify(requested)}. Lee ${existsSync(join(dir,'escenas-ia.json'))?'escenas-ia.json':'manifest.json'} y src/Escenarios.tsx para describirlas fielmente (si ya los leíste en esta conversación, usa lo que sabes). Conserva todas las entradas existentes y agrega una entrada por cada ID faltante, usando exactamente la propiedad "id" (no cambies ni normalices el ID). Cada entrada debe incluir dirección visual, objeto focal, detalles reconocibles, materiales, recursos usados y motivo, dimensiones aproximadas en metros y modelo de biblioteca buscado/reutilizado. No modifiques ningún otro archivo ni regeneres escenarios. Al terminar, responde solo con un resumen breve.`;
-  await run({dir,prompt:repairPrompt,body,images:[]});
+  await run({dir,prompt:repairPrompt,body,images:[],etapa:`plan-${attempt}`});
   plan=JSON.parse(await fs.readFile(planPath,'utf8'));
   entries=visualPlanEntries(plan);
   missing=missingVisualScenes(entries,required);

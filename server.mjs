@@ -1,6 +1,7 @@
 import {createHash} from 'node:crypto';
 import zlib from 'node:zlib';
 import {authorVisuals} from './resources/motor/autor-visual.mjs';
+import {crearRunAutoria} from './resources/motor/sesion-autoria.mjs';
 import express from 'express';
 import { isCodexModel, registerCodexRoutes, runCodexSession } from './resources/motor/codex-engine.mjs';
 import { runAcpSession } from './resources/motor/acp-engine.mjs';
@@ -168,26 +169,22 @@ const produccion = registrarProduccion(app, {
   motorDir: TRAMA_MOTOR_DIR,
   obtenerGeminiApiKey: () => obtenerGeminiApiKey(),
   generateVisuals: async args => {
-    // Construcción y rondas de revisión comparten una sesión: la IA no vuelve a leer skills, código ni escenas en cada ronda.
-    let sesion=null;
-    const run=async({dir,prompt,body,images=[]})=>{
+    // Construcción, rondas y reparación del plan van en una sola conversación, que además sobrevive a cortes:
+    // un reintento la retoma (session/load) y, si el turno quedó a medias, solo se le pide continuar.
+    const autoria=crearRunAutoria({dir:args.dir,firma:args.manifest.sourceSignature,
+      ejecutar:({prompt,images,reanudar,onSession,body,model,effort})=>ejecutarAcp({...body,images,signal:args.signal,customWorkspacePath:args.dir,text:prompt,model,effort,promptTimeoutMs:30*60*1000},args.onEvent,null,null,{keepOpen:true,reanudar,onSession})});
+    const run=async({prompt,body,images=[],etapa})=>{
       const {baseModel,validEffort}=resolveAgyModel(body.model,body.effort);
       try {
-        if(sesion){
-          const actual=sesion;sesion=null;
-          try {const result=await actual.continuar({userPrompt:prompt,images,promptTimeoutMs:30*60*1000});sesion=actual;return result;}
-          catch(error){if(error.code!=='SESION_CERRADA')throw error;} // el proceso terminó entre rondas: se abre otra sesión
-        }
-        const result=await ejecutarAcp({...body,images,signal:args.signal,customWorkspacePath:dir,text:prompt,model:baseModel,effort:validEffort,promptTimeoutMs:30*60*1000},args.onEvent,null,null,{keepOpen:true});
-        if(result.continuar)sesion=result;
-        return result;
+        return await autoria.run({prompt,images,etapa,model:baseModel,effort:validEffort,body});
       } catch(error) {
         if(error.message?.includes('session/prompt'))throw new Error('La autoría visual estuvo 30 minutos sin dar señales de actividad. Se detuvo ese turno; vuelve a intentar la preparación para continuar con los archivos guardados.');
         throw error;
       }
     };
+    if(args.body?.reauthorVisuals)await autoria.olvidar();
     try {return await authorVisuals({...args,run});}
-    finally {sesion?.cerrar?.();}
+    finally {autoria.cerrar();}
   }
 });
 app.use(express.urlencoded({ limit: '100mb', extended: true }));
@@ -1861,7 +1858,7 @@ app.get('/api/tripo/task/:taskId', async (req, res) => {
 });
 
 // Resolver modelos 3D volumétricos para escenas de Remotion durante la etapa de video
-async function ejecutarAcp(body,onEvent=()=>{},res=null,validateResponse=null,{keepOpen=false}={}) {
+async function ejecutarAcp(body,onEvent=()=>{},res=null,validateResponse=null,{keepOpen=false,reanudar=null,onSession=null}={}) {
   const projectId=body.projectId || 'default';
   if(activeRuns.has(projectId))throw Object.assign(new Error('El proyecto tiene un turno activo. Usa steer.'),{status:409});
   const cwd=body.customWorkspacePath || workspaceConfig.rootPath;
@@ -1875,8 +1872,8 @@ async function ejecutarAcp(body,onEvent=()=>{},res=null,validateResponse=null,{k
     const runSession = isCodexModel(body.model) ? runCodexSession : runAcpSession;
     return await runSession({cwd,binary:TRAMA_ACP_BIN,model:body.model,effort:body.effort,
       userPrompt:body.text,instructions:TRAMA_INSTRUCCIONES,images:body.images||[],signal:body.signal ? AbortSignal.any([controller.signal,body.signal]) : controller.signal,
-      promptTimeoutMs:body.promptTimeoutMs,keepOpen,
-      onEvent,onReady:session=>Object.assign(run,{rpc:session.rpc,acpSessionId:session.sessionId,steer:session.steer}),
+      promptTimeoutMs:body.promptTimeoutMs,keepOpen,reanudar,
+      onEvent,onReady:session=>{Object.assign(run,{rpc:session.rpc,acpSessionId:session.sessionId,steer:session.steer});onSession?.(session.sessionId);},
       validateResponse});
   } finally {
     res?.off('close',disconnect);

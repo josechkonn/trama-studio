@@ -5,6 +5,7 @@ import os from 'node:os';
 import {join} from 'node:path';
 import {runAcpSession} from '../resources/motor/acp-engine.mjs';
 import {firmaRender, leerCache, guardarCache} from '../resources/motor/dinamismo.mjs';
+import {crearRunAutoria, PEDIR_INSTRUCCIONES} from '../resources/motor/sesion-autoria.mjs';
 
 // Agente ACP mínimo: cada session/prompt responde «turno N pid P» para comprobar que la sesión sigue viva.
 const FAKE_ACP = `#!/usr/bin/env node
@@ -13,7 +14,8 @@ const send=m=>process.stdout.write(JSON.stringify(m)+'\\n');
 process.stdin.on('data',d=>{buf+=d;let i;while((i=buf.indexOf('\\n'))>=0){const l=buf.slice(0,i);buf=buf.slice(i+1);if(!l.trim())continue;const m=JSON.parse(l);
  if(m.id===undefined)continue;
  if(m.method==='session/new')send({jsonrpc:'2.0',id:m.id,result:{sessionId:'s1',configOptions:[]}});
- else if(m.method==='session/prompt'){n++;send({jsonrpc:'2.0',method:'session/update',params:{sessionId:'s1',update:{sessionUpdate:'agent_message_chunk',content:{type:'text',text:'turno '+n+' pid '+process.pid}}}});send({jsonrpc:'2.0',id:m.id,result:{stopReason:'end_turn'}});}
+ else if(m.method==='session/load'){if(m.params.sessionId!=='guardada')send({jsonrpc:'2.0',id:m.id,error:{code:-32002,message:'no existe'}});else{send({jsonrpc:'2.0',method:'session/update',params:{sessionId:'guardada',update:{sessionUpdate:'agent_message_chunk',content:{type:'text',text:'HISTORIAL'}}}});send({jsonrpc:'2.0',id:m.id,result:{configOptions:[]}});}}
+ else if(m.method==='session/prompt'){n++;const sid=m.params.sessionId;const recibido=m.params.prompt[0].text.slice(0,12);send({jsonrpc:'2.0',method:'session/update',params:{sessionId:sid,update:{sessionUpdate:'agent_message_chunk',content:{type:'text',text:'turno '+n+' pid '+process.pid+' '+sid+' <'+recibido+'> img '+(m.params.prompt.length-1)}}}});send({jsonrpc:'2.0',id:m.id,result:{stopReason:'end_turn'}});}
  else send({jsonrpc:'2.0',id:m.id,result:{}});}});
 `;
 
@@ -31,7 +33,7 @@ test('keepOpen reuses the same agent session across review rounds', async () => 
     const pid = first.chatText.match(/pid (\d+)/)[1];
     assert.match(first.chatText, /^turno 1 /);
     const second = await first.continuar({userPrompt: 'ronda 1'});
-    assert.equal(second.chatText, `turno 2 pid ${pid}`);
+    assert.match(second.chatText, new RegExp(`^turno 2 pid ${pid} s1 <ronda 1>`));
     first.cerrar();
     await assert.rejects(() => first.continuar({userPrompt: 'ronda 2'}), e => e.code === 'SESION_CERRADA');
     const single = await runAcpSession({cwd: dir, binary: bin, userPrompt: 'chat'});
@@ -55,5 +57,64 @@ test('a measurement is reused only for the same code, camera plan and parameters
     const nueva = await firmaRender(dir, manifest, {tipo: 'dinamismo', muestrasPorSeg: 4});
     assert.notEqual(nueva, clave);
     assert.equal(await leerCache(dir, 'dinamismo', nueva), null);
+  } finally { await fs.rm(dir, {recursive: true, force: true}); }
+});
+
+test('a saved conversation is reloaded and only receives what is missing', async () => {
+  const {dir, bin} = await fakeBinary();
+  try {
+    const img = join(dir, 'f.png');
+    await fs.writeFile(img, 'x');
+    const r = await runAcpSession({cwd: dir, binary: bin, userPrompt: 'PROMPT COMPLETO', images: [img], reanudar: {sessionId: 'guardada', texto: 'continua ya', imagenes: []}});
+    assert.equal(r.reanudada, true);
+    assert.equal(r.sessionId, 'guardada');
+    assert.equal(r.chatText, `turno 1 pid ${r.chatText.match(/pid (\d+)/)[1]} guardada <continua ya> img 0`); // el historial reproducido no se mezcla
+    const nueva = await runAcpSession({cwd: dir, binary: bin, userPrompt: 'PROMPT COMPLETO', reanudar: {sessionId: 'perdida', texto: 'continua ya'}});
+    assert.equal(nueva.reanudada, undefined);
+    assert.match(nueva.chatText, /s1 <PROMPT COMPL>/);
+  } finally { await fs.rm(dir, {recursive: true, force: true}); }
+});
+
+test('a cut step resumes in the same conversation without repeating its instructions', async () => {
+  const dir = await fs.mkdtemp(join(os.tmpdir(), 'trama-sesion-'));
+  try {
+    const llamadas = [];
+    const ejecutar = ({prompt, reanudar, onSession}) => {
+      llamadas.push({prompt, reanudar});
+      onSession('sesion-1');
+      if (llamadas.length === 2) throw new Error('Turno cancelado por el usuario'); // corte en la ronda 1
+      return {sessionId: 'sesion-1', chatText: 'ok'};
+    };
+    const primera = crearRunAutoria({dir, firma: 'f1', ejecutar});
+    await primera.run({prompt: 'CONSTRUYE', etapa: 'construccion', model: 'm'});
+    assert.equal(llamadas[0].reanudar, null);
+    await assert.rejects(() => primera.run({prompt: 'EVALUA', images: ['a.png'], etapa: 'ronda-1', model: 'm'}), /cancelado/);
+
+    // Reintento (otro proceso): misma sesión, solo «continúa», sin reenviar instrucciones ni imágenes.
+    const segunda = crearRunAutoria({dir, firma: 'f1', ejecutar});
+    await segunda.run({prompt: 'EVALUA', images: ['a.png'], etapa: 'ronda-1', model: 'm'});
+    assert.equal(llamadas[2].reanudar.sessionId, 'sesion-1');
+    assert.match(llamadas[2].reanudar.texto, /se cortó/);
+    assert.deepEqual(llamadas[2].reanudar.imagenes, []);
+    // Paso nuevo tras uno terminado: misma sesión, con su propia instrucción.
+    await crearRunAutoria({dir, firma: 'f1', ejecutar}).run({prompt: 'RONDA 2', images: ['b.png'], etapa: 'ronda-2', model: 'm'});
+    assert.equal(llamadas[3].reanudar.texto, 'RONDA 2');
+    assert.deepEqual(llamadas[3].reanudar.imagenes, ['b.png']);
+    // Otro guion u otro modelo: conversación nueva.
+    await crearRunAutoria({dir, firma: 'f2', ejecutar}).run({prompt: 'X', etapa: 'ronda-2', model: 'm'});
+    assert.equal(llamadas[4].reanudar, null);
+  } finally { await fs.rm(dir, {recursive: true, force: true}); }
+});
+
+test('if the reloaded agent lost the cut instruction it gets it in full', async () => {
+  const dir = await fs.mkdtemp(join(os.tmpdir(), 'trama-sesion-'));
+  try {
+    await fs.mkdir(join(dir, 'visual-audit'), {recursive: true});
+    await fs.writeFile(join(dir, 'visual-audit', 'sesion-ia.json'), JSON.stringify({firma: 'f', sessionId: 's', model: 'm', etapa: 'ronda-1', terminado: false}));
+    let continuado = null;
+    const ejecutar = () => ({sessionId: 's', reanudada: true, chatText: PEDIR_INSTRUCCIONES, continuar: async p => { continuado = p; return {chatText: 'VISUAL_QA: RETRY'}; }, cerrar() {}});
+    const r = await crearRunAutoria({dir, firma: 'f', ejecutar}).run({prompt: 'EVALUA', images: ['a.png'], etapa: 'ronda-1', model: 'm'});
+    assert.deepEqual(continuado, {userPrompt: 'EVALUA', images: ['a.png']});
+    assert.equal(r.chatText, 'VISUAL_QA: RETRY');
   } finally { await fs.rm(dir, {recursive: true, force: true}); }
 });

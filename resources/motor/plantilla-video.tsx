@@ -6,11 +6,15 @@ import manifest from '../manifest.json';
 import {World} from './world';
 import {FondoEscena} from './fondos-kit';
 import {normalizarFondo, fondoDesdeBgStyle} from './fondos-catalogo.mjs';
+import {posicionPersonaje} from './encuadre-escena.mjs';
 // Fondos programados por la IA conectada (uno por escena). Si falta alguno se usa el respaldo del kit.
 import * as FondosIA from './Fondos';
 const fondosIA: Record<string, any> = (FondosIA as any).fondos || (FondosIA as any).default || {};
 // Modo de auditoría: llega por inputProps de cada renderStill (no por los props ya resueltos de la composición).
-const modoAuditoria = (p: any): 'real' | 'solo-fondo' | 'escena' | 'blanco' | 'negro' => {
+// 'centinela' es el render real con el lienzo de fondo en magenta puro: si algún borde deja ver ese color, la escena
+// se desplazó y quedaron barras (comprobar-escena.mjs lo mide).
+const CENTINELA = '#FF00FF';
+const modoAuditoria = (p: any): 'real' | 'solo-fondo' | 'escena' | 'blanco' | 'negro' | 'centinela' => {
   let desdeEntrada: any = null;
   try { desdeEntrada = (getInputProps() as any)?.auditoria; } catch {}
   return (desdeEntrada?.modo || p?.auditoria?.modo || 'real');
@@ -19,7 +23,7 @@ const modoAuditoria = (p: any): 'real' | 'solo-fondo' | 'escena' | 'blanco' | 'n
 type Media = {path: string; type: 'image' | 'video'};
 type Model3D = {type: 'generated' | 'glb'; elemento?: string; glbPath?: string};
 type CharacterData = {name?: string; defaultPose?: string; src?: string; poses?: Record<string, string>};
-type CharacterPlan = {poseChanges: {at:number;pose:string}[]; tooStatic:boolean; position:{x:number;bottom:number;width:number;height:number}};
+type CharacterPlan = {poseChanges: {at:number;pose:string}[]; tooStatic:boolean; position:{x:number;y?:number;bottom:number;width:number;height:number}; moves?: {at:number;x:number;y:number;width:number;height:number;anchor?:string}[]};
 type Scene = {
   id: string; title: string; text: string; visual?: string; duration: number; media?: Media; color?: string;
   x?: number; y?: number; scale?: number; textSize?: number; transition?: 'fade' | 'slide' | 'zoom' | 'parallax' | 'none';
@@ -34,7 +38,7 @@ type Props = {
   captions?: boolean; theme: {background: string; foreground: string; accent: string};
   character?: CharacterData; voiceMotion?: {dbfs:number;level:number}[];
   // Solo para las comprobaciones de fondo: 'solo-fondo' (sin 3D, textos ni personaje), 'blanco'/'negro' (3D sobre color liso).
-  auditoria?: {modo: 'real' | 'solo-fondo' | 'escena' | 'blanco' | 'negro'};
+  auditoria?: {modo: 'real' | 'solo-fondo' | 'escena' | 'blanco' | 'negro' | 'centinela'};
 };
 
 const framesOf = (p: Props) => p.scenes.map(s => Math.max(1, Math.round(s.duration * p.fps)));
@@ -277,6 +281,19 @@ const PersonajePresenter = ({
   const talkTilt = strength * 1.7 * Math.sin(frame*.47);
   const talkScale = 1 + strength*.012;
 
+  // Recorrido planificado (personaje-encuadre.mjs): el presentador se desplaza por la escena para no tapar lo importante.
+  const lugar = posicionPersonaje(plan, frame / fps);
+  if (lugar) {
+    return (
+      <div style={{
+        position: 'absolute', left: lugar.x, top: lugar.y + (1 - enter) * 160, width: lugar.width, height: lugar.height,
+        transform: `translateY(${-bounce-talkY}px) rotate(${tilt+talkTilt}deg) scale(${enter*talkScale})`, transformOrigin: '50% 100%',
+        zIndex: 25, pointerEvents: 'none', filter: 'drop-shadow(0 16px 28px rgba(0,0,0,0.6))'
+      }}>
+        <Img src={staticFile(src)} style={{width: '100%', height: '100%', objectFit: 'contain', objectPosition: 'bottom center'}}/>
+      </div>
+    );
+  }
   const width = plan?.position.width || (vertical ? 780 : 720);
   const height = plan?.position.height || (vertical ? 880 : 800);
   const containerStyle: React.CSSProperties = vertical ? {
@@ -560,14 +577,16 @@ function SceneView({scene, frames, index, p}: {scene: Scene; frames: number; ind
       transitionStyle = {opacity: 1};
     }
   } else if (scene.transition === 'slide') {
+    // Al desplazar toda la escena se veía el lienzo de detrás (barras blancas en un lado): se amplía lo justo
+    // para que el desplazamiento nunca destape un borde.
     const slide = interpolate(frame, [0, 14], [120, 0], clamp);
-    transitionStyle = {transform: `translateX(${slide}px)`};
+    transitionStyle = {transform: `translateX(${slide}px) scale(${1 + 2 * Math.abs(slide) / p.width + .002})`};
   } else if (scene.transition === 'zoom' && !scene.model3d) {
     const zoom = interpolate(frame, [0, Math.min(18, frames)], [1.06, 1.0], clamp);
     transitionStyle = {transform: `scale(${zoom})`};
   } else if (scene.transition === 'parallax') {
     const pan = interpolate(frame, [0, frames], [-50, 50], clamp);
-    transitionStyle = {transform: `translateX(${pan}px)`};
+    transitionStyle = {transform: `translateX(${pan}px) scale(${1 + 2 * 50 / p.width + .002})`};
   }
 
   // Fondo de la escena: el que decidió la IA (scene.fondo, normalizado por el servidor) o, en borradores antiguos,
@@ -582,10 +601,10 @@ function SceneView({scene, frames, index, p}: {scene: Scene; frames: number; ind
   const currentFg = isLight ? '#0F172A' : (p.theme?.foreground || '#FFFFFF');
   const escenaConFondo = React.useMemo(() => ({...escena3d, fondo}), [escena3d, fondo]);
   const mostrar3D = modo !== 'solo-fondo';
-  const mostrarCapas = modo === 'real';
+  const mostrarCapas = modo === 'real' || modo === 'centinela';
 
   const hasMedia = scene.media && usable(scene.media.path);
-  return <AbsoluteFill style={{backgroundColor: currentBg, color: currentFg, ...transitionStyle, fontFamily: 'Inter, Arial, sans-serif', overflow: 'hidden'}}>
+  return <AbsoluteFill style={{backgroundColor: modo === 'centinela' ? CENTINELA : currentBg, color: currentFg, ...transitionStyle, fontFamily: 'Inter, Arial, sans-serif', overflow: 'hidden'}}>
     {/* Fondo de la escena (motor de fondos) */}
     {modo === 'blanco' || modo === 'negro' ? null : hasMedia ? (
       <AbsoluteFill style={{transform: `scale(${1 + frame / Math.max(1, frames) * .06})`}}>
@@ -728,12 +747,13 @@ function Captions({p}: {p: Props}) {
 const VideoProject = (p: Props) => {
   const frames = framesOf(p);
   let start = 0;
-  return <AbsoluteFill style={{backgroundColor: p.theme?.background || '#F8FAFC'}}>
+  const modo = modoAuditoria(p);
+  return <AbsoluteFill style={{backgroundColor: modo === 'centinela' ? CENTINELA : (p.theme?.background || '#F8FAFC'), overflow: 'hidden'}}>
     {p.scenes.map((scene, index) => {
       const from = start; start += frames[index];
       return <Sequence key={scene.id} name={scene.title || `Escena ${index + 1}`} from={from} durationInFrames={frames[index]}><SceneView scene={scene} frames={frames[index]} index={index} p={p}/></Sequence>;
     })}
-    {p.words?.length && p.captions !== false && modoAuditoria(p) === 'real' ? <Captions p={p}/> : null}
+    {p.words?.length && p.captions !== false && (modo === 'real' || modo === 'centinela') ? <Captions p={p}/> : null}
     {usable(p.audio.path) ? <Audio src={staticFile(p.audio.path)}/> : null}
     {p.music && usable(p.music.path) ? <Audio src={staticFile(p.music.path)} volume={p.music.volume} loop/> : null}
   </AbsoluteFill>;
