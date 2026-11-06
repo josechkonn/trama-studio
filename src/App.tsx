@@ -41,7 +41,7 @@ export const App: React.FC = () => {
   const stoppedByUserRef = React.useRef<boolean>(false);
   const [selectedModel, setSelectedModel] = useState(() => {
     try {
-      return localStorage.getItem('focal_selected_model') || 'gemini-3.8-flash';
+      return localStorage.getItem('trama_selected_model') || 'gemini-3.8-flash';
     } catch {
       return 'gemini-3.8-flash';
     }
@@ -49,7 +49,7 @@ export const App: React.FC = () => {
 
   const handleSetSelectedModel = (m: string) => {
     setSelectedModel(m);
-    try { localStorage.setItem('focal_selected_model', m); } catch {}
+    try { localStorage.setItem('trama_selected_model', m); } catch {}
   };
 
   // Estados reales de recursos generados por la IA (SIN contenido falso/inventado)
@@ -65,7 +65,7 @@ export const App: React.FC = () => {
         // The workspace is authoritative. Old localStorage entries included scene-name
         // placeholders with invented geometries and previews; never merge them back in.
         setModels3D(data.models);
-        try { localStorage.setItem('focal_models3d_v1', JSON.stringify(data.models)); } catch {}
+        try { localStorage.setItem('trama_models3d_v1', JSON.stringify(data.models)); } catch {}
       }
     } catch (e) {
       console.warn('Error sincronizando modelos 3D del workspace:', e);
@@ -79,7 +79,7 @@ export const App: React.FC = () => {
   const handleAdd3DModel = useCallback((newModel: Model3DItem) => {
     setModels3D(prev => {
       const updated = [newModel, ...prev.filter(m => m.id !== newModel.id)];
-      try { localStorage.setItem('focal_models3d_v1', JSON.stringify(updated)); } catch {}
+      try { localStorage.setItem('trama_models3d_v1', JSON.stringify(updated)); } catch {}
       return updated;
     });
     fetch('http://localhost:4949/api/workspace/modelos-3d/save', {
@@ -100,7 +100,7 @@ export const App: React.FC = () => {
   // Lista de proyectos donde CADA CHAT ES UN PROYECTO
   const [projects, setProjects] = useState<VideoProject[]>(() => {
     try {
-      const saved = JSON.parse(localStorage.getItem('focal_projects_v1') || 'null');
+      const saved = JSON.parse(localStorage.getItem('trama_projects_v1') || 'null');
       if (Array.isArray(saved) && saved.length && saved.every(p => typeof p.id === 'string' && Array.isArray(p.messages) && Array.isArray(p.etapas))) return saved;
     } catch { /* A corrupt cache must not prevent opening the app. */ }
     return [
@@ -123,7 +123,7 @@ export const App: React.FC = () => {
   ];
   });
 
-  const [activeProjectId, setActiveProjectId] = useState<string>(() => localStorage.getItem('focal_active_project') || projects[0].id);
+  const [activeProjectId, setActiveProjectId] = useState<string>(() => localStorage.getItem('trama_active_project') || projects[0].id);
 
   const projectsRef = React.useRef(projects);
   projectsRef.current = projects;
@@ -172,7 +172,7 @@ export const App: React.FC = () => {
     return () => { window.clearTimeout(timer); window.removeEventListener('pagehide', persist); };
   }, [projects, storageReady]);
   React.useEffect(() => {
-    localStorage.setItem('focal_active_project', activeProjectId);
+    localStorage.setItem('trama_active_project', activeProjectId);
   }, [activeProjectId]);
 
   const galleryVideos: RenderedVideo[] = projects.filter(p => p.videoGenerado && p.videoMetadata && p.videoUrl).map(p => {
@@ -321,7 +321,7 @@ export const App: React.FC = () => {
           title: activeProject.guionData?.titulo || activeProject.titulo,
           escenas: activeProject.guionData?.escenas || [],
           guionMd: activeProject.guionMd || activeProject.guionData?.textoCompletoMd || '',
-          customWorkspacePath: localStorage.getItem('focal_workspace_path'),
+          customWorkspacePath: localStorage.getItem('trama_workspace_path'),
           forceRegen
         })
       });
@@ -536,7 +536,7 @@ export const App: React.FC = () => {
     // 0. Si el usuario hace clic en conectar su cuenta de Google con AI Studio:
     if (/conectar mi cuenta de google|conectar cuenta de google/i.test(cleanText)) {
       fetch('http://localhost:4949/api/voz/conectar', { method: 'POST' })
-        .then(() => window.dispatchEvent(new CustomEvent('focal_voz_updated')))
+        .then(() => window.dispatchEvent(new CustomEvent('trama_voz_updated')))
         .catch(() => {});
 
       const connectMsg: ChatMessage = {
@@ -660,7 +660,7 @@ export const App: React.FC = () => {
         ]
       }));
       setTimeout(() => {
-        window.dispatchEvent(new CustomEvent('focal_trigger_export'));
+        window.dispatchEvent(new CustomEvent('trama_trigger_export'));
       }, 300);
       return;
     }
@@ -708,7 +708,7 @@ export const App: React.FC = () => {
           format: activeProject.formato,
           durationSeconds: activeProject.duracionSegundos,
           selectedVoice: activeProject.vozSeleccionada,
-          customWorkspacePath: localStorage.getItem('focal_workspace_path')
+          customWorkspacePath: localStorage.getItem('trama_workspace_path')
         })
       });
 
@@ -1090,6 +1090,19 @@ Puedes revisar el desglose en el panel central o elegir una opción rápida para
           style: project.estilo,
           character: project.guionData?.character || (project as any).character,
           characterQuery: (project as any).character?.name || project.guionData?.character?.name || undefined,
+          ...(() => {
+            const nombre = String((project as any).character?.name || project.guionData?.character?.name || '').trim();
+            const textos = project.messages.filter(m => m.sender === 'user').map(m => m.text || '');
+            const pedido = !!nombre && textos.some(t => new RegExp(`\\b${nombre.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(t));
+            // «las imágenes están en gifrey cat mascot, para que…» → carpeta que el usuario señaló
+            let carpeta: string | undefined;
+            for (const t of textos) {
+              const m = /(?:est[aá]n?|encuentran?|carpeta|folder)\s+(?:en|llamada|:)?\s*(?:la carpeta\s+)?["“«]?([^,.\n"”»]{3,60}?)["”»]?\s*(?:,|\.|\n|\s+para\b|\s+y\b|$)/i.exec(t);
+              if (m) carpeta = m[1].trim();
+            }
+            const msgPedido = textos.filter(t => nombre && new RegExp(nombre.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i').test(t)).slice(-1)[0] || '';
+            return { characterPedido: pedido, characterCarpeta: carpeta, characterDescripcion: msgPedido.slice(0, 700) };
+          })(),
           characterPath: (project as any).character?.sourcePath,
           audioPath: effectiveAudioPath,
           researchPath: project.researchPath,
@@ -1097,7 +1110,7 @@ Puedes revisar el desglose en el panel central o elegir una opción rápida para
           recursosInvestigacion: project.recursosInvestigacion,
           guionEscenas: project.guionData?.escenas,
           guionMd: project.guionMd || project.guionData?.textoCompletoMd,
-          workspace: localStorage.getItem('focal_workspace_path') || undefined
+          workspace: localStorage.getItem('trama_workspace_path') || undefined
         })
       });
       if (!response.ok) {
@@ -1137,8 +1150,21 @@ Puedes revisar el desglose en el panel central o elegir una opción rápida para
             setLiveToolsFor(targetProjectId,[...accumulatedVideoTools]);
           }
           if (event.type==='tool_complete') {
-            accumulatedVideoTools=accumulatedVideoTools.map(tool=>tool.id===event.toolId?{...tool,status:'completed' as const,output:event.output,progressText:undefined}:tool);
+            accumulatedVideoTools=accumulatedVideoTools.map(tool=>tool.id===event.toolId?{...tool,status:'completed' as const,output:event.output,images:event.images||tool.images,progressText:undefined}:tool);
             setLiveToolsFor(targetProjectId,[...accumulatedVideoTools]);
+          }
+          if (event.type==='imagen_generada' && event.url) {
+            // Imagen generada durante la producción (p. ej. una pose nueva con Nano Banana): se muestra en el chat al momento.
+            update(p => ({
+              ...p,
+              messages: [...p.messages, {
+                id: `imagen_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+                sender: 'agent' as const,
+                timestamp: new Date().toLocaleTimeString(),
+                attachments: [event.url],
+                text: `🎨 **${event.titulo || 'Imagen generada'}**${event.detalle ? `\n${event.detalle}` : ''}`
+              }]
+            }));
           }
         }
       }
@@ -1188,7 +1214,7 @@ Puedes revisar el desglose en el panel central o elegir una opción rápida para
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         signal: controller.signal,
-        body: JSON.stringify({ workspace: localStorage.getItem('focal_workspace_path') || undefined })
+        body: JSON.stringify({ workspace: localStorage.getItem('trama_workspace_path') || undefined })
       });
 
       if (!renderRes.ok) {

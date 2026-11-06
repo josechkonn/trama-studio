@@ -2,7 +2,7 @@
 > **Next-Gen Autonomous Audiovisual Directing Studio for macOS**  
 > *Crafted under the Apple Design Awards & CleanMyMac 5 aesthetic standards.*
 
-[![macOS](https://img.shields.io/badge/macOS-Apple%20Silicon-blue?logo=apple&style=flat-square)](https://github.com/josechkonn/focal-studio)
+[![macOS](https://img.shields.io/badge/macOS-Apple%20Silicon-blue?logo=apple&style=flat-square)](https://github.com/josechkonn/trama-studio)
 [![React 19](https://img.shields.io/badge/React-19.2-61DAFB?logo=react&style=flat-square)](https://react.dev)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.9-3178C6?logo=typescript&style=flat-square)](https://www.typescriptlang.org)
 [![TailwindCSS](https://img.shields.io/badge/TailwindCSS-3.4-38B2AC?logo=tailwind-css&style=flat-square)](https://tailwindcss.com)
@@ -12,7 +12,7 @@
 
 ## 🌟 What is TRAMA Studio?
 
-**TRAMA Studio** is a professional desktop environment built for directors, creators, and AI engineers. Inspired by deep forensic reverse-engineering of modern autonomous video agents (including *Sloth* and *HyperFrames*), FOCAL provides an integrated workspace where an AI director orchestrates the entire audiovisual pipeline:
+**TRAMA Studio** is a professional desktop environment built for directors, creators, and AI engineers. Inspired by deep forensic reverse-engineering of modern autonomous video agents (including *Sloth* and *HyperFrames*), TRAMA provides an integrated workspace where an AI director orchestrates the entire audiovisual pipeline:
 
 1. **Extended Thinking & Director Chat**: Real-time reasoning loop showing chain-of-thought, anti-cliché script validation, and multi-tool orchestration.
 2. **Three-Core Engine Integration**:
@@ -64,8 +64,8 @@ flowchart LR
 
 ### Clone Repository
 ```bash
-git clone https://github.com/josechkonn/focal-studio.git
-cd focal-studio
+git clone https://github.com/josechkonn/trama-studio.git
+cd trama-studio
 npm install
 ```
 
@@ -88,7 +88,7 @@ npm run package:mac
 ## 📁 Repository Structure
 
 ```
-focal-studio/
+trama-studio/
 ├── build/                 # macOS app icon (.icns and .png)
 ├── electron/              # Electron main & preload scripts
 │   ├── main.js

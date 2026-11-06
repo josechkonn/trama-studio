@@ -10,7 +10,7 @@ import { registrarProduccion } from './resources/motor/produccion.mjs';
 import { DIRECCION_IA } from './resources/motor/direccion-ia.mjs';
 import { searchRealNews } from './resources/motor/investigador.mjs';
 import cors from 'cors';
-import { existsSync, createReadStream, statSync } from 'node:fs';
+import { existsSync, createReadStream, statSync, readFileSync, writeFileSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import { exec, execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -19,6 +19,7 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join, extname, basename, resolve } from 'node:path';
 import { crearMotorVozAIStudio, textoParaVoz } from './voz-aistudio.mjs';
 import { crearMotorTripoWeb } from './tripo-web-engine.mjs';
+import { catalogoParaIA } from './resources/motor/fondos-catalogo.mjs';
 
 const execFileAsync = promisify(execFile);
 
@@ -44,22 +45,17 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 
 const TRAMA_APP_SUPPORT = join(os.homedir(), 'Library', 'Application Support', 'TRAMA Studio');
-const FOCAL_APP_SUPPORT = join(os.homedir(), 'Library', 'Application Support', 'FOCAL Studio');
-const APP_SUPPORT = existsSync(TRAMA_APP_SUPPORT) ? TRAMA_APP_SUPPORT : FOCAL_APP_SUPPORT;
+const APP_SUPPORT = TRAMA_APP_SUPPORT;
 
 const ACP_BIN_CANDIDATES = [
   process.env.TRAMA_ACP_BIN,
-  process.env.FOCAL_ACP_BIN,
-  join(TRAMA_APP_SUPPORT, 'piezas', 'agentes', 'antigravity', '1.4.1', 'agy_acp_server.par'),
-  join(FOCAL_APP_SUPPORT, 'piezas', 'agentes', 'antigravity', '1.4.1', 'agy_acp_server.par')
+  join(TRAMA_APP_SUPPORT, 'piezas', 'agentes', 'antigravity', '1.4.1', 'agy_acp_server.par')
 ].filter(Boolean);
-const FOCAL_ACP_BIN = ACP_BIN_CANDIDATES.find(p => existsSync(p)) || ACP_BIN_CANDIDATES[0];
+const TRAMA_ACP_BIN = ACP_BIN_CANDIDATES.find(p => existsSync(p)) || ACP_BIN_CANDIDATES[0];
 
 function getDefaultWorkspace() {
   const tramaWorkspace = join(os.homedir(), 'Movies', 'TRAMA Studio');
-  const focalWorkspace = join(os.homedir(), 'Movies', 'FOCAL Studio');
   if (existsSync(tramaWorkspace)) return tramaWorkspace;
-  if (existsSync(focalWorkspace)) return focalWorkspace;
   return tramaWorkspace;
 }
 
@@ -68,10 +64,8 @@ function resolveExternalPath(...segments) {
     join(__dirname.replace(/app\.asar(?=\/|$)/, 'app.asar.unpacked'), ...segments),
     ...(process.resourcesPath ? [join(process.resourcesPath, ...segments), join(process.resourcesPath, ...segments.slice(1))] : []),
     join(TRAMA_APP_SUPPORT, ...segments),
-    join(FOCAL_APP_SUPPORT, ...segments),
     join(__dirname, '..', ...segments),
     join('/Volumes/Externo/Proyectos/trama-studio', ...segments),
-    join('/Volumes/Externo/Proyectos/focal-studio', ...segments),
     join(__dirname, ...segments)
   ];
   for (const candidate of candidates) {
@@ -89,10 +83,6 @@ function resolveVideoRuntime() {
     '/Volumes/Externo/Proyectos/trama-studio/resources/video-runtime',
     join(TRAMA_APP_SUPPORT, 'video-runtime'),
     join(TRAMA_APP_SUPPORT, 'resources', 'video-runtime'),
-    join(FOCAL_APP_SUPPORT, 'video-runtime'),
-    join(FOCAL_APP_SUPPORT, 'resources', 'video-runtime'),
-    '/Volumes/Externo/Applications/FOCAL Studio.app/Contents/Resources/video-runtime',
-    '/Volumes/Externo/Proyectos/focal-studio/resources/video-runtime',
     join(__dirname, 'resources', 'video-runtime'),
     join(__dirname, '..', 'resources', 'video-runtime'),
     resolve('resources/video-runtime')
@@ -105,23 +95,20 @@ function resolveVideoRuntime() {
   return candidates[0];
 }
 
-const FOCAL_SKILLS_DIR = resolveExternalPath('resources', 'skills');
+const TRAMA_SKILLS_DIR = resolveExternalPath('resources', 'skills');
 const PYTHON_CANDIDATES = [
   process.env.TRAMA_PYTHON_BIN,
-  process.env.FOCAL_PYTHON_BIN,
   join(TRAMA_APP_SUPPORT, 'piezas', 'python', 'venv', 'bin', 'python3'),
   join(TRAMA_APP_SUPPORT, 'python', 'venv', 'bin', 'python3'),
-  join(FOCAL_APP_SUPPORT, 'piezas', 'python', 'venv', 'bin', 'python3'),
-  join(FOCAL_APP_SUPPORT, 'python', 'venv', 'bin', 'python3'),
   join(os.homedir(), '.venv', 'bin', 'python3'),
   '/usr/bin/python3',
   'python3'
 ].filter(Boolean);
-const FOCAL_PYTHON_BIN = PYTHON_CANDIDATES.find(p => existsSync(p)) || 'python3';
-const FOCAL_MOTOR_DIR = resolveExternalPath('resources', 'motor');
+const TRAMA_PYTHON_BIN = PYTHON_CANDIDATES.find(p => existsSync(p)) || 'python3';
+const TRAMA_MOTOR_DIR = resolveExternalPath('resources', 'motor');
 
-// Instrucciones de sistema de FOCAL Studio
-const FOCAL_OPCIONES_PROMPT = [
+// Instrucciones de sistema de TRAMA Studio
+const TRAMA_OPCIONES_PROMPT = [
   'No tienes herramienta para hacer preguntas con botones interactivos (ni AskUserQuestion ni equivalentes): no intentes llamarla.',
   'Cuando hagas una pregunta al usuario con opciones cerradas (2 a 5 respuestas posibles y cortas), pon las opciones al final de tu mensaje dentro de un bloque <opciones>, una por línea, sin numeración ni viñetas ni explicación dentro del bloque. El cliente lo convierte en botones clicables.',
   'Ejemplo exacto del formato:',
@@ -132,12 +119,12 @@ const FOCAL_OPCIONES_PROMPT = [
   'Usa <opciones> solo cuando de verdad esperes que el usuario elija antes de seguir (preguntas de enfoque, estilo, duración, confirmación). No lo uses para preguntas abiertas (como pedir un tema o un enlace) ni cuando no estás preguntando nada.'
 ].join('\n');
 
-const FOCAL_INSTRUCCIONES = [
+const TRAMA_INSTRUCCIONES = [
   'Habla siempre en español salvo que el usuario escriba en otro idioma.',
-  FOCAL_OPCIONES_PROMPT
+  TRAMA_OPCIONES_PROMPT
 ].join('\n\n');
 
-function parseFocalOpciones(rawText) {
+function parseTramaOpciones(rawText) {
   if (!rawText) return { limpio: '', opciones: [] };
   const text = rawText.replace(/\r\n/g, '\n');
 
@@ -174,20 +161,34 @@ app.use(cors());
 app.use(express.json({ limit: '100mb' }));
 const codexConnection = registerCodexRoutes(app);
 process.once('exit', () => codexConnection.close());
-registrarMotor(app, FOCAL_MOTOR_DIR);
+registrarMotor(app, TRAMA_MOTOR_DIR);
 const produccion = registrarProduccion(app, {
   workspaceRoot: () => workspaceConfig.rootPath || getDefaultWorkspace(),
   runtimeRoot: () => resolveVideoRuntime(),
-  motorDir: FOCAL_MOTOR_DIR,
-  generateVisuals: args => authorVisuals({...args,run:async({dir,prompt,body,images=[]})=>{
-    const {baseModel,validEffort}=resolveAgyModel(body.model,body.effort);
-    try {
-      return await ejecutarAcp({...body,images,signal:args.signal,customWorkspacePath:dir,text:prompt,model:baseModel,effort:validEffort,promptTimeoutMs:20*60*1000},args.onEvent);
-    } catch(error) {
-      if(error.message?.includes('session/prompt'))throw new Error('La autoría visual dejó de responder durante 20 minutos. Se detuvo ese turno; vuelve a intentar la preparación para continuar con los archivos guardados.');
-      throw error;
-    }
-  }})
+  motorDir: TRAMA_MOTOR_DIR,
+  obtenerGeminiApiKey: () => obtenerGeminiApiKey(),
+  generateVisuals: async args => {
+    // Construcción y rondas de revisión comparten una sesión: la IA no vuelve a leer skills, código ni escenas en cada ronda.
+    let sesion=null;
+    const run=async({dir,prompt,body,images=[]})=>{
+      const {baseModel,validEffort}=resolveAgyModel(body.model,body.effort);
+      try {
+        if(sesion){
+          const actual=sesion;sesion=null;
+          try {const result=await actual.continuar({userPrompt:prompt,images,promptTimeoutMs:30*60*1000});sesion=actual;return result;}
+          catch(error){if(error.code!=='SESION_CERRADA')throw error;} // el proceso terminó entre rondas: se abre otra sesión
+        }
+        const result=await ejecutarAcp({...body,images,signal:args.signal,customWorkspacePath:dir,text:prompt,model:baseModel,effort:validEffort,promptTimeoutMs:30*60*1000},args.onEvent,null,null,{keepOpen:true});
+        if(result.continuar)sesion=result;
+        return result;
+      } catch(error) {
+        if(error.message?.includes('session/prompt'))throw new Error('La autoría visual estuvo 30 minutos sin dar señales de actividad. Se detuvo ese turno; vuelve a intentar la preparación para continuar con los archivos guardados.');
+        throw error;
+      }
+    };
+    try {return await authorVisuals({...args,run});}
+    finally {sesion?.cerrar?.();}
+  }
 });
 app.use(express.urlencoded({ limit: '100mb', extended: true }));
 
@@ -201,7 +202,7 @@ motorTripoWeb.registrarRutasExpress(app);
 
 // Gestor Multi-Cuenta de Antigravity (Selector de cuentas y medidor de límites)
 const gestorCuentas = new GestorCuentasAntigravity(APP_SUPPORT);
-if(process.env.FOCAL_NO_LISTEN !== '1')void gestorCuentas.sincronizarCuentasLocales().catch(error=>console.warn('No se pudieron sincronizar las cuentas:',error.message));
+if(process.env.TRAMA_NO_LISTEN !== '1')void gestorCuentas.sincronizarCuentasLocales().catch(error=>console.warn('No se pudieron sincronizar las cuentas:',error.message));
 
 app.get('/api/antigravity/cuentas', async (req, res) => {
   try {
@@ -279,7 +280,7 @@ app.delete('/api/antigravity/cuenta', (req, res) => {
 
 // Workspace configurado y carpetas organizadas
 let workspaceConfig = {
-  rootPath: process.env.TRAMA_WORKSPACE_DIR || process.env.FOCAL_WORKSPACE_DIR || getDefaultWorkspace(),
+  rootPath: process.env.TRAMA_WORKSPACE_DIR || getDefaultWorkspace(),
   subfolders: [
     { id: 'videos_16_9', path: 'videos/16-9', desc: 'Videos maestros 16:9 YouTube (1080p 60fps)' },
     { id: 'videos_9_16', path: 'videos/9-16', desc: 'Videos verticales 9:16 Shorts / Reels / TikTok' },
@@ -401,7 +402,7 @@ async function obtenerModelos3DWorkspace() {
                   categoria: cat,
                   formato: 'React Three Fiber',
                   fecha: 'Generado en Video',
-                  descripcion: elemDesc || `Modelo Three.js procedural generado para el video "${planVisual?.episodio || 'FOCAL'}" (${base}).`,
+                  descripcion: elemDesc || `Modelo Three.js procedural generado para el video "${planVisual?.episodio || 'TRAMA'}" (${base}).`,
                   colorPrimario: col,
                   geometria: geom,
                   thumbnailUrl: existsSync(join(modelosDir, `${base}.png`)) ? `http://localhost:4949/api/workspace/file?path=${encodeURIComponent(join(modelosDir, `${base}.png`))}` : undefined,
@@ -636,7 +637,7 @@ app.get('/api/workspace/file', async (req, res) => {
   }
 });
 
-// Estado en memoria de FOCAL indexado por projectId
+// Estado en memoria de TRAMA indexado por projectId
 const projectsState = new Map();
 
 function getProjectState(id) {
@@ -697,7 +698,7 @@ app.post('/api/voice/synthesize', async (req, res) => {
     const { voice, text, styleInstructions = '', speed = 1.0, projectId } = req.body || {};
     const project = getProjectState(projectId);
     const voiceName = (voice || project.vozSeleccionada || 'Achird').trim();
-    const rawText = text || project.guionData?.escenas?.map((e) => e.locucion).join(' ') || 'FOCAL Studio locución en español.';
+    const rawText = text || project.guionData?.escenas?.map((e) => e.locucion).join(' ') || 'TRAMA Studio locución en español.';
     const textToSpeak = textoParaVoz(rawText) || rawText;
 
     if (!motorVoz.estaConectado()) {
@@ -708,7 +709,7 @@ app.post('/api/voice/synthesize', async (req, res) => {
       });
     }
 
-    const workspaceRoot = req.body.workspace || req.body.customWorkspacePath || workspaceConfig.rootPath || process.env.TRAMA_WORKSPACE_PATH || process.env.FOCAL_WORKSPACE_PATH || getDefaultWorkspace();
+    const workspaceRoot = req.body.workspace || req.body.customWorkspacePath || workspaceConfig.rootPath || process.env.TRAMA_WORKSPACE_PATH || getDefaultWorkspace();
     const locucionesDir = join(workspaceRoot, 'audio', 'locuciones');
     await fs.mkdir(locucionesDir, { recursive: true });
 
@@ -823,7 +824,7 @@ app.post('/api/voice/synthesize-stream', async (req, res) => {
       voice = 'Achird',
       styleInstructions = '',
       speed = 1.0,
-      title = 'Proyecto FOCAL',
+      title = 'Proyecto TRAMA',
       escenas = [],
       guionMd = '',
       customWorkspacePath
@@ -871,14 +872,14 @@ app.post('/api/voice/synthesize-stream', async (req, res) => {
         ],
         chatText:
           `🔐 **Conecta tu cuenta de Google para generar con Google AI Studio real (${voiceName})**\n\n` +
-          `Igual que en Sloth, FOCAL Studio genera la locución **directamente en tu cuenta de Google AI Studio** (\`aistudio.google.com/generate-speech\`) gratis y sin voces locales sintéticas.\n\n` +
+          `Igual que en Sloth, TRAMA Studio genera la locución **directamente en tu cuenta de Google AI Studio** (\`aistudio.google.com/generate-speech\`) gratis y sin voces locales sintéticas.\n\n` +
           `1. En el panel **Voz** a la izquierda haz clic en **«Conectar cuenta de Google»** (se abrirá Chrome para iniciar sesión una sola vez).\n` +
           `2. En cuanto inicies sesión, la ventana se cerrará sola y podrás generar con **${voiceName}** (o cualquiera de las +2.000 voces reales de AI Studio con control de estilo y velocidad), o subir tu propio audio grabado.`
       });
       return res.end();
     }
 
-    const workspaceRoot = customWorkspacePath || workspaceConfig.rootPath || join(os.homedir(), 'Movies', 'FOCAL Studio');
+    const workspaceRoot = customWorkspacePath || workspaceConfig.rootPath || join(os.homedir(), 'Movies', 'TRAMA Studio');
     const audioDir = join(workspaceRoot, 'audio', 'locuciones');
     const fuentesDir = join(workspaceRoot, 'fuentes');
     await fs.mkdir(audioDir, { recursive: true });
@@ -922,8 +923,8 @@ app.post('/api/voice/synthesize-stream', async (req, res) => {
     }
 
     const cifrasPath = resolveExternalPath('scripts', 'cifras.py');
-    const pythonBin = existsSync(FOCAL_PYTHON_BIN)
-      ? FOCAL_PYTHON_BIN
+    const pythonBin = existsSync(TRAMA_PYTHON_BIN)
+      ? TRAMA_PYTHON_BIN
       : (existsSync('~/.venv/bin/python3') ? '~/.venv/bin/python3' : 'python3');
 
     const rawNarration = (Array.isArray(escenas) && escenas.length > 0
@@ -931,7 +932,7 @@ app.post('/api/voice/synthesize-stream', async (req, res) => {
       : project.guionData?.escenas?.map((e) => e.locucion).join('\n\n'))
       || guionMd
       || project.guionData?.textoCompletoMd
-      || 'FOCAL Studio. Locución generada con inteligencia artificial.';
+      || 'TRAMA Studio. Locución generada con inteligencia artificial.';
 
     const estadoVozActual = motorVoz.estadoPublico();
     const origenCuenta = estadoVozActual.cuenta || 'API Key Gemini 3.8 TTS';
@@ -1138,7 +1139,7 @@ app.post('/api/voice/upload', async (req, res) => {
       return res.status(400).json({ success: false, error: 'No se recibió el contenido del archivo de audio.' });
     }
 
-    const workspaceRoot = customWorkspacePath || workspaceConfig.rootPath || join(os.homedir(), 'Movies', 'FOCAL Studio');
+    const workspaceRoot = customWorkspacePath || workspaceConfig.rootPath || join(os.homedir(), 'Movies', 'TRAMA Studio');
     const audioDir = join(workspaceRoot, 'audio', 'locuciones');
     await fs.mkdir(audioDir, { recursive: true });
 
@@ -1273,7 +1274,7 @@ function generarGlbMinimoValido(nombre = 'objeto', colorHex = '#FACC15') {
   if (binPad > 0) binData = Buffer.concat([binData, Buffer.alloc(binPad)]);
 
   const gltf = {
-    asset: { version: '2.0', generator: 'FOCAL Studio 3D' },
+    asset: { version: '2.0', generator: 'TRAMA Studio 3D' },
     scenes: [{ nodes: [0] }],
     nodes: [{ mesh: 0, name: nombre }],
     meshes: [{
@@ -1860,7 +1861,7 @@ app.get('/api/tripo/task/:taskId', async (req, res) => {
 });
 
 // Resolver modelos 3D volumétricos para escenas de Remotion durante la etapa de video
-async function ejecutarAcp(body,onEvent=()=>{},res=null,validateResponse=null) {
+async function ejecutarAcp(body,onEvent=()=>{},res=null,validateResponse=null,{keepOpen=false}={}) {
   const projectId=body.projectId || 'default';
   if(activeRuns.has(projectId))throw Object.assign(new Error('El proyecto tiene un turno activo. Usa steer.'),{status:409});
   const cwd=body.customWorkspacePath || workspaceConfig.rootPath;
@@ -1872,9 +1873,9 @@ async function ejecutarAcp(body,onEvent=()=>{},res=null,validateResponse=null) {
   try {
     await fs.mkdir(cwd,{recursive:true});
     const runSession = isCodexModel(body.model) ? runCodexSession : runAcpSession;
-    return await runSession({cwd,binary:FOCAL_ACP_BIN,model:body.model,effort:body.effort,
-      userPrompt:body.text,instructions:FOCAL_INSTRUCCIONES,images:body.images||[],signal:body.signal ? AbortSignal.any([controller.signal,body.signal]) : controller.signal,
-      promptTimeoutMs:body.promptTimeoutMs,
+    return await runSession({cwd,binary:TRAMA_ACP_BIN,model:body.model,effort:body.effort,
+      userPrompt:body.text,instructions:TRAMA_INSTRUCCIONES,images:body.images||[],signal:body.signal ? AbortSignal.any([controller.signal,body.signal]) : controller.signal,
+      promptTimeoutMs:body.promptTimeoutMs,keepOpen,
       onEvent,onReady:session=>Object.assign(run,{rpc:session.rpc,acpSessionId:session.sessionId,steer:session.steer}),
       validateResponse});
   } finally {
@@ -1902,7 +1903,7 @@ app.post('/api/render',async(req,res)=>{
 });
 
 // ========================================================
-// MOTOR FOCAL ACP JSON-RPC 2.0 + STREAMING NORMALIZADO
+// MOTOR TRAMA ACP JSON-RPC 2.0 + STREAMING NORMALIZADO
 // ========================================================
 
 // Endpoint /api/onda: picos de forma de onda (50 picos/segundo normalizados 0..1 como en Sloth server/onda.ts)
@@ -2795,7 +2796,7 @@ function parseMarkdownGuionToData(text, defaults = {}) {
   };
 }
 
-function resolveFocalSkillForStyle(style) {
+function resolveTramaSkillForStyle(style) {
   const map = {
     'el-diff': 'video-el-diff',
     'explicativo-3d': 'video-explicativo',
@@ -2803,7 +2804,7 @@ function resolveFocalSkillForStyle(style) {
     'documental-ev1': 'video-documental'
   };
   const skillName = map[style] || 'video-explicativo';
-  const skillPath = join(FOCAL_SKILLS_DIR, skillName, 'SKILL.md');
+  const skillPath = join(TRAMA_SKILLS_DIR, skillName, 'SKILL.md');
   return { skillName, skillPath, exists: existsSync(skillPath) };
 }
 
@@ -2831,8 +2832,8 @@ function getRecentWorkspaceTopics(workspaceRoot) {
   return topics;
 }
 
-function buildFocalPrompt({ topic, style, format, durationSeconds, selectedVoice, steeredNotes = [], characterInfo = null, realNews = [], previousTopics = [] }) {
-  const { skillName, skillPath } = resolveFocalSkillForStyle(style);
+function buildTramaPrompt({ topic, style, format, durationSeconds, selectedVoice, steeredNotes = [], characterInfo = null, realNews = [], previousTopics = [] }) {
+  const { skillName, skillPath } = resolveTramaSkillForStyle(style);
   const steeredSection = steeredNotes.length > 0
     ? `\nINDICACIONES ENVIADAS EN MITAD DEL TURNO POR EL USUARIO (PRIORIDAD MÁXIMA):\n${steeredNotes.map(s => `- ${s}`).join('\n')}\n`
     : '';
@@ -2895,11 +2896,11 @@ El usuario ha solicitado un nuevo contenido. A menos que el prompt pida explíci
     : '';
 
   return `<focal>
-${FOCAL_INSTRUCCIONES}
+${TRAMA_INSTRUCCIONES}
 </focal>
 
 Usa la skill ${skillName} (${skillPath}), junto con los estándares de GUION.md y MUNDO.md de video-explicativo.
-El usuario te ha dado este tema o instrucción para producir un video en FOCAL Studio:
+El usuario te ha dado este tema o instrucción para producir un video en TRAMA Studio:
 "${topic}"
 ${steeredSection}
 ${newsSection}
@@ -2927,6 +2928,9 @@ REGLAS DEL MUNDO 3D Y PUESTA EN ESCENA (Estándar MUNDO.md de Sloth):
 1. **Un solo mundo 3D tangible, NADA de fondos abstractos ni torus-knots genéricos**: El escenario debe ser el entorno físico real del tema (ej: centro de datos con racks de servidores y cables con pulsos de luz, planta industrial de energía con torres de enfriamiento y vapor volumétrico, sala de control con pantallas táctiles, microchip con pistas superconductoras en relieve).
 2. **Cámara que se mueve de verdad**: Recorre el mundo continuo sin cortes. Un plano cada 3 a 4 segundos. En los giros de la historia, movimientos rápidos de barrido, planos cenitales o acercamientos macro.
 3. **Protagonista 3D que evoluciona**: Un objeto central 3D tangible propio del tema que cambia de estado (se ilumina, se calienta, se abre, emite partículas o se fragmenta en cubos).
+3b. **Coreografía por golpes (skill coreografia-3d-dinamica)**: en cada escena, el campo "direccionVisual" describe una cadena de acciones físicas del objeto ancladas a palabras de la locución (ej: «al decir *destruyendo* la tapa se agrieta y estalla en esquirlas; en *batería* la cámara entra; en *iones* fluyen partículas del ánodo al cátodo»). Un golpe cada 0.5–1 s: rotura, desarmado con tornillos, vista explosionada, giro en el aire, corte transversal, flujo de partículas o revelación del sistema. Nunca un objeto quieto con la cámara flotando.
+3c. **Fondo de cada escena (skill fondos-de-escena)**: decide TÚ qué fondo cuenta mejor cada escena y escríbelo en el campo "fondo" de cada escena: {"descripcion": "qué se ve y cómo se mueve, concreto", "luminancia": "claro"|"oscuro", "paleta": ["#hex", ...], "movimiento": 0..1, "sombra": true|false, "foco": {"x":0..1,"y":0..1}, "motivo": "por qué"}. No hay lista cerrada: puede ser el lugar donde ocurre la idea (el espacio si habla de un satélite, bajo el mar si habla de un cable submarino, un circuito si habla de un chip), una textura (papel, cuadrícula, plano técnico, pizarra) para conceptos abstractos o un plano/degradado cuando el objeto debe hablar solo. Piensa en el color del objeto 3D para que se despegue del fondo, deja limpia la franja de subtítulos, "luminancia" debe ser verdad (decide el color de los textos) y "sombra": false cuando no haya suelo (espacio, agua, cielo). Varía los fondos con coherencia a lo largo del video. Ideas de referencia (no te limites a ellas):
+${catalogoParaIA()}
 4. **Marcas y logos reales**: Nombra e incorpora entidades verdaderas del ecosistema analizado en cada escena ("logo": "marca").
 ${poseRule}
 
@@ -2936,13 +2940,13 @@ REGLAS DE COMPOSICIÓN CINEMATOGRÁFICA Y ESPACIOS 3D (Skill composicion-espacio
 3. **Cero destellos estroboscópicos**: Transiciones limpias entre escenas secuenciales. El fade a negro se reserva exclusivamente para la entrada inicial (frames 0-10) y la salida final del video. NUNCA intercalar frames negros entre escenas intermedias.
 4. **Jerarquía visual equilibrada**: El tercio superior e izquierdo se destina al titular y cifras con tipografía de alto impacto (78-84px) con margen lateral respirado; el tercio derecho o centro aloja la acción 3D y el presentador en armonía visual.
 
-FLUJO MAESTRO DE PRODUCCIÓN EN 2 FASES (Estándar FOCAL Studio):
+FLUJO MAESTRO DE PRODUCCIÓN EN 2 FASES (Estándar TRAMA Studio):
 
 COMUNICACIÓN Y NARRACIÓN DE AVANCE EN VIVO:
-Antes y entre llamadas a herramientas, emite oraciones breves y profesionales en español explicando tu avance en tiempo real (ej: "Inicializando el proyecto...", "He lanzado la extracción de las fuentes primarias oficiales...", "Auditando coherencia de cifras contra los comunicados oficiales...", "Normalizando fonética y preparando la escaleta técnica..."). Esto permite que la interfaz de FOCAL Studio muestre la narrativa de avance y agrupe los pasos de herramientas limpiamente en la interfaz.
+Antes y entre llamadas a herramientas, emite oraciones breves y profesionales en español explicando tu avance en tiempo real (ej: "Inicializando el proyecto...", "He lanzado la extracción de las fuentes primarias oficiales...", "Auditando coherencia de cifras contra los comunicados oficiales...", "Normalizando fonética y preparando la escaleta técnica..."). Esto permite que la interfaz de TRAMA Studio muestre la narrativa de avance y agrupe los pasos de herramientas limpiamente en la interfaz.
 
 FASE 1: INVESTIGACIÓN PERIODÍSTICA, RECURSOS Y GUION MAESTRO (TURNO ACTUAL)
-Eres el Director y Productor Principal de FOCAL Studio. Ejecuta con tus herramientas los pasos fundamentales de inspección, investigación, preparación de recursos y redacción para garantizar la máxima calidad periodística:
+Eres el Director y Productor Principal de TRAMA Studio. Ejecuta con tus herramientas los pasos fundamentales de inspección, investigación, preparación de recursos y redacción para garantizar la máxima calidad periodística:
 
 1. **Identidad del Canal y Marca**:
    - Usa run_command para ejecutar: python3 -B scripts/marca.py ver (o read_file sobre marca.json).
@@ -2953,8 +2957,7 @@ Eres el Director y Productor Principal de FOCAL Studio. Ejecuta con tus herramie
    - Usa run_command con: python3 -B scripts/nuevo.py --help (o cat scripts/nuevo.py) para comprender las opciones de formato (--formato vertical|horizontal) y estructura.
 
 3. **Descubrimiento y Preparación Autónoma de Recursos**:
-   - Usa run_command con find o mdfind para localizar poses del personaje en el sistema (ej: activos de la mascota o carpetas de diseño).
-   - Si encuentras poses de la mascota, prepáralas en public/recortes/ o public/character/ (ej: hero, mentor, detective, magia, celebracion, avatar) y verifica con run_command: ls -la public/recortes/.
+${personajeMarca ? `   - El canal tiene personaje: ${personajeMarca}. Usa run_command con find o mdfind para localizar sus poses y prepáralas en public/recortes/ o public/character/; verifica con ls -la public/recortes/. Usa solo poses que existan; si una escena necesita otra pose, nómbrala igual: el motor la generará con Nano Banana a partir de las existentes.` : `   - Este canal NO tiene personaje ni mascota: no busques, no copies ni uses personajes, mascotas o poses del disco (tampoco de proyectos antiguos ni de otros canales). Deja "character": null salvo que el usuario pida un personaje en su mensaje: si nombra uno existente (p. ej. Bity), localiza sus imágenes en el computador del usuario con la herramienta «buscar_archivos» del MCP archivos-pc (usa el nombre de carpeta que él diga, p. ej. «gifrey cat mascot», o el del personaje; revisa con «listar_carpeta») y pon "character": {"name": "Bity", "sourcePath": "<ruta absoluta de la carpeta con sus imágenes>"}; si no la encuentras, deja solo el nombre; si pide uno inventado, pon "character": {"name": "<nombre>", "description": "<aspecto en una o dos frases>"} y el motor lo crea con Nano Banana.`}
 
 4. **Calibración con Guías y Episodios Previos**:
    - Consulta las guías de estilo con read_file sobre "${skillPath}" (o GUION.md / MUNDO.md) para refrescar las reglas de 0-3s, ritmo de 224 ppm y mundo 3D continuo.
@@ -3033,6 +3036,7 @@ Presenta tu mensaje de respuesta con un resumen conciso en español, seguido del
         "direccionVisual": "Cámara en vuelo rasante sobre el entorno físico 3D...",
         "poseChanges": [],
         "characterSpeaking": false,
+        "fondo": {"descripcion": "Qué se ve detrás del objeto y cómo se mueve", "luminancia": "claro", "paleta": ["#F6F5F2"], "movimiento": 0.4, "sombra": true, "foco": {"x": 0.5, "y": 0.45}, "motivo": "Por qué este fondo cuenta la escena"},
         "speakingStyle": "conversational",
         "protectedAreas": [],
         "captionStyle": "editorial",
@@ -3099,7 +3103,7 @@ function obtenerGeminiApiKey() {
   if (process.env.GOOGLE_API_KEY && process.env.GOOGLE_API_KEY.trim()) {
     return process.env.GOOGLE_API_KEY.trim();
   }
-  const archivoCuenta = join(FOCAL_APP_SUPPORT, 'data', 'voz', 'cuenta.json');
+  const archivoCuenta = join(TRAMA_APP_SUPPORT, 'data', 'voz', 'cuenta.json');
   try {
     if (existsSync(archivoCuenta)) {
       const c = JSON.parse(readFileSync(archivoCuenta, 'utf8'));
@@ -3185,6 +3189,38 @@ async function generarGuionConGeminiApiDirecta({ prompt, images = [], apiKey, se
 }
 
 // ENDPOINT STREAMING SSE: Protocolo completo de eventos Sloth (turn_start, arranque, thinking, tool, tool_update, subagent, draft, context, opciones, turn_end)
+/**
+ * El personaje del guion solo se conserva si lo define la marca del workspace (marca.json del usuario)
+ * o si el usuario lo nombró en su petición. Evita que la IA rescate mascotas de otros canales o de proyectos
+ * antiguos encontrados en el disco.
+ */
+function depurarPersonaje(data, topic = '', workspace, researchDir) {
+  try {
+    let marcaPersonaje = '';
+    try { marcaPersonaje = String(JSON.parse(readFileSync(join(workspace, 'marca.json'), 'utf8')).personaje || '').trim(); } catch {}
+    if (marcaPersonaje.toLowerCase() === 'ninguno') marcaPersonaje = '';
+    const nombre = String(data?.guion?.character?.name || data?.guion?.character || '').trim();
+    const pedido = (n) => n && new RegExp(`\\b${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(String(topic || ''));
+    const pideNuevo = /(?:crea|inventa|dise[ñn]a)\w*\s+(?:un\s+|una\s+)?(?:nuevo\s+|nueva\s+)?(?:personaje|mascota)|(?:personaje|mascota)\s+(?:inventad|nuev|original|propi)\w*|(?:quiero|usa|con)\s+(?:a\s+)?(?:un|una)\s+(?:personaje|mascota)/i.test(String(topic || ''));
+    const permitido = nombre && (nombre.toLowerCase() === marcaPersonaje.toLowerCase() || pedido(nombre) || pideNuevo);
+    if (permitido && (pedido(nombre) || pideNuevo)) {
+      data.guion.character = typeof data.guion.character === 'object' ? {...data.guion.character, pedidoPorUsuario: true} : {name: nombre, pedidoPorUsuario: true};
+    }
+    if (nombre && !permitido) {
+      console.warn(`[TRAMA] Se descarta el personaje «${nombre}» del guion: no está en marca.json ni lo pidió el usuario.`);
+      data.guion.character = null;
+      // La marca del proyecto de investigación la escribe la IA: se alinea con la del workspace.
+      try {
+        const rp = join(researchDir, 'marca.json');
+        if (existsSync(rp)) {
+          const m = JSON.parse(readFileSync(rp, 'utf8'));
+          if (m.personaje && m.personaje.toLowerCase() !== marcaPersonaje.toLowerCase()) { m.personaje = marcaPersonaje; writeFileSync(rp, JSON.stringify(m, null, 2)); }
+        }
+      } catch {}
+    }
+  } catch (error) { console.warn('[TRAMA] depurarPersonaje:', error.message); }
+}
+
 async function generarConAcp(req,res,stream) {
   const body=req.body||{};
   if(!String(body.topic||'').trim()&&!body.attachments?.length)return res.status(400).json({success:false,error:'Se requiere un tema.'});
@@ -3232,7 +3268,7 @@ async function generarConAcp(req,res,stream) {
     }
     const previousTopics = getRecentWorkspaceTopics(workspace);
     const {baseModel,validEffort}=resolveAgyModel(body.model,body.effort);
-    const prompt = buildFocalPrompt({
+    const prompt = buildTramaPrompt({
       topic: body.topic || 'Analiza los adjuntos',
       style: body.style || 'explicativo-3d',
       format: body.format || 'horizontal',
@@ -3276,7 +3312,7 @@ async function generarConAcp(req,res,stream) {
       const isQuota = /quota|limit reached|resource_exhausted|429/i.test(errStr);
       const apiKey = obtenerGeminiApiKey();
       if (apiKey) {
-        console.log(`[FOCAL Studio] ${isQuota ? 'Cuota de Antigravity agotada' : 'Error en ACP (' + acpErr.message + ')'}. Conmutando a Gemini API directa con API Key...`);
+        console.log(`[TRAMA Studio] ${isQuota ? 'Cuota de Antigravity agotada' : 'Error en ACP (' + acpErr.message + ')'}. Conmutando a Gemini API directa con API Key...`);
         const geminiRes = await generarGuionConGeminiApiDirecta({ prompt, images, apiKey, send: stream ? send : () => {} });
         data = geminiRes.data;
         output = { chatText: geminiRes.chatText, tokens: geminiRes.tokens };
@@ -3316,7 +3352,7 @@ async function generarConAcp(req,res,stream) {
     if (!data?.guion || !data?.idea) {
       const apiKey = obtenerGeminiApiKey();
       if (apiKey && !usedDirectGemini && !isCodexModel(body.model)) {
-        console.log('[FOCAL Studio] ACP no devolvió un guion estructurado. Conmutando a Gemini API directa de respaldo...');
+        console.log('[TRAMA Studio] ACP no devolvió un guion estructurado. Conmutando a Gemini API directa de respaldo...');
         const geminiRes = await generarGuionConGeminiApiDirecta({ prompt, images, apiKey, send: stream ? send : () => {} });
         data = geminiRes.data;
         output = { chatText: geminiRes.chatText, tokens: geminiRes.tokens };
@@ -3334,6 +3370,7 @@ async function generarConAcp(req,res,stream) {
       throw new Error('El modelo generó la respuesta pero no estructuró las escenas. Puedes reintentar o ingresar una Gemini API Key en Ajustes.');
     }
 
+    depurarPersonaje(data, body.topic, workspace, cwd);
     await saveGeneratedArtifacts(cwd,data);
     data.researchPath=cwd;
     const projectData = getProjectState(body.projectId);
@@ -3341,7 +3378,7 @@ async function generarConAcp(req,res,stream) {
     projectData.ideaData=data.idea;
     projectData.titulo=data.guion.titulo||data.idea.tema;
     activeProject = projectData;
-    const {limpio,opciones}=parseFocalOpciones(data.respuestaChat||data.chatText||output.chatText);
+    const {limpio,opciones}=parseTramaOpciones(data.respuestaChat||data.chatText||output.chatText);
     const result={
       success:true,
       source: isCodexModel(body.model) ? 'codex-chatgpt' : usedDirectGemini ? 'gemini-api-direct' : 'antigravity-acp',
@@ -3381,7 +3418,7 @@ async function saveGeneratedArtifacts(targetWorkspace, data) {
       const normalized=text=>String(text||'').replace(/\s+/g,' ').trim();
       for(const scene of data.guion.escenas||[]) {
         const original=previous.find(item=>normalized(item.locucion||item.text)===normalized(scene.locucion));
-        if(original)for(const key of ['media','model3d','camera','pose','poseChanges','characterSpeaking','speakingStyle','protectedAreas','captionStyle','captionHighlights','logo','elemento3D'])if(scene[key]===undefined&&original[key]!==undefined)scene[key]=original[key];
+        if(original)for(const key of ['media','model3d','camera','pose','poseChanges','characterSpeaking','speakingStyle','protectedAreas','captionStyle','captionHighlights','logo','elemento3D','fondo'])if(scene[key]===undefined&&original[key]!==undefined)scene[key]=original[key];
       }
       const archive=join(guionesDir,'autor',String(Date.now()));
       await fs.mkdir(archive,{recursive:true});
@@ -3425,10 +3462,10 @@ ${(data.idea.cifrasClave || []).map(c => `- **${c.dato}**: ${c.valor} (${c.fuent
       tema: data.idea?.tema || 'Investigación',
       duracion_segundos: data.guion?.duracionEstimada || 60,
       estilo: estiloDetectado,
-      skill: resolveFocalSkillForStyle(estiloDetectado).skillName || 'video-explicativo',
+      skill: resolveTramaSkillForStyle(estiloDetectado).skillName || 'video-explicativo',
       modelo: 'gemini-3.8-flash',
       voz: data.voz?.vozRecomendada || 'Achird',
-      personaje: data.guion?.character?.name || 'Bity',
+      personaje: data.guion?.character?.name || '',
       escenas_total: (data.guion?.escenas || []).length,
       palabras_total: data.guion?.palabrasTotales || 0,
       cifras: (data.idea?.cifrasClave || []).map(c => ({ dato: c.dato, valor: c.valor, fuente: c.fuente || 'Primaria' }))
@@ -3456,8 +3493,7 @@ ${(data.idea.cifrasClave || []).map(c => `- **${c.dato}**: ${c.valor} (${c.fuent
 
     // FASE 1.5: AUTOMATIZACIÓN DETERMINISTA LOCAL EN EL BACKEND (Cero turnos de LLM, 100% de Calidad)
     const pythonCandidates = [
-      FOCAL_PYTHON_BIN,
-      join(FOCAL_APP_SUPPORT, 'python', 'venv', 'bin', 'python3'),
+      TRAMA_PYTHON_BIN,
       join(os.homedir(), 'Library', 'Application Support', 'Sloth', 'python', 'venv', 'bin', 'python3'),
       'python3'
     ];
@@ -3468,9 +3504,9 @@ ${(data.idea.cifrasClave || []).map(c => `- **${c.dato}**: ${c.valor} (${c.fuent
     if (existsSync(cifrasScript)) {
       try {
         await execFileAsync(pythonBin, ['-B', cifrasScript, guionPath, subtitulosPath]);
-        console.log(`🔊 [FOCAL Auto] Cifras normalizadas fonéticamente con cifras.py en ${safeTitle}`);
+        console.log(`🔊 [TRAMA Auto] Cifras normalizadas fonéticamente con cifras.py en ${safeTitle}`);
       } catch (e) {
-        console.warn(`⚠️ [FOCAL Auto] Advertencia normalizando cifras:`, e.message);
+        console.warn(`⚠️ [TRAMA Auto] Advertencia normalizando cifras:`, e.message);
       }
     }
 
@@ -3486,10 +3522,10 @@ ${(data.idea.cifrasClave || []).map(c => `- **${c.dato}**: ${c.valor} (${c.fuent
         const publicLogos = join(targetWorkspace, 'public', 'logos');
         await fs.mkdir(publicLogos, { recursive: true });
         await execFileAsync(pythonBin, ['-B', '-X', 'utf8', logosScript, ...marcas], { cwd: targetWorkspace });
-        console.log(`🎨 [FOCAL Auto] Logos vectoriales descargados y hoja de contactos generada para: ${marcas.join(', ')}`);
+        console.log(`🎨 [TRAMA Auto] Logos vectoriales descargados y hoja de contactos generada para: ${marcas.join(', ')}`);
         await fs.writeFile(join(fuentesDir, 'logos.json'), JSON.stringify(marcas, null, 2), 'utf-8');
       } catch (e) {
-        console.warn(`⚠️ [FOCAL Auto] Advertencia al descargar logos:`, e.message);
+        console.warn(`⚠️ [TRAMA Auto] Advertencia al descargar logos:`, e.message);
       }
     }
 
@@ -3501,11 +3537,11 @@ ${(data.idea.cifrasClave || []).map(c => `- **${c.dato}**: ${c.valor} (${c.fuent
           .filter(el => el && typeof el === 'string' && el.trim().length > 1)
       ));
       if (objetos3D.length > 0) {
-        console.log(`📝 [FOCAL Workspace] Elementos 3D requeridos por escenas registrados para la etapa de video: ${objetos3D.join(', ')}`);
+        console.log(`📝 [TRAMA Workspace] Elementos 3D requeridos por escenas registrados para la etapa de video: ${objetos3D.join(', ')}`);
       }
     }
 
-    console.log(`📁 [FOCAL Workspace] Artefactos completos guardados en ${guionesDir} y ${fuentesDir}`);
+    console.log(`📁 [TRAMA Workspace] Artefactos completos guardados en ${guionesDir} y ${fuentesDir}`);
   } catch (err) {
     throw new Error(`No se pudieron guardar los artefactos: ${err.message}`);
   }
@@ -3524,10 +3560,10 @@ if (existsSync(distPath)) {
   });
 }
 
-const server = process.env.FOCAL_NO_LISTEN === '1' ? null : app.listen(PORT, () => {
+const server = process.env.TRAMA_NO_LISTEN === '1' ? null : app.listen(PORT, () => {
   console.log(`\n======================================================`);
-  console.log(`🎬 FOCAL Studio Backend activo en http://localhost:${PORT}`);
-  console.log(`   · Antigravity ACP: ${FOCAL_ACP_BIN}`);
+  console.log(`🎬 TRAMA Studio Backend activo en http://localhost:${PORT}`);
+  console.log(`   · Antigravity ACP: ${TRAMA_ACP_BIN}`);
   console.log(`   · AI Studio CDP: Puerto 9336 Escuchando`);
   console.log(`   · Render: Remotion por chunks + auditoría`);
   console.log(`======================================================\n`);
@@ -3539,4 +3575,4 @@ const server = process.env.FOCAL_NO_LISTEN === '1' ? null : app.listen(PORT, () 
   }
 });
 
-export { buildFocalPrompt, resolveFocalSkillForStyle, app, server };
+export { buildTramaPrompt, resolveTramaSkillForStyle, app, server };

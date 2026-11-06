@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-FOCAL Studio - Master Video Render Pipeline
+TRAMA Studio - Master Video Render Pipeline
 Ensambla el video maestro en 1080p a 60 fps sincronizado con la locución de AI Studio,
 forma de onda de audio dinámica y metadatos con faststart.
 """
@@ -28,11 +28,11 @@ def get_audio_duration(audio_path):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="FOCAL Studio Video Master Renderer")
+    parser = argparse.ArgumentParser(description="TRAMA Studio Video Master Renderer")
     parser.add_argument("--audio", required=True, help="Ruta del archivo WAV de locución")
     parser.add_argument("--scenes", default="", help="Ruta del archivo JSON de escenas")
     parser.add_argument("--format", default="horizontal", choices=["horizontal", "vertical"], help="horizontal o vertical")
-    parser.add_argument("--title", default="FOCAL Video", help="Título del video")
+    parser.add_argument("--title", default="TRAMA Video", help="Título del video")
     parser.add_argument("--output", required=True, help="Ruta de salida del video MP4")
     parser.add_argument("--portada", default="", help="Ruta opcional de salida de portada.png")
     args = parser.parse_args()

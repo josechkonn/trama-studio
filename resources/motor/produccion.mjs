@@ -17,6 +17,7 @@ import {enrichScenesWithAssets, resolveCharacterAssets} from './recursos.mjs';
 import {planificarEncuadre} from './personaje-encuadre.mjs';
 import {CAPTION_STYLES,selectCaptionHighlights} from './subtitulos.mjs';
 import {sanearSintaxisProyecto} from './saneador-sintaxis.mjs';
+import {normalizarFondo, fondoDesdeBgStyle} from './fondos-catalogo.mjs';
 const executeFile = promisify(execFile);
 const exec = async (...args) => {try{return await executeFile(...args);}catch(error){error.message += `\n${String(error.stdout||'').slice(-6000)}`;throw error;}};
 const failure = (message, status=400) => Object.assign(new Error(message), {status});
@@ -35,7 +36,7 @@ async function atomic(path, value) {
  finally {await fs.rm(temp,{force:true});}
 }
 async function digestFile(path) {const sum=createHash('sha256');for await(const chunk of createReadStream(path))sum.update(chunk);return sum.digest('hex');}
-export function registrarProduccion(app,{workspaceRoot,runtimeRoot,motorDir,generateVisuals,transcribe}) {
+export function registrarProduccion(app,{workspaceRoot,runtimeRoot,motorDir,generateVisuals,transcribe,obtenerGeminiApiKey=()=>null}) {
  const locks = new Set(); let rendering = null;
  const rootFor = workspace => resolve(workspace || workspaceRoot());
  const dirFor = (id,workspace) => {
@@ -50,10 +51,7 @@ export function registrarProduccion(app,{workspaceRoot,runtimeRoot,motorDir,gene
    resolve(typeof runtimeRoot === 'function' ? runtimeRoot() : runtimeRoot),
    '/Volumes/Externo/Applications/TRAMA Studio.app/Contents/Resources/video-runtime',
    '/Volumes/Externo/Proyectos/trama-studio/resources/video-runtime',
-   '/Volumes/Externo/Applications/FOCAL Studio.app/Contents/Resources/video-runtime',
-   '/Volumes/Externo/Proyectos/focal-studio/resources/video-runtime',
    join(os.homedir(), 'Library', 'Application Support', 'TRAMA Studio', 'video-runtime'),
-   join(os.homedir(), 'Library', 'Application Support', 'FOCAL Studio', 'video-runtime'),
    resolve('resources/video-runtime')
   ];
   for (const c of candidates) {
@@ -113,9 +111,11 @@ export function registrarProduccion(app,{workspaceRoot,runtimeRoot,motorDir,gene
    if(item.camera)scene.camera=item.camera;
    if(typeof item.logo==='string')scene.logo=safeText(item.logo,200);
    if(typeof item.showTitle==='boolean')scene.showTitle=item.showTitle;
-   scene.bgStyle = (item.bgStyle && ['white','paper','grid','minimal','gradient','none'].includes(item.bgStyle))
-     ? item.bgStyle
-     : (output.length % 2 === 1 ? 'paper' : 'white');
+   if(item.bgStyle && ['white','paper','grid','minimal','gradient','none'].includes(item.bgStyle))scene.bgStyle=item.bgStyle;
+   // Motor de fondos: la IA describe el fondo (libre) y lo programa en src/Fondos.tsx; aquí se valida y se completa.
+   {const contexto=scenes.map(x=>`${x.title||''} ${x.text||''}`).join(' ').slice(0,6000);
+    const {fondo,avisos}=normalizarFondo(item.fondo||fondoDesdeBgStyle(item.bgStyle,item.color),{...scene,model3d:item.model3d},output.length,contexto);
+    scene.fondo=fondo;if(avisos.length)console.warn(`[fondos] ${id}: ${avisos.join(' ')}`);}
    output.push(scene);
   }
   if(output.reduce((sum,s)=>sum+s.duration,0)>7200)throw failure('El proyecto supera dos horas.');
@@ -126,9 +126,14 @@ export function registrarProduccion(app,{workspaceRoot,runtimeRoot,motorDir,gene
   manifest.updatedAt=new Date().toISOString();
   const source = await getCompositionSource();
   await fs.writeFile(join(dir,'src','index.tsx'),source);
-  await fs.copyFile(join(resolvedMotorDir,'world.tsx'),join(dir,'src','world.tsx'));
+  await fs.copyFile(join(resolvedMotorDir,'world.tsx'),join(dir,'src','world.tsx'));await fs.copyFile(join(resolvedMotorDir,'coreografia.tsx'),join(dir,'src','coreografia.tsx'));
   await fs.copyFile(join(resolvedMotorDir,'cinematografia.mjs'),join(dir,'src','cinematografia.mjs'));
   if(!existsSync(join(dir,'src','Escenarios.tsx')))await fs.copyFile(join(resolvedMotorDir,'escenarios-base.tsx'),join(dir,'src','Escenarios.tsx'));
+  // Motor de fondos: kit + catálogo (protegidos) y el archivo de fondos de la IA (si aún no existe, vacío → respaldo).
+  await fs.copyFile(join(resolvedMotorDir,'fondos-kit.tsx'),join(dir,'src','fondos-kit.tsx'));
+  await fs.copyFile(join(resolvedMotorDir,'fondos-catalogo.mjs'),join(dir,'src','fondos-catalogo.mjs'));
+  if(!existsSync(join(dir,'src','Fondos.tsx')))await fs.copyFile(join(resolvedMotorDir,'fondos-base.tsx'),join(dir,'src','Fondos.tsx'));
+  await fs.mkdir(join(dir,'public','fondos'),{recursive:true});await fs.copyFile(join(resolvedMotorDir,'fondos','papel-arrugado.jpg'),join(dir,'public','fondos','papel-arrugado.jpg')).catch(()=>{});
   await fs.cp(join(resolvedMotorDir,'modelos'),join(dir,'src','modelos'),{recursive:true});
   await atomic(join(dir,'manifest.json'),manifest);
  }
@@ -138,7 +143,7 @@ export function registrarProduccion(app,{workspaceRoot,runtimeRoot,motorDir,gene
    if(typeof body.audioPath!=='string'||!isAbsolute(body.audioPath))throw failure('Se requiere la ruta absoluta de la locución aprobada.');
    const runtime=resolveValidRuntime();for(const pkg of ['remotion','@remotion/renderer','@remotion/bundler','react','three','@remotion/three','@react-three/fiber'])if(!existsSync(join(runtime,'node_modules',pkg,'package.json')))throw failure('El runtime de video no está instalado completamente.',503);
    const audio=await probeMedia(body.audioPath);if(!audio.data.streams?.some(s=>s.codec_type==='audio'))throw failure('La locución no contiene audio.');
-   const sourceSignature=createHash('sha256').update(JSON.stringify({pipelineVersion:4,resources:await fingerprintInputs(body.researchPath || rootFor(body.workspace||body.customWorkspacePath)),world:await digestFile(join(resolvedMotorDir,'world.tsx')),template:await digestFile(templateFile),audio:await digestFile(body.audioPath),guionEscenas:body.guionEscenas??null,guionMd:body.guionMd??null,format:body.format,style:body.style,title:body.title,character:body.character,characterQuery:body.characterQuery,characterPath:body.characterPath,researchPath:body.researchPath})).digest('hex');
+   const sourceSignature=createHash('sha256').update(JSON.stringify({pipelineVersion:4,resources:await fingerprintInputs(body.researchPath || rootFor(body.workspace||body.customWorkspacePath)),world:await digestFile(join(resolvedMotorDir,'world.tsx')),coreografia:await digestFile(join(resolvedMotorDir,'coreografia.tsx')),camara:await digestFile(join(resolvedMotorDir,'cinematografia.mjs')),template:await digestFile(templateFile),fondoPapel:await digestFile(join(resolvedMotorDir,'fondos','papel-arrugado.jpg')).catch(()=>null),fondosKit:await digestFile(join(resolvedMotorDir,'fondos-kit.tsx')).catch(()=>null),fondosCatalogo:await digestFile(join(resolvedMotorDir,'fondos-catalogo.mjs')).catch(()=>null),audio:await digestFile(body.audioPath),guionEscenas:body.guionEscenas??null,guionMd:body.guionMd??null,format:body.format,style:body.style,title:body.title,character:body.character,characterQuery:body.characterQuery,characterPath:body.characterPath,characterPedido:body.characterPedido,characterCarpeta:body.characterCarpeta,characterDescripcion:body.characterDescripcion,researchPath:body.researchPath})).digest('hex');
    let prior=null;
    let priorVisualIds=new Map();
    if(existsSync(join(dir,'manifest.json'))){
@@ -162,7 +167,7 @@ export function registrarProduccion(app,{workspaceRoot,runtimeRoot,motorDir,gene
    if(input.length>100)throw failure('El guion supera 100 escenas.');
    if(input.some(scene=>String(scene.locucion||scene.text||'').length>12000))throw failure('Hay una escena de más de 12.000 caracteres. Divide el guion en escenas más breves.');
    const weight=input.map(s=>Math.max(1,String(s.locucion||s.text||'').split(/\s+/).filter(Boolean).length));const total=weight.reduce((a,b)=>a+b,0);
-   await fs.mkdir(join(dir,'public','assets'),{recursive:true});await fs.mkdir(join(dir,'src'),{recursive:true});
+   await fs.mkdir(join(dir,'public','assets'),{recursive:true});await fs.mkdir(join(dir,'public','fondos'),{recursive:true});await fs.copyFile(join(resolvedMotorDir,'fondos','papel-arrugado.jpg'),join(dir,'public','fondos','papel-arrugado.jpg')).catch(()=>{});await fs.mkdir(join(dir,'src'),{recursive:true});
    const audioName=`voz-${sourceSignature.slice(0,20)}${extname(body.audioPath).toLowerCase()||'.wav'}`;await fs.copyFile(body.audioPath,join(dir,'public',audioName));
    const deps=join(runtime,'node_modules');
    const targetLink=join(dir,'node_modules');
@@ -208,8 +213,14 @@ export function registrarProduccion(app,{workspaceRoot,runtimeRoot,motorDir,gene
     }
    } catch {}
    // Transcribe the approved bytes; alignment must never accelerate or replace the voice.
-   try { words = await (transcribe || crearTranscriptor({procesosDir}))(body.audioPath, {terminos}); }
-   catch (error) { alignmentWarning = error.message; }
+   // Misma voz y mismos términos dan la misma transcripción: un reintento la reutiliza.
+   const transcripcionPath=join(dir,'transcripcion.json');
+   const transcripcionClave=hash(JSON.stringify([await digestFile(body.audioPath),terminos]));
+   try {const cache=JSON.parse(await fs.readFile(transcripcionPath,'utf8'));if(cache.clave===transcripcionClave&&cache.words?.length)words=cache.words;} catch {}
+   if(!words) {
+    try { words = await (transcribe || crearTranscriptor({procesosDir}))(body.audioPath, {terminos}); if(words?.length)await atomic(transcripcionPath,{clave:transcripcionClave,words}); }
+    catch (error) { alignmentWarning = error.message; }
+   }
    if(words?.length) {
     // A mismatch is a production error, not permission to substitute estimated cuts.
     const aligned = alignScenes(input.map(s=>s.locucion||s.text||''),words,audio.duration,{minCoverage:.7});
@@ -235,29 +246,45 @@ export function registrarProduccion(app,{workspaceRoot,runtimeRoot,motorDir,gene
        items: s.items || plan.items,
        quote: s.quote || plan.quote,
        showTitle: s.showTitle !== undefined ? s.showTitle : plan.showTitle,
-       bgStyle: s.bgStyle || plan.bgStyle
+       // El fondo lo decide la IA del guion (s.fondo); el bgStyle heurístico ya no se impone: sin decisión de la IA,
+       // el motor de fondos elige por el tema de la escena.
+       bgStyle: s.bgStyle,
+       fondo: s.fondo
      };
    });
    let finalScenes = scenes;
    let character = null;
    try {
+     // El personaje sale de: la marca del workspace (del usuario), una selección explícita en la interfaz o
+     // un personaje que el usuario pidió por nombre (el servidor lo marca como pedidoPorUsuario).
+     let marcaPersonaje = '';
+     try {
+       const marcaPath = join(rootFor(body.workspace||body.customWorkspacePath), 'marca.json');
+       if (existsSync(marcaPath)) marcaPersonaje = String(JSON.parse(await fs.readFile(marcaPath, 'utf8')).personaje || '').trim();
+     } catch {}
+     if (marcaPersonaje.toLowerCase() === 'ninguno') marcaPersonaje = '';
      let charQuery = body.characterQuery || body.character?.name || body.character?.query || null;
-     if (!charQuery) {
-       try {
-         const marcaPath = join(body.researchPath || rootFor(body.workspace), 'marca.json');
-         if (existsSync(marcaPath)) {
-           const marca = JSON.parse(await fs.readFile(marcaPath, 'utf8'));
-           if (marca.personaje && marca.personaje !== 'ninguno') charQuery = marca.personaje;
-         }
-       } catch {}
+     const explicito = !!(body.characterPath || body.characterPedido || body.character?.pedidoPorUsuario);
+     if (charQuery && !explicito && String(charQuery).toLowerCase() !== marcaPersonaje.toLowerCase()) {
+       onEvent({type:'tool_start',tool:{id:'personaje_filtro',name:'Personaje',target:`Se ignora «${charQuery}»`,status:'running',input:{personaje:charQuery}}});
+       onEvent({type:'tool_complete',toolId:'personaje_filtro',output:`«${charQuery}» no está en tu marca ni lo pediste: el video va ${marcaPersonaje ? `con ${marcaPersonaje}` : 'sin presentador'}.`});
+       charQuery = null;
      }
-     const charHint = body.characterPath || body.character?.sourcePath;
+     if (!charQuery && marcaPersonaje) charQuery = marcaPersonaje;
+     const charHint = !charQuery ? null : (body.characterPath || (body.character?.name && String(body.character.name).toLowerCase() === String(charQuery).toLowerCase() ? body.character?.sourcePath : null));
      if (charQuery || charHint) {
        const requestedPoses = scenes.flatMap(s => [s.pose,...(s.poseChanges||[]).map(c=>c.pose)]).filter(Boolean);
-       character = await resolveCharacterAssets(join(dir, 'public'), charQuery, charHint, requestedPoses, body.character?.poseAssets || {});
+       character = await resolveCharacterAssets(join(dir, 'public'), charQuery, charHint, requestedPoses, body.character?.poseAssets || {},
+        {onEvent, carpetaHint: body.characterCarpeta||null, pedido: explicito, descripcion: String(body.characterDescripcion||body.character?.description||body.character?.descripcion||'').slice(0,700), obtenerApiKey: obtenerGeminiApiKey, bibliotecaDir: join(rootFor(body.workspace||body.customWorkspacePath), 'personajes'), signal});
 
      }
-   } catch (e) { throw new Error(`Recursos del personaje: ${e.message}`); }
+   } catch (e) {
+     // Un problema con el personaje no detiene el video: se produce sin presentador y se avisa en los pasos.
+     console.warn('[produccion] Recursos del personaje:', e.message);
+     onEvent({type:'tool_start',tool:{id:'personaje_aviso',name:'Personaje',target:'Recursos del personaje',status:'running',input:{}}});
+     onEvent({type:'tool_complete',toolId:'personaje_aviso',output:`No se pudo preparar el personaje (${e.message}). El video sigue sin presentador.`});
+     character = null;
+   }
    const collected = await collectProductionInputs({dir,body,root:rootFor(body.workspace||body.customWorkspacePath),input});
    finalScenes = await validateScenes(dir,scenes.map(s=>({...s,media:collected.mediaFor(s)})));
    finalScenes = await enrichScenesWithAssets(finalScenes,{publicDir:join(dir,'public'),style:body.style,format,character});
@@ -267,12 +294,9 @@ export function registrarProduccion(app,{workspaceRoot,runtimeRoot,motorDir,gene
      const script=join(procesosDir,'voz_movimiento.py');
      const pythonCandidates=[
        process.env.TRAMA_PYTHON_BIN,
-       process.env.FOCAL_PYTHON_BIN,
        join(os.homedir(),'Library','Application Support','TRAMA Studio','piezas','python','venv','bin','python3'),
        join(os.homedir(),'Library','Application Support','TRAMA Studio','python','venv','bin','python3'),
        join(os.homedir(),'.venv','bin','python3'),
-       join(os.homedir(),'Library','Application Support','FOCAL Studio','piezas','python','venv','bin','python3'),
-       join(os.homedir(),'Library','Application Support','FOCAL Studio','python','venv','bin','python3'),
        '/usr/bin/python3',
        'python3'
      ];
@@ -388,7 +412,7 @@ export function registrarProduccion(app,{workspaceRoot,runtimeRoot,motorDir,gene
    try {
     composition=await selectComposition({serveUrl,id:'TramaVideo',browserExecutable,chromiumOptions,puppeteerInstance});
    } catch {
-    composition=await selectComposition({serveUrl,id:'FocalVideo',browserExecutable,chromiumOptions,puppeteerInstance});
+    composition=await selectComposition({serveUrl,id:'TramaVideo',browserExecutable,chromiumOptions,puppeteerInstance});
    }
    if(job.cancelled)throw new Error('Render cancelado.');
    const geometry=[];
@@ -400,7 +424,7 @@ export function registrarProduccion(app,{workspaceRoot,runtimeRoot,motorDir,gene
      const reports=[];
      await renderStill({serveUrl,composition,browserExecutable,chromiumOptions,cancelSignal,puppeteerInstance,
       output:join(temp,`check-${offset+local}.png`),frame:offset+local,imageFormat:'png',
-      onBrowserLog:log=>{const text=String(log.text||'');const marker='FOCAL_GEOMETRY ';if(text.includes(marker)){try{reports.push(JSON.parse(text.slice(text.indexOf(marker)+marker.length)));}catch{}}}
+      onBrowserLog:log=>{const text=String(log.text||'');const marker='TRAMA_GEOMETRY ';if(text.includes(marker)){try{reports.push(JSON.parse(text.slice(text.indexOf(marker)+marker.length)));}catch{}}}
      });
      const report=reports.find(item=>item.scene===scene.id&&item.passed);
      if(!report)throw new Error(`No se comprobó geometría Three.js para «${scene.title}».`);
@@ -421,15 +445,15 @@ export function registrarProduccion(app,{workspaceRoot,runtimeRoot,motorDir,gene
    // Shared ANGLE contexts can return tiled/stale GPU surfaces under parallel capture.
    const concurrency=1;
    const totalFrames = composition.durationInFrames;
-   const requestedChunk=Number(process.env.FOCAL_RENDER_CHUNK_FRAMES||730);
-   if(!Number.isInteger(requestedChunk)||requestedChunk<1||requestedChunk>730)throw new Error('FOCAL_RENDER_CHUNK_FRAMES debe estar entre 1 y 730.');
+   const requestedChunk=Number(process.env.TRAMA_RENDER_CHUNK_FRAMES||730);
+   if(!Number.isInteger(requestedChunk)||requestedChunk<1||requestedChunk>730)throw new Error('TRAMA_RENDER_CHUNK_FRAMES debe estar entre 1 y 730.');
    const chunkSize = Math.min(requestedChunk,totalFrames);
 
    // Dividir en macro-sesiones de Chromium para evitar degradación del contexto ANGLE/GPU.
    // Cada macro-sesión cierra y reabre el browser limpiamente, eliminando destellos/tiling
    // acumulados por el estado interno de WebGL tras muchos frames consecutivos.
    // Con 2 sesiones (default) se cubre videos hasta ~8 min; con 3 sesiones hasta ~15 min.
-   const requestedSessions=Number(process.env.FOCAL_RENDER_SESSIONS||0);
+   const requestedSessions=Number(process.env.TRAMA_RENDER_SESSIONS||0);
    const totalChunks=Math.ceil(totalFrames/chunkSize);
    // 1 sesión por cada ~6 min de video (10800 frames a 30fps), mínimo 2, máximo 3
    const autoSessions=totalFrames<=chunkSize?1:Math.min(3,Math.max(2,Math.ceil(totalFrames/10800)));
@@ -532,7 +556,7 @@ export function registrarProduccion(app,{workspaceRoot,runtimeRoot,motorDir,gene
    send({type:'tool_start',tool:{id:'t_medir',name:'Bash',target:'python3 scripts/medir.py video.mp4',status:'running',input:{script:'medir.py'}}});
    let dynamicsReport = '';
    try {
-    const dynamics=await run(process.env.FOCAL_PYTHON_BIN||findTranscriptionPython()[0]||'python3',[resolve(resolvedMotorDir,'..','..','scripts','medir.py'),videoPath]);
+    const dynamics=await run(process.env.TRAMA_PYTHON_BIN||findTranscriptionPython()[0]||'python3',[resolve(resolvedMotorDir,'..','..','scripts','medir.py'),videoPath]);
     dynamicsReport = dynamics.stdout;
    } catch(dynErr) {
     dynamicsReport = dynErr.stdout || dynErr.message;

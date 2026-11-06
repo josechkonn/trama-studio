@@ -124,7 +124,7 @@ export async function normalizeCifrasReal(text, pythonProcesosDir) {
   const candidates = [
     join(pythonProcesosDir, 'cifras.py'),
     join(pythonProcesosDir, 'procesos', 'cifras.py'),
-    '/Volumes/Externo/Proyectos/focal-studio/scripts/cifras.py'
+    '/Volumes/Externo/Proyectos/trama-studio/scripts/cifras.py'
   ];
   let targetScript = candidates.find(p => existsSync(p));
 

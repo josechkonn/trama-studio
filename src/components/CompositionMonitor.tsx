@@ -39,7 +39,7 @@ interface Props {
   onNavigateToChat?: () => void; onNavigateToPanel?: (panel: StudioPanelId) => void;
 }
 
-const workspace = () => localStorage.getItem('focal_workspace_path') || undefined;
+const workspace = () => localStorage.getItem('trama_workspace_path') || undefined;
 const apiPath = (id: string) => `${API}/api/video/projects/${encodeURIComponent(id)}`;
 const snapshot = (manifest: Manifest): Draft => structuredClone({scenes: manifest.scenes, theme: manifest.theme, music: manifest.music});
 
@@ -80,7 +80,7 @@ export function CompositionMonitor(props: Props) {
   const [isScrubbing, setIsScrubbing] = useState(false);
   const timelineTracksRef = useRef<HTMLDivElement>(null);
 
-  const draftKey = () => `focal_video_draft:${workspace() || ''}:${latestProps.current.project.id}`;
+  const draftKey = () => `trama_video_draft:${workspace() || ''}:${latestProps.current.project.id}`;
   const frame = useRef<HTMLIFrameElement>(null);
   const request = useRef<AbortController | null>(null);
   const renderRequest = useRef<AbortController | null>(null);
@@ -379,8 +379,8 @@ export function CompositionMonitor(props: Props) {
         void exportVideo();
       }
     };
-    window.addEventListener('focal_trigger_export', onTriggerExport);
-    return () => window.removeEventListener('focal_trigger_export', onTriggerExport);
+    window.addEventListener('trama_trigger_export', onTriggerExport);
+    return () => window.removeEventListener('trama_trigger_export', onTriggerExport);
   }, [manifest, dirty, rendering, busy]);
 
   useEffect(() => {

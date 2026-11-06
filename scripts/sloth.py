@@ -29,9 +29,9 @@ sys.stdout.reconfigure(encoding="utf-8")
 
 APPDATA = Path(os.environ.get("APPDATA") or (Path.home() / "Library" / "Application Support" if sys.platform == "darwin"
                                              else Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")))
-MODELOS = APPDATA / "FOCAL Studio" / "modelos"
+MODELOS = APPDATA / "TRAMA Studio" / "modelos"
 PROCESOS = Path(
-    os.environ.get("FOCAL_PROCESOS")
+    os.environ.get("TRAMA_PROCESOS")
     or (Path(__file__).resolve().parents[1] / "resources" / "python" / "procesos"
         if (Path(__file__).resolve().parents[1] / "resources" / "python" / "procesos").exists()
         else Path(__file__).resolve().parents[3] / "python" / "procesos")
@@ -41,7 +41,7 @@ BANDERAS = ["-E", "-s", "-B", "-X", "utf8"]
 
 def python_sloth() -> Path:
     exe = "python/python.exe" if sys.platform == "win32" else "python/bin/python3"
-    for folder in ("FOCAL Studio", "youtube"):
+    for folder in ("TRAMA Studio", "youtube"):
         raiz = APPDATA / folder / "piezas" / "python"
         if raiz.exists():
             candidatos = list(raiz.glob(f"*/{exe}"))

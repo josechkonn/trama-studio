@@ -123,7 +123,7 @@ def build_apple_macos_icon():
     final1024 = Image.alpha_composite(shifted_shadow, body)
     
     # 5. Create full iconset
-    iconset_dir = "~/.gemini/antigravity/scratch/focal-studio/build/icon.iconset"
+    iconset_dir = "~/.gemini/antigravity/scratch/trama-studio/build/icon.iconset"
     os.makedirs(iconset_dir, exist_ok=True)
     
     # Save standard sizes
@@ -160,10 +160,10 @@ def build_apple_macos_icon():
         img.save(os.path.join(iconset_dir, filename), "PNG")
         
     # Also save build/icon.png and public/focal-icon.png
-    final1024.save("~/.gemini/antigravity/scratch/focal-studio/build/icon.png", "PNG")
-    final1024.save("~/.gemini/antigravity/scratch/focal-studio/public/focal-icon.png", "PNG")
+    final1024.save("~/.gemini/antigravity/scratch/trama-studio/build/icon.png", "PNG")
+    final1024.save("~/.gemini/antigravity/scratch/trama-studio/public/focal-icon.png", "PNG")
     
-    icns_path = "~/.gemini/antigravity/scratch/focal-studio/build/icon.icns"
+    icns_path = "~/.gemini/antigravity/scratch/trama-studio/build/icon.icns"
     subprocess.run(["iconutil", "-c", "icns", iconset_dir, "-o", icns_path], check=True)
     print("Successfully built compliant macOS Big Sur / Sonoma icon.icns!")
 

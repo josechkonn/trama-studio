@@ -1,6 +1,6 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
-contextBridge.exposeInMainWorld('focalNative', {
+contextBridge.exposeInMainWorld('tramaNative', {
   platform: process.platform,
   version: '1.0.0',
   isMac: process.platform === 'darwin',

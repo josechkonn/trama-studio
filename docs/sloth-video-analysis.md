@@ -1,6 +1,6 @@
 # Sloth 0.3.39: generación y editor de video
 
-Investigación local del 3 de noviembre de 2026. Objetivo: conectar guion y voz ya existentes de FOCAL con una composición y un editor que reflejen el resultado real.
+Investigación local del 3 de noviembre de 2026. Objetivo: conectar guion y voz ya existentes de TRAMA con una composición y un editor que reflejen el resultado real.
 
 ## Evidencia y alcance
 
@@ -20,7 +20,7 @@ Recursos distribuidos: `Sloth.app/Contents/Resources/sloth/server/index.mjs` y `
 
 Interpretación: Sloth organiza proyectos de video como código y assets locales; su editor reproduce la composición. La vista del guion no constituye el montaje ni determina por sí sola el timeline. Para igualar el flujo de extremo a extremo hace falta seguir la generación del proyecto, ejecución del agente y exportación del estilo elegido.
 
-## Fallos confirmados en FOCAL antes del cambio
+## Fallos confirmados en TRAMA antes del cambio
 
 - LiveMonitor dibujaba escenas del guion, ondas y pistas supuestas antes de disponer del montaje.
 - generar_video_master.py aceptaba scenes y title sin aplicarlos al video: solo fondo oscuro y showwaves con FFmpeg.

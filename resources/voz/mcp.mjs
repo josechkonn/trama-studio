@@ -1,19 +1,19 @@
 /**
- * Servidor MCP `voz` de FOCAL Studio (100% autónomo, arquitectura idéntica a Sloth):
- * Conecta a cualquier agente IA con el motor de Google AI Studio de FOCAL Studio (`/api/voz`).
- * La sesión de Google vive en FOCAL Studio (`~/Library/Application Support/FOCAL Studio/data/voz/perfil`),
+ * Servidor MCP `voz` de TRAMA Studio (100% autónomo, arquitectura idéntica a Sloth):
+ * Conecta a cualquier agente IA con el motor de Google AI Studio de TRAMA Studio (`/api/voz`).
+ * La sesión de Google vive en TRAMA Studio (`~/Library/Application Support/TRAMA Studio/data/voz/perfil`),
  * nunca pasa por el agente. Habla MCP por stdio (JSON-RPC línea por línea).
  */
 import { createInterface } from 'node:readline';
 
-const FOCAL_URL = process.env.FOCAL_URL ?? 'http://127.0.0.1:4949';
+const TRAMA_URL = process.env.TRAMA_URL ?? 'http://127.0.0.1:4949';
 const ESPERA = 40;
 
 const HERRAMIENTAS = [
   {
     name: 'voces',
     description:
-      'Lista las voces reales de Google AI Studio (Gemini 3.8 Flash TTS) disponibles en FOCAL Studio, incluyendo Achird, Kore, Zephyr, Puck, Charon, Fenrir, Orus, Fola, Bodi, Lumi, Enzo, Riko y más de 2.000 voces del buscador de AI Studio. Indica también si hay cuenta de Google conectada.',
+      'Lista las voces reales de Google AI Studio (Gemini 3.8 Flash TTS) disponibles en TRAMA Studio, incluyendo Achird, Kore, Zephyr, Puck, Charon, Fenrir, Orus, Fola, Bodi, Lumi, Enzo, Riko y más de 2.000 voces del buscador de AI Studio. Indica también si hay cuenta de Google conectada.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -27,7 +27,7 @@ const HERRAMIENTAS = [
   {
     name: 'generar_voz',
     description:
-      'Genera la locución real en Google AI Studio usando la cuenta de Google conectada en FOCAL Studio, y guarda el WAV (24 kHz mono, -16 LUFS) en `salida`. Soporta instrucciones de estilo (`estilo`), `velocidad` (0.85 a 1.25) y etiquetas en línea como <short pause>, <sigh> o <laugh>. Si el texto, voz, estilo y velocidad no cambiaron, devuelve el WAV al instante por huella SHA-1.',
+      'Genera la locución real en Google AI Studio usando la cuenta de Google conectada en TRAMA Studio, y guarda el WAV (24 kHz mono, -16 LUFS) en `salida`. Soporta instrucciones de estilo (`estilo`), `velocidad` (0.85 a 1.25) y etiquetas en línea como <short pause>, <sigh> o <laugh>. Si el texto, voz, estilo y velocidad no cambiaron, devuelve el WAV al instante por huella SHA-1.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -54,11 +54,11 @@ const HERRAMIENTAS = [
 
 async function pedir(ruta, datos) {
   const r = await fetch(
-    `${FOCAL_URL}${ruta}`,
+    `${TRAMA_URL}${ruta}`,
     datos ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(datos) } : {}
   );
   const json = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(json.error ?? `FOCAL Studio respondió ${r.status}`);
+  if (!r.ok) throw new Error(json.error ?? `TRAMA Studio respondió ${r.status}`);
   return json;
 }
 

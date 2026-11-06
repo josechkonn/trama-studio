@@ -12,7 +12,7 @@ export function CodexSettings({ selectedModel, setSelectedModel }: { selectedMod
       const current = await refresh();
       if (current && !current.login) {
         setLoginUrl('');
-        if (current.account) window.dispatchEvent(new Event('focal-codex-updated'));
+        if (current.account) window.dispatchEvent(new Event('trama-codex-updated'));
       }
     }, 3000);
     return () => window.clearInterval(timer);
@@ -40,7 +40,7 @@ export function CodexSettings({ selectedModel, setSelectedModel }: { selectedMod
       {status?.account && <p className="text-sm">Plan: <strong>{status.account.planType}</strong>{status.account.workspaceName && ` · ${status.account.workspaceName}`}</p>}
       <p className="text-xs text-slate-400">Se comparte la sesión local de Codex. Cambiar de cuenta aquí también cambia esa sesión. El plan y los modelos los informa OpenAI.</p>
       <div className="flex flex-wrap gap-2">
-        <button type="button" disabled={loading || connecting} onClick={() => { void refresh(); window.dispatchEvent(new Event('focal-codex-updated')); }} className="px-3 py-2 rounded-lg border border-slate-600 disabled:opacity-50">{loading ? 'Consultando…' : 'Actualizar cuenta y límites'}</button>
+        <button type="button" disabled={loading || connecting} onClick={() => { void refresh(); window.dispatchEvent(new Event('trama-codex-updated')); }} className="px-3 py-2 rounded-lg border border-slate-600 disabled:opacity-50">{loading ? 'Consultando…' : 'Actualizar cuenta y límites'}</button>
         <button type="button" disabled={connecting || !!loginUrl} onClick={login} className="px-3 py-2 rounded-lg bg-amber-500 text-slate-950 font-semibold disabled:opacity-50">{connecting ? 'Conectando…' : status?.account ? 'Cambiar cuenta' : 'Iniciar sesión con ChatGPT'}</button>
       </div>
       {loginUrl && <div className="space-y-2">
@@ -76,7 +76,7 @@ export function CodexSettings({ selectedModel, setSelectedModel }: { selectedMod
       <div className="space-y-2">
         <h4 className="font-semibold">Modelo para generar</h4>
         <p className="text-xs text-slate-400">Catálogo devuelto por Codex. El acceso puede variar con tu cuenta y la disponibilidad del servicio.</p>
-        {status.models.map(model => <button key={model.id} type="button" aria-pressed={selectedModel === model.id} onClick={() => { setSelectedModel(model.id); window.dispatchEvent(new Event('focal-codex-updated')); }} className={`w-full text-left rounded-xl border p-3 ${selectedModel === model.id ? 'border-amber-500 bg-amber-500/10' : 'border-slate-600/40 hover:border-amber-500/60'}`}>
+        {status.models.map(model => <button key={model.id} type="button" aria-pressed={selectedModel === model.id} onClick={() => { setSelectedModel(model.id); window.dispatchEvent(new Event('trama-codex-updated')); }} className={`w-full text-left rounded-xl border p-3 ${selectedModel === model.id ? 'border-amber-500 bg-amber-500/10' : 'border-slate-600/40 hover:border-amber-500/60'}`}>
           <div className="font-semibold">{model.name}{selectedModel === model.id ? ' · Seleccionado' : ''}</div>
           <p className="text-xs text-slate-400 mt-1">{model.description}</p>
           <p className="text-xs mt-2">Razonamiento: {model.efforts.map(option => effortLabel(option.id)).join(' · ') || 'Predeterminado del modelo'}</p>

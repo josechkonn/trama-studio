@@ -1,12 +1,12 @@
 /**
- * FOCAL Studio — Motor Real de Google AI Studio TTS (Google AI Studio vía CDP)
+ * TRAMA Studio — Motor Real de Google AI Studio TTS (Google AI Studio vía CDP)
  *
  * Conecta la cuenta de Google del usuario mediante Chrome / Edge / Brave vía CDP (`playwright-core`)
  * contra `https://aistudio.google.com/generate-speech?hl=en` (Gemini 3.8 Flash TTS, gratis con tu cuenta de Google).
  *
  * Características:
  * - Login real de Google en navegador del sistema (`POST /api/voz/conectar`) -> guarda perfil en
- *   `~/Library/Application Support/FOCAL Studio/data/voz/perfil` y `cuenta.json`.
+ *   `~/Library/Application Support/TRAMA Studio/data/voz/perfil` y `cuenta.json`.
  * - Selección de cualquiera de las +2.000 voces reales de AI Studio en el buscador (`Search voices`),
  *   incluyendo las 30 voces clásicas (`Achird`, `Kore`, `Zephyr`, `Puck`, `Charon`, `Fenrir`, `Orus`, `Aoede`...)
  *   y las 30 voces destacadas del panel (`Fola`, `Bodi`, `Lumi`, `Enzo`, `Riko`, `Cruz`, `Tova`...).
@@ -35,7 +35,7 @@ import { chromium } from 'playwright-core';
 
 const URL_VOZ = 'https://aistudio.google.com/generate-speech?hl=en';
 const URL_ENTRAR = `https://accounts.google.com/ServiceLogin?continue=${encodeURIComponent(URL_VOZ)}`;
-const PUERTO_CDP = Number(process.env.FOCAL_VOZ_CDP_PORT || 9339);
+const PUERTO_CDP = Number(process.env.TRAMA_VOZ_CDP_PORT || 9339);
 const ESPERA_MAXIMA_MS = 50_000;
 
 const NAVEGADORES_SISTEMA =
@@ -755,7 +755,7 @@ export function crearMotorVozAIStudio(appSupportDir) {
           throw new Error('No se detectó el inicio de sesión con Google en Chrome.');
         }
         if (!(await enTurno(copiarSesion))) {
-          throw new Error('Chrome no pudo transferir la sesión a FOCAL Studio. Vuelve a intentarlo.');
+          throw new Error('Chrome no pudo transferir la sesión a TRAMA Studio. Vuelve a intentarlo.');
         }
       }
 
@@ -1159,6 +1159,6 @@ export function crearMotorVozAIStudio(appSupportDir) {
     esperarTrabajo,
     cancelarTrabajo,
     estaConectado: () => Boolean(cuenta || apiKey),
-    ocupado: () => (trabajando ? 'FOCAL Studio está generando una voz en Google AI Studio.' : null)
+    ocupado: () => (trabajando ? 'TRAMA Studio está generando una voz en Google AI Studio.' : null)
   };
 }

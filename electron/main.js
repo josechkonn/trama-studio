@@ -3,6 +3,7 @@ import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { iniciarNavegadorVoz, vincularVentanaNavegadorVoz } from './navegador-voz.js';
+import { independizarDeFocal } from './independizar.js';
 
 // Asegurar rutas estándar de macOS en PATH (Homebrew Apple Silicon, Homebrew Intel, MacPorts, etc.)
 const standardPaths = [
@@ -23,7 +24,7 @@ for (const p of standardPaths) {
 process.env.PATH = currentPaths.filter(Boolean).join(':');
 
 // Keep existing preferences and sessions after the product rename.
-app.setPath('userData', join(app.getPath('appData'), 'focal-studio'));
+app.setPath('userData', join(app.getPath('appData'), 'trama-studio'));
 
 // Asegurar instancia única para evitar bucles de apertura
 const gotTheLock = app.requestSingleInstanceLock();
@@ -42,7 +43,7 @@ const PORT = process.env.PORT || 4949;
 // (Sin spawn de child_process externo para eliminar cualquier riesgo de bucle)
 try {
   await import('../server.mjs');
-  console.log('FOCAL backend initialized inside Electron main process.');
+  console.log('TRAMA backend initialized inside Electron main process.');
 } catch (err) {
   console.error('Error importing server.mjs:', err);
 }
@@ -136,6 +137,9 @@ app.whenReady().then(async () => {
   });
 
   createWindow();
+
+  // Copia real de los datos que aún enlazaban a FOCAL Studio (en segundo plano, una sola vez).
+  independizarDeFocal(appSupportDir).catch((e) => console.error('Error independizando de FOCAL Studio:', e));
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) {

@@ -31,8 +31,8 @@ export function useCodex(enabled = true) {
     if (!enabled) return;
     void refresh();
     const listener = () => { void refresh(); };
-    window.addEventListener('focal-codex-updated', listener);
-    return () => window.removeEventListener('focal-codex-updated', listener);
+    window.addEventListener('trama-codex-updated', listener);
+    return () => window.removeEventListener('trama-codex-updated', listener);
   }, [enabled, refresh]);
   return { status, error, loading, refresh };
 }

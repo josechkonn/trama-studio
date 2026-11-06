@@ -1,5 +1,5 @@
 /**
- * FOCAL Studio — Motor Automatizado de Tripo 3D Web (Tripo Studio)
+ * TRAMA Studio — Motor Automatizado de Tripo 3D Web (Tripo Studio)
  * 
  * Permite generar modelos 3D volumétricos reales directamente en https://studio.tripo3d.ai
  * consumiendo los tokens web del usuario (ej: 950 tokens) de forma 100% automatizada
@@ -12,7 +12,7 @@ import { join, dirname, basename } from 'node:path';
 import os from 'node:os';
 import { chromium } from 'playwright-core';
 
-const PUERTO_CDP_TRIPO = Number(process.env.FOCAL_TRIPO_CDP_PORT || 9345);
+const PUERTO_CDP_TRIPO = Number(process.env.TRAMA_TRIPO_CDP_PORT || 9345);
 const URL_TRIPO_STUDIO = 'https://studio.tripo3d.ai';
 const URL_LOGIN_TRIPO = 'https://studio.tripo3d.ai/login';
 
@@ -295,8 +295,8 @@ export function crearMotorTripoWeb(appSupportDir) {
       // 6. Polling esperando a que el modelo se complete y aparezca la opción de exportación
       const safeSlug = (subject || prompt || 'objeto').toLowerCase().replace(/[^a-z0-9_-]/g, '_').slice(0, 30);
       const filename = `tripo_${safeSlug}.glb`;
-      const localGlbPath = join(outDir || join(os.homedir(), 'Movies', 'FOCAL Studio', 'modelos-3d'), filename);
-      const destPublicAsset = join(publicDir || join(os.homedir(), 'Movies', 'FOCAL Studio', 'public', 'assets'), filename);
+      const localGlbPath = join(outDir || join(os.homedir(), 'Movies', 'TRAMA Studio', 'modelos-3d'), filename);
+      const destPublicAsset = join(publicDir || join(os.homedir(), 'Movies', 'TRAMA Studio', 'public', 'assets'), filename);
 
       mkdirSync(dirname(localGlbPath), { recursive: true });
       mkdirSync(dirname(destPublicAsset), { recursive: true });

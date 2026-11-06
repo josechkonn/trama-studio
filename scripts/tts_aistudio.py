@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """
-FOCAL Studio - Cliente Python del Motor Real de Google AI Studio (/api/voz)
+TRAMA Studio - Cliente Python del Motor Real de Google AI Studio (/api/voz)
 Sigue el flujo de síntesis de voz por CDP: delega la síntesis al motor
-`/api/voz/generar` + `/api/voz/trabajos/:id` de FOCAL Studio (automatización real de
+`/api/voz/generar` + `/api/voz/trabajos/:id` de TRAMA Studio (automatización real de
 https://aistudio.google.com/generate-speech?hl=en con la cuenta de Google del usuario
 vía Playwright CDP, o API oficial Gemini 3.8 TTS si hay API Key).
 PROHIBIDO usar `say` local o voces falsas: o sale de Google AI Studio o devuelve error claro.
@@ -15,11 +15,11 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-FOCAL_URL = os.environ.get("FOCAL_URL", "http://127.0.0.1:4949")
+TRAMA_URL = os.environ.get("TRAMA_URL", "http://127.0.0.1:4949")
 
 
 def pedir(ruta: str, datos: dict | None = None) -> dict:
-    url = f"{FOCAL_URL}{ruta}"
+    url = f"{TRAMA_URL}{ruta}"
     body = json.dumps(datos).encode("utf-8") if datos is not None else None
     req = urllib.request.Request(
         url,
@@ -39,7 +39,7 @@ def pedir(ruta: str, datos: dict | None = None) -> dict:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="FOCAL Studio - Google AI Studio Real TTS Client")
+    parser = argparse.ArgumentParser(description="TRAMA Studio - Google AI Studio Real TTS Client")
     parser.add_argument("--text", type=str, default="", help="Texto literal a narrar")
     parser.add_argument("--file", type=str, default="", help="Ruta de archivo .md o .txt")
     parser.add_argument("--voice", type=str, default="Achird", help="Voz real de Google AI Studio (Achird, Fola, Kore, Puck, Orus...)")

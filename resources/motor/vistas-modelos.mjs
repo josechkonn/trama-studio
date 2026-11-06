@@ -11,12 +11,12 @@ export async function generateModelPreviews({projectDir,workspaceRoot,runtimeRoo
  const sourceNames=(await fs.readdir(sourceDir)).filter(name=>name.endsWith('.tsx')&&!['comun.tsx','texturas.tsx'].includes(name));
  if(!sourceNames.length)return {generated:0,failed:[]};
  const modelsDir=join(workspaceRoot,'modelos-3d');await fs.mkdir(modelsDir,{recursive:true});
- const staging=await fs.mkdtemp(join(tmpdir(),'focal-model-preview-'));
+ const staging=await fs.mkdtemp(join(tmpdir(),'trama-model-preview-'));
  const failed=[];let generated=0;
  try{
   await fs.mkdir(join(staging,'src','modelos'),{recursive:true});
   await fs.cp(sourceDir,join(staging,'src','modelos'),{recursive:true});
-  await fs.writeFile(join(staging,'package.json'),JSON.stringify({name:'focal-model-previews',private:true,type:'module'}));
+  await fs.writeFile(join(staging,'package.json'),JSON.stringify({name:'trama-model-previews',private:true,type:'module'}));
   await fs.symlink(join(runtimeRoot,'node_modules'),join(staging,'node_modules'),'dir');
   const publicDir=join(projectDir,'public');
   if(existsSync(publicDir))await fs.symlink(publicDir,join(staging,'public'),'dir');

@@ -104,14 +104,14 @@ test('PUNTO 1.3: Ejecución real de hoja.mjs generando hoja de contactos visual'
   }
 });
 
-test('PUNTO 1.4: buildFocalPrompt aplica fielmente GUION.md y MUNDO.md para explicativo-3d', async () => {
-  const { buildFocalPrompt, resolveFocalSkillForStyle } = await import('../server.mjs');
+test('PUNTO 1.4: buildTramaPrompt aplica fielmente GUION.md y MUNDO.md para explicativo-3d', async () => {
+  const { buildTramaPrompt, resolveTramaSkillForStyle } = await import('../server.mjs');
 
-  const skill = resolveFocalSkillForStyle('explicativo-3d');
+  const skill = resolveTramaSkillForStyle('explicativo-3d');
   assert.equal(skill.skillName, 'video-explicativo');
   assert.ok(skill.exists, 'SKILL.md de video-explicativo debe existir en disco');
 
-  const prompt = buildFocalPrompt({
+  const prompt = buildTramaPrompt({
     topic: 'Reactores nucleares para centros de datos de IA',
     style: 'explicativo-3d',
     format: 'horizontal',

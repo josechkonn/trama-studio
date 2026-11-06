@@ -361,7 +361,7 @@ Antes de recortar cada imagen, inspecciona su transparencia y su borde:
 `scripts/perro.py` es una utilidad opcional para preparar por lotes las fotos del perro de ejemplo; no forma parte del
 flujo general. Si una pose nueva sirve para otros videos, súmala a la biblioteca de su personaje.
 
-En la producción de FOCAL, indica la pose elegida en `pose` de cada escena. `character.poseAssets` permite decidir
+En la producción de TRAMA, indica la pose elegida en `pose` de cada escena. `character.poseAssets` permite decidir
 por pose si se reutiliza el archivo (`{"normal":{"mode":"reuse"}}`) o se envía a `sticker.py`
 (`{"normal":{"mode":"sticker"}}`). El modo `auto` reutiliza archivos llamados `*_sticker` o `*_cutout` y recorta
 los demás. Solo se preparan las poses citadas por las escenas; si ninguna indica pose, se usa únicamente `normal` o
