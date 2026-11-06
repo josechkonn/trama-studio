@@ -14,10 +14,11 @@ import {fileURLToPath} from 'node:url';
 import {alignScenes, masterVideo, findTranscriptionPython, crearTranscriptor} from './medicion.mjs';
 import {LAYOUTS, heuristicPlan, sanitizePlan} from './visual.mjs';
 import {enrichScenesWithAssets, resolveCharacterAssets} from './recursos.mjs';
-import {planificarEncuadre} from './personaje-encuadre.mjs';
+import {planificarEncuadre,planificarPersonajes} from './personaje-encuadre.mjs';
 import {CAPTION_STYLES,selectCaptionHighlights} from './subtitulos.mjs';
 import {sanearSintaxisProyecto} from './saneador-sintaxis.mjs';
 import {normalizarFondo, fondoDesdeBgStyle} from './fondos-catalogo.mjs';
+import {firmaRender} from './dinamismo.mjs';
 const executeFile = promisify(execFile);
 const exec = async (...args) => {try{return await executeFile(...args);}catch(error){error.message += `\n${String(error.stdout||'').slice(-6000)}`;throw error;}};
 const failure = (message, status=400) => Object.assign(new Error(message), {status});
@@ -106,7 +107,7 @@ export function registrarProduccion(app,{workspaceRoot,runtimeRoot,motorDir,gene
    if(typeof item.characterSpeaking==='boolean')scene.characterSpeaking=item.characterSpeaking;
    if(item.speakingStyle&&['calm','conversational','emphatic'].includes(item.speakingStyle))scene.speakingStyle=item.speakingStyle;
    if(Array.isArray(item.poseChanges))scene.poseChanges=item.poseChanges.map(c=>({at:Number(c.at),pose:safeText(c.pose,100)})).filter(c=>Number.isFinite(c.at)&&c.at>=0&&c.at<duration&&c.pose).sort((a,b)=>a.at-b.at);
-   if(Array.isArray(item.protectedAreas))scene.protectedAreas=item.protectedAreas.filter(z=>['x','y','w','h'].every(k=>Number.isFinite(Number(z[k])))).map(z=>({x:Number(z.x),y:Number(z.y),w:Number(z.w),h:Number(z.h),importance:z.importance||'high'}));
+   if(Array.isArray(item.protectedAreas))scene.protectedAreas=item.protectedAreas.filter(z=>['x','y','w','h'].every(k=>Number.isFinite(Number(z[k])))).map(z=>({x:Number(z.x),y:Number(z.y),w:Number(z.w),h:Number(z.h),importance:z.importance||'high',...(Number.isFinite(Number(z.desde))&&z.desde!==null&&z.desde!==''?{desde:Number(z.desde)}:{}),...(Number.isFinite(Number(z.hasta))&&z.hasta!==null&&z.hasta!==''?{hasta:Number(z.hasta)}:{})}));
    if(item.elemento3D)scene.elemento3D=safeText(item.elemento3D,1000);
    if(item.camera)scene.camera=item.camera;
    if(typeof item.logo==='string')scene.logo=safeText(item.logo,200);
@@ -128,6 +129,7 @@ export function registrarProduccion(app,{workspaceRoot,runtimeRoot,motorDir,gene
   await fs.writeFile(join(dir,'src','index.tsx'),source);
   await fs.copyFile(join(resolvedMotorDir,'world.tsx'),join(dir,'src','world.tsx'));await fs.copyFile(join(resolvedMotorDir,'coreografia.tsx'),join(dir,'src','coreografia.tsx'));
   await fs.copyFile(join(resolvedMotorDir,'cinematografia.mjs'),join(dir,'src','cinematografia.mjs'));
+  await fs.copyFile(join(resolvedMotorDir,'encuadre-escena.mjs'),join(dir,'src','encuadre-escena.mjs'));
   if(!existsSync(join(dir,'src','Escenarios.tsx')))await fs.copyFile(join(resolvedMotorDir,'escenarios-base.tsx'),join(dir,'src','Escenarios.tsx'));
   // Motor de fondos: kit + catálogo (protegidos) y el archivo de fondos de la IA (si aún no existe, vacío → respaldo).
   await fs.copyFile(join(resolvedMotorDir,'fondos-kit.tsx'),join(dir,'src','fondos-kit.tsx'));
@@ -143,7 +145,7 @@ export function registrarProduccion(app,{workspaceRoot,runtimeRoot,motorDir,gene
    if(typeof body.audioPath!=='string'||!isAbsolute(body.audioPath))throw failure('Se requiere la ruta absoluta de la locución aprobada.');
    const runtime=resolveValidRuntime();for(const pkg of ['remotion','@remotion/renderer','@remotion/bundler','react','three','@remotion/three','@react-three/fiber'])if(!existsSync(join(runtime,'node_modules',pkg,'package.json')))throw failure('El runtime de video no está instalado completamente.',503);
    const audio=await probeMedia(body.audioPath);if(!audio.data.streams?.some(s=>s.codec_type==='audio'))throw failure('La locución no contiene audio.');
-   const sourceSignature=createHash('sha256').update(JSON.stringify({pipelineVersion:4,resources:await fingerprintInputs(body.researchPath || rootFor(body.workspace||body.customWorkspacePath)),world:await digestFile(join(resolvedMotorDir,'world.tsx')),coreografia:await digestFile(join(resolvedMotorDir,'coreografia.tsx')),camara:await digestFile(join(resolvedMotorDir,'cinematografia.mjs')),template:await digestFile(templateFile),fondoPapel:await digestFile(join(resolvedMotorDir,'fondos','papel-arrugado.jpg')).catch(()=>null),fondosKit:await digestFile(join(resolvedMotorDir,'fondos-kit.tsx')).catch(()=>null),fondosCatalogo:await digestFile(join(resolvedMotorDir,'fondos-catalogo.mjs')).catch(()=>null),audio:await digestFile(body.audioPath),guionEscenas:body.guionEscenas??null,guionMd:body.guionMd??null,format:body.format,style:body.style,title:body.title,character:body.character,characterQuery:body.characterQuery,characterPath:body.characterPath,characterPedido:body.characterPedido,characterCarpeta:body.characterCarpeta,characterDescripcion:body.characterDescripcion,researchPath:body.researchPath})).digest('hex');
+   const sourceSignature=createHash('sha256').update(JSON.stringify({pipelineVersion:4,resources:await fingerprintInputs(body.researchPath || rootFor(body.workspace||body.customWorkspacePath)),world:await digestFile(join(resolvedMotorDir,'world.tsx')),coreografia:await digestFile(join(resolvedMotorDir,'coreografia.tsx')),camara:await digestFile(join(resolvedMotorDir,'cinematografia.mjs')),encuadre:await digestFile(join(resolvedMotorDir,'encuadre-escena.mjs')),personaje:await digestFile(join(resolvedMotorDir,'personaje-encuadre.mjs')),template:await digestFile(templateFile),fondoPapel:await digestFile(join(resolvedMotorDir,'fondos','papel-arrugado.jpg')).catch(()=>null),fondosKit:await digestFile(join(resolvedMotorDir,'fondos-kit.tsx')).catch(()=>null),fondosCatalogo:await digestFile(join(resolvedMotorDir,'fondos-catalogo.mjs')).catch(()=>null),audio:await digestFile(body.audioPath),guionEscenas:body.guionEscenas??null,guionMd:body.guionMd??null,format:body.format,style:body.style,title:body.title,character:body.character,characterQuery:body.characterQuery,characterPath:body.characterPath,characterPedido:body.characterPedido,characterCarpeta:body.characterCarpeta,characterDescripcion:body.characterDescripcion,researchPath:body.researchPath})).digest('hex');
    let prior=null;
    let priorVisualIds=new Map();
    if(existsSync(join(dir,'manifest.json'))){
@@ -274,8 +276,19 @@ export function registrarProduccion(app,{workspaceRoot,runtimeRoot,motorDir,gene
      const charHint = !charQuery ? null : (body.characterPath || (body.character?.name && String(body.character.name).toLowerCase() === String(charQuery).toLowerCase() ? body.character?.sourcePath : null));
      if (charQuery || charHint) {
        const requestedPoses = scenes.flatMap(s => [s.pose,...(s.poseChanges||[]).map(c=>c.pose)]).filter(Boolean);
-       character = await resolveCharacterAssets(join(dir, 'public'), charQuery, charHint, requestedPoses, body.character?.poseAssets || {},
-        {onEvent, carpetaHint: body.characterCarpeta||null, pedido: explicito, descripcion: String(body.characterDescripcion||body.character?.description||body.character?.descripcion||'').slice(0,700), obtenerApiKey: obtenerGeminiApiKey, bibliotecaDir: join(rootFor(body.workspace||body.customWorkspacePath), 'personajes'), signal});
+       const descripcion = String(body.characterDescripcion||body.character?.description||body.character?.descripcion||'').slice(0,700);
+       // Misma petición de personaje y los stickers ya en public/: un reintento no vuelve a procesarlos ni a pedir poses a Nano Banana.
+       const personajePath = join(dir, 'personaje.json');
+       const personajeClave = hash(JSON.stringify([charQuery, charHint, requestedPoses, body.character?.poseAssets || {}, body.characterCarpeta||null, explicito, descripcion, !!(await Promise.resolve(obtenerGeminiApiKey()).catch(() => null))]));
+       try {
+        const cache = JSON.parse(await fs.readFile(personajePath, 'utf8'));
+        if (cache.clave === personajeClave && cache.character?.poses && Object.values(cache.character.poses).every(p => existsSync(join(dir, 'public', p))) && existsSync(join(dir, 'src', 'datos', 'marca.json'))) character = cache.character;
+       } catch {}
+       if (!character) {
+        character = await resolveCharacterAssets(join(dir, 'public'), charQuery, charHint, requestedPoses, body.character?.poseAssets || {},
+         {onEvent, carpetaHint: body.characterCarpeta||null, pedido: explicito, descripcion, obtenerApiKey: obtenerGeminiApiKey, bibliotecaDir: join(rootFor(body.workspace||body.customWorkspacePath), 'personajes'), signal});
+        if (character) await atomic(personajePath, {clave: personajeClave, character});
+       }
 
      }
    } catch (e) {
@@ -336,6 +349,8 @@ export function registrarProduccion(app,{workspaceRoot,runtimeRoot,motorDir,gene
     if(!report.passed)throw failure(`Movimiento de cámara inválido: ${report.failures.join('; ')}`);
    }
    await atomic(join(dir,'camera-audit.json'),cameraAudit);
+   // Con la cámara ya decidida, el personaje sabe qué zona enfoca cada segundo y elige su recorrido y sus poses.
+   manifest.scenes=planificarPersonajes(manifest);
    manifest.production.status='ready';
    manifest.production.sourceHash=await digestFile(join(dir,'src','Escenarios.tsx'));
    await atomic(join(dir,'manifest.json'),manifest);
@@ -361,7 +376,8 @@ export function registrarProduccion(app,{workspaceRoot,runtimeRoot,motorDir,gene
    const scenes=await validateScenes(dir,body.scenes);
    const totalFrames=scenes.reduce((sum,scene)=>sum+Math.max(1,Math.round(scene.duration*manifest.fps)),0);
    if(totalFrames<Math.ceil(manifest.audio.duration*manifest.fps))throw failure('Las escenas deben cubrir la locución completa. Amplía su duración para evitar cortar la voz.');
-   manifest.scenes=scenes.map(scene=>{const prior=manifest.scenes.find(s=>s.id===scene.id);return {...scene,...(prior?.character?{character:prior.character,characterPlan:planificarEncuadre(scene,manifest.width,manifest.height)}:{})};});
+   manifest.scenes=scenes.map(scene=>{const prior=manifest.scenes.find(s=>s.id===scene.id);return {...scene,...(prior?.cameraPlan&&Math.abs(prior.duration-scene.duration)<1e-6?{cameraPlan:prior.cameraPlan}:{}),...(prior?.character?{character:prior.character}:{})};});
+   manifest.scenes=planificarPersonajes(manifest);
    if(body.theme){if(!['background','foreground','accent'].every(k=>color(body.theme[k])))throw failure('Colores de tema inválidos.');manifest.theme={background:body.theme.background,foreground:body.theme.foreground,accent:body.theme.accent};}
    if(body.music){const volume=Number(body.music.volume??.15);if(!Number.isFinite(volume)||volume<0||volume>1)throw failure('Volumen de música inválido.');manifest.music=await copyMedia(dir,{path:body.music.path,volume},['.wav','.mp3','.m4a','.aac','.ogg']);}else if(body.music===null)delete manifest.music;
    manifest.revision++;await writeProject(dir,manifest);res.json(result(manifest));
@@ -459,28 +475,40 @@ export function registrarProduccion(app,{workspaceRoot,runtimeRoot,motorDir,gene
    const autoSessions=totalFrames<=chunkSize?1:Math.min(3,Math.max(2,Math.ceil(totalFrames/10800)));
    const numSessions=(Number.isInteger(requestedSessions)&&requestedSessions>=1&&requestedSessions<=3)?requestedSessions:autoSessions;
    const chunksPerSession=Math.ceil(totalChunks/numSessions);
-   const parts=[];
+   // Cada bloque terminado queda en render-partes/<huella>/: un render cortado sigue desde el primer bloque que falta.
+   const partesRaiz=join(dir,'render-partes');
+   const partesClave=(await firmaRender(dir,manifest,{tipo:'render',chunkSize,crf:16,x264Preset:'medium',pixelFormat:'yuv420p',colorSpace:'bt709'})).slice(0,24);
+   const partesDir=join(partesRaiz,partesClave);
+   for(const nombre of await fs.readdir(partesRaiz).catch(()=>[]))if(nombre!==partesClave)await fs.rm(join(partesRaiz,nombre),{recursive:true,force:true});
+   await fs.mkdir(partesDir,{recursive:true});
+   for(const nombre of await fs.readdir(partesDir))if(nombre.startsWith('.'))await fs.rm(join(partesDir,nombre),{force:true}); // bloques a medio escribir
+   const partePath=i=>join(partesDir,`part-${i}.mp4`);
+   const parts=Array.from({length:totalChunks},(_,i)=>partePath(i));
+   const reutilizados=parts.filter(p=>existsSync(p)).length;
+   if(reutilizados)send({type:'tool_start',tool:{id:'t_render_reuso',name:'Remotion',target:`Se reutilizan ${reutilizados} de ${totalChunks} bloques ya renderizados`,status:'running',input:{carpeta:partesDir}}}),send({type:'tool_complete',toolId:'t_render_reuso',output:`${reutilizados} bloques del intento anterior siguen valiendo (mismo código y manifiesto); solo se renderizan los ${totalChunks-reutilizados} que faltan.`});
    send({type:'tool_start',tool:{id:'t_render',name:'Remotion',target:`Chromium ANGLE GPU (${totalFrames} frames a ${manifest.fps} FPS) · ${numSessions} sesión${numSessions>1?'es':''}`,status:'running',input:{format:manifest.format,resolution:`${manifest.width}x${manifest.height}`,chunks:totalChunks,sessions:numSessions}}});
 
    for(let session=0;session<numSessions;session++){
     if(job.cancelled)throw new Error('Render cancelado.');
+    const sessionChunkStart=session*chunksPerSession;
+    const sessionChunkEnd=Math.min(totalChunks-1,(session+1)*chunksPerSession-1);
+    if(parts.slice(sessionChunkStart,sessionChunkEnd+1).every(p=>existsSync(p)))continue; // sesión ya renderizada
     // Abrir un browser fresco por macro-sesión (contexto ANGLE limpio, sin stale GPU state)
     let sessionBrowser=await openBrowser('chrome',{browserExecutable,chromiumOptions,logLevel:'error'});
     try {
-     const sessionChunkStart=session*chunksPerSession;
-     const sessionChunkEnd=Math.min(totalChunks-1,(session+1)*chunksPerSession-1);
      send({type:'progress',stage:'render',progress:sessionChunkStart/totalChunks});
      for(let chunkIdx=sessionChunkStart;chunkIdx<=sessionChunkEnd;chunkIdx++){
       if(job.cancelled)throw new Error('Render cancelado.');
+      if(existsSync(parts[chunkIdx]))continue;
       const start=chunkIdx*chunkSize;
       const end=Math.min(totalFrames-1,start+chunkSize-1);
-      const part=join(temp,`part-${parts.length}.mp4`);
+      const part=join(partesDir,`.part-${chunkIdx}-${randomUUID()}.mp4`);
       await renderMedia({serveUrl,composition,browserExecutable,codec:'h264',crf:16,
        pixelFormat:'yuv420p',colorSpace:'bt709',x264Preset:'medium',muted:true,
        outputLocation:part,concurrency,chromiumOptions,cancelSignal,puppeteerInstance:sessionBrowser,timeoutInMilliseconds:120000,frameRange:[start,end],
        onProgress:({progress})=>{if(Date.now()-last>200){last=Date.now();send({type:'progress',stage:'render',progress:(start+progress*(end-start+1))/totalFrames});}}
       });
-      parts.push(part);
+      await fs.rename(part,parts[chunkIdx]); // solo un bloque completo cuenta como hecho
      }
     } finally {
      // Cerrar el browser al finalizar la sesión para liberar el contexto GPU
@@ -611,7 +639,9 @@ export function registrarProduccion(app,{workspaceRoot,runtimeRoot,motorDir,gene
     exportedAt:new Date().toISOString(),
     loudness:masteredLoudness||undefined
    };
-   manifest.render=data;await atomic(join(dir,'manifest.json'),manifest);send({type:'done',...data});res.end();
+   manifest.render=data;await atomic(join(dir,'manifest.json'),manifest);
+   await fs.rm(join(dir,'render-partes'),{recursive:true,force:true}).catch(()=>{}); // el video ya está publicado
+   send({type:'done',...data});res.end();
   }catch(e){if(temp&&existsSync(join(temp,'video.mp4'))){const failed=join(dir,`render-failed-${Date.now()}`);await fs.mkdir(failed);await fs.copyFile(join(temp,'video.mp4'),join(failed,'video.mp4'));await fs.writeFile(join(failed,'error.txt'),e.message);}
    if(res.headersSent){send({type:'error',message:e.message,cancelled:job.cancelled});res.end();}else throw e;}
   finally{if(job.browser){await job.browser.close({silent:true}).catch(()=>{});job.browser=null;}if(temp)await fs.rm(temp,{recursive:true,force:true}).catch(()=>{});locks.delete(dir);if(rendering===job)rendering=null;}

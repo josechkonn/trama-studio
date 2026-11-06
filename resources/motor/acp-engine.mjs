@@ -325,7 +325,8 @@ export async function runAcpSession({
   binary,
   onReady,
   validateResponse,
-  keepOpen = false
+  keepOpen = false,
+  reanudar = null
 }) {
   if(signal?.aborted)throw new Error('Turno cancelado');
   const { command, args, env } = lanzarAgyAcp(undefined,binary);
@@ -512,9 +513,19 @@ export async function runAcpSession({
         // 2. authenticate
         await rpc.request('authenticate', { methodId: 'oauth-personal' }, 180000);
 
-        // 3. session/new
-        const sessionRes = await rpc.request('session/new', { cwd, mcpServers: mcpArchivosPc(cwd) }, 120000);
-        sessionId = sessionRes.sessionId;
+        // 3. session/load (retomar una conversación guardada) o session/new.
+        // Mientras se carga, sessionId sigue en null: el historial que el agente reproduce no se reenvía a la interfaz.
+        let sessionRes = null, reanudada = false;
+        if (reanudar?.sessionId) {
+          try {
+            sessionRes = await rpc.request('session/load', { sessionId: reanudar.sessionId, cwd, mcpServers: mcpArchivosPc(cwd) }, 180000);
+            reanudada = true;
+          } catch (error) {
+            console.warn(`[ACP] No se pudo retomar la sesión ${reanudar.sessionId}; se abre una nueva:`, error.message);
+          }
+        }
+        if (!sessionRes) sessionRes = await rpc.request('session/new', { cwd, mcpServers: mcpArchivosPc(cwd) }, 120000);
+        sessionId = reanudada ? reanudar.sessionId : sessionRes.sessionId;
         onReady?.({rpc,sessionId,steer(text){
           if(isEnded)throw new Error('La sesión ya terminó.');
           corrections.push(text);
@@ -615,7 +626,10 @@ export async function runAcpSession({
         };
         };
 
-        const primero = await turno(fullPromptText, images, promptTimeoutMs);
+        // Una sesión retomada ya tiene las instrucciones de TRAMA y lo trabajado: solo recibe lo que falta.
+        const primero = reanudada
+          ? { ...await turno(reanudar.texto ?? userPrompt, reanudar.imagenes ?? images, promptTimeoutMs), reanudada: true }
+          : await turno(fullPromptText, images, promptTimeoutMs);
         if (!keepOpen) {
           isEnded = true;
           cleanup();

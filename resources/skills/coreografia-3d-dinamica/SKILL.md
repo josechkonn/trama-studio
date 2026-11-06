@@ -162,7 +162,12 @@ que alimenta y el camino de los electrones con `FlujoParticulas`.
 }
 ```
 - Tipos: `push-in`, `pull-out`, `truck`, `orbit`, `rise`, `tilt`, `macro`, `reveal`, `whip`, `dolly-through`, `vuelta`.
-- `target` = `name` de una pieza. `macro` y `dolly-through` pueden recortar el objeto a propósito.
+- `target` = `name` de una pieza: **es lo importante en ese golpe**. El motor garantiza que el target (o, sin target,
+  el objeto completo) se vea entero: si un zoom lo recortaría, aleja la cámara lo justo. Un name que no existe es un error.
+- `macro` exige `target` (sin él se convierte en `push-in`). `dolly-through` solo como último golpe de la escena (en mitad
+  se convierte en `push-in`). Más allá de distancia 2.2 el objeto se lee mal y el motor lo limita.
+- `<Etiqueta3D>`: el motor los mantiene en cuadro y los separa si se montan entre sí o caen sobre el personaje o los
+  subtítulos. Aun así, no más de 3-4 a la vez y siempre junto a la pieza que nombran.
 - Las duraciones se escalan para cubrir la escena. Ponlas en el orden de la locución (usa `scene.palabras`).
 - `whip` (0.25–0.4 s) sirve para cambiar de idea; `dolly-through` justo antes de pasar a una escena interior.
 
@@ -178,6 +183,10 @@ que alimenta y el camino de los electrones con `FlujoParticulas`.
 - **En cada ronda de evaluación** el motor adjunta esas tiras y las métricas. Las rondas no se aprueban con problemas de
   dinamismo. Puntúa `dinamismo` de 0 a 10: 10 = el ritmo del video de referencia; < 8 = hay que añadir golpes.
 - Para comparar con un video terminado o una referencia: `node comprobar-dinamismo.mjs video.mp4 [--recorte x,y,w,h]`.
+
+- **Composición:** `node <motor>/comprobar-escena.mjs <carpeta-del-proyecto>` mide si lo enfocado se ve entero y a buen
+  tamaño, si hay rótulos montados o fuera de cuadro, si el personaje tapa el foco, sus poses (≥ 3 por escena) y si algún
+  borde deja ver el lienzo (barras por desplazamiento). `--estatico` revisa solo los planes, sin renderizar.
 
 ## 5. Lista final
 - [ ] Cada escena tiene ≥ 1 golpe por segundo de locución, anclados con `momento()`.
