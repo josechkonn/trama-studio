@@ -10,6 +10,7 @@ import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {fileURLToPath} from 'node:url';
 import {createCameraPlan} from './cinematografia.mjs';
+import {planificarPersonajes} from './personaje-encuadre.mjs';
 const execFileAsync=promisify(execFile);
 
 /** Manifest con el plan de cámara propuesto por la IA (camera-plan.json) aplicado a cada escena 3D. */
@@ -20,10 +21,11 @@ export async function manifestConCamara(dir,manifest){
   if(!scene.model3d)return scene;
   try{return {...scene,cameraPlan:createCameraPlan(scene,index,propuestas[scene.id])};}catch{return scene;}
  });
- return {...manifest,scenes};
+ // El personaje se recoloca con la cámara real de cada escena (lo mismo que hace la producción).
+ return {...manifest,scenes:planificarPersonajes({...manifest,scenes})};
 }
 
-/** Huella de todo lo que el agente escribe y cambia el render: src/, recursos públicos y plan de cámara. */
+/** Huella de todo lo que cambia el render: src/, recursos públicos (assets, modelos, personaje, fondos) y plan de cámara. */
 export async function visualsHash(dir){
  const hash=createHash('sha256');
  async function visit(folder){
@@ -34,7 +36,7 @@ export async function visualsHash(dir){
    else if(entry.isFile()){hash.update(path);hash.update(await fs.readFile(path));}
   }
  }
- await visit(join(dir,'src'));await visit(join(dir,'public','assets'));await visit(join(dir,'public','modelos'));
+ for(const carpeta of ['src','public/assets','public/modelos','public/character','public/fondos'])await visit(join(dir,carpeta));
  const plan=join(dir,'camera-plan.json');if(existsSync(plan)){hash.update(plan);hash.update(await fs.readFile(plan));}
  return hash.digest('hex');
 }

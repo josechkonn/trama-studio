@@ -6,6 +6,7 @@ import {useCurrentFrame, getInputProps} from 'remotion';
 import {PMREMGenerator} from 'three';
 import {RoomEnvironment} from 'three/examples/jsm/environments/RoomEnvironment.js';
 import {createCameraPlan, sampleCamera} from './cinematografia.mjs';
+import {separarEtiquetas, posicionPersonaje, zonaSubtitulos} from './encuadre-escena.mjs';
 import {SceneObjects} from './Escenarios';
 
 // ───────────────────────────────────────────────────────────────────────────────
@@ -16,6 +17,8 @@ import {SceneObjects} from './Escenarios';
 // sin perder la sombra de contacto, y el piso no infla el encuadre de la cámara.
 // ───────────────────────────────────────────────────────────────────────────────
 const PISO = '__tramaPisoEliminado';
+// Fracción del semicuadro que puede ocupar lo enfocado (1 = toca el borde). Deja un pequeño aire alrededor.
+const LIMITE_FOCO = 0.92;
 const tmpBox = new Box3();
 const tmpSize = new Vector3();
 
@@ -97,6 +100,47 @@ function eliminarPisos(root: Object3D, sceneId: string) {
  return eliminados;
 }
 
+const _w=new Vector3(),_c=new Vector3(),_r=new Vector3(),_u=new Vector3(),_s=new Vector3();
+/** Separa en pantalla los Etiqueta3D (userData.etiqueta) para que no se monten ni tapen al personaje o los subtítulos. */
+function colocarEtiquetas(root:Object3D,cam:PerspectiveCamera,width:number,height:number,scene:any,t:number){
+ const sprites:any[]=[];
+ root.traverse(o=>{if((o as any).isSprite&&o.userData?.etiqueta&&o.visible)sprites.push(o);});
+ if(!sprites.length)return [] as any[];
+ const tanMedio=Math.tan(cam.fov*Math.PI/360);
+ const datos:any[]=[];
+ for(const [i,o] of sprites.entries()){
+  const base=o.userData.base,escala=o.userData.escala;
+  if(Array.isArray(base))o.position.fromArray(base);
+  if(Array.isArray(escala))o.scale.fromArray(escala);
+  o.updateWorldMatrix(true,false);
+  o.getWorldPosition(_w);o.getWorldScale(_s);
+  _c.copy(_w).applyMatrix4(cam.matrixWorldInverse);
+  const prof=-_c.z;
+  if(prof<=cam.near)continue;
+  const pxPorUnidad=height/(2*prof*tanMedio);
+  // Un rótulo más ancho que el cuadro no cabe en ningún sitio: se reduce lo justo.
+  const ancho=Math.abs(_s.x)*pxPorUnidad,maximo=width-40;
+  if(ancho>maximo){const k=maximo/ancho;o.scale.multiplyScalar(k);o.updateWorldMatrix(true,false);o.getWorldScale(_s);}
+  const p=_w.clone().project(cam);
+  datos.push({id:i,o,mundo:_w.clone(),pxPorUnidad,x:(p.x+1)/2*width,y:(1-p.y)/2*height,w:Math.abs(_s.x)*pxPorUnidad,h:Math.abs(_s.y)*pxPorUnidad});
+ }
+ const evitar:any[]=[];
+ const pj=posicionPersonaje(scene?.characterPlan,t);
+ if(pj)evitar.push({x:pj.x,y:pj.y,w:pj.width,h:pj.height});
+ if(scene?.palabras?.length)evitar.push(zonaSubtitulos(width,height));
+ const res=separarEtiquetas(datos,{width,height,evitar});
+ _r.setFromMatrixColumn(cam.matrixWorld,0);_u.setFromMatrixColumn(cam.matrixWorld,1);
+ return res.map(r=>{
+  const d=datos.find(x=>x.id===r.id)!;
+  if(r.dx||r.dy){
+   const nuevo=d.mundo.clone().addScaledVector(_r,r.dx/d.pxPorUnidad).addScaledVector(_u,-r.dy/d.pxPorUnidad);
+   d.o.position.copy(d.o.parent?d.o.parent.worldToLocal(nuevo):nuevo);
+   d.o.updateMatrixWorld();
+  }
+  return {n:d.o.name,x:+(r.x-r.w/2).toFixed(1),y:+(r.y-r.h/2).toFixed(1),w:+r.w.toFixed(1),h:+r.h.toFixed(1),dx:+r.dx.toFixed(1),dy:+r.dy.toFixed(1)};
+ });
+}
+
 // Frame-driven camera fit: every vertex's enclosing box must fit within the safe
 // viewport, in both aspect ratios. No wall-clock animation or CSS imitation of 3D.
 function FittedObjects({scene, frame, fps}: any) {
@@ -105,7 +149,7 @@ function FittedObjects({scene, frame, fps}: any) {
  const sombra=useRef<Mesh>(null);
  const luz=useRef<DirectionalLight>(null);
  const plan=useMemo(()=>scene.cameraPlan || createCameraPlan(scene),[scene]);
- const {camera,gl,scene:escena3d}=useThree();
+ const {camera,gl,scene:escena3d,size:lienzo}=useThree();
  // Entorno de estudio (reflejos) para que metales y barnices no salgan negros. Determinista y sin fondo visible.
  useMemo(()=>{
   const pmrem=new PMREMGenerator(gl);
@@ -134,20 +178,47 @@ function FittedObjects({scene, frame, fps}: any) {
   const vertical=cam.fov*Math.PI/360;
   const halfAngle=Math.min(vertical,Math.atan(Math.tan(vertical)*cam.aspect));
   const motion=sampleCamera(plan,frame/fps);
-  const distance=Math.max(.1,radius/Math.sin(halfAngle))*motion.distance;
-  // La cámara puede apuntar a una pieza con nombre (macro de un conector, un tornillo, una capa).
-  const centroDe=(name:string|null)=>{
-   if(!name)return center;
+  const distanciaBase=Math.max(.1,radius/Math.sin(halfAngle))*motion.distance;
+  // Lo que importa en este golpe: la pieza `target` del plan de cámara (lo decide la IA) o, sin ella, el objeto completo.
+  // Entre dos objetivos se mezcla su caja, así el encuadre nunca salta.
+  const cajaDe=(name:string|null)=>{
+   if(!name)return null;
    const obj=ref.current!.getObjectByName(name);
-   if(!obj)return center;
+   if(!obj)return null;
    const b=boundsSinPisos(obj);
-   return b.isEmpty()?center:b.getCenter(new Vector3());
+   return b.isEmpty()?null:b;
   };
-  const base=centroDe(motion.targetFrom).clone().lerp(centroDe(motion.targetTo),motion.mix);
-  const target=base.add(new Vector3(motion.targetX*radius,motion.targetY*radius,0));
-  cam.position.copy(target).add(new Vector3(Math.sin(motion.yaw)*Math.cos(motion.pitch)*distance,Math.sin(motion.pitch)*distance,Math.cos(motion.yaw)*Math.cos(motion.pitch)*distance));
-  cam.near=Math.max(.001,distance-radius*2);cam.far=distance+radius*4+10;
-  cam.lookAt(target);cam.updateProjectionMatrix();cam.updateMatrixWorld();
+  const cajaFrom=cajaDe(motion.targetFrom),cajaTo=cajaDe(motion.targetTo);
+  const objetivosPerdidos=[motion.targetFrom,motion.targetTo].filter((n,i)=>n&&!(i?cajaTo:cajaFrom));
+  const focoFrom=cajaFrom||encuadre,focoTo=cajaTo||encuadre;
+  const foco=new Box3(focoFrom.min.clone().lerp(focoTo.min,motion.mix),focoFrom.max.clone().lerp(focoTo.max,motion.mix));
+  const target=foco.getCenter(new Vector3()).add(new Vector3(motion.targetX*radius,motion.targetY*radius,0));
+  const dir=new Vector3(Math.sin(motion.yaw)*Math.cos(motion.pitch),Math.sin(motion.pitch),Math.cos(motion.yaw)*Math.cos(motion.pitch));
+  const esquinasFoco=[];
+  for(const x of [foco.min.x,foco.max.x])for(const y of [foco.min.y,foco.max.y])for(const z of [foco.min.z,foco.max.z])esquinasFoco.push(new Vector3(x,y,z));
+  const colocar=(d:number)=>{
+   cam.position.copy(target).addScaledVector(dir,d);
+   cam.near=Math.max(.001,d-radius*2);cam.far=d+radius*4+10;
+   cam.lookAt(target);cam.updateProjectionMatrix();cam.updateMatrixWorld();
+  };
+  // Encuadre garantizado: si el zoom deja fuera (o detrás de la cámara) parte de lo enfocado, la cámara se aleja
+  // lo justo para que quepa entero (límite LIMITE_FOCO del cuadro). Es una función continua del cuadro: no da saltos.
+  let distance=distanciaBase;
+  let ajustada=distanciaBase;
+  colocar(ajustada);
+  for(let i=0;i<10;i++){
+   let m=0,detras=false;
+   for(const v of esquinasFoco){
+    const c=v.clone().applyMatrix4(cam.matrixWorldInverse);
+    if(-c.z<=cam.near){detras=true;break;}
+    const p=v.clone().project(cam);m=Math.max(m,Math.abs(p.x),Math.abs(p.y));
+   }
+   if(!detras&&m<=LIMITE_FOCO)break;
+   ajustada*=detras?1.35:Math.min(1.6,m/LIMITE_FOCO*1.015);
+   colocar(ajustada);
+  }
+  distance=distanciaBase+(ajustada-distanciaBase)*motion.ajuste;
+  if(distance!==ajustada)colocar(distance);
   // Luz principal y sombra de contacto transparentes, escaladas al protagonista (sin piso visible).
   if(luz.current){
    luz.current.position.copy(center).add(new Vector3(radius*1.6,radius*2.6,radius*2));
@@ -169,6 +240,9 @@ function FittedObjects({scene, frame, fps}: any) {
   for(const x of [encuadre.min.x,encuadre.max.x])for(const y of [encuadre.min.y,encuadre.max.y])for(const z of [encuadre.min.z,encuadre.max.z])esquinasBase.push(new Vector3(x,y,z).project(cam));
   const fuera=esquinasBase.some(v=>Math.abs(v.x)>1.02||Math.abs(v.y)>1.02||v.z < -1||v.z>1);
   if(fuera&&!motion.allowCrop)throw new Error(`Geometría fuera de cámara en ${scene.id}.`);
+  // Rótulos (Etiqueta3D) sin montarse: se proyectan, se separan en pantalla y se devuelven al mundo.
+  const rotulos=colocarEtiquetas(ref.current,cam,lienzo.width,lienzo.height,scene,frame/fps);
+  const proyFoco=esquinasFoco.map(v=>{const p=v.clone().project(cam);return [p.x,p.y];});
   let meshes=0;ref.current.traverse(o=>{if((o as any).isMesh&&!o.userData[PISO])meshes++;});
   const context=gl.getContext(),ext=context.getExtension('WEBGL_debug_renderer_info');
   if(telemetria){
@@ -195,7 +269,8 @@ function FittedObjects({scene, frame, fps}: any) {
    });
    console.log('TRAMA_MOTION '+JSON.stringify({scene:scene.id,frame,t:frame/fps,radius,camera:{type:motion.type,distance:motion.distance,yaw:motion.yaw,pitch:motion.pitch},partes}));
   }
-  console.log('TRAMA_GEOMETRY '+JSON.stringify({scene:scene.id,frame,camera:motion,projection:corners.map(v=>[v.x,v.y]),objects:ref.current.children.length,meshes,floorsRemoved:pisosLive,focal:!!focal,bounds:{min:bounds.min.toArray(),max:bounds.max.toArray()},renderer:ext?context.getParameter(ext.UNMASKED_RENDERER_WEBGL):context.getParameter(context.RENDERER),passed:true}));
+  if(telemetria&&rotulos.length)console.log('TRAMA_LABELS '+JSON.stringify({scene:scene.id,frame,width:lienzo.width,height:lienzo.height,labels:rotulos}));
+  console.log('TRAMA_GEOMETRY '+JSON.stringify({scene:scene.id,frame,camera:motion,projection:corners.map(v=>[v.x,v.y]),focus:{names:[motion.targetFrom,motion.targetTo],missing:objetivosPerdidos,projection:proyFoco,distance,base:distanciaBase},objects:ref.current.children.length,meshes,floorsRemoved:pisosLive,focal:!!focal,bounds:{min:bounds.min.toArray(),max:bounds.max.toArray()},renderer:ext?context.getParameter(ext.UNMASKED_RENDERER_WEBGL):context.getParameter(context.RENDERER),passed:true}));
  });
  return <>
   <directionalLight ref={luz} intensity={2.2} castShadow shadow-mapSize={[2048,2048]} shadow-bias={-0.0004} shadow-normalBias={0.02}/>

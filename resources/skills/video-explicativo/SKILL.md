@@ -370,8 +370,12 @@ la primera disponible. Una pose nombrada que no exista debe corregirse antes de 
 Una escena puede llevar `poseChanges: [{"at":0,"pose":"normal"},{"at":2.4,"pose":"señala"}]`, con `at` en
 segundos desde su inicio. El guion determina los cambios; evita cambios sin intención expresiva. Declara elementos
 visuales esenciales como `protectedAreas: [{"x":80,"y":500,"w":500,"h":300,"importance":"high"}]` en píxeles
-del formato final. `personaje-encuadre.mjs` mide el solapamiento con esas zonas y con las zonas de texto de la maqueta,
-elige tamaño y posición, y registra `poseCount`, `staticSeconds`, `tooStatic` y `obstruction` en `characterPlan`. El
+del formato final (opcionalmente con `desde`/`hasta` en segundos si solo importan en ese tramo).
+`personaje-encuadre.mjs` recorre la escena cada 0.25 s y mueve al personaje (abajo, en medio, arriba, izquierda, centro,
+derecha, cuatro tamaños) para no tapar esas zonas, los subtítulos, el texto de la maqueta ni lo que enfoca la cámara en
+cada momento; solo se desplaza cuando compensa y se mantiene al menos 1.25 s en cada sitio (`characterPlan.moves`).
+También completa hasta **3 poses por escena**, cada una en la palabra que la justifica, y registra `poseCount`,
+`staticSeconds`, `tooStatic`, `obstruction` y `obstructionMax`. Compruébalo con `comprobar-escena.mjs`. El
 render aplica un movimiento leve cuando la pose permanece demasiado tiempo; revisa visualmente cualquier escena con
 `obstruction` alto, porque una caja aproximada no conoce el detalle interno de la imagen.
 
