@@ -42,3 +42,17 @@ test('un guion largo se parte en trozos de voz por párrafos', () => {
   assert.equal(partes.join(' ').replace(/\s+/g, ' ').trim(), texto.replace(/\s+/g, ' ').trim())
   assert.equal(partirTexto('texto corto').length, 1)
 })
+
+test('las credenciales salen del guion y vuelven solo al escribir', async () => {
+  const { sanearCredenciales, resolverMarcadores } = await import('../resources/motor/tutorial-web/credenciales.mjs')
+  const cred = { usuario: 'admin.sjc', clave: 'Secreta2026!' }
+  const guion = { escenas: [{ locucion: 'Entra con tu usuario', pasos: [{ accion: 'escribir', selector: '#u', valor: 'admin.sjc' }, { accion: 'escribir', selector: '#p', valor: 'Secreta2026!' }] }], notas: 'clave: Secreta2026!' }
+  assert.equal(sanearCredenciales(guion, cred), 3)
+  assert.equal(guion.escenas[0].pasos[0].valor, '{{usuario}}')
+  assert.equal(guion.escenas[0].pasos[1].valor, '{{clave}}')
+  assert.equal(guion.notas, 'clave: [oculto]')
+  assert.ok(!JSON.stringify(guion).includes('Secreta2026!'))
+  assert.equal(resolverMarcadores('{{clave}}', cred), 'Secreta2026!')
+  assert.equal(resolverMarcadores('{{contraseña}}', cred), 'Secreta2026!')
+  assert.throws(() => resolverMarcadores('{{clave}}', null), /no hay credenciales/)
+})
