@@ -61,6 +61,9 @@ export interface Elemento {
   src?: string
   ajuste?: 'cubre' | 'contiene'
   redondeo?: number
+  trato?: string | string[]
+  tonos?: string[]
+  contorno?: boolean
   sombra?: boolean
   brillo?: boolean
   vidrio?: boolean
@@ -105,8 +108,17 @@ export interface Camara {
 }
 
 export interface Fondo {
-  tipo: 'vivo' | 'plano' | 'malla' | 'imagen' | 'video' | 'rejilla' | 'degradado'
+  tipo: 'vivo' | 'plano' | 'malla' | 'imagen' | 'video' | 'rejilla' | 'degradado' | 'rayos' | 'anillos' | 'particulas' | 'lineas' | 'papel' | 'blanco' | 'negro' | 'textura'
   colores: string[]
+  centro?: [number, number]
+  trato?: string | string[]
+  tonos?: string[]
+  posicion?: string
+  aclarar?: number
+  /** Fondo claro: los textos pasan a oscuros. Se deduce del color de base si no se dice. */
+  claro?: boolean
+  /** Colores que cambian solo en esta escena (texto, acento…), p. ej. un acento más oscuro sobre papel. */
+  paleta?: Partial<Paleta>
   src?: string
   grano?: number
   velocidad?: number

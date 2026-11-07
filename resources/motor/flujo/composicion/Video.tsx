@@ -25,6 +25,32 @@ function ancla(tr: Transicion, a: EscenaT, b: EscenaT, t: number, W: number, H: 
 
 const vector = (d?: string) => (d === 'derecha' ? [1, 0] : d === 'arriba' ? [0, -1] : d === 'abajo' ? [0, 1] : [-1, 0])
 
+/** El círculo de la transición «forma»: dónde está y cuánto mide en este punto `p` de la ventana. */
+function radioForma(tr: Transicion, p: number, W: number, H: number, an: { x: number; y: number }) {
+  const diag = Math.hypot(Math.max(an.x, 1 - an.x) * W, Math.max(an.y, 1 - an.y) * H) * 1.05
+  const cierra = tr.sentido === 'cierra'
+  return { r: cierra ? diag * (1 - entrada(p)) : diag * salida(p), cx: an.x * W, cy: an.y * H, cierra }
+}
+
+/**
+ * El borde de luz de la transición «forma»: sin él, el círculo que descubre la escena nueva se lee como una mancha
+ * que tapa lo que había (sobre todo si las dos escenas tienen un fondo parecido). Con él, se lee como un portal.
+ */
+function BordeForma({ tr, p, W, H, an, color }: { tr: Transicion; p: number; W: number; H: number; an: { x: number; y: number }; color: string }) {
+  if (tr.forma === 'pildora' || tr.forma === 'rect') return null
+  const { r, cx, cy } = radioForma(tr, p, W, H, an)
+  const fuerza = campana(limitar(p * 1.15))
+  if (r < 2 || fuerza < 0.02) return null
+  const g = Math.min(W, H) / 1080
+  return (
+    <svg width={W} height={H} style={{ position: 'absolute', inset: 0, zIndex: 45, pointerEvents: 'none', overflow: 'visible' }}>
+      <circle cx={cx} cy={cy} r={r} fill="none" stroke={color} strokeWidth={28 * g} opacity={0.35 * fuerza} style={{ filter: `blur(${14 * g}px)` }} />
+      <circle cx={cx} cy={cy} r={r} fill="none" stroke={color} strokeWidth={7 * g} opacity={0.95 * fuerza} />
+      <circle cx={cx} cy={cy} r={r} fill="none" stroke="#ffffff" strokeWidth={2.5 * g} opacity={0.8 * fuerza} />
+    </svg>
+  )
+}
+
 /** El estilo del contenedor de una escena mientras sale o entra. `p` va de 0 a 1 en toda la ventana. */
 function estiloTransicion(tr: Transicion, rol: Rol, p: number, W: number, H: number, an: { x: number; y: number }): React.CSSProperties {
   const sale = rol === 'sale'
@@ -69,10 +95,7 @@ function estiloTransicion(tr: Transicion, rol: Rol, p: number, W: number, H: num
       return { transform: `scale(${1.35 - 0.35 * q})`, transformOrigin: origen, filter: `blur(${22 * (1 - q)}px)`, opacity: limitar((p - 0.35) / 0.25) }
     }
     case 'forma': {
-      const diag = Math.hypot(Math.max(an.x, 1 - an.x) * W, Math.max(an.y, 1 - an.y) * H) * 1.05
-      const cx = an.x * W, cy = an.y * H
-      const cierra = tr.sentido === 'cierra'
-      const r = cierra ? diag * (1 - entrada(p)) : diag * salida(p)
+      const { r, cx, cy, cierra } = radioForma(tr, p, W, H, an)
       const recorte = tr.forma === 'pildora' || tr.forma === 'rect'
         ? `inset(${Math.max(0, cy - r * 0.55)}px ${Math.max(0, W - cx - r)}px ${Math.max(0, H - cy - r * 0.55)}px ${Math.max(0, cx - r)}px round ${tr.forma === 'rect' ? 36 : 9999}px)`
         : `circle(${r.toFixed(1)}px at ${cx.toFixed(1)}px ${cy.toFixed(1)}px)`
@@ -140,6 +163,7 @@ export function FlujoVideo({ partitura }: { partitura: Partitura }) {
   const esc = partitura.escenas
   const capas: React.ReactNode[] = []
   let morph: React.ReactNode = null
+  let borde: React.ReactNode = null
   esc.forEach((e, i) => {
     const previa = esc[i - 1]
     const trIn = previa?.transicion
@@ -153,6 +177,7 @@ export function FlujoVideo({ partitura }: { partitura: Partitura }) {
       const p = tramo(t, e.inicio - trIn.dura / 2, trIn.dura)
       estilo = estiloTransicion(trIn, 'entra', p, W, H, ancla(trIn, previa, e, t, W, H))
       if (trIn.tipo === 'morph') { ocultar = trIn.a; morph = <CapaMorph a={previa} b={e} tr={trIn} t={t} p={p} lz={lz} /> }
+      if (trIn.tipo === 'forma') borde = <BordeForma tr={trIn} p={p} W={W} H={H} an={ancla(trIn, previa, e, t, W, H)} color={trIn.color ?? partitura.hilo?.color ?? partitura.paleta.acento} />
     } else if (trOut && esc[i + 1] && t > e.fin - trOut.dura / 2) {
       const p = tramo(t, e.fin - trOut.dura / 2, trOut.dura)
       estilo = estiloTransicion(trOut, 'sale', p, W, H, ancla(trOut, e, esc[i + 1], t, W, H))
@@ -168,6 +193,7 @@ export function FlujoVideo({ partitura }: { partitura: Partitura }) {
     <AbsoluteFill style={{ background: partitura.paleta.fondo, overflow: 'hidden', fontFamily: lz.fuente }}>
       {capas}
       {morph}
+      {borde}
       <CapaHilo partitura={partitura} t={t} />
     </AbsoluteFill>
   )

@@ -99,7 +99,8 @@ export function analizar(m, partitura = null, { quietoMax = 1.0, quietoAviso = 0
   for (const t of noDeclarados) errores.push(`Corte seco en ${t.toFixed(2)} s que la partitura no declara: ahí la transición no se ve orgánica (¿una escena terminó antes de que llegara la siguiente, o un elemento apareció de golpe?).`)
   // Negros y destellos a mitad del video.
   for (let i = 3; i < n - Math.round(fps * reposoFinal); i++) {
-    if (luz[i] < 6 && luz[i - 3] > 30) { avisos.push(`Cuadro casi negro en ${(i / fps).toFixed(2)} s.`); break }
+    const enNegro = (partitura?.escenas ?? []).some((e) => e.fondo?.tipo === 'negro' && i / fps >= e.inicio - 0.6 && i / fps <= e.fin + 0.6)
+    if (luz[i] < 6 && luz[i - 3] > 30 && !enNegro) { avisos.push(`Cuadro casi negro en ${(i / fps).toFixed(2)} s.`); break }
   }
   for (let i = 1; i + 2 < n; i++) {
     if (luz[i] - luz[i - 1] > 70 && luz[i] - luz[i + 2] > 70) { errores.push(`Destello en ${(i / fps).toFixed(2)} s (sube y baja el brillo en dos cuadros).`); break }

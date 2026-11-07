@@ -31,9 +31,27 @@ salieron en las pruebas. Léelas antes de escribir `flujo.json` y repásalas ant
    ~0,5 s; las de texto largo, más (`dura`).
 8. **Datos que se mueven.** Un número es un `contador` que rueda y frena; un ranking es una `lista` que se
    `reordena`; un porcentaje es un `grafico` anillo; una comparación son barras que crecen escalonadas.
-9. **Cierre que reposa.** La última escena trae el remate (la marca, la frase de cierre) con una acción final (pulso,
+9. **Variedad: cada escena es otro cuadro.** Moverse mucho no basta: si todas las escenas ponen el título arriba, el
+   subtítulo debajo y el personaje en el centro sobre el mismo fondo, el video se siente como una plantilla con otro
+   texto aunque todo lata. Por escena cambian **el encuadre** (el número enorme a un lado y el personaje al otro, el
+   objeto llenando la pantalla, el texto abajo, la cámara que entra a un detalle), **el fondo** (cambia con la idea:
+   `rayos` para el dato que deslumbra, `anillos` para energía o alcance, `lineas` para velocidad o urgencia,
+   `particulas` para lo técnico, `malla` para el giro, `rejilla` para datos, una foto oscurecida para un lugar real, un
+   color de base distinto para cambiar de mundo) y **el sitio del personaje** (a un lado, abajo, grande en primer
+   plano, asomado en una esquina; que salga y vuelva). Antes de escribir, dibuja cada escena en una línea: «número
+   enorme arriba a la izquierda, gato abajo a la derecha señalándolo, rayos detrás».
+10. **Algo que mirar en cada escena.** Un dato tiene su imagen: barras que crecen para comparar, un anillo que se
+    llena para un porcentaje, el mapa o la foto del lugar, el logo real, una captura, un ícono grande. Una tarjeta
+    con solo un título y una línea gris no se lee en un teléfono: llénala con `hijos` (un gráfico, un número, íconos)
+    o una captura. Si declaras `hilo`, que aparezca en una de cada tres o cuatro escenas y cosa el video.
+11. **Que no parezca hecho con IA.** Luces de neón sobre un fondo oscuro en todas las escenas es lo primero que sale
+    y lo que más delata un video genérico. Mezcla mundos: una escena de papel o blanco con texto oscuro, un golpe en
+    negro puro, la foto real del lugar en duotono, una textura de hormigón o metal, un recorte con borde de tijera.
+    El neón es un recurso más, no el estilo entero. Y los recursos, reales: la foto de la central, no el ícono de una
+    fábrica; la ciudad de noche, no un mapa de una tinta.
+12. **Cierre que reposa.** La última escena trae el remate (la marca, la frase de cierre) con una acción final (pulso,
    resalta, el logo que se arma) y reposa como mucho 2 s.
-10. **Sonido.** El motor pone whoosh en cada transición orgánica, pop en lo que llega con resorte y golpe en los
+13. **Sonido.** El motor pone whoosh en cada transición orgánica, pop en lo que llega con resorte y golpe en los
     cortes: por eso las transiciones y las llegadas con `escala`/`rebote` tienen que caer en golpes del guion.
 
 ## Lo que lo arruina (y el ✘/⚠ que lo detecta)
@@ -49,6 +67,15 @@ salieron en las pruebas. Léelas antes de escribir `flujo.json` y repásalas ant
 | Todo entra a la vez | `Cinco cosas entran en menos de 0,3 s` | Escalona con `mas` (0,08–0,15 s entre cada una) o ánclalas a palabras distintas |
 | Fundidos por todas partes | `el % de las transiciones son fundidos` | Ver el punto 3 |
 | Personaje de adorno | `el personaje pasa X s con N acciones` | Que reaccione cada 2–3 s: `pose`, `salta`, `mira`, `señala` (pose), `habla` |
+| Mismo fondo en todo el video | `el mismo fondo … tres veces seguidas` / `Solo N tipo(s) de fondo` | Cambia el tipo o el color de base cuando cambia la idea (punto 9) |
+| Escenas que son la misma plantilla | `la misma composición … tres veces seguidas` | Recompón el encuadre o haz que la cámara viaje (`desde`/`hasta` distintos, `enfoca`) |
+| Personaje clavado en el centro | `El personaje está en el mismo sitio y con el mismo tamaño` | Cámbialo de sitio y tamaño por escena; `mueve` dentro de la escena |
+| Diapositivas de texto | `escenas solo tienen texto` | Un gráfico, ícono grande, foto, logo o interfaz por escena |
+| Tarjeta vacía | `la tarjeta solo tiene título` | `hijos` con un gráfico o un número, o una captura en `src` |
+| El personaje encima del texto o de un gráfico | `«pj» tapa el N % de …` (partitura) y la hoja de revisión | Otra `y`, el otro lado o más pequeño; si salta, deja aire encima |
+| Dos escenas que en el render se ven iguales | `se ven casi iguales` (revisar.mjs) | Cambia fondo, encuadre o sitio de las cosas en una de las dos |
+| Todo neón oscuro | `escenas son luces de neón sobre fondo oscuro` | Papel, blanco, negro, textura o foto en al menos dos escenas (punto 11) |
+| Solo íconos | `escenas tienen una imagen real` | Fotos de lo que se nombra, recortadas y tratadas (RECURSOS.md) |
 | Final eterno | `El final se queda quieto` | Una acción final o menos `cola` |
 | Movimiento medio bajo en el render | `Se siente lento` (comprobar-movimiento) | Más viajes (`mueve`), cámara con más recorrido (`desde`/`hasta`), entradas más grandes |
 | Micro-movimiento solo (escribir, resaltar) | `Casi quieto` en el render aunque la partitura pasa | Acompáñalo de cámara: `enfoca` al escribir, `mueve` de otro elemento |
@@ -56,9 +83,11 @@ salieron en las pruebas. Léelas antes de escribir `flujo.json` y repásalas ant
 ## Antes de entregar la fase 1
 
 - [ ] `comprobar-partitura.mjs` sin ✘ (con la voz estimada; con la real se vuelve a comprobar en el montaje).
+- [ ] Ensayaste con `probar.mjs`, abriste `revision/escenas.png` y las siete preguntas de `REVISAR.md` salen sí.
 - [ ] La cadena de transiciones se puede contar en una frase y el elemento conductor está al principio y al final.
 - [ ] Cada recurso existe, lo miraste y tiene su crédito.
-- [ ] Si hay personaje: hace algo cada 2–3 s y sus poses existen.
+- [ ] Si hay personaje: hace algo cada 2–3 s, sus poses existen y no está en el mismo sitio en todas las escenas.
+- [ ] Ninguna escena es la anterior con otro texto: cambia el encuadre, el fondo o la cámara.
 - [ ] Si hay componentes propios: `probar.mjs` compila y su hoja se ve bien.
 - [ ] En vertical, nada importante en los 480 px de abajo ni en los 160 de la derecha.
 - [ ] El primer segundo ya engancha (algo grande entrando, un número, el personaje cayendo), no un fondo vacío.

@@ -6,8 +6,9 @@
 //              4. copia los recursos (los de internet ya bajados, el personaje, los componentes propios) al proyecto
 //              5. mide la amplitud de la voz cuadro a cuadro (la boca del personaje) y audita la partitura
 //   renderizar 6. Remotion pinta el video (2D: CSS, SVG; sin WebGL), en paralelo
-//              7. efectos: whoosh en cada transición orgánica, pop en lo que llega con rebote, golpe en los cortes
-//              8. voz + efectos (+ música) masterizados a -16 LUFS / -1,5 dBTP
+//              7. efectos (motor sonoro del estilo, sonido/): whoosh en cada transición orgánica, pop en lo que llega
+//                 con rebote, golpe en los cortes; con los sonidos que eligió la IA (Epidemic Sound) o el kit
+//              8. voz + efectos (+ música bajo la voz, con ducking) masterizados a -16 LUFS / -1,5 dBTP, y comprobados
 //              9. portada, hoja de revisión, auditoría técnica y medición de movimiento
 import fs from 'node:fs/promises'
 import { existsSync, statSync } from 'node:fs'
@@ -21,6 +22,8 @@ import { ffmpegBin, masterVideo } from '../medicion.mjs'
 import { recortarSilencios } from '../tutorial-web/montaje.mjs'
 import { FPS, anclarPartitura, auditarPartitura, normalizarPartitura } from './partitura.mjs'
 import { analizar, leerCuadros, medir } from './comprobar-movimiento.mjs'
+import { revisar } from './revisar.mjs'
+import { colocar, mezclarSonido, resumirInforme, sonidosKit } from '../sonido/motor.mjs'
 
 const exec = promisify(execFile)
 const redondear = (v, d = 3) => Math.round(v * 10 ** d) / 10 ** d
@@ -138,54 +141,31 @@ export async function amplitudPorCuadro(audio, total, fps = FPS) {
 
 // ───────────────────────── Sonido ─────────────────────────
 
-/** Los efectos del video: [{t, archivo, vol}] según las transiciones y las entradas de la partitura. */
-export function planEfectos(part, sfxDir) {
+/** Los momentos sonoros de la partitura: [{ancla, tipo, vol?}]. El motor sonoro (sonido/perfiles.mjs) decide qué suena. */
+export function eventosFlujo(part) {
   const ev = []
-  const f = (n) => join(sfxDir, `${n}.wav`)
   part.escenas.forEach((e, i) => {
     const tr = e.transicion
     if (tr && part.escenas[i + 1]) {
-      if (tr.tipo === 'corte' || tr.tipo === 'color') ev.push({ t: e.fin - 0.01, archivo: f('golpe'), vol: 0.7 })
-      else if (tr.tipo === 'barrido') ev.push({ t: e.fin - 0.24, archivo: f('swish'), vol: 0.9 })
-      else if (tr.tipo !== 'fundido') ev.push({ t: e.fin - 0.5, archivo: f('whoosh'), vol: 0.45 })
+      if (tr.tipo === 'corte' || tr.tipo === 'color') ev.push({ ancla: e.fin, tipo: tr.tipo })
+      else if (tr.tipo === 'barrido') ev.push({ ancla: e.fin, tipo: 'barrido' })
+      else if (tr.tipo !== 'fundido') ev.push({ ancla: e.fin, tipo: 'transicion-organica' })
     }
-    if (e.hilo) ev.push({ t: e.hilo.t, archivo: f('swish'), vol: 0.35 })
+    if (e.hilo) ev.push({ ancla: e.hilo.t + 0.24, tipo: 'hilo', vol: 0.35 })
     for (const el of e.elementos) {
-      if (['escala', 'punto', 'rebote'].includes(el.entra.como)) ev.push({ t: el.entra.t, archivo: f('pop'), vol: 0.32 })
+      if (['escala', 'punto', 'rebote'].includes(el.entra.como)) ev.push({ ancla: el.entra.t, tipo: 'llegada' })
       for (const a of el.acciones) {
-        if (a.hace === 'cuenta' || (el.tipo === 'contador' && a === el.acciones[0])) for (let k = 0; k < 10; k++) ev.push({ t: a.t + k * (0.05 + k * 0.012), archivo: f('tick'), vol: 0.5 * (1 - k / 12) })
-        if (a.hace === 'pulso' || a.hace === 'salta') ev.push({ t: a.t, archivo: f('pop'), vol: 0.22 })
+        if (a.hace === 'cuenta' || (el.tipo === 'contador' && a === el.acciones[0])) for (let k = 0; k < 10; k++) ev.push({ ancla: a.t + k * (0.05 + k * 0.012), tipo: 'conteo', vol: 0.5 * (1 - k / 12) })
+        if (a.hace === 'pulso' || a.hace === 'salta') ev.push({ ancla: a.t, tipo: 'pulso', vol: 0.22 })
       }
     }
   })
-  // Que no se amontonen: como mucho uno cada 0,12 s (salvo los ticks de un contador).
-  ev.sort((a, b) => a.t - b.t)
-  const salida = []
-  for (const e of ev) {
-    const previo = salida.at(-1)
-    if (previo && e.t - previo.t < 0.12 && !e.archivo.endsWith('tick.wav')) continue
-    salida.push(e)
-  }
-  return salida.filter((e) => e.t >= 0 && existsSync(e.archivo))
+  return ev
 }
 
-async function pistaEfectos(eventos, total, salida) {
-  const sr = 48000
-  const pista = new Float32Array(Math.ceil((total + 1) * sr))
-  const cache = new Map()
-  for (const e of eventos) {
-    if (!cache.has(e.archivo)) {
-      const { stdout } = await exec(ffmpegBin(), ['-v', 'error', '-i', e.archivo, '-f', 'f32le', '-ac', '1', '-ar', String(sr), '-'], { encoding: 'buffer', maxBuffer: 32 * 1024 * 1024 })
-      cache.set(e.archivo, new Float32Array(stdout.buffer, stdout.byteOffset, Math.floor(stdout.byteLength / 4)))
-    }
-    const m = cache.get(e.archivo)
-    const i0 = Math.round(e.t * sr)
-    for (let i = 0; i < m.length && i0 + i < pista.length; i++) if (i0 + i >= 0) pista[i0 + i] += m[i] * e.vol
-  }
-  const crudo = `${salida}.f32`
-  await fs.writeFile(crudo, Buffer.from(pista.buffer))
-  try { await exec(ffmpegBin(), ['-nostdin', '-v', 'error', '-y', '-f', 'f32le', '-ar', String(sr), '-ac', '1', '-i', crudo, '-t', total.toFixed(3), '-c:a', 'pcm_s16le', salida]) }
-  finally { await fs.rm(crudo, { force: true }) }
+/** Los efectos del video: [{t, archivo, vol, categoria, ancla}] con el kit del estilo o los sonidos ya resueltos. */
+export function planEfectos(part, sfxDir, sonidos = sonidosKit('motion-flujo', resolve(sfxDir, '..', '..'))) {
+  return colocar(eventosFlujo(part), sonidos, 'motion-flujo')
 }
 
 // ───────────────────────── Proyecto ─────────────────────────
@@ -310,34 +290,17 @@ export async function renderizarFlujo({ dir, manifest, runtime, motorDir, send =
     const fotoPortada = join(trabajo, 'portada-cuadro.png')
     await renderStill({ serveUrl, composition, browserExecutable, chromiumOptions, puppeteerInstance: navegador, output: fotoPortada, frame: Math.min(composition.durationInFrames - 1, Math.round(tPortada * composition.fps)), imageFormat: 'png' })
 
-    // Sonido.
-    herramienta(send, 't_sonido', 'Diseño sonoro', 'whoosh en transiciones, pop en llegadas, golpe en cortes + voz (+ música)')
+    // Sonido: el motor sonoro del estilo pone cada efecto en su cuadro, baja la música bajo la voz y lo comprueba.
+    herramienta(send, 't_sonido', 'Diseño sonoro', 'efectos en su cuadro · música bajo la voz · comprobación de la mezcla')
     const total = composition.durationInFrames / composition.fps
-    const sfxDir = resolve(motorDir, '..', 'skills', 'video-flujo', 'sfx')
-    const efectos = planEfectos(partitura, sfxDir)
-    const pista = join(trabajo, 'efectos.wav')
-    await pistaEfectos(efectos, total, pista)
-    const entradas = ['-i', soloVideo, '-i', pista]
-    let mezcla = '[1:a]aresample=48000,aformat=channel_layouts=stereo[sfx]'
-    const fuentes = ['[sfx]']
-    if (manifest.audio?.path && existsSync(manifest.audio.path)) {
-      entradas.push('-i', manifest.audio.path)
-      mezcla += `;[2:a]aresample=48000,aformat=channel_layouts=stereo,apad[voz]`
-      fuentes.unshift('[voz]')
-    }
-    const musica = ['mp3', 'wav', 'm4a', 'aac', 'ogg'].map((x) => manifest.researchPath && join(manifest.researchPath, 'fuentes', `musica.${x}`)).find((p) => p && existsSync(p))
-    if (musica) {
-      entradas.push('-stream_loop', '-1', '-i', musica)
-      mezcla += `;[${entradas.filter((x) => x === '-i').length - 1}:a]aresample=48000,aformat=channel_layouts=stereo,volume=0.09,afade=t=in:d=1.5,afade=t=out:st=${Math.max(0, total - 2.5).toFixed(2)}:d=2.5[mus]`
-      fuentes.push('[mus]')
-    }
-    mezcla += `;${fuentes.join('')}amix=inputs=${fuentes.length}:normalize=0:duration=longest,atrim=0:${total.toFixed(3)}[aout]`
+    const musicaLegada = ['mp3', 'wav', 'm4a', 'aac', 'ogg'].map((x) => manifest.researchPath && join(manifest.researchPath, 'fuentes', `musica.${x}`)).find((p) => p && existsSync(p))
     const crudo = join(trabajo, 'video-crudo.mov')
-    await exec(ffmpegBin(), ['-nostdin', '-v', 'error', '-y', ...entradas, '-filter_complex', mezcla, '-map', '0:v:0', '-map', '[aout]', '-c:v', 'copy', '-c:a', 'pcm_s16le', '-t', total.toFixed(3), crudo], { maxBuffer: 64 * 1024 * 1024 })
+    const voz = manifest.audio?.path && existsSync(manifest.audio.path) ? manifest.audio.path : null
+    const sonido = await mezclarSonido({ estilo: 'motion-flujo', proyecto: manifest.researchPath, skillsDir: resolve(motorDir, '..', 'skills'), soloVideo, voz, eventos: eventosFlujo(partitura), total, trabajo, salida: crudo, musicaLegada, fps: composition.fps })
     const videoPath = join(trabajo, 'video.mp4')
     // -2 dBTP en el limitador: el AAC sube el pico unas décimas y la auditoría pide ≤ -1,5.
     const sonoridad = await masterVideo(crudo, videoPath, { lufs: -16, peak: -2 })
-    terminada(send, 't_sonido', `${efectos.length} efectos${musica ? ', música de fondo' : ''}; masterizado a ${sonoridad.lufs} LUFS (pico ${sonoridad.truePeak} dBTP).`)
+    terminada(send, 't_sonido', `${sonido.errores.length ? `⚠ ${sonido.errores.join(' · ')}\n` : ''}${resumirInforme(sonido)}; masterizado a ${sonoridad.lufs} LUFS (pico ${sonoridad.truePeak} dBTP).${sonido.avisos.length ? `\nAvisos: ${sonido.avisos.join(' · ')}` : ''}`)
 
     herramienta(send, 't_portada', 'Portada', vertical ? 'primer fotograma 1080×1920' : 'miniatura 1280×720 para YouTube')
     const portada = join(trabajo, 'portada.png')
@@ -375,14 +338,20 @@ export async function renderizarFlujo({ dir, manifest, runtime, motorDir, send =
         if (lineas.length) await fs.writeFile(join(salida, 'creditos.txt'), `Recursos usados en el video:\n${lineas.join('\n')}\n`)
       } catch {}
     }
-    await fs.writeFile(join(salida, 'auditoria.json'), JSON.stringify({ partitura: manifest.auditoria, movimiento: { errores: movimiento.errores, avisos: movimiento.avisos, metricas: movimiento.metricas } }, null, 2))
+    // Revisión visual por escena: la hoja con etiquetas para mirar y las medidas de lo que se ve igual o vacío.
+    herramienta(send, 't_revision', 'Revisión visual', 'tres cuadros por escena · escenas que se ven iguales · pantallas vacías')
+    let revision = { errores: [], avisos: [], metricas: null, hoja: null }
+    try { revision = revisar({ video: finalVideo, partitura, salida }) } catch (e) { revision.avisos.push(`No se pudo hacer la revisión visual: ${e.message}`) }
+    terminada(send, 't_revision', [revision.metricas ? `Diferencia entre escenas seguidas: media ${revision.metricas.distanciaMedia}, mínima ${revision.metricas.distanciaMinima}; vacías ${revision.metricas.vacias}.` : '', ...revision.errores.map((e) => `✘ ${e}`), ...revision.avisos.map((a) => `⚠ ${a}`)].filter(Boolean).join('\n'))
+    await fs.writeFile(join(salida, 'auditoria.json'), JSON.stringify({ partitura: manifest.auditoria, movimiento: { errores: movimiento.errores, avisos: movimiento.avisos, metricas: movimiento.metricas }, revision: { errores: revision.errores, avisos: revision.avisos, metricas: revision.metricas } }, null, 2))
     await fs.rm(trabajo, { recursive: true, force: true }).catch(() => {})
     return {
       videoPath: finalVideo, videoUrl: `/api/workspace/file?path=${encodeURIComponent(finalVideo)}`,
       portadaPath: join(salida, 'portada.png'), hojaPath: join(salida, 'hoja.png'), hojaUrl: `/api/workspace/file?path=${encodeURIComponent(join(salida, 'hoja.png'))}`,
       duration: await duracion(finalVideo), engine: 'flujo', fps: composition.fps, width: composition.width, height: composition.height,
       sizeBytes: statSync(finalVideo).size, revision: manifest.revision, exportedAt: new Date().toISOString(), loudness: sonoridad,
-      movimiento: movimiento.metricas, avisos: [...movimiento.errores, ...movimiento.avisos], audioPath: manifest.audio?.path ?? null, previewOnly: false
+      movimiento: movimiento.metricas, revision: revision.metricas, revisionPath: revision.hoja,
+      avisos: [...movimiento.errores, ...revision.errores, ...movimiento.avisos, ...revision.avisos], audioPath: manifest.audio?.path ?? null, previewOnly: false
     }
   } finally {
     await navegador.close({ silent: true }).catch(() => {})
