@@ -169,6 +169,20 @@ function puntuacionesBajas(evaluacion) {
  return bajas;
 }
 
+/** Acepta las formas habituales de nombrar el grupo: name="focal", name={'focal'}, name: "focal", etc. */
+export function tieneGrupoFocal(source) {
+ return /\bname\s*(=\s*\{?\s*|:\s*)(["'`])focal\2/.test(source);
+}
+
+/** El grupo focal puede estar en Escenarios.tsx o dentro de un modelo de src/modelos/: world.tsx lo busca por nombre en el árbol. */
+async function proyectoTieneFocal(dir) {
+ const archivos=[join(dir,'src','Escenarios.tsx')];
+ const modelos=join(dir,'src','modelos');
+ if(existsSync(modelos))for(const f of await fs.readdir(modelos))if(/\.(tsx|ts|jsx|js)$/.test(f))archivos.push(join(modelos,f));
+ for(const f of archivos)if(tieneGrupoFocal(await fs.readFile(f,'utf8').catch(()=>'')))return true;
+ return false;
+}
+
 export async function authorVisuals({dir,manifest,body,run}) {
  const required=manifest.scenes.filter(s=>s.model3d);
  if(!required.length)return;
@@ -183,7 +197,8 @@ export async function authorVisuals({dir,manifest,body,run}) {
    const plan=JSON.parse(await fs.readFile(planPath,'utf8'));
    const entries=visualPlanEntries(plan);
    const source=await fs.readFile(escenariosPath,'utf8');
-   if(!missingVisualScenes(entries,required).length && !source.includes('Vuelve a preparar la composición') && source.includes('SceneObjects') && (source.includes('name="focal"')||source.includes("name='focal'"))) {
+   if(!missingVisualScenes(entries,required).length && !source.includes('Vuelve a preparar la composición') && source.includes('SceneObjects')) {
+    // Un grupo focal ausente no invalida la aprobación: se repara abajo sin rehacer los escenarios.
     alreadyValid=true;
    }
   } catch {}
@@ -397,7 +412,18 @@ No marques PASS por compilar ni sobre una imagen que no hayas mirado.`;
  if(missing.length)throw new Error(`El plan visual no cubre todas las escenas aprobadas. IDs faltantes: ${missing.map(scene=>scene.id).join(', ')}. Se intentó completar el plan automáticamente dos veces; revisa ${planPath}.`);
  const source=await fs.readFile(join(dir,'src','Escenarios.tsx'),'utf8');
  if(source.includes('Vuelve a preparar la composición')||!source.includes('SceneObjects'))throw new Error('No se construyeron los escenarios del episodio.');
- if(!source.includes('name="focal"')&&!source.includes("name='focal'"))throw new Error('Falta el grupo focal del protagonista en Escenarios.tsx; no se puede garantizar un encuadre legible.');
+ // Sin grupo focal world.tsx encuadra la escena completa; se intenta reparar con la IA y, si no lo logra, se sigue con aviso.
+ if(!await proyectoTieneFocal(dir)) {
+  for(let attempt=0;attempt<2&&!await proyectoTieneFocal(dir);attempt++) {
+   const antes=await fs.readFile(escenariosPath,'utf8');
+   const focalPrompt=`Corrige exclusivamente src/Escenarios.tsx de esta producción; los escenarios ya fueron aprobados visualmente. Falta el grupo focal: en cada escenario que devuelve SceneObjects, envuelve el objeto protagonista y sus piezas esenciales en <group name="focal">…</group> (escrito literalmente así, con comillas dobles). El grupo no lleva position, rotation ni scale, para que la imagen no cambie. El decorado secundario queda fuera. No cambies nada más (ni geometría, ni animación, ni otros archivos). Comprueba que compila con el esbuild local y responde solo con un resumen del cambio.`;
+   try {await run({dir,prompt:focalPrompt,body,images:[],etapa:`focal-${attempt}`});}
+   catch(error) {console.warn('[autor-visual] La reparación del grupo focal falló:',error.message);}
+   const despues=await fs.readFile(escenariosPath,'utf8');
+   if(despues.includes('Vuelve a preparar la composición')||!despues.includes('SceneObjects')) {await fs.writeFile(escenariosPath,antes);break;}
+  }
+  if(!await proyectoTieneFocal(dir))console.warn('[autor-visual] Escenarios.tsx sigue sin grupo focal; el encuadre usará la escena completa (ya aprobada por la revisión visual).');
+ }
  const require=createRequire(join(dir,'package.json'));
  await compilarConAutoCorreccion(require('esbuild'), {entryPoints:[join(dir,'src','index.tsx')],bundle:true,write:false,platform:'browser',format:'esm',loader:{'.png':'dataurl','.jpg':'dataurl','.svg':'dataurl'}}, dir);
 
