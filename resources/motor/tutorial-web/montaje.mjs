@@ -20,6 +20,7 @@ import { chromium } from 'playwright-core'
 import { Navegador, LIENZOS, ACCIONES, cuadrosAVideo, limpiarCuadros, correr } from './navegador.mjs'
 import { leerCredenciales, sanearCredenciales, tieneMarcador } from './credenciales.mjs'
 import { tokenize, normalizeWord, matchTokens, alignScenes, masterVideo, ffmpegBin } from '../medicion.mjs'
+import { mezclarSonido, resumirInforme } from '../sonido/motor.mjs'
 
 const exec = promisify(execFile)
 const FPS = 30
@@ -338,34 +339,12 @@ function htmlPortada({ titulo, destacado, dominio, imagen, vertical }) {
     ${cuerpo}</body></html>`
 }
 
-// ───────────────────────── Sonido de los clics ─────────────────────────
-
-async function pistaClics(clic, tiempos, total, salida) {
-  if (!clic || !existsSync(clic) || !tiempos.length) {
-    await exec(ffmpegBin(), ['-nostdin', '-v', 'error', '-y', '-f', 'lavfi', '-i', `anullsrc=r=48000:cl=mono`, '-t', total.toFixed(3), '-c:a', 'pcm_s16le', salida])
-    return 0
-  }
-  const { stdout } = await exec(ffmpegBin(), ['-v', 'error', '-i', clic, '-f', 'f32le', '-ac', '1', '-ar', '48000', '-'], { encoding: 'buffer', maxBuffer: 32 * 1024 * 1024 })
-  const muestra = new Float32Array(stdout.buffer, stdout.byteOffset, Math.floor(stdout.byteLength / 4))
-  const pista = new Float32Array(Math.ceil(total * 48000) + 48000)
-  for (const t of tiempos) {
-    const i0 = Math.round((t + 0.008) * 48000)
-    for (let i = 0; i < muestra.length && i0 + i < pista.length; i++) pista[i0 + i] += muestra[i] * 0.32
-  }
-  const crudo = `${salida}.f32`
-  writeFileSync(crudo, Buffer.from(pista.buffer))
-  try { await exec(ffmpegBin(), ['-nostdin', '-v', 'error', '-y', '-f', 'f32le', '-ar', '48000', '-ac', '1', '-i', crudo, '-t', total.toFixed(3), '-c:a', 'pcm_s16le', salida]) }
-  finally { await fs.rm(crudo, { force: true }) }
-  return tiempos.length
-}
-
 const tc = (s) => { s = Math.max(0, Math.floor(s)); const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60; return h ? `${h}:${String(m).padStart(2, '0')}:${String(x).padStart(2, '0')}` : `${m}:${String(x).padStart(2, '0')}` }
 
 // ───────────────────────── El módulo ─────────────────────────
 
 export function crearTutorialWeb({ dirFor, transcribe, motorDir }) {
   const ocupados = new Set()
-  const sfxClic = [resolve(motorDir, '..', 'skills', 'video-tutorial-web', 'sfx', 'clic.wav'), resolve(motorDir, '..', 'skills', 'video-documental', 'sfx', 'ev1kit', 'click_2.wav')].find((p) => existsSync(p))
   const comprobarScript = resolve(motorDir, '..', 'skills', 'video-base', 'scripts', 'comprobar.mjs')
   const portadaScript = join(motorDir, 'portada.mjs')
   const hojaScript = join(motorDir, 'hoja.mjs')
@@ -663,24 +642,16 @@ export function crearTutorialWeb({ dirFor, transcribe, motorDir }) {
       const clics = []
       let acum = 0
       for (const e of escenasListas) {
-        for (const r of e.registro) if (!r.error && (r.accion === 'clic' || r.accion === 'escribir')) clics.push(acum + r.objetivo)
+        for (const r of e.registro) if (!r.error && (r.accion === 'clic' || r.accion === 'escribir')) clics.push({ ancla: acum + r.objetivo, tipo: r.accion })
         acum += e.frames / FPS
       }
-      const pista = join(trabajo, 'clics.wav')
-      const nClics = await pistaClics(sfxClic, clics, durTotal, pista)
-      const musica = ['mp3', 'wav', 'm4a', 'aac', 'ogg'].map((x) => manifest.researchPath && join(manifest.researchPath, 'fuentes', `musica.${x}`)).find((p) => p && existsSync(p))
-      const entradas = ['-i', soloVideo, '-i', manifest.audio.path, '-i', pista]
-      let mezcla = `[1:a]aresample=48000,aformat=channel_layouts=stereo,apad[voz];[2:a]aresample=48000,aformat=channel_layouts=stereo[clic]`
-      if (musica) {
-        entradas.push('-stream_loop', '-1', '-i', musica)
-        mezcla += `;[3:a]aresample=48000,aformat=channel_layouts=stereo,volume=0.07,afade=t=in:d=2,afade=t=out:st=${Math.max(0, durTotal - 4).toFixed(2)}:d=4[mus];[voz][clic][mus]amix=inputs=3:normalize=0:duration=first[a]`
-      } else mezcla += `;[voz][clic]amix=inputs=2:normalize=0:duration=first[a]`
-      mezcla += `;[a]atrim=0:${durTotal.toFixed(3)}[aout]`
+      // Motor sonoro del estilo: el clic elegido (o el del kit) en el cuadro de cada clic, y música bajo la voz si el plan la pide.
+      const musicaLegada = ['mp3', 'wav', 'm4a', 'aac', 'ogg'].map((x) => manifest.researchPath && join(manifest.researchPath, 'fuentes', `musica.${x}`)).find((p) => p && existsSync(p))
       const crudoAv = join(trabajo, 'video-crudo.mov')
-      await correr(ffmpegBin(), ['-nostdin', '-v', 'error', '-y', ...entradas, '-filter_complex', mezcla, '-map', '0:v:0', '-map', '[aout]', '-c:v', 'copy', '-c:a', 'pcm_s16le', '-t', durTotal.toFixed(3), crudoAv])
+      const sonido = await mezclarSonido({ estilo: 'tutorial-web', proyecto: manifest.researchPath, skillsDir: resolve(motorDir, '..', 'skills'), soloVideo, voz: manifest.audio.path, eventos: clics, total: durTotal, trabajo, salida: crudoAv, musicaLegada, fps: FPS })
       const videoPath = join(trabajo, 'video.mp4')
       const sonoridad = await masterVideo(crudoAv, videoPath, { lufs: -16, peak: -1.5 })
-      terminada(send, 't_montar', `${escenasListas.length} escenas unidas (${tc(durTotal)}), ${nClics} clics con sonido${musica ? ', música de fondo' : ''}; masterizado a ${sonoridad.lufs} LUFS (pico ${sonoridad.truePeak} dBTP).`)
+      terminada(send, 't_montar', `${sonido.errores.length ? `⚠ ${sonido.errores.join(' · ')}\n` : ''}${escenasListas.length} escenas unidas (${tc(durTotal)}) · ${resumirInforme(sonido)}; masterizado a ${sonoridad.lufs} LUFS (pico ${sonoridad.truePeak} dBTP).${sonido.avisos.length ? `\nAvisos: ${sonido.avisos.join(' · ')}` : ''}`)
 
       // 7. Portada, capítulos, hoja y auditoría.
       herramienta(send, 't_portada', 'Portada', vertical ? 'portada.png 1080×1920 (primer fotograma)' : 'miniatura de YouTube 1280×720')

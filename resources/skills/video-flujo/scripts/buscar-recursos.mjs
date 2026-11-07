@@ -7,7 +7,10 @@ const USO = `
 Uso (desde la carpeta de investigación del video):
   node buscar-recursos.mjs icono   <consulta> [--n 6] [--sets ph,lucide,tabler,mdi]   → recursos/iconos/*.svg
   node buscar-recursos.mjs logo    <marca> [--dominio marca.com]                      → recursos/logos/<marca>.svg|png
-  node buscar-recursos.mjs foto    <consulta> [--n 6] [--horizontal|--vertical]        → recursos/fotos/*.jpg
+  node buscar-recursos.mjs foto    <consulta> [--n 6] [--horizontal|--vertical] [--recortar]
+                                                                                       → recursos/fotos/*.jpg (+ recursos/recortes/*.png)
+  node buscar-recursos.mjs textura <material> [--n 4]                                  → recursos/texturas/*.jpg (papel, hormigón, metal, tela…)
+  node buscar-recursos.mjs recorte <recursos/fotos/x.jpg>                              → recursos/recortes/x.png (el sujeto, sin fondo)
   node buscar-recursos.mjs captura <url> [--movil] [--ancho 1440 --alto 900] [--nombre x] → recursos/capturas/*.png
   node buscar-recursos.mjs creditos                                                   → lista lo bajado y su licencia
 
@@ -17,6 +20,7 @@ Imprime las rutas relativas (recursos/...) listas para la partitura. Mira cada i
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import { join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 const UA = 'TRAMA-Studio/1.0 (motion graphics; recursos con licencia)'
 const args = process.argv.slice(2)
@@ -95,15 +99,24 @@ async function logo() {
   } catch {}
   // 2. Wikimedia Commons: «<marca> logo» en SVG.
   try {
-    const r = await json(`https://commons.wikimedia.org/w/api.php?action=query&format=json&generator=search&gsrnamespace=6&gsrlimit=5&gsrsearch=${encodeURIComponent(`${consulta} logo filetype:drawing`)}&prop=imageinfo&iiprop=url|extmetadata&iiurlwidth=800`)
-    const paginas = Object.values(r.query?.pages || {}).sort((a, b) => a.index - b.index)
+    const r = await json(`https://commons.wikimedia.org/w/api.php?action=query&format=json&generator=search&gsrnamespace=6&gsrlimit=20&gsrsearch=${encodeURIComponent(`${consulta} logo filetype:drawing`)}&prop=imageinfo&iiprop=url|extmetadata&iiurlwidth=800`)
+    // No el primero que salga: el que se llama de verdad «<marca> logo». «Microsoft Office logo» o «Logo of
+    // OpenAI's Sora» son otra cosa (era el fallo: el logo de Office en lugar del de Microsoft).
+    const marca = slug(consulta).split('-')
+    const nota = (titulo) => {
+      const palabras = slug(titulo.replace(/^File:/, '').replace(/\.[a-z]+$/i, '').replace(/\(.*?\)/g, '')).split('-').filter(Boolean)
+      const sobran = palabras.filter((w) => !marca.includes(w) && !['logo', 'logotype', 'wordmark', 'symbol', 'icon', 'svg', 'new', 'official', 'black', 'white', 'color', 'colour', 'horizontal', 'vertical'].includes(w) && !/^\d+$/.test(w))
+      return (marca.every((w) => palabras.includes(w)) ? 5 : 0) + (palabras[0] === marca[0] ? 2 : 0) + (palabras.includes('logo') ? 1 : 0) - sobran.length * 2
+    }
+    const paginas = Object.values(r.query?.pages || {}).sort((a, b) => nota(b.title || '') - nota(a.title || '') || a.index - b.index).filter((p) => nota(p.title || '') >= 4)
     for (const p of paginas) {
       const info = p.imageinfo?.[0]
       if (!info) continue
       const archivo = `recursos/logos/${slug(consulta)}.png`
       await bajar(info.thumburl || info.url, join(base, archivo))
-      anotar({ archivo, tipo: 'logo', fuente: info.descriptionurl, licencia: info.extmetadata?.LicenseShortName?.value || 'ver la página', autor: (info.extmetadata?.Artist?.value || '').replace(/<[^>]+>/g, '').slice(0, 120), consulta })
-      console.log(archivo)
+      anotar({ archivo, tipo: 'logo', fuente: info.descriptionurl, licencia: info.extmetadata?.LicenseShortName?.value || 'ver la página', autor: (info.extmetadata?.Artist?.value || '').replace(/<[^>]+>/g, '').slice(0, 120), titulo: p.title, consulta })
+      console.log(`${archivo}  (${p.title})`)
+      console.log('→ Ábrelo: que sea la marca que nombras y no un producto suyo, y que se vea sobre el fondo (si es negro sobre oscuro, úsalo como «icono» para teñirlo, o ponle una placa clara).')
       return
     }
   } catch {}
@@ -116,11 +129,67 @@ async function logo() {
   console.log('⚠ Solo encontré el ícono del sitio (256 px). Si se ve pobre, busca el logo en la web oficial (página de prensa).')
 }
 
+/** Recorta el sujeto de una foto con Vision (recortar.swift): recursos/recortes/<nombre>.png. Devuelve la ruta o null. */
+function recortarFoto(archivo, credito = null) {
+  const swift = '/usr/bin/swift'
+  const script = fileURLToPath(new URL('./recortar.swift', import.meta.url))
+  const nombre = archivo.split('/').pop().replace(/\.[a-z0-9]+$/i, '')
+  const destino = `recursos/recortes/${nombre}.png`
+  mkdirSync(join(base, 'recursos', 'recortes'), { recursive: true })
+  const r = spawnSync(existsSync(swift) ? swift : 'swift', [script, join(base, archivo), join(base, destino)], { encoding: 'utf8', timeout: 120000 })
+  if (r.status !== 0) { console.log(`  · ${archivo}: ${String(r.stderr || 'no se pudo recortar').trim()} (úsala entera)`); return null }
+  const previo = credito ?? creditos().find((c) => c.archivo === archivo)
+  anotar({ ...(previo ?? {}), archivo: destino, tipo: 'recorte', de: archivo })
+  console.log(`  ✂ ${destino}`)
+  return destino
+}
+
+function recorte() {
+  const archivo = resto[0]
+  if (!archivo || !existsSync(join(base, archivo))) throw new Error('Falta la foto a recortar (una ruta de recursos/, p. ej. recursos/fotos/x.jpg).')
+  if (!recortarFoto(archivo)) process.exit(2)
+  console.log('→ Úsalo como «imagen» con «contorno»: true (borde de tijera) o sin él; mira que el corte esté limpio.')
+}
+
+async function textura() {
+  if (!consulta) throw new Error('Falta el material: «paper», «concrete», «brushed metal», «fabric», «grunge»…')
+  const n = Number(opt.n) || 4
+  let hechos = 0
+  const q = /texture/i.test(consulta) ? consulta : `${consulta} texture`
+  const guardar = async (url, f) => {
+    const archivo = `recursos/texturas/${slug(consulta)}-${hechos + 1}.jpg`
+    try { await bajar(url, join(base, archivo)) } catch { return }
+    anotar({ ...f, archivo, tipo: 'textura', consulta })
+    console.log(`${archivo}  (${f.licencia})`)
+    hechos++
+  }
+  try {
+    const r = await json(`https://api.openverse.org/v1/images/?q=${encodeURIComponent(q)}&page_size=${n * 3}&license_type=commercial,modification&mature=false`)
+    for (const f of r.results || []) {
+      if (hechos >= n) break
+      if ((f.width || 0) < 1200) continue
+      await guardar(f.url, { fuente: f.foreign_landing_url, licencia: `${String(f.license).toUpperCase()} ${f.license_version || ''}`.trim(), autor: f.creator || '', titulo: f.title || '' })
+    }
+  } catch (e) { console.error(`⚠ Openverse no respondió (${e.message}); sigo con Wikimedia.`) }
+  if (hechos < n) {
+    const r = await json(`https://commons.wikimedia.org/w/api.php?action=query&format=json&generator=search&gsrnamespace=6&gsrlimit=${n * 3}&gsrsearch=${encodeURIComponent(`${q} filetype:bitmap`)}&prop=imageinfo&iiprop=url|extmetadata|size&iiurlwidth=1600`)
+    for (const p of Object.values(r.query?.pages || {}).sort((a, b) => a.index - b.index)) {
+      if (hechos >= n) break
+      const info = p.imageinfo?.[0]
+      if (!info || (info.width || 0) < 1200) continue
+      await guardar(info.thumburl || info.url, { fuente: info.descriptionurl, licencia: info.extmetadata?.LicenseShortName?.value || 'ver la página', autor: (info.extmetadata?.Artist?.value || '').replace(/<[^>]+>/g, '').slice(0, 120) })
+    }
+  }
+  if (!hechos) throw new Error(`Ninguna textura con licencia para «${consulta}». Prueba otro material en inglés.`)
+  console.log('→ Úsala de fondo: {"tipo": "textura", "src": …, "trato": "byn" | "duotono" | "tinte", "aclarar"/"oscurecer"}. Que no tenga texto ni un objeto que robe la mirada.')
+}
+
 async function foto() {
   if (!consulta) throw new Error('Falta la consulta.')
   const n = Number(opt.n) || 6
   const aspecto = opt.vertical ? '&aspect_ratio=tall' : opt.horizontal ? '&aspect_ratio=wide' : ''
   let hechos = 0
+  const bajadas = []
   try {
     const r = await json(`https://api.openverse.org/v1/images/?q=${encodeURIComponent(consulta)}&page_size=${n * 2}&license_type=commercial,modification&mature=false${aspecto}`)
     for (const f of r.results || []) {
@@ -130,6 +199,7 @@ async function foto() {
       try { await bajar(f.url, join(base, archivo)) } catch { continue }
       anotar({ archivo, tipo: 'foto', fuente: f.foreign_landing_url, licencia: `${String(f.license).toUpperCase()} ${f.license_version || ''}`.trim(), autor: f.creator || '', titulo: f.title || '', consulta })
       console.log(`${archivo}  (${f.license} · ${f.creator || 'sin autor'})`)
+      bajadas.push(archivo)
       hechos++
     }
   } catch (e) { console.error(`⚠ Openverse no respondió (${e.message}); sigo con Wikimedia.`) }
@@ -143,10 +213,12 @@ async function foto() {
       try { await bajar(info.thumburl || info.url, join(base, archivo)) } catch { continue }
       anotar({ archivo, tipo: 'foto', fuente: info.descriptionurl, licencia: info.extmetadata?.LicenseShortName?.value || 'ver la página', autor: (info.extmetadata?.Artist?.value || '').replace(/<[^>]+>/g, '').slice(0, 120), consulta })
       console.log(`${archivo}  (${info.extmetadata?.LicenseShortName?.value || '?'})`)
+      bajadas.push(archivo)
       hechos++
     }
   }
   if (!hechos) throw new Error(`Ninguna foto con licencia para «${consulta}». Prueba en inglés o más general.`)
+  if (opt.recortar) for (const a of bajadas) recortarFoto(a)
   console.log('→ Mira cada foto: que se entienda en medio segundo, sin texto ni marcas de agua.')
 }
 
@@ -170,6 +242,6 @@ function captura() {
   console.log('→ Para rehacer la interfaz: ponla en una «tarjeta»/«ui» con marco "telefono" o "ventana", o recorta lo que importa.')
 }
 
-const ordenes = { icono, logo, foto, captura, creditos: () => { for (const c of creditos()) console.log(`${c.archivo}  ·  ${c.licencia}  ·  ${c.fuente}`) } }
+const ordenes = { icono, logo, foto, textura, recorte, captura, creditos: () => { for (const c of creditos()) console.log(`${c.archivo}  ·  ${c.licencia}  ·  ${c.fuente}`) } }
 if (!orden || !ordenes[orden] || opt.help) { console.log(USO); process.exit(orden ? 0 : 2) }
 try { await ordenes[orden]() } catch (e) { console.error(`✘ ${e.message}`); process.exit(1) }

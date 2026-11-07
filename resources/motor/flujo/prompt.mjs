@@ -44,13 +44,17 @@ LEE PRIMERO (en este orden): ${skillPath}, ${skillDir}/CALIDAD.md, ${skillDir}/P
 FLUJO OBLIGATORIO DE ESTE TURNO
 1. INVESTIGA el tema (search_web y lectura de fuentes primarias): fuentes/investigacion.md con las cifras y su fuente. En motion graphics cada cifra fuerte se vuelve un contador o un gráfico.
 2. CONCEPTO VISUAL en fuentes/concepto.md (corto): paleta (fondo, texto, UN acento, secundario), el elemento conductor que cose el video y la CADENA de transiciones contada en una frase («el número se acerca hasta llenar la pantalla → de su color sale la frase → …»).
+   En el mismo concepto, UNA LÍNEA POR ESCENA con su encuadre, su fondo y el sitio del personaje («número enorme arriba a la izquierda, gato abajo a la derecha señalándolo, rayos detrás»): ninguna escena puede ser la anterior con otro texto (CALIDAD.md, puntos 9 y 10).
 3. GUION en guiones/guion.md: gancho en los primeros 2 s, frases de 3–9 palabras, una idea por escena${despedida ? `, y cierra con la despedida de la marca: «${despedida}»` : ''}.
 4. RECURSOS: busca y baja lo que se ve (íconos, logos, fotos con licencia, capturas de páginas reales) con
    node ${skillDir}/scripts/buscar-recursos.mjs icono|logo|foto|captura … (desde esta carpeta; ver RECURSOS.md). ABRE cada imagen y quédate con las que se entienden en medio segundo. Lo que adjuntó el usuario va a recursos/usuario/.
+   No te quedes en íconos: por cada cosa que nombra la voz (el lugar, el objeto, la empresa, la gente) busca su FOTO real (foto … --recortar para tener también el sujeto recortado) y al menos una TEXTURA (textura paper|concrete|metal…) para salir del neón. Las fotos van tratadas (trato: duotono, byn, tinte) para que combinen con la paleta.
 5. PARTITURA en guiones/flujo.json (formato en PARTITURA.md): cada escena con su "locucion" (las mismas palabras del guion, en orden), fondo, cámara, elementos con "entra"/"acciones" anclados con "en" a palabras de su locución, y "transicion" orgánica que nace de un elemento ("de"/"a"). Si algo no cabe, escribe un componente propio en flujo/componentes/<Nombre>.tsx.
 6. AUDITA: node ${motor}comprobar-partitura.mjs guiones/flujo.json --formato ${vertical ? 'vertical' : 'horizontal'}
-   Corrige hasta que no quede ningún ✘ (los ⚠ que dejes, decididos a propósito). Si escribiste componentes propios, ensaya con node ${motor}probar.mjs guiones/flujo.json /tmp/flujo-ensayo --formato ${vertical ? 'vertical' : 'horizontal'} y mira su hoja.
-7. GUARDA guiones/guion.md y guiones/flujo.json y entrega el JSON de abajo: en "guion.escenas", una por escena de la partitura con su "locucion" idéntica y en "direccionVisual" lo que se ve y cómo pasa a la siguiente.
+   Corrige hasta que no quede ningún ✘ (los ⚠ que dejes, decididos a propósito).
+7. ENSAYA Y MIRA (obligatorio, siempre): node ${motor}probar.mjs guiones/flujo.json ensayo --formato ${vertical ? 'vertical' : 'horizontal'}
+   Renderiza con una voz estimada y deja en ensayo/render-*/revision/ la hoja por escena (escenas.png: tres cuadros de cada escena con su número y su locución), cada escena en grande (escena-NN.png) y REVISAR.md. ABRE escenas.png y las escena-NN.png que tengan dudas y contesta la lista de REVISAR.md escena por escena: texto tapado o cortado, lo que manda, que se vea distinta de la anterior, algo que mirar, el personaje bien puesto, entradas y salidas, gancho y cierre. Anota en fuentes/revision.md lo que viste y lo que cambiaste, corrige la partitura y vuelve a ensayar hasta que todo salga sí y probar.mjs no marque ✘ (como mucho tres vueltas; si algo no se arregla, dilo en la respuesta).
+8. GUARDA guiones/guion.md y guiones/flujo.json y entrega el JSON de abajo: en "guion.escenas", una por escena de la partitura con su "locucion" idéntica y en "direccionVisual" lo que se ve y cómo pasa a la siguiente.
 
 PORTADA: "portada" en la partitura ({"titulo": 2–5 palabras, "destacado": la palabra en el acento}) y, si quieres, "t" (el segundo del cuadro de portada).
 

@@ -15,7 +15,8 @@ export const ACCIONES = ['mueve', 'escala', 'gira', 'pulso', 'salta', 'sacude', 
 /** Transiciones y su duración por defecto (s). Las orgánicas primero; `color` y `corte` necesitan un motivo. */
 export const TRANSICIONES = { morph: 0.7, hilo: 0.8, zoom: 0.7, forma: 0.65, giro: 0.6, barrido: 0.45, paneo: 0.9, foco: 0.6, fundido: 0.6, color: 0.1, corte: 0.04 }
 export const ORGANICAS = ['morph', 'hilo', 'zoom', 'forma', 'giro', 'barrido', 'paneo', 'foco']
-export const FONDOS = ['vivo', 'plano', 'malla', 'imagen', 'video', 'rejilla', 'degradado']
+export const FONDOS = ['vivo', 'plano', 'malla', 'imagen', 'video', 'rejilla', 'degradado', 'rayos', 'anillos', 'particulas', 'lineas', 'papel', 'blanco', 'negro', 'textura']
+export const TRATOS = ['duotono', 'byn', 'tinte', 'contraste', 'desenfoque', 'claro', 'oscuro']
 
 /** Cuánto dura lo que hace cada cosa (s): con esto se mide si hay movimiento en cada instante. */
 const DURA_ENTRADA = { desenfoque: 0.55, sube: 0.5, baja: 0.5, escala: 0.6, mascara: 0.55, letra: 0.7, palabra: 0.8, dibuja: 0.9, gira3d: 0.75, rebote: 0.8, punto: 0.5, escribe: 1.0, desliza: 0.55, aparece: 0.35 }
@@ -93,9 +94,11 @@ function normalizarFondo(f, paleta, n, errores) {
   const fondo = f && typeof f === 'object' ? f : {}
   const tipo = FONDOS.includes(fondo.tipo) ? fondo.tipo : 'vivo'
   if (fondo.tipo && !FONDOS.includes(fondo.tipo)) errores.push(`Escena ${n}: fondo «${fondo.tipo}» desconocido (usa ${FONDOS.join(', ')}).`)
-  if ((tipo === 'imagen' || tipo === 'video') && !fondo.src) errores.push(`Escena ${n}: el fondo ${tipo} necesita «src».`)
+  if ((tipo === 'imagen' || tipo === 'video' || tipo === 'textura') && !fondo.src) errores.push(`Escena ${n}: el fondo ${tipo} necesita «src».`)
+  for (const t of [fondo.trato].flat().filter(Boolean)) if (!TRATOS.includes(t)) errores.push(`Escena ${n}: trato «${t}» desconocido (usa ${TRATOS.join(', ')}).`)
   const colores = (Array.isArray(fondo.colores) ? fondo.colores : []).filter(esColor)
-  return { ...fondo, tipo, colores: colores.length ? colores : [paleta.fondo, paleta.acento + '66', (paleta.secundario || paleta.acento) + '44'] }
+  const porDefecto = { papel: ['#efe9dc'], blanco: ['#f6f6f3'], negro: ['#000000'], textura: [paleta.fondo], imagen: [paleta.fondo] }[tipo]
+  return { ...fondo, tipo, colores: colores.length ? colores : porDefecto ?? [paleta.fondo, paleta.acento + '66', (paleta.secundario || paleta.acento) + '44'] }
 }
 
 function normalizarCamara(c) {
@@ -128,6 +131,7 @@ function normalizarElemento(el, j, n, ids, errores, avisos) {
     if (a?.en === undefined && a?.t === undefined) errores.push(`${donde}, acción ${k + 1} («${a?.hace}»): falta «en» (las palabras de la locución en que ocurre).`)
     return { ...a }
   })
+  for (const t of [e.trato].flat().filter(Boolean)) if (!TRATOS.includes(t)) errores.push(`${donde}: trato «${t}» desconocido (usa ${TRATOS.join(', ')}).`)
   if (Array.isArray(e.hijos)) e.hijos = e.hijos.map((h, k) => normalizarElemento(h, k, n, new Set(), errores, avisos))
   return e
 }
@@ -252,6 +256,156 @@ export function ventanasDeMovimiento(part) {
   return v.sort((a, b) => a[0] - b[0])
 }
 
+/**
+ * Variedad: que el video no sea la misma escena con otro texto. Moverse mucho no basta (cada cosa puede latir y la
+ * pantalla seguir igual): cambian el fondo, la composición, el sitio del personaje y lo que se ve.
+ */
+export function auditarVariedad(part, errores, avisos) {
+  const escenas = part.escenas
+  const n = escenas.length
+  const vacia = { fondos: 0, composiciones: 0, camaraConViaje: 0, soloTexto: 0 }
+  if (n < 4) return vacia
+
+  // Fondo: tipo + color de base (+ archivo). Tres escenas seguidas con el mismo fondo se ven como una sola.
+  const firmaFondo = (f) => `${f.tipo}|${String(f.colores?.[0] || '').toLowerCase().slice(0, 7)}|${f.src || ''}`
+  const fondos = escenas.map((e) => firmaFondo(e.fondo))
+  let racha = 1
+  for (let i = 1; i < n; i++) {
+    racha = fondos[i] === fondos[i - 1] ? racha + 1 : 1
+    if (racha === 3) errores.push(`Escenas ${i - 1}–${i + 1}: el mismo fondo (${escenas[i].fondo.tipo}, base ${escenas[i].fondo.colores?.[0]}) tres veces seguidas; se ven como una sola escena. Cambia el tipo (papel, blanco, negro, textura, imagen, rayos, anillos, particulas, lineas, rejilla, malla, degradado) o el color de base cuando cambia la idea.`)
+  }
+  // Dirección de arte: un video entero de luces de neón sobre oscuro se siente genérico («hecho con IA»). Hacen falta
+  // otros mundos: papel o blanco, negro puro, una foto o una textura de verdad.
+  const NEON = new Set(['vivo', 'malla', 'rayos', 'anillos', 'particulas', 'lineas', 'rejilla', 'degradado', 'plano'])
+  const lum = (hex) => { const h = String(hex || '#000').replace('#', '').slice(0, 6).padEnd(6, '0'); const c = [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16) / 255); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2] }
+  const esNeon = (f) => NEON.has(f.tipo) && lum(f.colores?.[0]) < 0.25 && f.tipo !== 'plano'
+  const otrosMundos = escenas.filter((e) => !esNeon(e.fondo)).length
+  if (n >= 6 && otrosMundos < 2) errores.push(`${n - otrosMundos} de ${n} escenas son luces de neón sobre fondo oscuro: se siente genérico, hecho con IA. Al menos dos escenas en otro mundo: «papel» o «blanco» (el texto pasa a oscuro solo), «negro» puro, una «textura» real (hormigón, papel, metal: buscar-recursos.mjs textura) o una foto de fondo («imagen» con trato duotono o byn).`)
+  else if (n >= 6 && otrosMundos / n < 0.25) avisos.push(`Solo ${otrosMundos} de ${n} escenas salen del neón oscuro. Mezcla más: papel, blanco, negro puro, textura, foto.`)
+
+  // Texto sobre una foto sin tratarla: el texto compite con la foto y no se lee.
+  escenas.forEach((e, i) => {
+    const f = e.fondo
+    if (!['imagen', 'textura', 'video'].includes(f.tipo) || f.oscurecer || f.aclarar || typeof f.claro === 'boolean') return
+    if ([f.trato].flat().some((t) => t === 'oscuro' || t === 'claro' || t === 'desenfoque')) return
+    if (e.elementos.some((el) => el.tipo === 'texto')) avisos.push(`Escena ${i + 1}: texto sobre una foto sin «oscurecer», «aclarar» ni trato «oscuro»/«claro»/«desenfoque»: mira en la revisión que se lea.`)
+  })
+
+  // Recursos reales: fotos, recortes, capturas o clips, no solo íconos.
+  const real = (el) => el.tipo === 'imagen' || el.tipo === 'video' || ((el.tipo === 'tarjeta' || el.tipo === 'ui') && el.src) || (el.hijos ?? []).some(real)
+  const conReal = escenas.filter((e) => ['imagen', 'video', 'textura'].includes(e.fondo.tipo) || e.elementos.some(real)).length
+  const minimoReal = Math.max(2, Math.round(n / 4))
+  if (n >= 6 && conReal < minimoReal) errores.push(`Solo ${conReal} de ${n} escenas tienen una imagen real (foto, recorte, captura, clip, textura): con íconos solos el video se ve simple. Busca fotos de lo que se nombra (el lugar, el objeto, la empresa, la gente) con buscar-recursos.mjs foto, recórtalas (foto --recortar) y trátalas (trato: duotono, byn, tinte) para que combinen. Al menos ${minimoReal}.`)
+
+  const tiposFondo = new Set(escenas.map((e) => e.fondo.tipo))
+  const minimo = Math.min(4, Math.ceil(n / 3))
+  if (tiposFondo.size < minimo) errores.push(`Solo ${tiposFondo.size} tipo(s) de fondo en ${n} escenas (${[...tiposFondo].join(', ')}): usa al menos ${minimo}. El fondo cuenta la idea: una foto del lugar, una textura real, papel o blanco para lo explicativo, negro puro para el golpe, rayos para un dato que deslumbra, anillos para energía, lineas para velocidad, malla para el giro.`)
+
+  // Composición: dónde está cada cosa (en una rejilla de 0,1). Si la cámara viaja de verdad, el encuadre ya cambia.
+  const conViaje = (e) => {
+    const { desde: a, hasta: b } = e.camara
+    return Math.abs(a.x - b.x) + Math.abs(a.y - b.y) > 0.05 || Math.abs(a.zoom - b.zoom) > 0.15 || Math.abs(a.rot - b.rot) > 1.5 ||
+      e.elementos.some((el) => el.acciones.some((x) => x.hace === 'enfoca'))
+  }
+  const huecos = (e) => new Set(e.elementos.filter((el) => el.tipo !== 'linea').map((el) => `${Math.round(el.x * 10)},${Math.round(el.y * 10)}`))
+  const parecidas = (a, b) => {
+    const A = huecos(a), B = huecos(b)
+    const comunes = [...A].filter((k) => B.has(k)).length
+    return comunes / Math.max(1, new Set([...A, ...B]).size) >= 0.6
+  }
+  let iguales = 0
+  racha = 1
+  for (let i = 1; i < n; i++) {
+    const igual = parecidas(escenas[i - 1], escenas[i]) && !conViaje(escenas[i])
+    if (igual) iguales++
+    racha = igual ? racha + 1 : 1
+    if (racha === 3) errores.push(`Escenas ${i - 1}–${i + 1}: la misma composición (las cosas en los mismos sitios) tres veces seguidas; parece una plantilla con otro texto. Recompón: el número enorme a un lado y el personaje al otro, el objeto llenando la pantalla, el texto abajo, la cámara que entra a un detalle (enfoca) o viaja (desde/hasta).`)
+  }
+  if (iguales / (n - 1) > 0.5) errores.push(`${iguales} de ${n - 1} cambios de escena dejan la composición igual. Cada escena necesita su encuadre.`)
+
+  // El personaje no vive clavado en el mismo sitio y tamaño.
+  const pj = escenas.flatMap((e) => e.elementos.filter((el) => el.tipo === 'personaje').map((el) => `${Math.round(el.x * 12)},${Math.round(el.y * 12)},${Math.round((el.ancho ?? 0.4) * 12)}`))
+  if (pj.length >= 4) {
+    const cuenta = {}
+    for (const k of pj) cuenta[k] = (cuenta[k] || 0) + 1
+    const max = Math.max(...Object.values(cuenta))
+    if (max / pj.length > 0.5) errores.push(`El personaje está en el mismo sitio y con el mismo tamaño en ${max} de ${pj.length} escenas: queda de adorno. Muévelo (a un lado, abajo, grande en primer plano, pequeño en una esquina, que salga y vuelva) y que reaccione a lo que pasa.`)
+  }
+
+  // La cámara viaja en algunas escenas (no solo el empuje lento).
+  const camaraConViaje = escenas.filter(conViaje).length
+  if (camaraConViaje / n < 0.3) avisos.push(`La cámara solo viaja en ${camaraConViaje} de ${n} escenas: el resto es el mismo empuje lento. Que entre a un detalle (enfoca), recorra (desde/hasta con x/y distintos) o gire un poco (rot).`)
+
+  // Lo que se ve: escenas que solo tienen texto (y el personaje) se sienten como diapositivas.
+  const visual = new Set(['imagen', 'logo', 'icono', 'tarjeta', 'ui', 'lista', 'buscador', 'forma', 'linea', 'grafico', 'video', 'componente'])
+  const soloTexto = escenas.filter((e) => !e.elementos.some((el) => visual.has(el.tipo))).length
+  if (soloTexto / n > 0.6) errores.push(`${soloTexto} de ${n} escenas solo tienen texto: se sienten como diapositivas. Que cada dato tenga su imagen (un gráfico, un mapa, un objeto, un logo, una captura).`)
+  else if (soloTexto / n > 0.35) avisos.push(`${soloTexto} de ${n} escenas solo tienen texto. Dale a cada una algo que mirar (gráfico, ícono grande, foto, interfaz).`)
+
+  // Cifras: un número se entiende mejor comparado.
+  const contadores = escenas.reduce((s, e) => s + e.elementos.filter((el) => el.tipo === 'contador').length, 0)
+  const graficos = escenas.reduce((s, e) => s + e.elementos.filter((el) => el.tipo === 'grafico' || el.tipo === 'lista').length, 0)
+  if (contadores >= 2 && !graficos) avisos.push(`Hay ${contadores} cifras y ningún gráfico ni lista: haz que al menos una se compare (barras que crecen, un anillo que se llena).`)
+
+  // Tarjetas casi vacías: un título y una línea gris no se leen en un teléfono.
+  escenas.forEach((e, i) => {
+    for (const el of e.elementos) if ((el.tipo === 'tarjeta' || el.tipo === 'ui') && !el.src && !el.hijos?.length && !el.texto)
+      avisos.push(`Escena ${i + 1}, «${el.id}»: la tarjeta solo tiene título${el.subtitulo ? ' y subtítulo' : ''}; en un teléfono se ve vacía. Llénala (hijos: un gráfico, un número, íconos; o una captura en src) o usa otra cosa.`)
+  })
+
+  // El hilo conductor declarado tiene que aparecer.
+  if (part.hilo && n >= 5) {
+    const hilos = escenas.filter((e) => e.hilo).length + escenas.filter((e) => e.transicion?.tipo === 'hilo').length
+    if (hilos < Math.ceil(n / 4)) avisos.push(`La partitura declara un hilo de luz pero solo aparece ${hilos} vez/veces en ${n} escenas: el elemento conductor tiene que coser el video (subrayar, conectar, llevar a la siguiente). Ponle «hilo» a más escenas o quítalo.`)
+  }
+  // Solapes: el personaje (o una imagen) encima de un texto que hay que leer.
+  const W = part.ancho, H = part.alto
+  const caja = (el) => {
+    const w = (el.ancho ?? 0.4) * W
+    if (el.tipo === 'texto') { const c = cajaTexto(el, W); return { w: c.ancho, h: c.alto } }
+    if (el.tipo === 'contador') { const largo = `${el.prefijo ?? ''}${el.hasta ?? el.desde ?? 0}${el.sufijo ?? ''}`.length + 1; return { w: largo * (el.tam ?? 160) * 0.62, h: (el.tam ?? 160) * 1.1 } }
+    if (el.tipo === 'chip') return { w: String(el.texto || '').length * (el.tam ?? 40) * 0.55 + (el.tam ?? 40) * 1.6, h: (el.tam ?? 40) * 2 }
+    if (el.tipo === 'personaje') {
+      // Las poses son cuadradas, con algo de aire; si salta, sube un tercio de su alto.
+      const salta = el.acciones.some((a) => a.hace === 'salta')
+      return { w: w * 0.85, h: w * (salta ? 1.25 : 0.95), oy: salta ? -w * 0.15 : 0 }
+    }
+    if (el.tipo === 'grafico') return { w, h: el.alto ? el.alto * H : w * 0.6 }
+    if (el.tipo === 'tarjeta' || el.tipo === 'ui') return { w, h: el.alto ? el.alto * H : w * 0.62 }
+    return { w, h: el.alto ? el.alto * H : w }
+  }
+  const leible = new Set(['texto', 'contador', 'chip'])
+  const tapan = new Set(['personaje', 'icono', 'logo', 'imagen', 'tarjeta', 'ui', 'grafico', 'video'])
+  const vida = (el, e) => [el.entra.t, el.sale?.t ?? e.fin]
+  const apartado = (el, t) => { let a = false; for (const x of el.acciones) if (x.t <= t) { if (x.hace === 'aparta') a = true; if (x.hace === 'vuelve') a = false } return a }
+  escenas.forEach((e, i) => {
+    // Cada elemento en su sitio de partida y en el último al que viaja (mueve).
+    const sitios = (el) => [[el.x, el.y], ...el.acciones.filter((a) => a.hace === 'mueve').map((a) => [a.x ?? el.x, a.y ?? el.y])]
+    for (const tx of e.elementos) for (const ob of e.elementos.filter((x) => tapan.has(x.tipo) && x !== tx)) {
+      // Lo que hay que leer (texto, número, chip) no lo tapa nada; un gráfico no lo tapa el personaje.
+      if (!leible.has(tx.tipo) && !(tx.tipo === 'grafico' && ob.tipo === 'personaje')) continue
+      if (ob.tipo === 'grafico' && ob.grafico === 'anillo') continue // el número dentro del anillo es a propósito
+      const [a0, a1] = vida(tx, e), [b0, b1] = vida(ob, e)
+      const desde = Math.max(a0, b0), hasta = Math.min(a1, b1)
+      if (hasta - desde < 0.3 || apartado(ob, (desde + hasta) / 2)) continue
+      const A = caja(tx), B = caja(ob)
+      let parte = 0
+      for (const [ax, ay] of sitios(tx)) for (const [bx, by] of sitios(ob)) {
+        const ix = Math.max(0, Math.min(ax * W + A.w / 2, bx * W + B.w / 2) - Math.max(ax * W - A.w / 2, bx * W - B.w / 2))
+        const ya = ay * H + (A.oy ?? 0), yb = by * H + (B.oy ?? 0)
+        const iy = Math.max(0, Math.min(ya + A.h / 2, yb + B.h / 2) - Math.max(ya - A.h / 2, yb - B.h / 2))
+        parte = Math.max(parte, (ix * iy) / Math.max(1, A.w * A.h))
+      }
+      const personaje = ob.tipo === 'personaje'
+      if (parte < (personaje ? 0.04 : 0.12)) continue
+      const msg = `Escena ${i + 1}: «${ob.id}» tapa el ${Math.round(parte * 100)} % de «${tx.id}» durante ${(hasta - desde).toFixed(1)} s. Sepáralos (otra y, otro lado, más pequeño) o que uno se aparte.`
+      if (personaje || parte > 0.4) errores.push(msg)
+      else avisos.push(msg)
+    }
+  })
+  return { fondos: new Set(fondos).size, tiposFondo: tiposFondo.size, composicionesIguales: iguales, camaraConViaje, soloTexto }
+}
+
 /** Tramos sin ningún movimiento declarado (la vida de fondo no cuenta): [{desde, hasta, dura}]. */
 export function tramosQuietos(part, { inicio = 0 } = {}) {
   const v = ventanasDeMovimiento(part)
@@ -327,6 +481,7 @@ export function auditarPartitura(part, { base = null, quietoMax = 1.0, quietoAvi
   const recursos = new Set()
   escenas.forEach((e, i) => {
     const visibles = []
+    if (e.fondo?.src) recursos.add(e.fondo.src)
     for (const el of e.elementos) {
       entradas.push(el.entra.t)
       for (const r of [el.src, el.boca?.abierta, el.boca?.cerrada, ...Object.values(el.poses ?? {}), ...(el.partes ?? []).map((q) => q.src), ...(el.filas ?? []).map((f) => f.icono)]) if (r) recursos.add(r)
@@ -361,6 +516,8 @@ export function auditarPartitura(part, { base = null, quietoMax = 1.0, quietoAvi
     if (!existsSync(ruta)) errores.push(`Falta el recurso «${r}» (lo busqué en ${ruta}).`)
   }
 
+  const variedad = auditarVariedad(part, errores, avisos)
+
   // Métricas comparables con las referencias.
   const v = ventanasDeMovimiento(part)
   const quietoTotal = huecos.filter((h) => !h.final).reduce((s, h) => s + h.dura, 0)
@@ -372,7 +529,8 @@ export function auditarPartitura(part, { base = null, quietoMax = 1.0, quietoAvi
     quietoPorCiento: Math.round((quietoTotal / Math.max(1, part.duracion)) * 100),
     transiciones: tipos,
     organicasPorCiento: Math.round((organicas / nTrans) * 100),
-    cortesSecos: cortes
+    cortesSecos: cortes,
+    variedad
   }
   if (metricas.eventosPorSegundo < 0.8) avisos.push(`${metricas.eventosPorSegundo} eventos por segundo: las referencias van de 1 a 2. Más acciones ancladas a palabras.`)
   if (escenas.length > 2 && metricas.organicasPorCiento < 60) avisos.push(`Solo el ${metricas.organicasPorCiento} % de las transiciones son orgánicas (morph, hilo, zoom, forma, giro, barrido, paneo, foco).`)

@@ -13,6 +13,8 @@ import { DIRECCION_IA } from './resources/motor/direccion-ia.mjs';
 import { searchRealNews } from './resources/motor/investigador.mjs';
 import { buildTutorialWebPrompt, mcpNavegador } from './resources/motor/tutorial-web/prompt.mjs';
 import { buildFlujoPrompt } from './resources/motor/flujo/prompt.mjs';
+import { crearCuentaEpidemic, mcpSonido, EPIDEMIC_CLAVES_URL } from './resources/motor/sonido/epidemic.mjs';
+import { PERFILES, perfilDe, instruccionesSonido } from './resources/motor/sonido/perfiles.mjs';
 import { leerCredenciales, sanearCredenciales } from './resources/motor/tutorial-web/credenciales.mjs';
 import cors from 'cors';
 import { existsSync, createReadStream, statSync, readFileSync, writeFileSync } from 'node:fs';
@@ -198,6 +200,16 @@ app.use(express.urlencoded({ limit: '100mb', extended: true }));
 
 // Motor Real de Google AI Studio TTS (arquitectura idéntica a Sloth `server/voz/index.ts`)
 const motorVoz = crearMotorVozAIStudio(APP_SUPPORT);
+
+// Epidemic Sound: la clave se guarda en App Support (600) y solo la recibe el MCP local sonido-trama.
+const cuentaEpidemic = crearCuentaEpidemic(APP_SUPPORT);
+const responderEpidemic = (res, fn) => Promise.resolve().then(fn).then(cuenta => res.json({ success: true, cuenta, clavesUrl: EPIDEMIC_CLAVES_URL }), e => res.status(e.status === 401 ? 401 : e.status || 500).json({ success: false, error: e.message, cuenta: cuentaEpidemic.estado() }));
+app.get('/api/epidemic/cuenta', (req, res) => res.json({ success: true, cuenta: cuentaEpidemic.estado(), clavesUrl: EPIDEMIC_CLAVES_URL,
+  perfiles: Object.entries(PERFILES).map(([id, p]) => ({ id, nombre: p.nombre, musica: p.musica.politica, bajoVoz: p.musica.bajoVoz, hueco: p.musica.hueco, efectos: Object.keys(p.efectos), montaje: p.montaje })) }));
+app.post('/api/epidemic/cuenta', (req, res) => responderEpidemic(res, () => cuentaEpidemic.guardar(req.body?.apiKey)));
+app.post('/api/epidemic/verificar', (req, res) => responderEpidemic(res, () => cuentaEpidemic.verificar()));
+app.post('/api/epidemic/activar', (req, res) => responderEpidemic(res, () => cuentaEpidemic.activar(req.body?.activa !== false)));
+app.delete('/api/epidemic/cuenta', (req, res) => responderEpidemic(res, () => cuentaEpidemic.borrar()));
 motorVoz.registrarRutasExpress(app);
 
 // Motor Automatizado de Tripo 3D Studio Web (usa tus tokens web de studio.tripo3d.ai)
@@ -3381,6 +3393,11 @@ async function generarConAcp(req,res,stream) {
       body.mcpExtra = mcpNavegador(cwd, body.format);
       body.promptTimeoutMs = Math.max(Number(body.promptTimeoutMs) || 0, 75 * 60 * 1000);
     }
+    // Sonido: cada estilo con perfil sonoro recibe el MCP sonido-trama (con Epidemic Sound si está conectado).
+    const estiloSonido = body.style || 'explicativo-3d';
+    const claveEpidemic = cuentaEpidemic.clave();
+    const seccionSonido = perfilDe(estiloSonido) ? instruccionesSonido(estiloSonido, { epidemic: !!claveEpidemic }) : '';
+    if (seccionSonido) body.mcpExtra = [...(body.mcpExtra || []), ...mcpSonido({ proyecto: cwd, estilo: estiloSonido, apiKey: claveEpidemic })];
     // Flujo: la IA busca recursos en internet, escribe la partitura y la audita (puede ensayar un render): más tiempo.
     if (esFlujo) body.promptTimeoutMs = Math.max(Number(body.promptTimeoutMs) || 0, 45 * 60 * 1000);
     const prompt = esFlujo ? buildFlujoPrompt({
@@ -3429,7 +3446,7 @@ async function generarConAcp(req,res,stream) {
         return Boolean(mdParsed?.guion && mdParsed?.idea);
       };
       output = await ejecutarAcp(
-        { ...body, model: baseModel, effort: validEffort, text: prompt, images },
+        { ...body, model: baseModel, effort: validEffort, text: prompt + seccionSonido, images },
         stream ? send : () => {},
         res,
         validateGuion

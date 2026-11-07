@@ -31,7 +31,9 @@ el rótulo de cada escena (número y título) durante sus primeros tres segundos
    transcripción contra el guion y lo corta antes de medir.
 4. **Interfaz limpia.** Nada tapa la web: ni subtítulos ni lower-thirds. Solo el rótulo de la escena, el cursor, el anillo del clic, el foco de `resaltar` y el `acercar`.
 5. **Broadcast.** Mezcla a -16 LUFS, true peak ≤ -1,5 dBTP; clics a ~-10 dB bajo la voz, 8 ms después del evento;
-   música opcional (`fuentes/musica.mp3|wav|m4a` en el proyecto de investigación) a -23 dB con fundidos.
+   música solo si el plan de sonido la pide (`sonido/plan.json`, con el MCP `sonido-trama`: `perfil_sonoro`, Epidemic
+   Sound si está conectado, `escribir_plan_sonido`), 24 dB bajo la voz y 16 dB en silencios largos, con fundidos. El
+   motor sonoro (`resources/motor/sonido/`) pone el clic elegido en su cuadro y comprueba la mezcla.
 6. **Fidelidad.** Ventana de 1920×1080 a escala 1 → video 1920×1080 a 30 cps (vertical: 432×768 a escala 2,5 →
    1080×1920). La web se ve como en un monitor Full HD.
 7. **Auditoría.** No se entrega sin hoja de revisión (16 cuadros) y sin pasar `comprobar.mjs` (h264 yuv420p, cuadros
