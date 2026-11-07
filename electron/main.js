@@ -104,6 +104,12 @@ function createWindow() {
     return { action: 'deny' };
   });
 
+  // Si el proceso de la página se cae (memoria, GPU) la ventana quedaría en negro: se recarga sola.
+  mainWindow.webContents.on('render-process-gone', (_e, detalles) => {
+    console.error('[TRAMA] La interfaz se cayó:', detalles.reason, detalles.exitCode);
+    if (detalles.reason !== 'clean-exit') setTimeout(() => mainWindow?.webContents.reload(), 500);
+  });
+
   mainWindow.on('closed', () => {
     mainWindow = null;
   });

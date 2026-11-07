@@ -7,7 +7,7 @@ export const PALABRAS_POR_SEGUNDO_FLUJO = 2.75
 
 const ruta = (rel) => fileURLToPath(new URL(rel, import.meta.url)).replace(/app\.asar(?=\/|$)/, 'app.asar.unpacked')
 
-export function buildFlujoPrompt({ instrucciones, direccionIA, skillPath, topic, format, durationSeconds, selectedVoice, steeredNotes = [], marca = null, characterInfo = null }) {
+export function buildFlujoPrompt({ instrucciones, direccionIA, skillPath, topic, format, durationSeconds, selectedVoice, steeredNotes = [], marca = null, characterInfo = null, temasPrevios = '' }) {
   const vertical = format !== 'horizontal'
   const palabras = Math.round(durationSeconds * PALABRAS_POR_SEGUNDO_FLUJO)
   const escenas = Math.max(3, Math.round(durationSeconds / 2.6))
@@ -31,7 +31,7 @@ cabe en los elementos de serie). Nunca contestes que el estilo no lo permite.
 
 Pedido del usuario:
 "${topic}"
-${steer}
+${steer}${temasPrevios}
 ESPECIFICACIONES
 - Formato: ${vertical ? '9:16 vertical, 1080×1920 (TikTok, Reels, Shorts): una columna, texto en x≈0,47, nada importante en los 480 px de abajo ni en los 160 de la derecha' : '16:9 horizontal, 1920×1080 (YouTube): dos o tres columnas, la palabra a un lado y lo que la prueba al otro'}.
 - Duración: ~${durationSeconds} s → unas ${palabras} palabras de locución (≈165 por minuto) en unas ${escenas} escenas de 1,5–4 s.
