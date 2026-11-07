@@ -21,6 +21,7 @@ import { dirname, join, extname, basename, resolve } from 'node:path';
 import { crearMotorVozAIStudio, textoParaVoz } from './voz-aistudio.mjs';
 import { crearMotorTripoWeb } from './tripo-web-engine.mjs';
 import { catalogoParaIA } from './resources/motor/fondos-catalogo.mjs';
+import { cambiarRaiz, leerPreferencias, guardarPreferencias, volumenDe, espacio, validarDestino, moverContenido, reescribirRutas, rutaVigente, ARCHIVO_PROYECTOS } from './resources/motor/almacenamiento.mjs';
 
 const execFileAsync = promisify(execFile);
 
@@ -275,51 +276,115 @@ app.delete('/api/antigravity/cuenta', (req, res) => {
   }
 });
 
-// Workspace configurado y carpetas organizadas
+// Carpeta de trabajo: todo lo que TRAMA produce va aquí. Se elige en Opciones y se recuerda entre arranques.
+const preferenciasAlmacenamiento = leerPreferencias();
 let workspaceConfig = {
-  rootPath: process.env.TRAMA_WORKSPACE_DIR || getDefaultWorkspace(),
+  rootPath: process.env.TRAMA_WORKSPACE_DIR || preferenciasAlmacenamiento.rootPath || getDefaultWorkspace(),
+  anteriores: preferenciasAlmacenamiento.anteriores || [],
   subfolders: [
-    { id: 'videos_16_9', path: 'videos/16-9', desc: 'Videos maestros 16:9 YouTube (1080p 60fps)' },
-    { id: 'videos_9_16', path: 'videos/9-16', desc: 'Videos verticales 9:16 Shorts / Reels / TikTok' },
-    { id: 'imagenes_portadas', path: 'imagenes/portadas', desc: 'Portadas inyectadas en fotograma 0 (PNG)' },
-    { id: 'imagenes_recortes', path: 'imagenes/recortes', desc: 'Recortes transparentes con canal alfa (rembg)' },
-    { id: 'imagenes_referencias', path: 'imagenes/referencias', desc: 'Capturas de pantalla y fotos adjuntas' },
-    { id: 'audio_locuciones', path: 'audio/locuciones', desc: 'Locuciones Gemini 3.8 TTS y WAV (-16 LUFS)' },
-    { id: 'audio_sfx', path: 'audio/sfx_musica', desc: 'Efectos de sonido (SFX) y música de fondo' },
-    { id: 'modelos_3d', path: 'modelos-3d', desc: 'Geometrías procedurales Three.js y mallas .glb' },
-    { id: 'guiones', path: 'guiones', desc: 'Guiones técnicos, desglose de escenas y JSON' }
+    { id: 'proyectos', path: 'video-projects', desc: 'Proyectos de video: escenas, renders e historial' },
+    { id: 'investigacion', path: 'research-projects', desc: 'Investigación y fuentes de cada idea' },
+    { id: 'videos_16_9', path: 'videos/16-9', desc: 'Videos horizontales 16:9' },
+    { id: 'videos_9_16', path: 'videos/9-16', desc: 'Videos verticales 9:16' },
+    { id: 'imagenes_portadas', path: 'imagenes/portadas', desc: 'Portadas' },
+    { id: 'imagenes_recortes', path: 'imagenes/recortes', desc: 'Recortes con fondo transparente' },
+    { id: 'imagenes_referencias', path: 'imagenes/referencias', desc: 'Capturas y fotos adjuntas' },
+    { id: 'audio_locuciones', path: 'audio/locuciones', desc: 'Locuciones' },
+    { id: 'audio_sfx', path: 'audio/sfx_musica', desc: 'Efectos y música' },
+    { id: 'modelos_3d', path: 'modelos-3d', desc: 'Modelos 3D (.glb y procedurales)' },
+    { id: 'personajes', path: 'personajes', desc: 'Personajes y poses' },
+    { id: 'guiones', path: 'guiones', desc: 'Guiones' },
+    { id: 'fuentes', path: 'fuentes', desc: 'Datos de voz y fuentes' }
   ]
 };
+const rutaActual = (ruta) => rutaVigente(ruta, workspaceConfig.rootPath, workspaceConfig.anteriores);
+// Las rutas de carpetas desde las que se movió todo pasan a la carpeta actual.
+const actualizarRaices = (texto) => workspaceConfig.anteriores.reduce((t, viejo) => cambiarRaiz(t, viejo, workspaceConfig.rootPath), texto);
+let movimientoEnCurso = null;
+
+function estadoWorkspace() {
+  const root = workspaceConfig.rootPath;
+  const vol = volumenDe(root);
+  return {
+    success: true,
+    rootPath: root,
+    subfolders: workspaceConfig.subfolders,
+    volumen: vol.nombre,
+    disponible: vol.montado,
+    espacio: espacio(root),
+    proyectosEnCarpeta: existsSync(join(root, ARCHIVO_PROYECTOS)),
+    moviendo: movimientoEnCurso
+  };
+}
+
+async function crearEstructura(root) {
+  for (const sub of workspaceConfig.subfolders) await fs.mkdir(join(root, sub.path), { recursive: true });
+}
 
 app.get('/api/workspace', async (req, res) => {
+  const estado = estadoWorkspace();
+  if (!estado.disponible) return res.json({ ...estado, error: `Conecta el disco «${estado.volumen}» para usar tu carpeta de trabajo.` });
+  if (movimientoEnCurso) return res.json(estado);
+  try { await crearEstructura(workspaceConfig.rootPath); res.json(estadoWorkspace()); }
+  catch (err) { res.json({ ...estado, success: false, error: err.message }); }
+});
+
+// Cambia la carpeta de trabajo. Con mover=true se lleva todo lo que había (sin sobrescribir nada) y
+// actualiza las rutas guardadas en proyectos y manifiestos para que sigan abriendo.
+app.post('/api/workspace/set', async (req, res) => {
+  const destino = typeof req.body?.path === 'string' ? resolve(req.body.path.trim()) : '';
+  const mover = req.body?.mover === true;
+  const origen = workspaceConfig.rootPath;
+  if (movimientoEnCurso) return res.status(409).json({ success: false, error: 'Ya se está moviendo la carpeta.' });
+  const problema = validarDestino(mover ? origen : null, destino);
+  if (problema) return res.status(400).json({ success: false, error: problema });
   try {
-    for (const sub of workspaceConfig.subfolders) {
-      await fs.mkdir(join(workspaceConfig.rootPath, sub.path), { recursive: true });
+    await fs.mkdir(destino, { recursive: true });
+    await fs.access(destino, fs.constants.W_OK);
+    let resumen = null;
+    if (mover && resolve(origen) !== destino && existsSync(origen)) {
+      movimientoEnCurso = { desde: origen, hacia: destino, archivos: 0 };
+      try {
+        resumen = await moverContenido(origen, destino, r => { movimientoEnCurso = { ...movimientoEnCurso, archivos: r.archivos }; });
+        resumen.reescritos = await reescribirRutas(destino, origen, destino);
+      } finally { movimientoEnCurso = null; }
     }
-    res.json({
-      success: true,
-      rootPath: workspaceConfig.rootPath,
-      subfolders: workspaceConfig.subfolders
-    });
+    if (resumen) {
+      workspaceConfig.anteriores = [origen, ...workspaceConfig.anteriores.filter(p => p !== origen && p !== destino)].slice(0, 10);
+    }
+    workspaceConfig.rootPath = destino;
+    await guardarPreferencias({ rootPath: destino, anteriores: workspaceConfig.anteriores });
+    await crearEstructura(destino);
+    res.json({ ...estadoWorkspace(), movido: resumen });
   } catch (err) {
-    res.json({ success: false, rootPath: workspaceConfig.rootPath, error: err.message });
+    res.status(500).json({ success: false, error: err.message });
   }
 });
 
-app.post('/api/workspace/set', async (req, res) => {
-  const { path: newPath } = req.body;
-  if (newPath) {
-    workspaceConfig.rootPath = newPath;
-    try {
-      for (const sub of workspaceConfig.subfolders) {
-        await fs.mkdir(join(workspaceConfig.rootPath, sub.path), { recursive: true });
-      }
-      res.json({ success: true, rootPath: workspaceConfig.rootPath, subfolders: workspaceConfig.subfolders });
-    } catch (err) {
-      res.status(500).json({ success: false, error: err.message });
-    }
-  } else {
-    res.status(400).json({ error: 'Ruta no especificada' });
+// Lista de proyectos (chat, etapas, rutas) guardada dentro de la carpeta de trabajo.
+app.get('/api/workspace/proyectos', async (req, res) => {
+  try {
+    const texto = await fs.readFile(join(workspaceConfig.rootPath, ARCHIVO_PROYECTOS), 'utf8');
+    res.json({ success: true, proyectos: JSON.parse(actualizarRaices(texto)).proyectos || [] });
+  } catch (err) {
+    res.json({ success: false, proyectos: null, error: err.code === 'ENOENT' ? undefined : err.message });
+  }
+});
+
+app.put('/api/workspace/proyectos', async (req, res) => {
+  const proyectos = req.body?.proyectos;
+  if (!Array.isArray(proyectos)) return res.status(400).json({ success: false, error: 'Faltan los proyectos.' });
+  if (movimientoEnCurso) return res.status(409).json({ success: false, error: 'Se está moviendo la carpeta de trabajo.' });
+  const root = workspaceConfig.rootPath;
+  if (!volumenDe(root).montado) return res.status(503).json({ success: false, error: `El disco «${volumenDe(root).nombre}» no está conectado.` });
+  try {
+    const archivo = join(root, ARCHIVO_PROYECTOS);
+    const tmp = `${archivo}.tmp`;
+    await fs.writeFile(tmp, actualizarRaices(JSON.stringify({ guardado: new Date().toISOString(), proyectos })));
+    await fs.rename(tmp, archivo);
+    res.json({ success: true });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
   }
 });
 
@@ -580,6 +645,7 @@ app.get('/api/workspace/file', async (req, res) => {
   if (!targetFile.startsWith('/')) {
     targetFile = join(workspaceConfig.rootPath, rawPath);
   }
+  targetFile = rutaActual(targetFile);
 
   if (!existsSync(targetFile)) {
     return res.status(404).send(`Archivo no encontrado: ${targetFile}`);
@@ -876,7 +942,7 @@ app.post('/api/voice/synthesize-stream', async (req, res) => {
       return res.end();
     }
 
-    const workspaceRoot = customWorkspacePath || workspaceConfig.rootPath || join(os.homedir(), 'Movies', 'TRAMA Studio');
+    const workspaceRoot = workspaceConfig.rootPath;
     const audioDir = join(workspaceRoot, 'audio', 'locuciones');
     const fuentesDir = join(workspaceRoot, 'fuentes');
     await fs.mkdir(audioDir, { recursive: true });
@@ -1136,7 +1202,7 @@ app.post('/api/voice/upload', async (req, res) => {
       return res.status(400).json({ success: false, error: 'No se recibió el contenido del archivo de audio.' });
     }
 
-    const workspaceRoot = customWorkspacePath || workspaceConfig.rootPath || join(os.homedir(), 'Movies', 'TRAMA Studio');
+    const workspaceRoot = workspaceConfig.rootPath;
     const audioDir = join(workspaceRoot, 'audio', 'locuciones');
     await fs.mkdir(audioDir, { recursive: true });
 
@@ -1907,7 +1973,7 @@ app.post('/api/render',async(req,res)=>{
 app.get('/api/onda', async (req, res) => {
   const rawPath = String(req.query.path || '');
   if (!rawPath) return res.status(400).json({ error: 'Falta parámetro path' });
-  const fullPath = rawPath.startsWith('/') ? rawPath : join(workspaceConfig.rootPath, rawPath);
+  const fullPath = rutaActual(rawPath.startsWith('/') ? rawPath : join(workspaceConfig.rootPath, rawPath));
   if (!existsSync(fullPath)) {
     // Generar onda sintética realista si aún no existe el archivo físico
     const synthetic = Array.from({ length: 180 }, (_, i) => {

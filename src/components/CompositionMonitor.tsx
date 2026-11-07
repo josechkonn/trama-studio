@@ -39,7 +39,8 @@ interface Props {
   onNavigateToChat?: () => void; onNavigateToPanel?: (panel: StudioPanelId) => void;
 }
 
-const workspace = () => localStorage.getItem('trama_workspace_path') || undefined;
+// The server always uses the workspace folder chosen in Settings.
+const workspace = (): string | undefined => undefined;
 const apiPath = (id: string) => `${API}/api/video/projects/${encodeURIComponent(id)}`;
 const snapshot = (manifest: Manifest): Draft => structuredClone({scenes: manifest.scenes, theme: manifest.theme, music: manifest.music});
 
