@@ -5,6 +5,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import { 
   Sparkles, 
   Tv, 
+  MousePointerClick,
   Box, 
   Smile, 
   FileText,
@@ -571,8 +572,20 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
       desc: 'Ensayo audiovisual de ritmo cinematográfico con fotos de archivo.',
       tag: 'Estilo Archivo & Datos',
       icon: FileText
+    },
+    {
+      id: 'tutorial-web',
+      title: 'Tutorial Web',
+      desc: 'Cómo usar o cómo funciona una web: la IA maneja Chrome, graba la pantalla y cada clic cae en la palabra que lo nombra.',
+      tag: 'Screencast · hasta 15 min',
+      icon: MousePointerClick
     }
   ];
+
+  // Palabras por segundo de la locución: un tutorial va más pausado que un explicativo.
+  const palabrasPorSegundo = (estilo: VideoStyleId) => estilo === 'tutorial-web' ? 2.35 : 3.7;
+  const DURACIONES = [30, 60, 90, 120, 180, 300, 480, 600, 720, 900];
+  const etiquetaDuracion = (secs: number) => secs < 120 ? `${secs}s` : `${secs / 60} min`;
 
   const handleSend = (textToSend?: string) => {
     const text = textToSend || inputText;
@@ -1236,8 +1249,8 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
 
         {!isSidebar && (
           <>
-          {/* Selector de Modo 3D Tripo */}
-          <div className="relative" ref={tripoDropdownRef}>
+          {/* Selector de Modo 3D Tripo (no aplica a un tutorial web grabado en pantalla) */}
+          <div className={`relative ${project.estilo === 'tutorial-web' ? 'hidden' : ''}`} ref={tripoDropdownRef}>
           <button
             type="button"
             onClick={() => setTripoDropdownOpen(!tripoDropdownOpen)}
@@ -1355,15 +1368,15 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
             value={project.duracionSegundos}
             onChange={(e) => {
               const secs = Number(e.target.value);
-              setProject(prev => ({ ...prev, duracionSegundos: secs, palabras: Math.round(secs * 3.7) }));
+              setProject(prev => ({ ...prev, duracionSegundos: secs, palabras: Math.round(secs * palabrasPorSegundo(prev.estilo)) }));
             }}
             className="bg-transparent text-[11px] font-bold text-slate-200 outline-none cursor-pointer"
           >
-            <option value={30} className="bg-[#0D121F] text-slate-200">30s (~110 pal)</option>
-            <option value={60} className="bg-[#0D121F] text-slate-200">60s (~220 pal)</option>
-            <option value={90} className="bg-[#0D121F] text-slate-200">90s (~330 pal)</option>
-            <option value={120} className="bg-[#0D121F] text-slate-200">2 min (~440 pal)</option>
-            <option value={180} className="bg-[#0D121F] text-slate-200">3 min (~660 pal)</option>
+            {(DURACIONES.includes(project.duracionSegundos) ? DURACIONES : [...DURACIONES, project.duracionSegundos].sort((a, b) => a - b)).map(secs => (
+              <option key={secs} value={secs} className="bg-[#0D121F] text-slate-200">
+                {etiquetaDuracion(secs)} (~{Math.round(secs * palabrasPorSegundo(project.estilo)).toLocaleString('es')} pal)
+              </option>
+            ))}
           </select>
         </div>
 
@@ -1871,8 +1884,8 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
               </p>
             </div>
 
-            {/* Las 4 Cards de Estilo */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 w-full">
+            {/* Las cards de estilo */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4 w-full">
               {styles.map((s) => {
                 const isSelected = project.estilo === s.id;
                 const Icon = s.icon;
@@ -1880,7 +1893,11 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                   <button
                     key={s.id}
                     type="button"
-                    onClick={() => setProject(prev => ({ ...prev, estilo: s.id }))}
+                    onClick={() => setProject(prev => {
+                      // Un tutorial web suele ser largo: si venía de un short, arranca en 8 minutos.
+                      const duracion = s.id === 'tutorial-web' && prev.duracionSegundos < 300 ? 480 : prev.duracionSegundos;
+                      return { ...prev, estilo: s.id, duracionSegundos: duracion, palabras: Math.round(duracion * palabrasPorSegundo(s.id)) };
+                    })}
                     className={`p-5 rounded-2xl text-left border transition-all duration-200 flex flex-col justify-between min-h-[160px] ${
                       isSelected
                         ? 'bg-amber-500/15 border-amber-400 shadow-xl shadow-amber-500/10 ring-1 ring-amber-400/50'

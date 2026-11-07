@@ -243,6 +243,43 @@
     ]
   },
   {
+    "id": "video-tutorial-web",
+    "title": "Tutorial web",
+    "description": "Cómo usar o cómo funciona una web, de 1 a 15 minutos: la IA maneja Chrome, explora la página y escribe lo que dice junto con lo que hace el cursor; TRAMA recorta los silencios, graba cada escena con el clic en su palabra y hace la portada y los capítulos.",
+    "skill": "video-tutorial-web",
+    "icon": "cursor",
+    "etapas": [
+      {
+        "nombre": "Mapa de la web",
+        "listo": "fuentes/investigacion.md",
+        "fase": "idea"
+      },
+      {
+        "nombre": "Guion y pasos",
+        "listo": "guiones/tutorial.json",
+        "muestra": "guiones/guion.md",
+        "copiar": true,
+        "fase": "guion"
+      },
+      {
+        "nombre": "Voz",
+        "listo": "audio/locuciones/*.wav",
+        "espera": "Genera la voz o graba el guion (con el celular basta) y súbelo aquí.",
+        "fase": "sonido"
+      },
+      {
+        "nombre": "Grabación",
+        "listo": "video-projects/*/render-r*/video.mp4",
+        "fase": "video"
+      },
+      {
+        "nombre": "Portada",
+        "listo": "video-projects/*/render-r*/portada.png",
+        "fase": "entrega"
+      }
+    ]
+  },
+  {
     "id": "nuevo-estilo",
     "title": "Nuevo estilo",
     "description": "Cuéntale el video que quieres hacer, o pásale ejemplos, y Sloth arma tu propio estilo con su card, listo para usarlo como los demás.",

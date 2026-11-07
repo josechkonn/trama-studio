@@ -1067,7 +1067,7 @@ Puedes revisar el desglose en el panel central o elegir una opción rápida para
     }];
     accumulatedVideoTools = [...initialTools];
     setLiveToolsFor(targetProjectId, accumulatedVideoTools);
-    setLiveThinkingFor(targetProjectId, 'Construyendo y auditando escenas 3D; el render comenzará después...');
+    setLiveThinkingFor(targetProjectId, project.estilo === 'tutorial-web' ? 'Recortando silencios de la voz y anclando cada acción del cursor a su palabra...' : 'Construyendo y auditando escenas 3D; el render comenzará después...');
     update(p => ({
       ...p,
       archivoVozPropio: effectiveAudioPath,
@@ -1169,7 +1169,7 @@ Puedes revisar el desglose en el panel central o elegir una opción rápida para
       if (!result) throw new Error('La conexión terminó antes de completar la preparación visual.');
       
       accumulatedVideoTools = [...accumulatedVideoTools.filter(tool=>tool.id!==toolAlignId),
-        {
+        ...(project.estilo === 'tutorial-web' ? [] : [{
           id: toolStickersId,
           name: 'Bash',
           target: 'python3 -B scripts/sticker.py <poses> --lado 840',
@@ -1178,7 +1178,7 @@ Puedes revisar el desglose en el panel central o elegir una opción rápida para
           output: result.manifest.character
             ? `Poses de ${result.manifest.character.name || 'personaje'} recortadas con Pillow (borde de sticker irregular blanco en lienzo 960x960 en public/character/).`
             : 'Video sin personaje configurado.'
-        },
+        } as ToolCall]),
         {
           id: toolAlignId,
           name: 'Alineación de voz',
@@ -1201,13 +1201,15 @@ Puedes revisar el desglose en el panel central o elegir una opción rápida para
             sender: 'agent',
             timestamp: new Date().toLocaleTimeString(),
             tools: [...accumulatedVideoTools],
-            text: `🎬 **Composición 3D preparada.** Iniciando renderizado de alta fidelidad con Remotion y WebGL (ANGLE) y codificación multi-hilo en CPU…`
+            text: project.estilo === 'tutorial-web'
+              ? `🖱️ **Voz recortada y anclada.** Abriendo Chrome para grabar cada escena: el cursor llega antes y cada clic cae en la palabra que lo nombra…`
+              : `🎬 **Composición 3D preparada.** Iniciando renderizado de alta fidelidad con Remotion y WebGL (ANGLE) y codificación multi-hilo en CPU…`
           }
         ]
       }));
 
       // 2. Ejecutar inmediatamente el renderizado real
-      setLiveThinkingFor(targetProjectId, 'Renderizando video 3D (GPU ANGLE + CPU multi-core)...');
+      setLiveThinkingFor(targetProjectId, project.estilo === 'tutorial-web' ? 'Grabando la web en Chrome...' : 'Renderizando video 3D (GPU ANGLE + CPU multi-core)...');
       const renderRes = await fetch(`http://localhost:4949/api/video/projects/${encodeURIComponent(project.id)}/render`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -1254,6 +1256,8 @@ Puedes revisar el desglose en el panel central o elegir una opción rápida para
                 setLiveToolsFor(targetProjectId, [...accumulatedVideoTools]);
               } else if (data.type === 'progress') {
                 const stageNames: Record<string, string> = {
+                  grabar: 'Grabando la web en Chrome con el cursor sincronizado a la voz',
+                  montar: 'Uniendo escenas, voz y clics',
                   bundle: 'Empaquetando composición 3D',
                   render: 'Renderizando fotogramas con Remotion y WebGL (ANGLE)',
                   master: 'Masterizando sonoridad estéreo EBU R128 (-16 LUFS)',
