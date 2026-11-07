@@ -5,6 +5,7 @@ import {crearRunAutoria} from './resources/motor/sesion-autoria.mjs';
 import express from 'express';
 import { isCodexModel, registerCodexRoutes, runCodexSession } from './resources/motor/codex-engine.mjs';
 import { runAcpSession } from './resources/motor/acp-engine.mjs';
+import { isClaudeCodeModel, registerClaudeCodeRoutes, runClaudeCodeSession } from './resources/motor/claude-engine.mjs';
 import { GestorCuentasAntigravity } from './resources/motor/cuentas-antigravity.mjs';
 import { registrarMotor } from './resources/motor/servidor.mjs';
 import { registrarProduccion } from './resources/motor/produccion.mjs';
@@ -163,6 +164,8 @@ app.use(cors());
 app.use(express.json({ limit: '100mb' }));
 const codexConnection = registerCodexRoutes(app);
 process.once('exit', () => codexConnection.close());
+const claudeCode = registerClaudeCodeRoutes(app);
+process.once('exit', () => claudeCode.close());
 registrarMotor(app, TRAMA_MOTOR_DIR);
 const produccion = registrarProduccion(app, {
   workspaceRoot: () => workspaceConfig.rootPath || getDefaultWorkspace(),
@@ -1935,8 +1938,8 @@ async function ejecutarAcp(body,onEvent=()=>{},res=null,validateResponse=null,{k
   res?.on('close',disconnect);
   try {
     await fs.mkdir(cwd,{recursive:true});
-    const runSession = isCodexModel(body.model) ? runCodexSession : runAcpSession;
-    return await runSession({cwd,binary:TRAMA_ACP_BIN,model:body.model,effort:body.effort,
+    const runSession = isClaudeCodeModel(body.model) ? runClaudeCodeSession : isCodexModel(body.model) ? runCodexSession : runAcpSession;
+    return await runSession({cwd,onRateLimit:claudeCode.recordLimit,binary:TRAMA_ACP_BIN,model:body.model,effort:body.effort,
       userPrompt:body.text,instructions:TRAMA_INSTRUCCIONES,images:body.images||[],signal:body.signal ? AbortSignal.any([controller.signal,body.signal]) : controller.signal,
       promptTimeoutMs:body.promptTimeoutMs,keepOpen,reanudar,
       onEvent,onReady:session=>{Object.assign(run,{rpc:session.rpc,acpSessionId:session.sessionId,steer:session.steer});onSession?.(session.sessionId);},
@@ -2646,7 +2649,7 @@ app.post('/api/ai/stop', async (req, res) => {
 });
 
 function resolveAgyModel(model, effort) {
-  if (isCodexModel(model)) return { baseModel: model, validEffort: effort };
+  if (isCodexModel(model) || isClaudeCodeModel(model)) return { baseModel: model, validEffort: effort };
   const validEffort = (effort === 'low' || effort === 'high') ? effort : 'medium';
   let baseModel = (model || 'gemini-3.8-flash').replace(/-(low|medium|high)$/, '');
 
@@ -3370,7 +3373,7 @@ async function generarConAcp(req,res,stream) {
         });
       }
     } catch (acpErr) {
-      if (isCodexModel(body.model)) throw acpErr;
+      if (isCodexModel(body.model) || isClaudeCodeModel(body.model)) throw acpErr;
       const errStr = (acpErr?.message || '') + ' ' + (output?.chatText || '');
       const isQuota = /quota|limit reached|resource_exhausted|429/i.test(errStr);
       const apiKey = obtenerGeminiApiKey();
@@ -3414,7 +3417,7 @@ async function generarConAcp(req,res,stream) {
 
     if (!data?.guion || !data?.idea) {
       const apiKey = obtenerGeminiApiKey();
-      if (apiKey && !usedDirectGemini && !isCodexModel(body.model)) {
+      if (apiKey && !usedDirectGemini && !isCodexModel(body.model) && !isClaudeCodeModel(body.model)) {
         console.log('[TRAMA Studio] ACP no devolvió un guion estructurado. Conmutando a Gemini API directa de respaldo...');
         const geminiRes = await generarGuionConGeminiApiDirecta({ prompt, images, apiKey, send: stream ? send : () => {} });
         data = geminiRes.data;
@@ -3444,7 +3447,7 @@ async function generarConAcp(req,res,stream) {
     const {limpio,opciones}=parseTramaOpciones(data.respuestaChat||data.chatText||output.chatText);
     const result={
       success:true,
-      source: isCodexModel(body.model) ? 'codex-chatgpt' : usedDirectGemini ? 'gemini-api-direct' : 'antigravity-acp',
+      source: isClaudeCodeModel(body.model) ? 'claude-code' : isCodexModel(body.model) ? 'codex-chatgpt' : usedDirectGemini ? 'gemini-api-direct' : 'antigravity-acp',
       data,
       chatText:limpio,
       opciones:data.opciones||opciones,

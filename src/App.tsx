@@ -808,7 +808,7 @@ export const App: React.FC = () => {
               const reportedTokens = ev.tokens && Number.isFinite(ev.tokens.in) && Number.isFinite(ev.tokens.out)
                 ? { in: ev.tokens.in, out: ev.tokens.out }
                 : undefined;
-              if (reportedTokens && (ev.source === 'antigravity-acp' || ev.source === 'gemini-api-direct' || ev.source === 'codex-chatgpt')) {
+              if (reportedTokens && (ev.source === 'antigravity-acp' || ev.source === 'gemini-api-direct' || ev.source === 'codex-chatgpt' || ev.source === 'claude-code')) {
                 finalTurnEnd = { ...(finalTurnEnd || {}), tokens: reportedTokens, usageSource: ev.source };
               }
               if (!finalTurnEnd) {
