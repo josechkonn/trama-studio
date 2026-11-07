@@ -1081,9 +1081,18 @@ app.post('/api/voice/synthesize-stream', async (req, res) => {
     });
     runState.vozJobId = trabajo.id;
 
+    // Avisos del motor (cambio de cuenta al agotarse una, parte n de m) en vivo en el chat.
+    let avisosVistos = 0, progresoVisto = '';
+    const contarAvance = (t) => {
+      for (const aviso of (t?.avisos || []).slice(avisosVistos)) sendEvent({ type: 'thinking_delta', delta: `\n🔄 ${aviso}\n` });
+      avisosVistos = t?.avisos?.length || avisosVistos;
+      if (t?.progreso && t.progreso !== progresoVisto) { progresoVisto = t.progreso; sendEvent({ type: 'tool_progress', toolId: ttsToolId, message: `Generando ${t.progreso}${t.cuenta ? ` · ${t.cuenta}` : ''}` }); }
+    };
     while ((trabajo.estado === 'en-fila' || trabajo.estado === 'generando') && !runState.aborted) {
       trabajo = await motorVoz.esperarTrabajo(trabajo.id, 5);
+      contarAvance(trabajo);
     }
+    contarAvance(trabajo);
     runState.vozJobId = null;
 
     if (runState.aborted) return res.end();
@@ -1941,11 +1950,32 @@ async function ejecutarAcp(body,onEvent=()=>{},res=null,validateResponse=null,{k
   try {
     await fs.mkdir(cwd,{recursive:true});
     const runSession = isClaudeCodeModel(body.model) ? runClaudeCodeSession : isCodexModel(body.model) ? runCodexSession : runAcpSession;
-    return await runSession({cwd,onRateLimit:claudeCode.recordLimit,binary:TRAMA_ACP_BIN,model:body.model,effort:body.effort,
+    const correr = () => runSession({cwd,onRateLimit:claudeCode.recordLimit,binary:TRAMA_ACP_BIN,model:body.model,effort:body.effort,
       userPrompt:body.text,instructions:TRAMA_INSTRUCCIONES,images:body.images||[],signal:body.signal ? AbortSignal.any([controller.signal,body.signal]) : controller.signal,
       promptTimeoutMs:body.promptTimeoutMs,mcpExtra:body.mcpExtra||[],keepOpen,reanudar,
       onEvent,onReady:session=>{Object.assign(run,{rpc:session.rpc,acpSessionId:session.sessionId,steer:session.steer});onSession?.(session.sessionId);},
       validateResponse});
+    if (runSession !== runAcpSession) return await correr();
+    // Antigravity: si la cuenta activa llega a su límite, se marca agotada y se sigue con la siguiente cuenta libre.
+    const probadas = [];
+    for (;;) {
+      try { return await correr(); }
+      catch (error) {
+        const texto = String(error?.message || '');
+        if (controller.signal.aborted || !/usage limit reached|quota|resource_exhausted|limit reached|\b429\b/i.test(texto)) throw error;
+        const listado = await gestorCuentas.listarCuentas().catch(() => null);
+        const actual = listado?.activa;
+        if (actual) { gestorCuentas.marcarAgotada(actual, texto); probadas.push(actual); }
+        const siguiente = gestorCuentas.siguienteDisponible(probadas);
+        if (!siguiente) {
+          const libre = gestorCuentas.proximaLiberacion();
+          throw Object.assign(new Error(`${texto}\nTodas tus cuentas de Antigravity están en su límite${libre ? `; la primera se libera hacia las ${new Date(libre).toLocaleTimeString('es', {hour: '2-digit', minute: '2-digit'})}` : ''}. Añade otra cuenta en Opciones → Antigravity.`), {status: 429});
+        }
+        await gestorCuentas.seleccionarCuenta(siguiente.email);
+        onEvent({type: 'thinking_delta', delta: `\n🔄 La cuenta ${actual || 'activa'} de Antigravity llegó a su límite: sigo con ${siguiente.email}.\n`});
+        onEvent({type: 'cuenta_rotada', servicio: 'antigravity', de: actual, a: siguiente.email});
+      }
+    }
   } finally {
     res?.off('close',disconnect);
     if(activeRuns.get(projectId)===run)activeRuns.delete(projectId);
