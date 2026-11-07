@@ -133,7 +133,7 @@ export function registerCodexRoutes(app, { createRpc = () => new CodexRpc() } = 
   return { close: () => rpc?.close() };
 }
 
-export async function runCodexSession({ cwd, model, effort, userPrompt, images = [], instructions = '', onEvent = () => {}, signal, onReady, validateResponse, createRpc = () => new CodexRpc() }) {
+export async function runCodexSession({ cwd, model, effort, userPrompt, images = [], instructions = '', onEvent = () => {}, signal, onReady, validateResponse, mcpExtra = [], promptTimeoutMs = 0, createRpc = () => new CodexRpc() }) {
   if (signal?.aborted) throw new Error('Turno cancelado');
   const rpc = createRpc();
   let threadId, turnId, tokens, thinking = '', toolSteps = 0;
@@ -148,7 +148,7 @@ export async function runCodexSession({ cwd, model, effort, userPrompt, images =
     settle.reject(new Error('Turno cancelado por el usuario'));
     rpc.close();
   };
-  const timer = setTimeout(() => { settle.reject(new Error('Codex superó el tiempo máximo del turno.')); rpc.close(); }, 20 * 60 * 1000);
+  const timer = setTimeout(() => { settle.reject(new Error('Codex superó el tiempo máximo del turno.')); rpc.close(); }, Math.max(20 * 60 * 1000, promptTimeoutMs || 0));
   signal?.addEventListener('abort', abort, { once: true });
   rpc.listeners.add((method, params) => {
     if (method === 'connection/closed') { settle.reject(new Error(params.error)); return; }
@@ -195,7 +195,9 @@ export async function runCodexSession({ cwd, model, effort, userPrompt, images =
     if (!selected) throw new Error('Este modelo no está disponible en el catálogo de tu cuenta. Actualiza los modelos en Ajustes.');
     if (images.length && selected.inputModalities.length && !selected.inputModalities.includes('image')) throw new Error('El modelo seleccionado no admite imágenes. Selecciona otro modelo.');
     const reasoning = selected.efforts.some(option => option.id === effort) ? effort : selected.defaultEffort;
-    const result = await rpc.request('thread/start', { cwd, model: selected.model, modelProvider: 'openai', sandbox: 'workspace-write', approvalPolicy: 'never', developerInstructions: instructions });
+    // MCP extra del estilo (p. ej. navegador-trama): sus herramientas pueden tardar minutos (ensayar una escena).
+    const mcp = Object.fromEntries(mcpExtra.map(m => [m.name, { command: m.command, args: m.args || [], env: m.env || {}, startup_timeout_sec: 40, tool_timeout_sec: 900 }]));
+    const result = await rpc.request('thread/start', { cwd, model: selected.model, modelProvider: 'openai', sandbox: 'workspace-write', approvalPolicy: 'never', developerInstructions: instructions, ...(mcpExtra.length ? { config: { mcp_servers: mcp } } : {}) });
     threadId = result.thread.id;
     const turn = await rpc.request('turn/start', { threadId, ...(reasoning ? { effort: reasoning } : {}), input: [{ type: 'text', text: userPrompt, text_elements: [] }, ...images.map(path => ({ type: 'localImage', path }))] });
     turnId = turn.turn.id;

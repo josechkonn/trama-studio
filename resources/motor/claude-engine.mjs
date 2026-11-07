@@ -192,7 +192,7 @@ function inputQueue() {
 }
 const TOOL_OPERATIONS = { Bash: 'exec', Edit: 'edit', Write: 'edit', MultiEdit: 'edit', NotebookEdit: 'edit' };
 
-export async function runClaudeCodeSession({ cwd, model, effort, userPrompt, images = [], instructions = '', onEvent = () => {}, signal, onReady, validateResponse, onRateLimit = () => {} }) {
+export async function runClaudeCodeSession({ cwd, model, effort, userPrompt, images = [], instructions = '', onEvent = () => {}, signal, onReady, validateResponse, onRateLimit = () => {}, mcpExtra = [], promptTimeoutMs = 0 }) {
   if (signal?.aborted) throw new Error('Turno cancelado');
   const binary = requireBinary();
   const auth = await readAuthStatus(binary);
@@ -201,7 +201,7 @@ export async function runClaudeCodeSession({ cwd, model, effort, userPrompt, ima
   const controller = new AbortController();
   const abort = () => controller.abort();
   signal?.addEventListener('abort', abort, { once: true });
-  const timer = setTimeout(abort, 20 * 60 * 1000);
+  const timer = setTimeout(abort, Math.max(20 * 60 * 1000, promptTimeoutMs || 0));
   const modelId = String(model || '').slice('claude-code:'.length);
   const session = query({
     prompt: input,
@@ -212,6 +212,11 @@ export async function runClaudeCodeSession({ cwd, model, effort, userPrompt, ima
       // Mirrors the Codex setup: edits inside the workspace, sandboxed commands, never wait on a human.
       permissionMode: 'acceptEdits',
       sandbox: { enabled: true, autoAllowBashIfSandboxed: true, allowUnsandboxedCommands: false },
+      // MCP extra del estilo (p. ej. navegador-trama): sus herramientas quedan permitidas sin preguntar.
+      ...(mcpExtra.length ? {
+        mcpServers: Object.fromEntries(mcpExtra.map(m => [m.name, { type: 'stdio', command: m.command, args: m.args || [], env: m.env || {} }])),
+        allowedTools: mcpExtra.map(m => `mcp__${m.name}`)
+      } : {}),
       canUseTool: async () => ({ behavior: 'deny', message: 'Esta solicitud requiere interacción no disponible en TRAMA.' })
     }
   });

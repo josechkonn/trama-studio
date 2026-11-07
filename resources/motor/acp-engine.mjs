@@ -23,6 +23,11 @@ function mcpArchivosPc(cwd) {
   } catch { return []; }
 }
 
+/** MCP extra del estilo ({name, command, args, env:{}}) en el formato de ACP (env como lista). */
+function mcpAcp(lista = []) {
+  return lista.map(m => ({ name: m.name, command: m.command, args: m.args || [], env: Object.entries(m.env || {}).map(([name, value]) => ({ name, value: String(value) })) }));
+}
+
 export class RpcLineas {
   constructor(nombre, command, args, opciones = {}, eventos = {}) {
     this.nombre = nombre;
@@ -326,7 +331,8 @@ export async function runAcpSession({
   onReady,
   validateResponse,
   keepOpen = false,
-  reanudar = null
+  reanudar = null,
+  mcpExtra = []
 }) {
   if(signal?.aborted)throw new Error('Turno cancelado');
   const { command, args, env } = lanzarAgyAcp(undefined,binary);
@@ -518,13 +524,13 @@ export async function runAcpSession({
         let sessionRes = null, reanudada = false;
         if (reanudar?.sessionId) {
           try {
-            sessionRes = await rpc.request('session/load', { sessionId: reanudar.sessionId, cwd, mcpServers: mcpArchivosPc(cwd) }, 180000);
+            sessionRes = await rpc.request('session/load', { sessionId: reanudar.sessionId, cwd, mcpServers: [...mcpArchivosPc(cwd), ...mcpAcp(mcpExtra)] }, 180000);
             reanudada = true;
           } catch (error) {
             console.warn(`[ACP] No se pudo retomar la sesión ${reanudar.sessionId}; se abre una nueva:`, error.message);
           }
         }
-        if (!sessionRes) sessionRes = await rpc.request('session/new', { cwd, mcpServers: mcpArchivosPc(cwd) }, 120000);
+        if (!sessionRes) sessionRes = await rpc.request('session/new', { cwd, mcpServers: [...mcpArchivosPc(cwd), ...mcpAcp(mcpExtra)] }, 120000);
         sessionId = reanudada ? reanudar.sessionId : sessionRes.sessionId;
         onReady?.({rpc,sessionId,steer(text){
           if(isEnded)throw new Error('La sesión ya terminó.');

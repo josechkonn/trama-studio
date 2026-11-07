@@ -11,6 +11,7 @@ import { registrarMotor } from './resources/motor/servidor.mjs';
 import { registrarProduccion } from './resources/motor/produccion.mjs';
 import { DIRECCION_IA } from './resources/motor/direccion-ia.mjs';
 import { searchRealNews } from './resources/motor/investigador.mjs';
+import { buildTutorialWebPrompt, mcpNavegador } from './resources/motor/tutorial-web/prompt.mjs';
 import cors from 'cors';
 import { existsSync, createReadStream, statSync, readFileSync, writeFileSync } from 'node:fs';
 import fs from 'node:fs/promises';
@@ -1941,7 +1942,7 @@ async function ejecutarAcp(body,onEvent=()=>{},res=null,validateResponse=null,{k
     const runSession = isClaudeCodeModel(body.model) ? runClaudeCodeSession : isCodexModel(body.model) ? runCodexSession : runAcpSession;
     return await runSession({cwd,onRateLimit:claudeCode.recordLimit,binary:TRAMA_ACP_BIN,model:body.model,effort:body.effort,
       userPrompt:body.text,instructions:TRAMA_INSTRUCCIONES,images:body.images||[],signal:body.signal ? AbortSignal.any([controller.signal,body.signal]) : controller.signal,
-      promptTimeoutMs:body.promptTimeoutMs,keepOpen,reanudar,
+      promptTimeoutMs:body.promptTimeoutMs,mcpExtra:body.mcpExtra||[],keepOpen,reanudar,
       onEvent,onReady:session=>{Object.assign(run,{rpc:session.rpc,acpSessionId:session.sessionId,steer:session.steer});onSession?.(session.sessionId);},
       validateResponse});
   } finally {
@@ -2867,7 +2868,8 @@ function resolveTramaSkillForStyle(style) {
     'el-diff': 'video-el-diff',
     'explicativo-3d': 'video-explicativo',
     'reel-collage': 'reel-collage',
-    'documental-ev1': 'video-documental'
+    'documental-ev1': 'video-documental',
+    'tutorial-web': 'video-tutorial-web'
   };
   const skillName = map[style] || 'video-explicativo';
   const skillPath = join(TRAMA_SKILLS_DIR, skillName, 'SKILL.md');
@@ -3325,7 +3327,8 @@ async function generarConAcp(req,res,stream) {
       images.push(path);
     }
     let realNews = Array.isArray(body.realNews) && body.realNews.length > 0 ? body.realNews : [];
-    if (realNews.length === 0 && body.topic && typeof body.topic === 'string') {
+    const esTutorialWeb = body.style === 'tutorial-web';
+    if (!esTutorialWeb && realNews.length === 0 && body.topic && typeof body.topic === 'string') {
       try {
         realNews = await searchRealNews(body.topic, 'es');
         const projectData = getProjectState(body.projectId);
@@ -3334,7 +3337,24 @@ async function generarConAcp(req,res,stream) {
     }
     const previousTopics = getRecentWorkspaceTopics(workspace);
     const {baseModel,validEffort}=resolveAgyModel(body.model,body.effort);
-    const prompt = buildTramaPrompt({
+    let marcaWorkspace = null;
+    try { marcaWorkspace = JSON.parse(readFileSync(join(workspace, 'marca.json'), 'utf8')); } catch {}
+    if (esTutorialWeb) {
+      // El director maneja Chrome con el MCP navegador-trama (Claude Code, Codex o Antigravity) y explorar lleva tiempo.
+      body.mcpExtra = mcpNavegador(cwd, body.format);
+      body.promptTimeoutMs = Math.max(Number(body.promptTimeoutMs) || 0, 75 * 60 * 1000);
+    }
+    const prompt = esTutorialWeb ? buildTutorialWebPrompt({
+      instrucciones: TRAMA_INSTRUCCIONES,
+      direccionIA: DIRECCION_IA,
+      skillPath: resolveTramaSkillForStyle('tutorial-web').skillPath,
+      topic: body.topic || 'Analiza los adjuntos',
+      format: body.format || 'horizontal',
+      durationSeconds: Math.min(900, Math.max(60, Number(body.durationSeconds) || 480)),
+      selectedVoice: body.selectedVoice || 'Fola',
+      steeredNotes: body.steeredNotes || [],
+      marca: marcaWorkspace
+    }) : buildTramaPrompt({
       topic: body.topic || 'Analiza los adjuntos',
       style: body.style || 'explicativo-3d',
       format: body.format || 'horizontal',
@@ -3373,7 +3393,7 @@ async function generarConAcp(req,res,stream) {
         });
       }
     } catch (acpErr) {
-      if (isCodexModel(body.model) || isClaudeCodeModel(body.model)) throw acpErr;
+      if (isCodexModel(body.model) || isClaudeCodeModel(body.model) || esTutorialWeb) throw acpErr;
       const errStr = (acpErr?.message || '') + ' ' + (output?.chatText || '');
       const isQuota = /quota|limit reached|resource_exhausted|429/i.test(errStr);
       const apiKey = obtenerGeminiApiKey();
@@ -3417,7 +3437,7 @@ async function generarConAcp(req,res,stream) {
 
     if (!data?.guion || !data?.idea) {
       const apiKey = obtenerGeminiApiKey();
-      if (apiKey && !usedDirectGemini && !isCodexModel(body.model) && !isClaudeCodeModel(body.model)) {
+      if (apiKey && !usedDirectGemini && !esTutorialWeb && !isCodexModel(body.model) && !isClaudeCodeModel(body.model)) {
         console.log('[TRAMA Studio] ACP no devolvió un guion estructurado. Conmutando a Gemini API directa de respaldo...');
         const geminiRes = await generarGuionConGeminiApiDirecta({ prompt, images, apiKey, send: stream ? send : () => {} });
         data = geminiRes.data;
@@ -3438,6 +3458,11 @@ async function generarConAcp(req,res,stream) {
 
     depurarPersonaje(data, body.topic, workspace, cwd);
     await saveGeneratedArtifacts(cwd,data);
+    if (esTutorialWeb) {
+      // El montaje lee la portada y, si faltan, los pasos de guiones/tutorial.json: si la IA no lo dejó, se escribe con su respuesta.
+      const tutorialJson = join(cwd, 'guiones', 'tutorial.json');
+      if (!existsSync(tutorialJson)) await fs.writeFile(tutorialJson, JSON.stringify({ titulo: data.guion.titulo, sitio: data.guion.sitio, portada: data.guion.portada, escenas: data.guion.escenas }, null, 2));
+    }
     data.researchPath=cwd;
     const projectData = getProjectState(body.projectId);
     projectData.guionData=data.guion;
