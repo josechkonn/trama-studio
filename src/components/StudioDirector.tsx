@@ -1,4 +1,5 @@
-import { useCodex, effortLabel } from '../hooks/useCodex';
+import { useCodex, effortLabel, type CodexModel } from '../hooks/useCodex';
+import { useClaudeCode } from '../hooks/useClaudeCode';
 import { animateCanvas } from '../canvasAnimation';
 import React, { useState, useRef, useEffect } from 'react';
 import { 
@@ -897,14 +898,16 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
   };
 
   const { status: codexStatus } = useCodex();
-  const codexModels = (codexStatus?.models || []).map(model => ({
+  const { status: claudeStatus } = useClaudeCode();
+  const accountModels: CodexModel[] = [...(codexStatus?.models || []), ...(claudeStatus?.models || [])];
+  const codexModels = accountModels.map(model => ({
     id: model.id, name: model.name, shortName: model.name,
     capacities: model.efforts.length ? model.efforts.map(option => ({ id: option.id, label: effortLabel(option.id), desc: option.description })) : [{ id: model.defaultEffort || '', label: 'Predeterminado', desc: '' }]
   }));
   useEffect(() => {
-    const model = codexStatus?.models.find(entry => entry.id === selectedModel);
-    if (model && !model.efforts.some(option => option.id === aiCapacity)) setAiCapacity(model.defaultEffort || '');
-  }, [codexStatus, selectedModel, aiCapacity]);
+    const model = accountModels.find(entry => entry.id === selectedModel);
+    if (model && !model.efforts.some(option => option.id === aiCapacity)) setAiCapacity(model.defaultEffort || (model.efforts.some(option => option.id === 'high') ? 'high' : model.efforts[0]?.id) || '');
+  }, [codexStatus, claudeStatus, selectedModel, aiCapacity]);
 
   const aiModelsDetailed = [
     { 
@@ -958,7 +961,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
   ];
 
   aiModelsDetailed.push(...codexModels);
-  const currentModelObj = aiModelsDetailed.find(m => m.id === selectedModel) || { shortName: selectedModel.replace(/^codex:/, ''), capacities: [] };
+  const currentModelObj = aiModelsDetailed.find(m => m.id === selectedModel) || { shortName: selectedModel.replace(/^(codex|claude-code):/, ''), capacities: [] };
 
   const minimalistRecommendations = [
     'Cómo funciona la computación cuántica explicada para programadores',
@@ -1030,7 +1033,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                 <Cpu className="w-3.5 h-3.5 text-amber-400" />
                 <span>Motor de IA</span>
               </span>
-              <span className="text-[9px] text-amber-400 font-mono font-bold">Antigravity · Codex</span>
+              <span className="text-[9px] text-amber-400 font-mono font-bold">Antigravity · Codex · Claude</span>
             </div>
 
             <div className="space-y-1">
