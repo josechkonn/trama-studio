@@ -16,9 +16,12 @@ import { resolverMarcadores, tieneMarcador } from './credenciales.mjs'
 
 export const ACCIONES = ['ir', 'mover', 'clic', 'escribir', 'tecla', 'desplazar', 'resaltar', 'acercar', 'alejar', 'esperar']
 
-/** Lienzo de cada formato: la ventana en px CSS y la escala; los cuadros salen a 1920×1080 o 1080×1920. */
+/**
+ * Lienzo de cada formato: la ventana en px CSS y la escala; los cuadros salen a 1920×1080 o 1080×1920. En horizontal la
+ * ventana mide 1920×1080 de verdad (la web se ve como en un monitor Full HD, no como en una ventana chica ampliada).
+ */
 export const LIENZOS = {
-  horizontal: { viewport: { width: 1280, height: 720 }, escala: 1.5, ancho: 1920, alto: 1080 },
+  horizontal: { viewport: { width: 1920, height: 1080 }, escala: 1, ancho: 1920, alto: 1080 },
   vertical: { viewport: { width: 432, height: 768 }, escala: 2.5, ancho: 1080, alto: 1920 }
 }
 
@@ -156,6 +159,28 @@ const SCRIPT_ELEMENTOS = () => {
   return { url: location.href, titulo: document.title, alto: document.documentElement.scrollHeight, vista: { ancho: innerWidth, alto: innerHeight, y: Math.round(scrollY) }, titulos, elementos }
 }
 
+// Elementos con texto corto dentro de la ventana, con un índice estable entre dos lecturas seguidas.
+const SCRIPT_VISIBLES = () => {
+  const sel = 'a[href],button,input:not([type=hidden]),select,textarea,summary,label,[role=button],[role=link],[role=tab],[role=menuitem],h1,h2,h3,h4,h5,h6,th,legend,dt'
+  const lista = window.__tramaVisibles = [...document.querySelectorAll(sel)]
+  const salida = []
+  lista.forEach((el, i) => {
+    if (el.closest('#trama-cursor')) return
+    const r = el.getBoundingClientRect()
+    if (r.width < 6 || r.height < 6 || r.bottom < 40 || r.top > innerHeight - 20 || r.right < 0 || r.left > innerWidth) return
+    const st = getComputedStyle(el)
+    if (st.visibility === 'hidden' || st.display === 'none' || Number(st.opacity) < 0.2) return
+    const texto = (el.innerText || el.getAttribute('aria-label') || el.getAttribute('placeholder') || el.title || '').replace(/\s+/g, ' ').trim()
+    if (!texto || texto.length > 60) return
+    // El centro tiene que ser este elemento (o algo suyo), no un modal o una capa encima.
+    const cx = Math.min(innerWidth - 1, Math.max(0, r.x + r.width / 2)), cy = Math.min(innerHeight - 1, Math.max(0, r.y + r.height / 2))
+    const arriba = document.elementFromPoint(cx, cy)
+    if (arriba && arriba !== el && !el.contains(arriba) && !arriba.contains(el) && !arriba.closest('#trama-cursor,#trama-foco,#trama-onda')) return
+    salida.push({ i, texto, x: Math.round(cx), y: Math.round(cy), w: Math.round(r.width), h: Math.round(r.height) })
+  })
+  return salida.slice(0, 250)
+}
+
 export class Navegador {
   constructor() {
     this.context = null
@@ -249,16 +274,75 @@ export class Navegador {
     await this.asegurarCursor()
   }
 
-  localizador(paso) {
+  /** Todas las formas de encontrar el objetivo del paso, de la más precisa a la más tolerante. */
+  localizadores(paso) {
     const p = this.page
-    let loc
-    if (paso.selector) loc = p.locator(paso.selector)
-    else if (paso.rol) loc = p.getByRole(paso.rol, paso.nombre ? { name: paso.nombre, exact: !!paso.exacto } : {})
-    else if (paso.etiqueta) loc = p.getByLabel(paso.etiqueta, { exact: !!paso.exacto })
-    else if (paso.placeholder) loc = p.getByPlaceholder(paso.placeholder, { exact: !!paso.exacto })
-    else if (paso.texto) loc = p.getByText(paso.texto, { exact: !!paso.exacto })
-    else return null
-    return loc.filter({ visible: true }).nth(Number.isInteger(paso.indice) ? paso.indice : 0)
+    const lista = []
+    if (paso.selector) lista.push(p.locator(paso.selector))
+    if (paso.rol) lista.push(p.getByRole(paso.rol, paso.nombre ? { name: paso.nombre, exact: !!paso.exacto } : {}))
+    if (paso.etiqueta) lista.push(p.getByLabel(paso.etiqueta, { exact: !!paso.exacto }))
+    if (paso.placeholder) lista.push(p.getByPlaceholder(paso.placeholder, { exact: !!paso.exacto }))
+    if (paso.texto) {
+      lista.push(p.getByText(paso.texto, { exact: !!paso.exacto }))
+      // Respaldo: un botón o enlace con ese nombre aunque el texto esté partido en varios elementos.
+      lista.push(p.getByRole('button', { name: paso.texto }), p.getByRole('link', { name: paso.texto }))
+    }
+    return lista.map((loc) => loc.filter({ visible: true }).nth(Number.isInteger(paso.indice) ? paso.indice : 0))
+  }
+
+  localizador(paso) { return this.localizadores(paso)[0] || null }
+
+  /** El primer localizador que aparece; los de respaldo solo se prueban si el principal no está. */
+  async primerVisible(paso, timeout) {
+    const lista = this.localizadores(paso)
+    if (!lista.length) return null
+    if (lista.length === 1) { await lista[0].waitFor({ state: 'visible', timeout }); return lista[0] }
+    const limite = Date.now() + timeout
+    while (true) {
+      for (const loc of lista) if (await loc.isVisible().catch(() => false)) return loc
+      if (Date.now() > limite) { await lista[0].waitFor({ state: 'visible', timeout: 1 }); return lista[0] }
+      await espera(250)
+    }
+  }
+
+  // ───────────── Sesión ─────────────
+
+  /** ¿La página muestra un formulario de inicio de sesión (un campo de contraseña visible)? */
+  async pideLogin() {
+    return this.enPaginaQuieta(() => this.page.evaluate(() => [...document.querySelectorAll('input[type=password]')].some((el) => {
+      const r = el.getBoundingClientRect(); const st = getComputedStyle(el)
+      return r.width > 4 && r.height > 4 && st.visibility !== 'hidden' && st.display !== 'none'
+    }))).catch(() => false)
+  }
+
+  /**
+   * Inicia sesión sola con las credenciales del proyecto en el formulario que haya: el usuario va en el campo de
+   * texto o correo que precede a la contraseña. Se llena al instante (no es parte de ninguna escena grabada).
+   */
+  async iniciarSesion() {
+    const c = this.credenciales
+    if (!c?.usuario || !c?.clave || !(await this.pideLogin())) return false
+    const marcados = await this.page.evaluate(() => {
+      const visible = (el) => { const r = el.getBoundingClientRect(); return r.width > 4 && r.height > 4 && getComputedStyle(el).visibility !== 'hidden' }
+      const clave = [...document.querySelectorAll('input[type=password]')].find(visible)
+      if (!clave) return false
+      const ambito = clave.form || document
+      const campos = [...ambito.querySelectorAll('input')].filter((el) => visible(el) && /^(text|email|tel|)$/i.test(el.type || '') && !el.readOnly)
+      const antes = campos.filter((el) => el.compareDocumentPosition(clave) & Node.DOCUMENT_POSITION_FOLLOWING)
+      const usuario = antes.at(-1) || campos[0]
+      if (!usuario) return false
+      usuario.setAttribute('data-trama-login', 'usuario')
+      clave.setAttribute('data-trama-login', 'clave')
+      return true
+    })
+    if (!marcados) return false
+    await this.page.fill('[data-trama-login="usuario"]', c.usuario)
+    await this.page.fill('[data-trama-login="clave"]', c.clave)
+    const envio = this.page.waitForNavigation({ timeout: 15000 }).catch(() => null)
+    await this.page.press('[data-trama-login="clave"]', 'Enter')
+    await envio
+    await this.page.waitForLoadState('networkidle', { timeout: 8000 }).catch(() => {})
+    return !(await this.pideLogin())
   }
 
   /** Dónde está el objetivo del paso en la ventana (px CSS), trayéndolo a la vista con un desplazamiento suave. */
@@ -266,9 +350,8 @@ export class Navegador {
     if (Number.isFinite(paso.x) && Number.isFinite(paso.y) && !paso.selector && !paso.texto && !paso.rol && !paso.etiqueta && !paso.placeholder) {
       return { x: paso.x, y: paso.y, w: 0, h: 0, loc: null }
     }
-    const loc = this.localizador(paso)
-    if (!loc) throw new Error(`El paso «${paso.accion}» necesita selector, texto, rol, etiqueta, placeholder o x/y.`)
-    await loc.waitFor({ state: 'visible', timeout })
+    if (!this.localizadores(paso).length) throw new Error(`El paso «${paso.accion}» necesita selector, texto, rol, etiqueta, placeholder o x/y.`)
+    const loc = await this.primerVisible(paso, timeout)
     const { height } = this.lienzo.viewport
     let caja = await loc.boundingBox()
     if (!caja) throw new Error('El elemento no tiene caja visible.')
@@ -396,6 +479,28 @@ export class Navegador {
     return t
   }
 
+  /**
+   * Lo que se ve ahora con un texto corto que la voz puede nombrar: botones, enlaces, campos, pestañas, títulos,
+   * etiquetas y encabezados de tabla, solo dentro de la ventana y quietos (lo que se mueve, como un carrusel, no sirve
+   * para apuntar). [{texto, x, y, w, h}] en px CSS.
+   */
+  async visiblesConTexto() {
+    const medir = () => this.page.evaluate(SCRIPT_VISIBLES)
+    const a = await this.enPaginaQuieta(medir)
+    await espera(220)
+    const b = await this.enPaginaQuieta(medir)
+    const quietos = new Map(b.map((e) => [`${e.i}`, e]))
+    return a.filter((e) => { const o = quietos.get(`${e.i}`); return o && Math.abs(o.x - e.x) < 3 && Math.abs(o.y - e.y) < 3 }).map(({ i, ...e }) => e)
+  }
+
+  /** Lleva solo el cursor dibujado (sin el ratón real: no abre menús ni cambia la página) a x, y. */
+  async apuntar(x, y, ms = this.duracionMovimiento(x, y)) {
+    await this.asegurarCursor().catch(() => {})
+    await this.page.evaluate(({ x, y, ms }) => window.__tramaCursor.poner(x, y, ms), { x, y, ms })
+    this.cursor = { x, y }
+    await espera(ms)
+  }
+
   async ponerZoom(destino, nivel) {
     const z = Math.max(1.15, Math.min(2.6, nivel))
     await this.page.evaluate(({ x, y, z }) => {
@@ -430,7 +535,7 @@ export class Navegador {
     return this.enPaginaQuieta(() => this.page.evaluate(SCRIPT_ELEMENTOS))
   }
 
-  /** Captura a escala CSS (1280×720 o 432×768): basta para que la IA lea la página y cuesta poco. */
+  /** Captura a escala CSS (1920×1080 o 432×768): basta para que la IA lea la página y cuesta poco. */
   async captura({ calidad = 62 } = {}) {
     return this.enPaginaQuieta(() => this.page.screenshot({ type: 'jpeg', quality: calidad, scale: 'css' }))
   }

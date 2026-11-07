@@ -1,0 +1,77 @@
+// Texto cinético: entra letra a letra o palabra a palabra desde el desenfoque (como «Purity of Motion» o «bring in
+// more customers»), se escribe con cursor (el buscador) y la palabra clave lleva el acento, con brillo si se pide.
+import React from 'react'
+import type { Elemento, Paleta } from '../tipos'
+import type { Estado } from './animar'
+import { limitar, salida } from './movimiento'
+
+const normal = (s: string) => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9ñ%]/g, '')
+
+export function Texto({ el, est, paleta, fuente, t }: { el: Elemento; est: Estado; paleta: Paleta; fuente: string; t: number }) {
+  const texto = el.texto ?? ''
+  const tam = el.tam ?? 104
+  const color = est.color && est.mezclaColor > 0 ? est.color : el.color ?? paleta.texto
+  const destacar = new Set((el.destacar ?? []).map(normal))
+  const como = el.entra.como
+  const palabras = texto.split(/(\s+)/)
+  const totalLetras = texto.replace(/\s/g, '').length || 1
+  const totalPalabras = palabras.filter((p) => p.trim()).length || 1
+  let letra = 0
+  let palabra = 0
+  const brillo = (c: string, fuerza: number) => (fuerza > 0 ? `0 0 ${tam * 0.25 * fuerza}px ${c}, 0 0 ${tam * 0.6 * fuerza}px ${c}88` : 'none')
+
+  const piezas = palabras.map((p, i) => {
+    if (!p.trim()) return <span key={i}>{p}</span>
+    const clave = destacar.has(normal(p))
+    const c = clave ? paleta.acento : color
+    const fuerzaBrillo = (clave && el.brillo ? 1 : 0) + est.resalte * (clave ? 0.8 : 0)
+    const iPalabra = palabra++
+    if (como === 'letra') {
+      const letras = [...p].map((ch, j) => {
+        const k = letra++
+        // Cada letra entra 0,7/(n) después de la anterior y tarda un tercio del total.
+        const q = salida(limitar((est.revelado * 1.5 - (k / totalLetras)) / 0.5))
+        return (
+          <span key={j} style={{ display: 'inline-block', opacity: q, filter: `blur(${(1 - q) * tam * 0.12}px)`, transform: `translateY(${(1 - q) * tam * 0.18}px) scale(${1 + (1 - q) * 0.15})` }}>{ch}</span>
+        )
+      })
+      return <span key={i} style={{ color: c, textShadow: brillo(c, fuerzaBrillo), whiteSpace: 'nowrap' }}>{letras}</span>
+    }
+    if (como === 'palabra') {
+      const q = salida(limitar((est.revelado * 1.35 - iPalabra / totalPalabras) / 0.35))
+      return (
+        <span key={i} style={{ display: 'inline-block', color: c, opacity: q, filter: `blur(${(1 - q) * tam * 0.14}px)`, transform: `translateY(${(1 - q) * tam * 0.3}px)`, textShadow: brillo(c, fuerzaBrillo) }}>{p}</span>
+      )
+    }
+    return <span key={i} style={{ color: c, textShadow: brillo(c, fuerzaBrillo) }}>{p}</span>
+  })
+
+  let contenido: React.ReactNode = piezas
+  if (como === 'escribe') {
+    const n = Math.round(texto.length * est.revelado)
+    const visible = texto.slice(0, n)
+    const cursor = est.revelado < 1 || Math.floor(t * 2.2) % 2 === 0
+    contenido = (
+      <>
+        {visible}
+        <span style={{ opacity: cursor ? 1 : 0, color: paleta.acento, marginLeft: 2 }}>|</span>
+      </>
+    )
+  }
+
+  const subrayado = est.resalte > 0 && (el.acciones.some((a) => a.hace === 'subraya'))
+  return (
+    <div style={{
+      fontFamily: fuente, fontSize: tam, fontWeight: el.peso ?? 650, color, lineHeight: 1.08, letterSpacing: tam > 70 ? '-0.02em' : '-0.01em',
+      textAlign: el.alinear === 'izquierda' ? 'left' : el.alinear === 'derecha' ? 'right' : 'center', position: 'relative', whiteSpace: 'pre-wrap'
+    }}>
+      {contenido}
+      {subrayado ? (
+        <div style={{
+          position: 'absolute', left: 0, right: 0, bottom: -tam * 0.12, height: Math.max(4, tam * 0.07), borderRadius: 99,
+          background: paleta.acento, transformOrigin: 'left center', transform: `scaleX(${est.resalte})`, boxShadow: `0 0 ${tam * 0.3}px ${paleta.acento}`
+        }} />
+      ) : null}
+    </div>
+  )
+}

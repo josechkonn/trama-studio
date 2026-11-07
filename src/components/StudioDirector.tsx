@@ -6,6 +6,7 @@ import {
   Sparkles, 
   Tv, 
   MousePointerClick,
+  Waves,
   Box, 
   Smile, 
   FileText,
@@ -579,11 +580,18 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
       desc: 'Cómo usar o cómo funciona una web: la IA maneja Chrome, graba la pantalla y cada clic cae en la palabra que lo nombra.',
       tag: 'Screencast · hasta 15 min',
       icon: MousePointerClick
+    },
+    {
+      id: 'motion-flujo',
+      title: 'Flujo · Motion graphics',
+      desc: 'Nada se queda quieto y las escenas se transforman una en otra: texto cinético, contadores, interfaces, recursos reales de internet y tu personaje, animado.',
+      tag: 'Motion graphics · sin cortes',
+      icon: Waves
     }
   ];
 
   // Palabras por segundo de la locución: un tutorial va más pausado que un explicativo.
-  const palabrasPorSegundo = (estilo: VideoStyleId) => estilo === 'tutorial-web' ? 2.35 : 3.7;
+  const palabrasPorSegundo = (estilo: VideoStyleId) => estilo === 'tutorial-web' ? 2.35 : estilo === 'motion-flujo' ? 2.75 : 3.7;
   const DURACIONES = [30, 60, 90, 120, 180, 300, 480, 600, 720, 900];
   const etiquetaDuracion = (secs: number) => secs < 120 ? `${secs}s` : `${secs / 60} min`;
   // La que eligió el usuario, no la que estimó el guion o midió la voz.
@@ -1252,7 +1260,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
         {!isSidebar && (
           <>
           {/* Selector de Modo 3D Tripo (no aplica a un tutorial web grabado en pantalla) */}
-          <div className={`relative ${project.estilo === 'tutorial-web' ? 'hidden' : ''}`} ref={tripoDropdownRef}>
+          <div className={`relative ${project.estilo === 'tutorial-web' || project.estilo === 'motion-flujo' ? 'hidden' : ''}`} ref={tripoDropdownRef}>
           <button
             type="button"
             onClick={() => setTripoDropdownOpen(!tripoDropdownOpen)}
@@ -1876,17 +1884,22 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
         /* ======================================================== */
         <div className="flex-1 flex flex-col justify-between h-full overflow-y-auto">
           <div className="flex-1 flex flex-col items-center justify-center p-6 max-w-5xl mx-auto w-full animate-fadeIn">
-            <div className="text-center mb-6 max-w-xl">
-              <h2 className="text-2xl font-extrabold tracking-tight text-slate-100 mb-1.5">
-                Selecciona el Estilo Audiovisual
-              </h2>
-              <p className="text-xs text-slate-400 font-medium">
-                Haz clic en el formato que deseas producir para comenzar
-              </p>
+            <div className="w-full flex items-end justify-between gap-4 mb-4 px-0.5">
+              <div>
+                <h2 className="text-xl font-extrabold tracking-tight text-slate-100">
+                  Selecciona el Estilo Audiovisual
+                </h2>
+                <p className="text-xs text-slate-400 font-medium mt-1">
+                  Haz clic en el formato que deseas producir para comenzar
+                </p>
+              </div>
+              <span className="flex-shrink-0 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                {styles.length} estilos
+              </span>
             </div>
 
-            {/* Las cards de estilo */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4 w-full">
+            {/* Las cards de estilo: compactas y en grilla automática, caben 8+ sin crecer hacia abajo */}
+            <div className="grid gap-2.5 w-full [grid-template-columns:repeat(auto-fill,minmax(220px,1fr))]">
               {styles.map((s) => {
                 const isSelected = project.estilo === s.id;
                 const Icon = s.icon;
@@ -1894,41 +1907,44 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                   <button
                     key={s.id}
                     type="button"
+                    title={s.desc}
+                    aria-pressed={isSelected}
                     onClick={() => setProject(prev => {
                       // Un tutorial web suele ser largo: si venía de un short, arranca en 8 minutos.
                       const actual = prev.duracionObjetivo || prev.duracionSegundos;
-                      const duracion = s.id === 'tutorial-web' && actual < 300 ? 480 : actual;
+                      // Un motion graphics es corto: si venía de un video largo, arranca en 45 s.
+                      const duracion = s.id === 'tutorial-web' && actual < 300 ? 480 : s.id === 'motion-flujo' && actual > 180 ? 45 : actual;
                       return { ...prev, estilo: s.id, duracionObjetivo: duracion, duracionSegundos: duracion, palabras: Math.round(duracion * palabrasPorSegundo(s.id)) };
                     })}
-                    className={`p-5 rounded-2xl text-left border transition-all duration-200 flex flex-col justify-between min-h-[160px] ${
+                    className={`group relative flex items-start gap-3 p-3.5 rounded-xl text-left border transition-all duration-200 ${
                       isSelected
-                        ? 'bg-amber-500/15 border-amber-400 shadow-xl shadow-amber-500/10 ring-1 ring-amber-400/50'
+                        ? 'bg-amber-500/10 border-amber-400/80 ring-1 ring-amber-400/40 shadow-lg shadow-amber-500/10'
                         : darkMode
-                          ? 'bg-slate-900/60 border-slate-800 hover:border-slate-700 hover:bg-slate-800/40'
+                          ? 'bg-slate-900/50 border-slate-800 hover:border-slate-600 hover:bg-slate-800/50'
                           : 'bg-white border-slate-200 hover:border-slate-300 hover:bg-slate-50'
                     }`}
                   >
-                    <div>
-                      <div className="flex items-center justify-between mb-3">
-                        <div className={`p-2.5 rounded-xl transition-colors ${
-                          isSelected 
-                            ? 'bg-amber-500 text-slate-950 shadow-md' 
-                            : 'bg-slate-800/80 text-amber-400 border border-slate-700'
-                        }`}>
-                          <Icon className="w-5 h-5" />
-                        </div>
+                    <div className={`flex-shrink-0 p-2 rounded-lg transition-colors ${
+                      isSelected
+                        ? 'bg-amber-500 text-slate-950'
+                        : 'bg-slate-800/80 text-amber-400 border border-slate-700 group-hover:border-slate-600'
+                    }`}>
+                      <Icon className="w-4 h-4" />
+                    </div>
+
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2">
+                        <h4 className="text-[13px] font-extrabold text-slate-100 leading-tight truncate">
+                          {s.title}
+                        </h4>
                         {isSelected && (
-                          <span className="w-2.5 h-2.5 rounded-full bg-amber-400 ring-4 ring-amber-400/20" />
+                          <Check className="w-3.5 h-3.5 flex-shrink-0 ml-auto text-amber-400" />
                         )}
                       </div>
-
-                      <span className="text-[10px] font-bold text-amber-400 uppercase tracking-wider block mb-1">
+                      <span className="block text-[9.5px] font-bold text-amber-400/90 uppercase tracking-wider mt-0.5 truncate">
                         {s.tag}
                       </span>
-                      <h4 className="text-sm font-extrabold text-slate-100 mb-1 leading-snug">
-                        {s.title}
-                      </h4>
-                      <p className="text-xs text-slate-400 leading-relaxed">
+                      <p className="text-[11px] text-slate-400 leading-snug mt-1.5 line-clamp-2">
                         {s.desc}
                       </p>
                     </div>

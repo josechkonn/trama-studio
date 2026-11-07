@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { anclar, planRetiempo } from '../resources/motor/tutorial-web/montaje.mjs'
+import { anclar, planRetiempo, buscarRepeticiones, quitarPalabras, htmlCapitulo, planSenalar } from '../resources/motor/tutorial-web/montaje.mjs'
+import { PALABRAS_POR_SEGUNDO_TUTORIAL } from '../resources/motor/tutorial-web/prompt.mjs'
 import { partirTexto } from '../voz-aistudio.mjs'
 
 const voz = (texto, desde = 0, paso = 0.4) => texto.split(/\s+/).map((t, i) => ({ text: t, start: desde + i * paso, end: desde + i * paso + 0.3 }))
@@ -55,4 +56,60 @@ test('las credenciales salen del guion y vuelven solo al escribir', async () => 
   assert.equal(resolverMarcadores('{{clave}}', cred), 'Secreta2026!')
   assert.equal(resolverMarcadores('{{contraseña}}', cred), 'Secreta2026!')
   assert.throws(() => resolverMarcadores('{{clave}}', null), /no hay credenciales/)
+})
+
+test('una voz más corta de lo que su texto necesita se detecta como recortada', async () => {
+  const { vozIncompleta, partirTexto } = await import('../voz-aistudio.mjs')
+  const texto = 'palabra '.repeat(300)
+  assert.equal(vozIncompleta(texto, 40), true)   // 300 palabras en 40 s: imposible
+  assert.equal(vozIncompleta(texto, 120), false) // 2,5 palabras por segundo: normal
+  assert.equal(vozIncompleta('hola', 0.5), false)
+  const guion = Array.from({ length: 12 }, (_, i) => `Escena ${i}. ` + 'Una frase de la escena. '.repeat(20)).join('\n\n')
+  for (const parte of partirTexto(guion)) assert.ok(parte.split(/\s+/).length <= 360)
+})
+
+test('un párrafo que la voz dijo dos veces se corta en una pausa', () => {
+  const p1 = 'Primero escribes el nombre del local como por ejemplo Café San Juan y eliges su categoría principal.'
+  const p2 = 'Después pasas a la pestaña de contacto y redes para activar la venta directa.'
+  const escenas = [{ locucion: `${p1} ${p2}`, pasos: [] }]
+  // Voz: p1, p1 otra vez, p2; pausa de 0,5 s entre frases.
+  const words = [...voz(p1, 0), ...voz(p1, 7.5), ...voz(p2, 15)]
+  const cortes = buscarRepeticiones(escenas, words, 21)
+  assert.equal(cortes.length, 1)
+  assert.equal(cortes[0].palabras, p1.split(' ').length)
+  assert.ok(cortes[0].hasta - cortes[0].desde > 7 && cortes[0].hasta - cortes[0].desde < 8, `corta ~7,5 s: ${JSON.stringify(cortes[0])}`)
+  const quedan = quitarPalabras(words, cortes)
+  assert.equal(quedan.map((w) => w.text).join(' '), `${p1} ${p2}`)
+  assert.ok(quedan.every((w, i) => i === 0 || w.start >= quedan[i - 1].start))
+  // Una voz fiel no tiene cortes.
+  assert.equal(buscarRepeticiones(escenas, [...voz(p1, 0), ...voz(p2, 7.5)], 14).length, 0)
+})
+
+test('cada escena abre con su rótulo de número y título', () => {
+  const html = htmlCapitulo(5, 'Ficha del Comercio - Datos Generales', false)
+  assert.match(html, />5</)
+  assert.match(html, /Ficha del Comercio: Datos Generales/)
+})
+
+test('en los huecos el cursor apunta a lo que la voz nombra y se ve', () => {
+  const frase = 'Ahora pasa a la pestaña de contacto y redes y fíjate en el campo nombre comercial que está arriba'
+  const palabras = frase.split(' ').map((w, i) => ({ t: i * 0.5, w: w.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase() }))
+  const elementos = [
+    { texto: 'Contacto & Redes', x: 300, y: 100 },
+    { texto: 'Nombre Comercial', x: 200, y: 300 },
+    { texto: 'Guardar', x: 900, y: 600 },  // no se nombra
+    { texto: 'de', x: 50, y: 50 }          // palabra vacía: nunca
+  ]
+  const plan = planSenalar(palabras, 0, 20, elementos)
+  assert.deepEqual(plan.map((p) => p.texto), ['Contacto & Redes', 'Nombre Comercial'])
+  assert.equal(plan[0].t, 3)   // «contacto»
+  assert.equal(plan[1].t, 7) // «nombre»
+  // Fuera del hueco no apunta, y no repite donde ya está el cursor.
+  assert.equal(planSenalar(palabras, 0, 2, elementos).length, 0)
+  assert.deepEqual(planSenalar(palabras, 0, 20, elementos, { x: 300, y: 100 }).map((p) => p.texto), ['Nombre Comercial'])
+})
+
+test('el guion se pide al ritmo real de la voz', () => {
+  // 1174 palabras dieron 6 min 15 s de voz recortada: 3,1 por segundo.
+  assert.ok(PALABRAS_POR_SEGUNDO_TUTORIAL >= 2.9 && PALABRAS_POR_SEGUNDO_TUTORIAL <= 3.2)
 })

@@ -1,0 +1,470 @@
+{
+ "titulo": "Hazla encontrable",
+ "paleta": {
+  "fondo": "#0a0b10",
+  "texto": "#f5f6f8",
+  "acento": "#3ee88a",
+  "secundario": "#7c5cff",
+  "suave": "#16181f"
+ },
+ "hilo": {
+  "color": "#3ee88a",
+  "grosor": 6,
+  "brillo": 1
+ },
+ "escenas": [
+  {
+   "locucion": "Cada día nacen cien mil apps nuevas.",
+   "fondo": {
+    "tipo": "vivo",
+    "colores": [
+     "#0a0b10",
+     "#3ee88a55",
+     "#7c5cff44"
+    ]
+   },
+   "camara": {
+    "desde": {
+     "zoom": 1.0
+    },
+    "hasta": {
+     "zoom": 1.08,
+     "y": 0.48
+    }
+   },
+   "elementos": [
+    {
+     "id": "t1",
+     "tipo": "texto",
+     "texto": "Cada día",
+     "tam": 110,
+     "x": 0.5,
+     "y": 0.33,
+     "entra": {
+      "en": "Cada día",
+      "como": "palabra"
+     },
+     "acciones": [
+      {
+       "en": "apps",
+       "hace": "aparta"
+      }
+     ]
+    },
+    {
+     "id": "halo",
+     "tipo": "forma",
+     "forma": "circulo",
+     "relleno": "#3ee88a22",
+     "brillo": true,
+     "ancho": 0.7,
+     "x": 0.5,
+     "y": 0.5,
+     "capa": -1,
+     "entra": {
+      "en": "cien mil",
+      "como": "escala"
+     }
+    },
+    {
+     "id": "c1",
+     "tipo": "contador",
+     "desde": 0,
+     "hasta": 100000,
+     "prefijo": "+",
+     "tam": 140,
+     "x": 0.47,
+     "y": 0.5,
+     "ancho": 0.8,
+     "brillo": true,
+     "entra": {
+      "en": "nacen",
+      "como": "escala"
+     },
+     "acciones": [
+      {
+       "en": "cien mil",
+       "hace": "cuenta"
+      },
+      {
+       "en": "nuevas",
+       "hace": "pulso"
+      }
+     ]
+    },
+    {
+     "id": "t2",
+     "tipo": "texto",
+     "texto": "apps nuevas",
+     "tam": 64,
+     "x": 0.5,
+     "y": 0.62,
+     "color": "#9aa0ad",
+     "entra": {
+      "en": "apps",
+      "como": "sube"
+     }
+    }
+   ],
+   "transicion": {
+    "tipo": "zoom",
+    "de": "c1"
+   }
+  },
+  {
+   "locucion": "Pero solo una de cada diez sobrevive al primer año.",
+   "fondo": {
+    "tipo": "malla",
+    "colores": [
+     "#ff5f6d",
+     "#ffc371",
+     "#ff3d7f",
+     "#ff8a3d"
+    ]
+   },
+   "elementos": [
+    {
+     "id": "pre",
+     "tipo": "texto",
+     "texto": "pero solo",
+     "tam": 64,
+     "color": "#ffffffcc",
+     "x": 0.47,
+     "y": 0.27,
+     "entra": {
+      "en": "Pero solo",
+      "como": "desenfoque",
+      "mas": -0.3
+     },
+     "acciones": [
+      {
+       "en": "una",
+       "hace": "aparta"
+      }
+     ]
+    },
+    {
+     "id": "t3",
+     "tipo": "texto",
+     "texto": "una de cada diez",
+     "destacar": [
+      "diez"
+     ],
+     "tam": 110,
+     "peso": 800,
+     "ancho": 0.7,
+     "x": 0.47,
+     "y": 0.36,
+     "color": "#ffffff",
+     "entra": {
+      "en": "una de cada",
+      "como": "palabra",
+      "dura": 1.2
+     },
+     "acciones": [
+      {
+       "en": "diez",
+       "hace": "pulso"
+      },
+      {
+       "en": "sobrevive",
+       "hace": "subraya",
+       "dura": 1.6
+      }
+     ]
+    },
+    {
+     "id": "anillo",
+     "tipo": "grafico",
+     "grafico": "anillo",
+     "datos": [
+      10,
+      100
+     ],
+     "ancho": 0.42,
+     "x": 0.5,
+     "y": 0.6,
+     "entra": {
+      "en": "diez",
+      "como": "escala",
+      "mas": 0.25
+     },
+     "acciones": [
+      {
+       "en": "primer año",
+       "hace": "pulso"
+      }
+     ]
+    }
+   ],
+   "transicion": {
+    "tipo": "forma",
+    "de": "anillo",
+    "forma": "circulo"
+   }
+  },
+  {
+   "locucion": "La diferencia no está en el código. Está en cómo la buscan.",
+   "fondo": {
+    "tipo": "rejilla",
+    "colores": [
+     "#0d0f16",
+     "#7c5cff33"
+    ]
+   },
+   "camara": {
+    "desde": {
+     "zoom": 1.05
+    },
+    "hasta": {
+     "zoom": 1.0
+    }
+   },
+   "elementos": [
+    {
+     "id": "t4",
+     "tipo": "texto",
+     "texto": "no está en el código",
+     "tam": 72,
+     "x": 0.46,
+     "y": 0.3,
+     "entra": {
+      "en": "La diferencia",
+      "como": "palabra",
+      "mas": -0.35
+     },
+     "acciones": [
+      {
+       "en": "Está en",
+       "hace": "aparta"
+      }
+     ]
+    },
+    {
+     "id": "b1",
+     "tipo": "buscador",
+     "ancho": 0.78,
+     "x": 0.5,
+     "y": 0.45,
+     "tam": 50,
+     "entra": {
+      "en": "código",
+      "como": "gira3d"
+     },
+     "acciones": [
+      {
+       "en": "cómo",
+       "hace": "enfoca",
+       "zoom": 1.3
+      },
+      {
+       "en": "cómo",
+       "hace": "escribe",
+       "texto": "mejor app para ahorrar"
+      },
+      {
+       "en": "buscan",
+       "hace": "resalta"
+      }
+     ]
+    },
+    {
+     "id": "pj",
+     "tipo": "personaje",
+     "ancho": 0.34,
+     "x": 0.68,
+     "y": 0.66,
+     "boca": {
+      "cerrada": "recursos/personaje/cerrada.svg",
+      "abierta": "recursos/personaje/abierta.svg"
+     },
+     "habla": true,
+     "entra": {
+      "en": "diferencia",
+      "como": "rebote"
+     },
+     "acciones": [
+      {
+       "en": "código",
+       "hace": "salta"
+      },
+      {
+       "en": "buscan",
+       "hace": "mira",
+       "direccion": "izquierda"
+      }
+     ]
+    }
+   ],
+   "transicion": {
+    "tipo": "hilo",
+    "de": "b1",
+    "a": "l1"
+   }
+  },
+  {
+   "locucion": "Las que suben al primer puesto se lo llevan casi todo.",
+   "fondo": {
+    "tipo": "vivo",
+    "colores": [
+     "#0a0b10",
+     "#3ee88a44",
+     "#7c5cff33"
+    ]
+   },
+   "hilo": {
+    "puntos": [
+     [
+      0.12,
+      0.32
+     ],
+     [
+      0.5,
+      0.27
+     ],
+     [
+      0.88,
+      0.32
+     ]
+    ],
+    "en": "Las que suben",
+    "dura": 0.9
+   },
+   "elementos": [
+    {
+     "id": "l1",
+     "tipo": "lista",
+     "ancho": 0.8,
+     "x": 0.5,
+     "y": 0.5,
+     "tam": 46,
+     "filas": [
+      {
+       "texto": "Ahorro Pro",
+       "valor": "4,9"
+      },
+      {
+       "texto": "Gastos Ya",
+       "valor": "4,8"
+      },
+      {
+       "texto": "Cuentas Claras",
+       "valor": "4,7"
+      },
+      {
+       "texto": "MiCaja",
+       "valor": "4,5"
+      },
+      {
+       "texto": "Tu app",
+       "valor": "4,9",
+       "yo": true
+      }
+     ],
+     "entra": {
+      "en": "Las que",
+      "como": "aparece",
+      "mas": -0.4
+     },
+     "acciones": [
+      {
+       "en": "primer puesto",
+       "hace": "reordena",
+       "orden": [
+        4,
+        0,
+        1,
+        2,
+        3
+       ]
+      },
+      {
+       "en": "casi todo",
+       "hace": "pulso"
+      }
+     ]
+    },
+    {
+     "id": "chip",
+     "tipo": "chip",
+     "texto": "Top 1",
+     "tam": 44,
+     "x": 0.5,
+     "y": 0.72,
+     "entra": {
+      "en": "puesto",
+      "como": "escala",
+      "mas": 0.3
+     },
+     "acciones": [
+      {
+       "en": "casi todo",
+       "hace": "resalta"
+      }
+     ]
+    }
+   ],
+   "transicion": {
+    "tipo": "morph",
+    "de": "chip",
+    "a": "t5"
+   }
+  },
+  {
+   "locucion": "Hazla encontrable.",
+   "fondo": {
+    "tipo": "vivo",
+    "colores": [
+     "#06070a",
+     "#3ee88a55"
+    ]
+   },
+   "lectura": [
+    {
+     "en": "Hazla",
+     "segundos": 1.6
+    }
+   ],
+   "elementos": [
+    {
+     "id": "t5",
+     "tipo": "texto",
+     "texto": "Hazla encontrable.",
+     "destacar": [
+      "encontrable"
+     ],
+     "brillo": true,
+     "tam": 96,
+     "peso": 800,
+     "ancho": 0.72,
+     "x": 0.47,
+     "y": 0.45,
+     "entra": {
+      "en": "Hazla",
+      "como": "letra"
+     },
+     "acciones": [
+      {
+       "en": "encontrable",
+       "hace": "resalta",
+       "dura": 1.2
+      },
+      {
+       "en": "encontrable",
+       "hace": "pulso",
+       "mas": 0.5
+      }
+     ]
+    }
+   ],
+   "camara": {
+    "desde": {
+     "zoom": 1.0
+    },
+    "hasta": {
+     "zoom": 1.12
+    }
+   }
+  }
+ ]
+}

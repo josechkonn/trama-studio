@@ -280,6 +280,54 @@
     ]
   },
   {
+    "id": "motion-flujo",
+    "title": "Flujo · Motion graphics",
+    "description": "Un motion graphics donde nada se queda quieto: las escenas se transforman una en otra (sin cortes), cada movimiento cae en la palabra que lo nombra, con recursos reales de internet y tu personaje o tu idea, animados.",
+    "skill": "video-flujo",
+    "icon": "escena",
+    "etapas": [
+      {
+        "nombre": "Investigación",
+        "listo": "fuentes/investigacion.md",
+        "fase": "idea"
+      },
+      {
+        "nombre": "Concepto",
+        "listo": "fuentes/concepto.md",
+        "fase": "idea"
+      },
+      {
+        "nombre": "Recursos",
+        "listo": "recursos/creditos.json",
+        "muestra": "recursos/**/*.{png,jpg,jpeg,webp,svg}",
+        "fase": "idea"
+      },
+      {
+        "nombre": "Guion y partitura",
+        "listo": "guiones/flujo.json",
+        "muestra": "guiones/guion.md",
+        "copiar": true,
+        "fase": "guion"
+      },
+      {
+        "nombre": "Voz",
+        "listo": "audio/locuciones/*.wav",
+        "espera": "Genera la voz o graba el guion (con el celular basta) y súbelo aquí.",
+        "fase": "sonido"
+      },
+      {
+        "nombre": "Video",
+        "listo": "video-projects/*/render-r*/video.mp4",
+        "fase": "video"
+      },
+      {
+        "nombre": "Portada",
+        "listo": "video-projects/*/render-r*/portada.png",
+        "fase": "entrega"
+      }
+    ]
+  },
+  {
     "id": "nuevo-estilo",
     "title": "Nuevo estilo",
     "description": "Cuéntale el video que quieres hacer, o pásale ejemplos, y Sloth arma tu propio estilo con su card, listo para usarlo como los demás.",

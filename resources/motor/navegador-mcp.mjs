@@ -77,7 +77,7 @@ const HERRAMIENTAS = [
   {
     name: 'abrir_navegador',
     description: 'Abre Chrome visible (perfil propio de TRAMA: si el usuario inicia sesión en una web, queda guardada para la grabación) y va a la URL. Devuelve la captura de la página y la lista de elementos interactivos con su selector sugerido. Úsala primero. Si la web pide iniciar sesión, NO escribas contraseñas: pide al usuario que inicie sesión en esa ventana y luego vuelve a mirar con ver_pagina.',
-    inputSchema: { type: 'object', properties: { url: { type: 'string' }, formato: { type: 'string', enum: ['horizontal', 'vertical'], description: 'horizontal = YouTube 16:9 (ventana 1280×720, video 1920×1080); vertical = móvil 9:16' } }, required: ['url'] }
+    inputSchema: { type: 'object', properties: { url: { type: 'string' }, formato: { type: 'string', enum: ['horizontal', 'vertical'], description: 'horizontal = YouTube 16:9 (ventana 1920×1080, video 1920×1080); vertical = móvil 9:16' } }, required: ['url'] }
   },
   {
     name: 'ir_a',

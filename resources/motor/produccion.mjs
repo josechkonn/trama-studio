@@ -20,6 +20,7 @@ import {sanearSintaxisProyecto} from './saneador-sintaxis.mjs';
 import {normalizarFondo, fondoDesdeBgStyle} from './fondos-catalogo.mjs';
 import {firmaRender} from './dinamismo.mjs';
 import {crearTutorialWeb} from './tutorial-web/montaje.mjs';
+import {crearFlujo} from './flujo/montaje.mjs';
 const executeFile = promisify(execFile);
 const exec = async (...args) => {try{return await executeFile(...args);}catch(error){error.message += `\n${String(error.stdout||'').slice(-6000)}`;throw error;}};
 const failure = (message, status=400) => Object.assign(new Error(message), {status});
@@ -142,7 +143,9 @@ export function registrarProduccion(app,{workspaceRoot,runtimeRoot,motorDir,gene
  }
  // Tutorial web: Chrome grabado con la voz, sin Remotion (tutorial-web/montaje.mjs).
  const tutorialWeb=crearTutorialWeb({dirFor,motorDir:resolvedMotorDir,transcribe:(path,options)=>(transcribe||crearTranscriptor({procesosDir}))(path,options)});
- async function prepare(body = {}, {onEvent=()=>{},signal} = {}) {if(body.style==='tutorial-web')return tutorialWeb.prepare(body,{onEvent,signal});const dir=dirFor(body.projectId,body.workspace||body.customWorkspacePath);
+ // Flujo (motion graphics): partitura anclada a la voz, Remotion 2D, sin WebGL (flujo/montaje.mjs).
+ const flujo=crearFlujo({dirFor,motorDir:resolvedMotorDir,runtime:resolveValidRuntime,transcribe:(path,options)=>(transcribe||crearTranscriptor({procesosDir}))(path,options)});
+ async function prepare(body = {}, {onEvent=()=>{},signal} = {}) {if(body.style==='tutorial-web')return tutorialWeb.prepare(body,{onEvent,signal});if(body.style==='motion-flujo')return flujo.prepare(body,{onEvent,signal});const dir=dirFor(body.projectId,body.workspace||body.customWorkspacePath);
   return locked(dir,async()=>{
    if(signal?.aborted)throw new Error('Preparación cancelada.');
    if(typeof body.audioPath!=='string'||!isAbsolute(body.audioPath))throw failure('Se requiere la ruta absoluta de la locución aprobada.');
@@ -191,7 +194,7 @@ export function registrarProduccion(app,{workspaceRoot,runtimeRoot,motorDir,gene
    }
    await fs.writeFile(join(dir,'package.json'),JSON.stringify({name:'trama-video-project',private:true,type:'module'}));
    const format=body.format==='vertical'?'vertical':'horizontal';
-   const accents={'el-diff':'#F59E0B','explicativo-3d':'#38BDF8','reel-collage':'#F472B6','documental-ev1':'#EF4444','tutorial-web':'#FF5C64'};
+   const accents={'el-diff':'#F59E0B','explicativo-3d':'#38BDF8','reel-collage':'#F472B6','documental-ev1':'#EF4444','tutorial-web':'#FF5C64','motion-flujo':'#3EE88A'};
    const styles=['el-diff','explicativo-3d','reel-collage','documental-ev1'];
    const scriptsDir = join(dir,'scripts');
    await fs.mkdir(scriptsDir,{recursive:true});
@@ -389,7 +392,7 @@ export function registrarProduccion(app,{workspaceRoot,runtimeRoot,motorDir,gene
  app.post('/api/video/projects/:id/cancel',route(async(req,res)=>{const dir=dirFor(req.params.id,req.body?.workspace);if(rendering?.dir===dir){if(rendering.committing){res.json({success:true,cancelled:false,tooLate:true});return;}rendering.cancelled=true;rendering.cancel?.();res.json({success:true,cancelled:true});}else res.json({success:true,cancelled:false});}));
  const render = route(async(req,res)=>{
   const dir=dirFor(req.params.id,req.body?.workspace);
-  {let previo=null;try{previo=await read(dir);}catch{}if(previo?.style==='tutorial-web'){if(rendering)throw failure('Ya hay un render en curso.',409);rendering={dir,cancel:null};try{return await tutorialWeb.render(req,res,{manifest:previo,dir});}finally{rendering=null;}}}
+  {let previo=null;try{previo=await read(dir);}catch{}if(previo?.style==='tutorial-web'){if(rendering)throw failure('Ya hay un render en curso.',409);rendering={dir,cancel:null};try{return await tutorialWeb.render(req,res,{manifest:previo,dir});}finally{rendering=null;}}if(previo?.style==='motion-flujo'){if(rendering)throw failure('Ya hay un render en curso.',409);rendering={dir,cancel:null};try{return await flujo.render(req,res,{manifest:previo,dir});}finally{rendering=null;}}}
   if(rendering)throw failure('Ya hay un render en curso.',409);
   if(locks.has(dir))throw failure('El proyecto está ocupado.',409);
   locks.add(dir);const job={dir,cancelled:false,cancel:null,controller:new AbortController()};rendering=job;
