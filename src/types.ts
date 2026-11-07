@@ -169,7 +169,7 @@ export interface TurnEndMeta {
   error?: string;
   costUsd?: number;
   tokens?: { in: number; out: number };
-  usageSource?: 'antigravity-acp' | 'gemini-api-direct' | 'codex-chatgpt';
+  usageSource?: 'antigravity-acp' | 'gemini-api-direct' | 'codex-chatgpt' | 'claude-code';
   durationMs?: number;
   caida?: boolean;
 }

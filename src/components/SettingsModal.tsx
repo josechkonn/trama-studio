@@ -1,4 +1,5 @@
 import { CodexSettings } from './CodexSettings';
+import { ClaudeCodeSettings } from './ClaudeCodeSettings';
 import React, { useState, useEffect, useRef } from 'react';
 import {
   X,
@@ -59,7 +60,7 @@ interface WorkspaceState {
   error?: string;
 }
 
-type Section = 'almacenamiento' | 'codex' | 'antigravity' | 'voz' | 'tripo3d';
+type Section = 'almacenamiento' | 'codex' | 'claude' | 'antigravity' | 'voz' | 'tripo3d';
 
 const DEFAULT_TRIPO: TripoConfig = {
   enabled: false,
@@ -460,6 +461,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const nav: { id: Section; label: string; icon: React.ElementType; badge?: boolean }[] = [
     { id: 'almacenamiento', label: 'Almacenamiento', icon: HardDrive, badge: ws?.disponible === false },
     { id: 'codex', label: 'ChatGPT · Codex', icon: Bot },
+    { id: 'claude', label: 'Claude Code', icon: Bot },
     { id: 'antigravity', label: 'Antigravity', icon: Cpu },
     { id: 'voz', label: 'Voz', icon: Mic },
     { id: 'tripo3d', label: 'Modelos 3D', icon: Box }
@@ -649,6 +651,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
             {/* ============ CODEX ============ */}
             {section === 'codex' && <CodexSettings selectedModel={selectedModel} setSelectedModel={setSelectedModel} />}
+
+            {/* ============ CLAUDE CODE ============ */}
+            {section === 'claude' && <ClaudeCodeSettings selectedModel={selectedModel} setSelectedModel={setSelectedModel} />}
 
             {/* ============ ANTIGRAVITY ============ */}
             {section === 'antigravity' && (
