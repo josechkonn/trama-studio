@@ -12,6 +12,7 @@ import { registrarProduccion } from './resources/motor/produccion.mjs';
 import { DIRECCION_IA } from './resources/motor/direccion-ia.mjs';
 import { searchRealNews } from './resources/motor/investigador.mjs';
 import { buildTutorialWebPrompt, mcpNavegador } from './resources/motor/tutorial-web/prompt.mjs';
+import { buildFlujoPrompt } from './resources/motor/flujo/prompt.mjs';
 import { leerCredenciales, sanearCredenciales } from './resources/motor/tutorial-web/credenciales.mjs';
 import cors from 'cors';
 import { existsSync, createReadStream, statSync, readFileSync, writeFileSync } from 'node:fs';
@@ -976,7 +977,7 @@ app.post('/api/voice/synthesize-stream', async (req, res) => {
           origen: 'ai-studio',
           reutilizado: true,
           opciones: [
-            'Aprobar voz y pasar al montaje de Video 3D',
+            'Aprobar voz y pasar al montaje del video',
             'Regenerar locución con otra voz de AI Studio',
             'Subir mi propio archivo de audio en Voz'
           ],
@@ -1175,7 +1176,7 @@ app.post('/api/voice/synthesize-stream', async (req, res) => {
     });
 
     const opciones = [
-      'Aprobar voz y pasar al montaje de Video 3D',
+      'Aprobar voz y pasar al montaje del video',
       'Subir mi propio archivo de audio en Voz',
       'Regenerar locución con otra voz de AI Studio'
     ];
@@ -2022,7 +2023,8 @@ app.get('/api/onda', async (req, res) => {
     const st = await fs.stat(fullPath);
     const cacheKey = `${fullPath}:${st.mtimeMs}`;
     if (ondaCache.has(cacheKey)) {
-      return res.json({ peaks: ondaCache.get(cacheKey), duration: ondaCache.get(cacheKey).length / 50 });
+      const cache = ondaCache.get(cacheKey);
+      return res.json(Array.isArray(cache) ? { peaks: cache, duration: cache.length / 50 } : cache);
     }
     const pcm = await new Promise((resolve, reject) => {
       const proc = spawn('ffmpeg', ['-v', 'error', '-i', fullPath, '-ac', '1', '-ar', '8000', '-f', 's16le', '-'], {
@@ -2034,8 +2036,10 @@ app.get('/api/onda', async (req, res) => {
       proc.on('close', (code) => (code === 0 ? resolve(Buffer.concat(chunks)) : reject(new Error(`ffmpeg ${code}`))));
     });
     const samples = new Int16Array(pcm.buffer, pcm.byteOffset, Math.floor(pcm.byteLength / 2));
-    const windowSize = Math.floor(8000 / 50); // 160 muestras = 50 picos/s
-    const count = Math.min(6000, Math.ceil(samples.length / windowSize));
+    // 50 picos/s hasta 6000 picos; un audio más largo usa ventanas más anchas en vez de cortarse en 2 minutos.
+    const windowSize = Math.max(160, Math.ceil(samples.length / 6000));
+    const count = Math.ceil(samples.length / windowSize);
+    const duracionReal = Math.round((samples.length / 8000) * 10) / 10;
     const peaks = new Array(count);
     for (let i = 0; i < count; i++) {
       const start = i * windowSize;
@@ -2047,8 +2051,8 @@ app.get('/api/onda', async (req, res) => {
       }
       peaks[i] = Math.round((max / 32768) * 1000) / 1000;
     }
-    ondaCache.set(cacheKey, peaks);
-    return res.json({ peaks, duration: count / 50 });
+    ondaCache.set(cacheKey, { peaks, duration: duracionReal });
+    return res.json({ peaks, duration: duracionReal });
   } catch (err) {
     return res.status(500).json({ error: err.message, peaks: [] });
   }
@@ -2900,7 +2904,8 @@ function resolveTramaSkillForStyle(style) {
     'explicativo-3d': 'video-explicativo',
     'reel-collage': 'reel-collage',
     'documental-ev1': 'video-documental',
-    'tutorial-web': 'video-tutorial-web'
+    'tutorial-web': 'video-tutorial-web',
+    'motion-flujo': 'video-flujo'
   };
   const skillName = map[style] || 'video-explicativo';
   const skillPath = join(TRAMA_SKILLS_DIR, skillName, 'SKILL.md');
@@ -3359,7 +3364,8 @@ async function generarConAcp(req,res,stream) {
     }
     let realNews = Array.isArray(body.realNews) && body.realNews.length > 0 ? body.realNews : [];
     const esTutorialWeb = body.style === 'tutorial-web';
-    if (!esTutorialWeb && realNews.length === 0 && body.topic && typeof body.topic === 'string') {
+    const esFlujo = body.style === 'motion-flujo';
+    if (!esTutorialWeb && !esFlujo && realNews.length === 0 && body.topic && typeof body.topic === 'string') {
       try {
         realNews = await searchRealNews(body.topic, 'es');
         const projectData = getProjectState(body.projectId);
@@ -3375,7 +3381,20 @@ async function generarConAcp(req,res,stream) {
       body.mcpExtra = mcpNavegador(cwd, body.format);
       body.promptTimeoutMs = Math.max(Number(body.promptTimeoutMs) || 0, 75 * 60 * 1000);
     }
-    const prompt = esTutorialWeb ? buildTutorialWebPrompt({
+    // Flujo: la IA busca recursos en internet, escribe la partitura y la audita (puede ensayar un render): más tiempo.
+    if (esFlujo) body.promptTimeoutMs = Math.max(Number(body.promptTimeoutMs) || 0, 45 * 60 * 1000);
+    const prompt = esFlujo ? buildFlujoPrompt({
+      instrucciones: TRAMA_INSTRUCCIONES,
+      direccionIA: DIRECCION_IA,
+      skillPath: resolveTramaSkillForStyle('motion-flujo').skillPath,
+      topic: body.topic || 'Analiza los adjuntos',
+      format: body.format || 'vertical',
+      durationSeconds: Math.min(600, Math.max(10, Number(body.durationSeconds) || 45)),
+      selectedVoice: body.selectedVoice || 'Fola',
+      steeredNotes: body.steeredNotes || [],
+      marca: marcaWorkspace,
+      characterInfo: body.characterInfo || null
+    }) : esTutorialWeb ? buildTutorialWebPrompt({
       instrucciones: TRAMA_INSTRUCCIONES,
       direccionIA: DIRECCION_IA,
       skillPath: resolveTramaSkillForStyle('tutorial-web').skillPath,

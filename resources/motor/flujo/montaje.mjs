@@ -1,0 +1,446 @@
+// Montaje del estilo «Flujo» (motion graphics): de la voz aprobada y la partitura al MP4 final.
+//
+//   preparar   1. acorta las pausas largas de la voz (el ritmo de un motion graphics no deja huecos)
+//              2. la transcribe palabra por palabra
+//              3. ancla cada entrada, acción, hilo y lectura de la partitura a la palabra que la nombra
+//              4. copia los recursos (los de internet ya bajados, el personaje, los componentes propios) al proyecto
+//              5. mide la amplitud de la voz cuadro a cuadro (la boca del personaje) y audita la partitura
+//   renderizar 6. Remotion pinta el video (2D: CSS, SVG; sin WebGL), en paralelo
+//              7. efectos: whoosh en cada transición orgánica, pop en lo que llega con rebote, golpe en los cortes
+//              8. voz + efectos (+ música) masterizados a -16 LUFS / -1,5 dBTP
+//              9. portada, hoja de revisión, auditoría técnica y medición de movimiento
+import fs from 'node:fs/promises'
+import { existsSync, statSync } from 'node:fs'
+import { basename, dirname, extname, isAbsolute, join, resolve } from 'node:path'
+import { createHash } from 'node:crypto'
+import { createRequire } from 'node:module'
+import { execFile } from 'node:child_process'
+import { promisify } from 'node:util'
+import os from 'node:os'
+import { ffmpegBin, masterVideo } from '../medicion.mjs'
+import { recortarSilencios } from '../tutorial-web/montaje.mjs'
+import { FPS, anclarPartitura, auditarPartitura, normalizarPartitura } from './partitura.mjs'
+import { analizar, leerCuadros, medir } from './comprobar-movimiento.mjs'
+
+const exec = promisify(execFile)
+const redondear = (v, d = 3) => Math.round(v * 10 ** d) / 10 ** d
+const ffprobeBin = () => (existsSync('/opt/homebrew/bin/ffprobe') ? '/opt/homebrew/bin/ffprobe' : 'ffprobe')
+const hash = (v) => createHash('sha256').update(v).digest('hex').slice(0, 16)
+async function digest(path) { return createHash('sha256').update(await fs.readFile(path)).digest('hex') }
+async function duracion(path) {
+  const { stdout } = await exec(ffprobeBin(), ['-v', 'error', '-show_entries', 'format=duration', '-of', 'default=nw=1:nk=1', path])
+  const d = Number(stdout.trim())
+  if (!Number.isFinite(d) || d <= 0) throw new Error(`No se pudo medir ${basename(path)}.`)
+  return d
+}
+async function atomico(path, valor) { const tmp = `${path}.${process.pid}.tmp`; await fs.writeFile(tmp, JSON.stringify(valor, null, 2)); await fs.rename(tmp, path) }
+const herramienta = (send, id, name, target, input = {}) => send({ type: 'tool_start', tool: { id, name, target, status: 'running', input } })
+const terminada = (send, id, output) => send({ type: 'tool_complete', toolId: id, output })
+const CHROME = ['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/Volumes/Externo/Applications/Google Chrome.app/Contents/MacOS/Google Chrome']
+
+// ───────────────────────── Recursos ─────────────────────────
+
+/** Todas las rutas de recursos de un elemento (y de sus hijos), para copiarlas y reescribirlas. */
+function recorrerRecursos(partitura, fn) {
+  const elemento = (el) => {
+    if (el.src) el.src = fn(el.src)
+    if (el.boca) { el.boca.abierta = fn(el.boca.abierta); el.boca.cerrada = fn(el.boca.cerrada) }
+    if (el.poses) for (const k of Object.keys(el.poses)) el.poses[k] = fn(el.poses[k])
+    for (const p of el.partes ?? []) p.src = fn(p.src)
+    for (const f of el.filas ?? []) if (f.icono) f.icono = fn(f.icono)
+    for (const h of el.hijos ?? []) elemento(h)
+  }
+  for (const e of partitura.escenas) {
+    if (e.fondo?.src) e.fondo.src = fn(e.fondo.src)
+    for (const el of e.elementos) elemento(el)
+  }
+}
+
+/**
+ * Lleva cada recurso a public/ del proyecto: los de recursos/ de la investigación tal cual, los de otras carpetas
+ * (el personaje del usuario) a recursos/_ext/ y las URL, bajadas, a recursos/_web/. Devuelve los que faltan.
+ */
+async function copiarRecursos(partitura, investigacion, publico) {
+  const faltan = []
+  const pendientes = []
+  await fs.mkdir(join(publico, 'recursos'), { recursive: true })
+  if (investigacion && existsSync(join(investigacion, 'recursos'))) await fs.cp(join(investigacion, 'recursos'), join(publico, 'recursos'), { recursive: true, force: true })
+  recorrerRecursos(partitura, (ref) => {
+    if (!ref || typeof ref !== 'string' || ref.startsWith('data:')) return ref
+    if (/^https?:/.test(ref)) {
+      const nombre = `recursos/_web/${hash(ref)}${(extname(new URL(ref).pathname) || '.png').slice(0, 6)}`
+      pendientes.push(async () => {
+        if (existsSync(join(publico, nombre))) return
+        try {
+          const r = await fetch(ref, { headers: { 'User-Agent': 'TRAMA-Studio/1.0 (motion graphics)' }, signal: AbortSignal.timeout(15000) })
+          if (!r.ok) throw new Error(String(r.status))
+          await fs.mkdir(dirname(join(publico, nombre)), { recursive: true })
+          await fs.writeFile(join(publico, nombre), Buffer.from(await r.arrayBuffer()))
+        } catch (e) { faltan.push(`${ref} (no se pudo bajar: ${e.message})`) }
+      })
+      return nombre
+    }
+    const origen = isAbsolute(ref) ? ref : investigacion ? join(investigacion, ref) : null
+    if (!isAbsolute(ref) && existsSync(join(publico, ref))) return ref
+    if (!origen || !existsSync(origen)) { faltan.push(ref); return ref }
+    const nombre = isAbsolute(ref) ? `recursos/_ext/${hash(ref)}${extname(ref).toLowerCase()}` : ref
+    pendientes.push(async () => { await fs.mkdir(dirname(join(publico, nombre)), { recursive: true }); await fs.copyFile(origen, join(publico, nombre)) })
+    return nombre
+  })
+  for (const p of pendientes) await p()
+  return faltan
+}
+
+/** Los componentes propios de la IA (flujo/componentes/*.tsx) al proyecto, con su índice. */
+async function copiarComponentes(investigacion, src) {
+  const carpeta = investigacion ? join(investigacion, 'flujo', 'componentes') : null
+  const destino = join(src, 'propios')
+  await fs.mkdir(destino, { recursive: true })
+  const nombres = []
+  if (carpeta && existsSync(carpeta)) {
+    for (const f of await fs.readdir(carpeta)) {
+      if (!/^[A-Za-z][A-Za-z0-9_]*\.tsx$/.test(f)) continue
+      await fs.copyFile(join(carpeta, f), join(destino, f))
+      nombres.push(f.replace(/\.tsx$/, ''))
+    }
+  }
+  const indice = [
+    '// Generado por montaje.mjs: los componentes propios de este video (flujo/componentes/*.tsx de la investigación).',
+    ...nombres.map((n) => `import ${n} from './${n}'`),
+    `const propios: Record<string, unknown> = { ${nombres.join(', ')} }`,
+    'export default propios',
+    ''
+  ].join('\n')
+  await fs.writeFile(join(destino, 'index.ts'), indice)
+  return nombres
+}
+
+// ───────────────────────── Voz ─────────────────────────
+
+/** Amplitud de la voz por cuadro (0–1, normalizada al percentil 95): mueve la boca y el «habla» del personaje. */
+export async function amplitudPorCuadro(audio, total, fps = FPS) {
+  const sr = 16000
+  const { stdout } = await exec(ffmpegBin(), ['-v', 'error', '-i', audio, '-f', 'f32le', '-ac', '1', '-ar', String(sr), '-'], { encoding: 'buffer', maxBuffer: 512 * 1024 * 1024 })
+  const m = new Float32Array(stdout.buffer, stdout.byteOffset, Math.floor(stdout.byteLength / 4))
+  const n = Math.ceil(total * fps)
+  const paso = sr / fps
+  const rms = new Array(n).fill(0)
+  for (let f = 0; f < n; f++) {
+    const a = Math.floor(f * paso), b = Math.min(m.length, Math.floor((f + 1) * paso))
+    let s = 0
+    for (let i = a; i < b; i++) s += m[i] * m[i]
+    rms[f] = b > a ? Math.sqrt(s / (b - a)) : 0
+  }
+  const orden = rms.filter((v) => v > 0).sort((x, y) => x - y)
+  const ref = orden[Math.floor(orden.length * 0.95)] || 1
+  return rms.map((v, i) => redondear(Math.min(1, ((v + (rms[i - 1] ?? v)) / 2) / ref), 2))
+}
+
+// ───────────────────────── Sonido ─────────────────────────
+
+/** Los efectos del video: [{t, archivo, vol}] según las transiciones y las entradas de la partitura. */
+export function planEfectos(part, sfxDir) {
+  const ev = []
+  const f = (n) => join(sfxDir, `${n}.wav`)
+  part.escenas.forEach((e, i) => {
+    const tr = e.transicion
+    if (tr && part.escenas[i + 1]) {
+      if (tr.tipo === 'corte' || tr.tipo === 'color') ev.push({ t: e.fin - 0.01, archivo: f('golpe'), vol: 0.7 })
+      else if (tr.tipo === 'barrido') ev.push({ t: e.fin - 0.24, archivo: f('swish'), vol: 0.9 })
+      else if (tr.tipo !== 'fundido') ev.push({ t: e.fin - 0.5, archivo: f('whoosh'), vol: 0.45 })
+    }
+    if (e.hilo) ev.push({ t: e.hilo.t, archivo: f('swish'), vol: 0.35 })
+    for (const el of e.elementos) {
+      if (['escala', 'punto', 'rebote'].includes(el.entra.como)) ev.push({ t: el.entra.t, archivo: f('pop'), vol: 0.32 })
+      for (const a of el.acciones) {
+        if (a.hace === 'cuenta' || (el.tipo === 'contador' && a === el.acciones[0])) for (let k = 0; k < 10; k++) ev.push({ t: a.t + k * (0.05 + k * 0.012), archivo: f('tick'), vol: 0.5 * (1 - k / 12) })
+        if (a.hace === 'pulso' || a.hace === 'salta') ev.push({ t: a.t, archivo: f('pop'), vol: 0.22 })
+      }
+    }
+  })
+  // Que no se amontonen: como mucho uno cada 0,12 s (salvo los ticks de un contador).
+  ev.sort((a, b) => a.t - b.t)
+  const salida = []
+  for (const e of ev) {
+    const previo = salida.at(-1)
+    if (previo && e.t - previo.t < 0.12 && !e.archivo.endsWith('tick.wav')) continue
+    salida.push(e)
+  }
+  return salida.filter((e) => e.t >= 0 && existsSync(e.archivo))
+}
+
+async function pistaEfectos(eventos, total, salida) {
+  const sr = 48000
+  const pista = new Float32Array(Math.ceil((total + 1) * sr))
+  const cache = new Map()
+  for (const e of eventos) {
+    if (!cache.has(e.archivo)) {
+      const { stdout } = await exec(ffmpegBin(), ['-v', 'error', '-i', e.archivo, '-f', 'f32le', '-ac', '1', '-ar', String(sr), '-'], { encoding: 'buffer', maxBuffer: 32 * 1024 * 1024 })
+      cache.set(e.archivo, new Float32Array(stdout.buffer, stdout.byteOffset, Math.floor(stdout.byteLength / 4)))
+    }
+    const m = cache.get(e.archivo)
+    const i0 = Math.round(e.t * sr)
+    for (let i = 0; i < m.length && i0 + i < pista.length; i++) if (i0 + i >= 0) pista[i0 + i] += m[i] * e.vol
+  }
+  const crudo = `${salida}.f32`
+  await fs.writeFile(crudo, Buffer.from(pista.buffer))
+  try { await exec(ffmpegBin(), ['-nostdin', '-v', 'error', '-y', '-f', 'f32le', '-ar', String(sr), '-ac', '1', '-i', crudo, '-t', total.toFixed(3), '-c:a', 'pcm_s16le', salida]) }
+  finally { await fs.rm(crudo, { force: true }) }
+}
+
+// ───────────────────────── Proyecto ─────────────────────────
+
+/** Copia la composición de Remotion al proyecto, enlaza node_modules del runtime y pone las fuentes. */
+async function prepararCarpeta(dir, motorDir, runtime) {
+  const src = join(dir, 'src')
+  await fs.mkdir(join(src, 'datos'), { recursive: true })
+  await fs.cp(join(motorDir, 'flujo', 'composicion'), src, { recursive: true, force: true })
+  await fs.mkdir(join(dir, 'public', 'fuentes'), { recursive: true })
+  for (const f of await fs.readdir(join(motorDir, 'flujo', 'fuentes'))) if (f.endsWith('.woff2')) await fs.copyFile(join(motorDir, 'flujo', 'fuentes', f), join(dir, 'public', 'fuentes', f))
+  await fs.writeFile(join(dir, 'package.json'), JSON.stringify({ name: 'trama-flujo', private: true, type: 'module' }))
+  const deps = join(runtime, 'node_modules')
+  const enlace = join(dir, 'node_modules')
+  let rehacer = true
+  try { const l = await fs.lstat(enlace); rehacer = l.isSymbolicLink() ? (await fs.readlink(enlace)) !== deps : false } catch {}
+  if (rehacer) { await fs.rm(enlace, { force: true, recursive: false }).catch(() => {}); await fs.symlink(deps, enlace, 'dir') }
+}
+
+/**
+ * Prepara un proyecto Flujo en `dir`. `partituraJson` es lo que escribió la IA; `investigacion` su carpeta (recursos/,
+ * flujo/componentes/); `audio` la voz aprobada (o null para una prueba sin voz, con `words`/`total` estimados).
+ */
+export async function prepararFlujo({ dir, partituraJson, investigacion = null, formato = 'vertical', audio = null, words = null, total = null, transcribe = null, motorDir, runtime, titulo = null, prior = null, send = () => {}, signal } = {}) {
+  await fs.mkdir(join(dir, 'voz'), { recursive: true })
+  const { partitura: norm, errores, avisos } = normalizarPartitura(partituraJson, { formato })
+  if (errores.length) throw Object.assign(new Error(`La partitura no está completa:\n- ${errores.slice(0, 12).join('\n- ')}`), { status: 400 })
+
+  let vozFinal = null
+  let recorte = null
+  if (audio) {
+    herramienta(send, 't_recorte', 'Recorte de silencios', 'ffmpeg silencedetect → voz/voz-recortada.wav', { pausaMaxima: '0,32 s' })
+    const huella = await digest(audio)
+    vozFinal = join(dir, 'voz', 'voz-recortada.wav')
+    recorte = prior?.recorte?.huella === huella && existsSync(vozFinal) ? prior.recorte : { ...(await recortarSilencios(audio, vozFinal, { minimo: 0.5, deja: 0.32, signal })), huella }
+    terminada(send, 't_recorte', `${recorte.pausas} pausas acortadas: ${recorte.original}s → ${recorte.final}s.`)
+    total = await duracion(vozFinal)
+    herramienta(send, 't_transcribir', 'Transcripción palabra por palabra', 'Parakeet sobre la voz recortada')
+    const huellaVoz = await digest(vozFinal)
+    const cache = join(dir, 'voz', 'transcripcion.json')
+    try { const c = JSON.parse(await fs.readFile(cache, 'utf8')); if (c.huella === huellaVoz) words = c.words } catch {}
+    if (!words) {
+      if (!transcribe) throw new Error('No hay transcriptor para medir la voz.')
+      const terminos = [...new Set(norm.escenas.flatMap((e) => e.elementos.flatMap((el) => [el.entra.en, ...el.acciones.map((a) => a.en)]).filter(Boolean)))].slice(0, 200)
+      words = await transcribe(vozFinal, { terminos, signal })
+      await atomico(cache, { huella: huellaVoz, words })
+    }
+    terminada(send, 't_transcribir', `${words.length} palabras con tiempo.`)
+  }
+  if (!words || !total) throw new Error('Faltan las palabras con tiempo de la voz.')
+
+  herramienta(send, 't_anclar', 'Partitura ↔ voz', 'cada entrada y acción en la palabra que la nombra')
+  const { partitura, avisos: avisosAncla, coverage } = anclarPartitura(norm, words, total)
+  terminada(send, 't_anclar', `${partitura.escenas.length} escenas y ${partitura.escenas.reduce((s, e) => s + e.elementos.length, 0)} elementos anclados a la voz (coincidencia ${Math.round(coverage * 100)} %).${avisosAncla.length ? `\n⚠ ${avisosAncla.slice(0, 6).join('\n⚠ ')}` : ''}`)
+
+  herramienta(send, 't_recursos', 'Recursos visuales', 'recursos/ de la investigación, personaje y componentes → public/')
+  await prepararCarpeta(dir, motorDir, runtime)
+  const faltan = await copiarRecursos(partitura, investigacion, join(dir, 'public'))
+  if (faltan.length) throw Object.assign(new Error(`Faltan recursos de la partitura:\n- ${faltan.slice(0, 10).join('\n- ')}`), { status: 400 })
+  const propios = await copiarComponentes(investigacion, join(dir, 'src'))
+  terminada(send, 't_recursos', `Recursos copiados${propios.length ? `; componentes propios: ${propios.join(', ')}` : ''}.`)
+
+  const amplitud = vozFinal ? await amplitudPorCuadro(vozFinal, partitura.duracion) : []
+  const resuelta = { ...partitura, titulo: titulo || partitura.titulo, audio: vozFinal ? 'voz' : null, amplitud }
+  await atomico(join(dir, 'src', 'datos', 'partitura.json'), resuelta)
+  const auditoria = auditarPartitura(resuelta, { base: join(dir, 'public') })
+  const manifest = {
+    schema: 1, style: 'motion-flujo', projectDir: dir, revision: (prior?.revision || 0) + 1, title: resuelta.titulo,
+    format: resuelta.formato, fps: FPS, width: resuelta.ancho, height: resuelta.alto, duration: resuelta.duracion,
+    audio: vozFinal ? { path: vozFinal, sourcePath: audio, duration: total, sha256: await digest(vozFinal) } : null,
+    recorte, timing: vozFinal ? 'phonetic-alignment' : 'estimated', coverage, avisos: [...avisos, ...avisosAncla],
+    portada: partituraJson.portada || null, researchPath: investigacion,
+    auditoria: { errores: auditoria.errores, avisos: auditoria.avisos, metricas: auditoria.metricas },
+    scenes: resuelta.escenas.map((e) => ({ id: e.id, title: e.elementos.find((x) => x.tipo === 'texto')?.texto || e.id, text: e.locucion, duration: redondear(e.fin - e.inicio) })),
+    character: null,
+    production: { status: 'ready', engine: 'flujo' }
+  }
+  if (prior?.render) manifest.render = prior.render
+  await atomico(join(dir, 'manifest.json'), manifest)
+  return { manifest, partitura: resuelta, auditoria }
+}
+
+/** Renderiza un proyecto ya preparado. Devuelve los datos del video (ruta, portada, hoja, auditorías). */
+export async function renderizarFlujo({ dir, manifest, runtime, motorDir, send = () => {}, cancelado = () => false }) {
+  const req = createRequire(join(runtime, 'package.json'))
+  const { bundle } = req('@remotion/bundler')
+  const { renderMedia, renderStill, selectComposition, openBrowser } = req('@remotion/renderer')
+  const browserExecutable = CHROME.find(existsSync)
+  if (!browserExecutable) throw new Error('Se requiere Google Chrome instalado para renderizar.')
+  const trabajo = join(dir, `render-trabajo-r${manifest.revision}`)
+  await fs.rm(trabajo, { recursive: true, force: true })
+  await fs.mkdir(trabajo, { recursive: true })
+  const partitura = JSON.parse(await fs.readFile(join(dir, 'src', 'datos', 'partitura.json'), 'utf8'))
+  const chromiumOptions = { gl: 'angle' }
+
+  herramienta(send, 't_bundle', 'Remotion', 'bundle src/index.tsx (motor Flujo)')
+  send({ type: 'progress', stage: 'bundle', progress: 0 })
+  const serveUrl = await bundle({ entryPoint: join(dir, 'src', 'index.tsx'), rootDir: dir, publicDir: join(dir, 'public'), outDir: join(trabajo, 'bundle'), onProgress: (v) => send({ type: 'progress', stage: 'bundle', progress: v / 100 }) })
+  terminada(send, 't_bundle', 'Composición compilada.')
+  if (cancelado()) throw new Error('Render cancelado.')
+
+  const navegador = await openBrowser('chrome', { browserExecutable, chromiumOptions, logLevel: 'error' })
+  try {
+    const composition = await selectComposition({ serveUrl, id: 'FlujoVideo', browserExecutable, chromiumOptions, puppeteerInstance: navegador })
+    const concurrency = Math.max(2, Math.min(8, Math.floor(os.cpus().length / 2)))
+    herramienta(send, 't_render', 'Remotion', `${composition.durationInFrames} cuadros a ${composition.fps} FPS · ${composition.width}×${composition.height} · ${concurrency} hilos`)
+    const soloVideo = join(trabajo, 'video-solo.mp4')
+    let ultimo = 0
+    await renderMedia({
+      serveUrl, composition, browserExecutable, chromiumOptions, puppeteerInstance: navegador, codec: 'h264', crf: 17, pixelFormat: 'yuv420p', colorSpace: 'bt709',
+      x264Preset: 'medium', muted: true, outputLocation: soloVideo, concurrency, timeoutInMilliseconds: 120000, logLevel: 'error',
+      onProgress: ({ progress }) => { if (Date.now() - ultimo > 250) { ultimo = Date.now(); send({ type: 'progress', stage: 'render', progress }) } if (cancelado()) throw new Error('Render cancelado.') }
+    })
+    terminada(send, 't_render', `${composition.durationInFrames} cuadros renderizados.`)
+
+    // Portada: el cuadro donde la primera escena ya terminó de entrar (o el que pida la partitura).
+    const vertical = manifest.format === 'vertical'
+    const e0 = partitura.escenas[0]
+    const tPortada = Number.isFinite(Number(manifest.portada?.t)) ? Number(manifest.portada.t)
+      // Con todo ya entrado y antes de que empiece su transición de salida (nunca un cuadro a medio transformar).
+      : Math.min(e0.fin - (e0.transicion ? e0.transicion.dura / 2 : 0) - 0.12, Math.max(...e0.elementos.map((el) => el.entra.t + 0.8), e0.inicio + 0.8))
+    const fotoPortada = join(trabajo, 'portada-cuadro.png')
+    await renderStill({ serveUrl, composition, browserExecutable, chromiumOptions, puppeteerInstance: navegador, output: fotoPortada, frame: Math.min(composition.durationInFrames - 1, Math.round(tPortada * composition.fps)), imageFormat: 'png' })
+
+    // Sonido.
+    herramienta(send, 't_sonido', 'Diseño sonoro', 'whoosh en transiciones, pop en llegadas, golpe en cortes + voz (+ música)')
+    const total = composition.durationInFrames / composition.fps
+    const sfxDir = resolve(motorDir, '..', 'skills', 'video-flujo', 'sfx')
+    const efectos = planEfectos(partitura, sfxDir)
+    const pista = join(trabajo, 'efectos.wav')
+    await pistaEfectos(efectos, total, pista)
+    const entradas = ['-i', soloVideo, '-i', pista]
+    let mezcla = '[1:a]aresample=48000,aformat=channel_layouts=stereo[sfx]'
+    const fuentes = ['[sfx]']
+    if (manifest.audio?.path && existsSync(manifest.audio.path)) {
+      entradas.push('-i', manifest.audio.path)
+      mezcla += `;[2:a]aresample=48000,aformat=channel_layouts=stereo,apad[voz]`
+      fuentes.unshift('[voz]')
+    }
+    const musica = ['mp3', 'wav', 'm4a', 'aac', 'ogg'].map((x) => manifest.researchPath && join(manifest.researchPath, 'fuentes', `musica.${x}`)).find((p) => p && existsSync(p))
+    if (musica) {
+      entradas.push('-stream_loop', '-1', '-i', musica)
+      mezcla += `;[${entradas.filter((x) => x === '-i').length - 1}:a]aresample=48000,aformat=channel_layouts=stereo,volume=0.09,afade=t=in:d=1.5,afade=t=out:st=${Math.max(0, total - 2.5).toFixed(2)}:d=2.5[mus]`
+      fuentes.push('[mus]')
+    }
+    mezcla += `;${fuentes.join('')}amix=inputs=${fuentes.length}:normalize=0:duration=longest,atrim=0:${total.toFixed(3)}[aout]`
+    const crudo = join(trabajo, 'video-crudo.mov')
+    await exec(ffmpegBin(), ['-nostdin', '-v', 'error', '-y', ...entradas, '-filter_complex', mezcla, '-map', '0:v:0', '-map', '[aout]', '-c:v', 'copy', '-c:a', 'pcm_s16le', '-t', total.toFixed(3), crudo], { maxBuffer: 64 * 1024 * 1024 })
+    const videoPath = join(trabajo, 'video.mp4')
+    // -2 dBTP en el limitador: el AAC sube el pico unas décimas y la auditoría pide ≤ -1,5.
+    const sonoridad = await masterVideo(crudo, videoPath, { lufs: -16, peak: -2 })
+    terminada(send, 't_sonido', `${efectos.length} efectos${musica ? ', música de fondo' : ''}; masterizado a ${sonoridad.lufs} LUFS (pico ${sonoridad.truePeak} dBTP).`)
+
+    herramienta(send, 't_portada', 'Portada', vertical ? 'primer fotograma 1080×1920' : 'miniatura 1280×720 para YouTube')
+    const portada = join(trabajo, 'portada.png')
+    if (vertical) {
+      await fs.copyFile(fotoPortada, portada)
+      await exec(process.execPath, [join(motorDir, 'portada.mjs'), videoPath, portada], { env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } })
+    } else await exec(ffmpegBin(), ['-nostdin', '-v', 'error', '-y', '-i', fotoPortada, '-vf', 'scale=1280:720:flags=lanczos', portada])
+    terminada(send, 't_portada', vertical ? 'Portada puesta como primer fotograma.' : 'Miniatura lista (no va dentro del video).')
+
+    herramienta(send, 't_auditoria', 'Auditoría', 'hoja de 16 cuadros · comprobar.mjs · movimiento cuadro a cuadro')
+    const hoja = join(trabajo, 'hoja.png')
+    await exec(process.execPath, [join(motorDir, 'hoja.mjs'), videoPath, hoja, '--n', '16'], { env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } }).catch(() => {})
+    let tecnica = ''
+    try {
+      const frames = composition.durationInFrames + (vertical ? 1 : 0)
+      const r = await exec(process.execPath, [resolve(motorDir, '..', 'skills', 'video-base', 'scripts', 'comprobar.mjs'), videoPath, '--duracion', String(frames / composition.fps), '--fps', String(composition.fps), '--tamano', `${composition.width}x${composition.height}`, '--lufs', manifest.audio ? '-16' : String(sonoridad.lufs), '--pico', '-1.5', '--negro-ok'], { env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } })
+      tecnica = r.stdout.trim()
+    } catch (e) { throw new Error(`El video no pasó la auditoría técnica:\n${e.stdout || e.message}`) }
+    const movimiento = analizar(medir(leerCuadros(soloVideo)), partitura)
+    terminada(send, 't_auditoria', [tecnica || 'Auditoría técnica aprobada.', `Movimiento: medio ${movimiento.metricas.movimientoMedio}, quieto ${movimiento.metricas.quietoPorCiento} %, tramo quieto máx ${movimiento.metricas.tramoQuietoMax} s, cortes no declarados ${movimiento.metricas.cortesNoDeclarados}.`, ...movimiento.errores.map((e) => `✘ ${e}`), ...movimiento.avisos.map((a) => `⚠ ${a}`)].join('\n'))
+
+    const salida = join(dir, `render-r${manifest.revision}-${Date.now()}`)
+    await fs.mkdir(salida)
+    const finalVideo = join(salida, 'video.mp4')
+    await fs.rename(videoPath, finalVideo)
+    await fs.rename(portada, join(salida, 'portada.png'))
+    if (existsSync(hoja)) await fs.rename(hoja, join(salida, 'hoja.png'))
+    // Los créditos de los recursos (fotos CC BY/BY-SA, íconos, logos) para la descripción del video.
+    const creditosJson = manifest.researchPath && join(manifest.researchPath, 'recursos', 'creditos.json')
+    if (creditosJson && existsSync(creditosJson)) {
+      try {
+        const lista = JSON.parse(await fs.readFile(creditosJson, 'utf8'))
+        const usados = JSON.stringify(partitura)
+        const lineas = lista.filter((c) => usados.includes(c.archivo)).map((c) => `- ${c.titulo || c.archivo.split('/').pop()}${c.autor ? `, de ${c.autor}` : ''} · ${c.licencia} · ${c.fuente}`)
+        if (lineas.length) await fs.writeFile(join(salida, 'creditos.txt'), `Recursos usados en el video:\n${lineas.join('\n')}\n`)
+      } catch {}
+    }
+    await fs.writeFile(join(salida, 'auditoria.json'), JSON.stringify({ partitura: manifest.auditoria, movimiento: { errores: movimiento.errores, avisos: movimiento.avisos, metricas: movimiento.metricas } }, null, 2))
+    await fs.rm(trabajo, { recursive: true, force: true }).catch(() => {})
+    return {
+      videoPath: finalVideo, videoUrl: `/api/workspace/file?path=${encodeURIComponent(finalVideo)}`,
+      portadaPath: join(salida, 'portada.png'), hojaPath: join(salida, 'hoja.png'), hojaUrl: `/api/workspace/file?path=${encodeURIComponent(join(salida, 'hoja.png'))}`,
+      duration: await duracion(finalVideo), engine: 'flujo', fps: composition.fps, width: composition.width, height: composition.height,
+      sizeBytes: statSync(finalVideo).size, revision: manifest.revision, exportedAt: new Date().toISOString(), loudness: sonoridad,
+      movimiento: movimiento.metricas, avisos: [...movimiento.errores, ...movimiento.avisos], audioPath: manifest.audio?.path ?? null, previewOnly: false
+    }
+  } finally {
+    await navegador.close({ silent: true }).catch(() => {})
+  }
+}
+
+// ───────────────────────── El módulo para el servidor ─────────────────────────
+
+/** Lee la partitura de la investigación: guiones/flujo.json (o la que mande el pedido). */
+async function leerPartitura(body) {
+  if (body.partitura && typeof body.partitura === 'object') return body.partitura
+  for (const base of [body.researchPath, body.workspace].filter(Boolean)) {
+    const p = join(base, 'guiones', 'flujo.json')
+    if (existsSync(p)) return JSON.parse(await fs.readFile(p, 'utf8'))
+  }
+  throw Object.assign(new Error('No encuentro la partitura (guiones/flujo.json). Pídele al director que la escriba y la compruebe.'), { status: 400 })
+}
+
+export function crearFlujo({ dirFor, transcribe, motorDir, runtime }) {
+  const ocupados = new Set()
+  async function prepare(body = {}, { onEvent = () => {}, signal } = {}) {
+    const dir = dirFor(body.projectId, body.workspace || body.customWorkspacePath)
+    if (typeof body.audioPath !== 'string' || !isAbsolute(body.audioPath) || !existsSync(body.audioPath)) throw Object.assign(new Error('Se requiere la ruta absoluta de la locución aprobada.'), { status: 400 })
+    if (ocupados.has(dir)) throw Object.assign(new Error('El proyecto tiene una operación en curso.'), { status: 409 })
+    ocupados.add(dir)
+    try {
+      let prior = null
+      try { prior = JSON.parse(await fs.readFile(join(dir, 'manifest.json'), 'utf8')) } catch {}
+      const { manifest, auditoria } = await prepararFlujo({
+        dir, partituraJson: await leerPartitura(body), investigacion: body.researchPath || null, formato: body.format, audio: body.audioPath,
+        transcribe, motorDir, runtime: runtime(), titulo: body.title, prior, send: onEvent, signal
+      })
+      if (auditoria.errores.length) onEvent({ type: 'tool_progress', toolId: 't_anclar', message: `Con la voz real la partitura tiene ${auditoria.errores.length} problema(s): ${auditoria.errores.slice(0, 3).join(' · ')}` })
+      return { success: true, manifest, projectDir: dir }
+    } finally { ocupados.delete(dir) }
+  }
+  async function render(req, res, { manifest, dir }) {
+    if (ocupados.has(dir)) throw Object.assign(new Error('El video ya se está renderizando.'), { status: 409 })
+    ocupados.add(dir)
+    res.setHeader('Content-Type', 'text/event-stream; charset=utf-8')
+    res.setHeader('Cache-Control', 'no-cache, no-transform')
+    res.flushHeaders?.()
+    const send = (d) => { if (!res.destroyed) res.write(`data: ${JSON.stringify(d)}\n\n`) }
+    let cortado = false
+    res.on('close', () => { if (!res.writableEnded) cortado = true })
+    try {
+      if (manifest.audio && (!existsSync(manifest.audio.path) || await digest(manifest.audio.path) !== manifest.audio.sha256)) throw new Error('La voz cambió después de preparar el video. Vuelve a producirlo.')
+      const data = await renderizarFlujo({ dir, manifest, runtime: runtime(), motorDir, send, cancelado: () => cortado })
+      manifest.render = data
+      await atomico(join(dir, 'manifest.json'), manifest)
+      send({ type: 'done', ...data })
+    } catch (e) {
+      send({ type: 'error', message: e.message, cancelled: cortado })
+    } finally {
+      ocupados.delete(dir)
+      res.end()
+    }
+  }
+  return { prepare, render }
+}
+

@@ -18,7 +18,7 @@ import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { chromium } from 'playwright-core'
 import { Navegador, LIENZOS, ACCIONES, cuadrosAVideo, limpiarCuadros, correr } from './navegador.mjs'
-import { leerCredenciales, sanearCredenciales } from './credenciales.mjs'
+import { leerCredenciales, sanearCredenciales, tieneMarcador } from './credenciales.mjs'
 import { tokenize, normalizeWord, matchTokens, alignScenes, masterVideo, ffmpegBin } from '../medicion.mjs'
 
 const exec = promisify(execFile)
@@ -85,6 +85,75 @@ export async function recortarSilencios(entrada, salida, { umbral = -38, minimo 
   return { original: redondear(total, 2), final: redondear(await duracion(salida), 2), pausas: silencios.length, ahorrado: redondear(total - quedan, 2) }
 }
 
+// ───────────────────────── 2b. Trozos repetidos de la voz ─────────────────────────
+
+/**
+ * Tramos de la voz que no están en el guion: a veces la voz generada dice un párrafo dos veces. Se alinea la
+ * transcripción con el guion y cada racha de `minimo` palabras o más que no corresponde a ninguna del guion (y cuyas
+ * palabras sí son del guion: es una repetición, no un error de transcripción) se marca para cortar. Devuelve
+ * [{desde, hasta, palabras, texto}] en segundos de la voz; el corte deja la pausa que había antes de la racha.
+ */
+export function buscarRepeticiones(escenas, words, total, { minimo = 12 } = {}) {
+  const guion = escenas.flatMap((e) => tokenize(e.locucion))
+  const habladas = words.map((w) => normalizeWord(w.text))
+  const match = matchTokens(guion, habladas)
+  const usadas = new Set(Array.from(match).filter((j) => j >= 0))
+  const vocabulario = new Set(guion)
+  const cortes = []
+  for (let i = 0; i < words.length;) {
+    if (usadas.has(i)) { i++; continue }
+    let f = i
+    while (f + 1 < words.length && !usadas.has(f + 1)) f++
+    const racha = habladas.slice(i, f + 1).filter(Boolean)
+    const conocidas = racha.filter((t) => vocabulario.has(t)).length
+    if (racha.length >= minimo && conocidas / racha.length >= 0.6) {
+      // Lo repetido es igual a lo que lo rodea: el corte puede correrse palabras a izquierda o derecha sin cambiar lo
+      // que se oye. Se corre hasta que los dos bordes caigan en pausas (sin cortar a mitad de frase).
+      const pausa = (k) => k <= 0 ? 9 : k >= words.length ? 9 : words[k].start - words[k - 1].end
+      let mejor = [i, f], nota = Math.min(pausa(i), pausa(f + 1))
+      for (let d = 1; d <= 40 && i - d >= 0 && habladas[i - d] === habladas[f - d + 1]; d++) {
+        const v = Math.min(pausa(i - d), pausa(f - d + 1)); if (v > nota + 0.02) { nota = v; mejor = [i - d, f - d] }
+      }
+      for (let d = 1; d <= 40 && f + d < words.length && habladas[i + d - 1] === habladas[f + d]; d++) {
+        const v = Math.min(pausa(i + d), pausa(f + d + 1)); if (v > nota + 0.02) { nota = v; mejor = [i + d, f + d] }
+      }
+      const [a, b] = mejor
+      const antes = a > 0 ? words[a - 1].end : 0
+      const despues = b + 1 < words.length ? words[b + 1].start : total
+      // Cada borde en el medio de su pausa: se queda una pausa natural y no se oye el corte.
+      const desde = Math.max(antes, words[a].start - Math.max(0.02, (words[a].start - antes) / 2))
+      const hasta = Math.max(desde, despues - Math.max(0.02, (despues - (words[b]?.end ?? despues)) / 2))
+      cortes.push({ desde: redondear(desde), hasta: redondear(hasta), palabras: b - a + 1, texto: words.slice(a, Math.min(b + 1, a + 8)).map((w) => w.text).join(' ') })
+    }
+    i = f + 1
+  }
+  return cortes
+}
+
+/** Quita de `entrada` los tramos [{desde, hasta}] y escribe `salida` (wav). */
+async function cortarAudio(entrada, salida, quitar, total, signal) {
+  const tramos = []
+  let desde = 0
+  for (const q of [...quitar].sort((a, b) => a.desde - b.desde)) { if (q.desde > desde) tramos.push([desde, q.desde]); desde = Math.max(desde, q.hasta) }
+  if (desde < total) tramos.push([desde, total])
+  const script = tramos.map(([a, b], i) => `[0:a]atrim=start=${a.toFixed(4)}:end=${b.toFixed(4)},asetpts=PTS-STARTPTS[s${i}];`).join('\n') +
+    `\n${tramos.map((_, i) => `[s${i}]`).join('')}concat=n=${tramos.length}:v=0:a=1[out]`
+  const archivoFiltro = `${salida}.filtro.txt`
+  writeFileSync(archivoFiltro, script)
+  try {
+    await exec(ffmpegBin(), ['-nostdin', '-v', 'error', '-y', '-i', entrada, ...await filtroDesdeArchivo(archivoFiltro), '-map', '[out]', '-ar', '48000', '-ac', '1', '-c:a', 'pcm_s16le', salida], { maxBuffer: 16 * 1024 * 1024, signal })
+  } finally { await fs.rm(archivoFiltro, { force: true }) }
+}
+
+/** Las palabras después de quitar los tramos: fuera las de dentro, las de después se adelantan. */
+export function quitarPalabras(words, quitar) {
+  const orden = [...quitar].sort((a, b) => a.desde - b.desde)
+  const corrimiento = (t) => orden.reduce((s, q) => s + (t >= q.hasta ? q.hasta - q.desde : 0), 0)
+  return words
+    .filter((w) => !orden.some((q) => w.start >= q.desde && w.start < q.hasta))
+    .map((w) => ({ ...w, start: redondear(w.start - corrimiento(w.start)), end: redondear(w.end - corrimiento(w.start)) }))
+}
+
 // ───────────────────────── 3. Anclas: palabra → segundo ─────────────────────────
 
 const PASO_CON_OBJETIVO = (p) => !['ir', 'tecla', 'esperar', 'alejar'].includes(p.accion) && !(p.accion === 'desplazar' && !p.selector && !p.texto && !p.rol)
@@ -138,6 +207,51 @@ export function anclar(escenas, words, total) {
   return { escenas: salida, coverage, interpolated, avisos }
 }
 
+// ───────────────────────── 4b. Señalar lo que la voz nombra ─────────────────────────
+
+const VACIAS = new Set('a al como con de del el en es esta este esto la las lo los mas muy no o para pero por que se si sin su sus te tu tus un una uno y ya aqui ahi alli donde cada todo toda todos todas tambien hay puedes vas ves'.split(' '))
+const fichasDe = (texto) => String(texto || '').split(/\s+/).map(normalizeWord).filter(Boolean)
+
+/**
+ * En un hueco sin acciones del guion, a qué apunta el cursor: cada elemento visible cuyo texto la voz dice en ese
+ * hueco («la pestaña Contacto y redes», «el campo Nombre comercial»), en el segundo en que lo dice. `palabras` son las
+ * de la escena [{t, w}] (w normalizada), `elementos` los de visiblesConTexto(). Devuelve [{t, x, y, texto}] separados
+ * al menos `separacion` s, sin repetir el elemento ni apuntar a donde ya está el cursor.
+ */
+export function planSenalar(palabras, desde, hasta, elementos, cursor = null, { separacion = 2.4 } = {}) {
+  // Se comparan solo las palabras con contenido: «Contacto & Redes» es lo mismo que «contacto y redes».
+  const dichas = (palabras || []).filter((p) => p.t >= desde && p.t <= hasta && !VACIAS.has(p.w))
+  if (!dichas.length || !elementos?.length) return []
+  const candidatos = []
+  for (const el of elementos) {
+    const fe = fichasDe(el.texto)
+    const llenas = fe.filter((f) => !VACIAS.has(f))
+    if (!llenas.length || fe.length > 6) continue
+    if (llenas.length === 1 && (fe.length > 2 || llenas[0].length < 5)) continue // una palabra suelta: solo si es larga y es todo el texto
+    for (let i = 0; i < dichas.length; i++) {
+      // La racha más larga de palabras seguidas iguales entre lo dicho desde i y el texto del elemento.
+      let mejor = 0
+      for (let k = 0; k < llenas.length; k++) {
+        let n = 0
+        while (i + n < dichas.length && k + n < llenas.length && dichas[i + n].w === llenas[k + n]) n++
+        if (n > mejor) mejor = n
+      }
+      if (mejor >= Math.min(2, llenas.length)) candidatos.push({ t: dichas[i].t, x: el.x, y: el.y, texto: el.texto, peso: mejor / llenas.length + mejor * 0.1 })
+    }
+  }
+  candidatos.sort((a, b) => a.t - b.t || b.peso - a.peso)
+  const plan = []
+  let ultimo = cursor
+  for (const c of candidatos) {
+    if (plan.length && c.t - plan.at(-1).t < separacion) continue
+    if (ultimo && Math.hypot(c.x - ultimo.x, c.y - ultimo.y) < 30) continue
+    if (plan.some((p) => p.texto === c.texto)) continue
+    plan.push({ t: redondear(c.t), x: c.x, y: c.y, texto: c.texto })
+    ultimo = c
+  }
+  return plan
+}
+
 // ───────────────────────── 5. Retiempo: cada acción en su palabra ─────────────────────────
 
 /**
@@ -167,7 +281,7 @@ export function planRetiempo(registro, durObjetivo, durGrabada) {
   return tramos
 }
 
-// ───────────────────────── Piezas en HTML (portada y rótulo de capítulo) ─────────────────────────
+// ───────────────────────── Piezas en HTML (miniatura y rótulo de cada toma) ─────────────────────────
 
 async function pintarHtml(html, salida, { ancho, alto, transparente = false, escala = 1 }) {
   let navegador
@@ -182,14 +296,16 @@ async function pintarHtml(html, salida, { ancho, alto, transparente = false, esc
 
 const escapar = (t) => String(t ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))
 
-function htmlCapitulo(numero, titulo, vertical) {
+/** Rótulo de la escena (arriba a la izquierda, 3,6 s al empezar cada toma): número y título. */
+export function htmlCapitulo(numero, titulo, vertical) {
   const s = vertical ? 1.15 : 1
+  const limpio = String(titulo || '').replace(/\s+[-–—|]\s+/g, ': ').trim()
   return `<html><body style="margin:0;background:transparent;font-family:-apple-system,'SF Pro Display','Helvetica Neue',Arial,sans-serif">
   <div style="position:absolute;left:${vertical ? 60 : 64}px;top:${vertical ? 230 : 56}px;display:flex;align-items:center;gap:${18 * s}px;
     background:rgba(11,14,22,.86);border:1px solid rgba(255,255,255,.12);border-radius:${18 * s}px;padding:${14 * s}px ${26 * s}px ${14 * s}px ${14 * s}px;
     box-shadow:0 18px 40px rgba(0,0,0,.35);backdrop-filter:blur(8px)">
     <div style="min-width:${56 * s}px;height:${56 * s}px;border-radius:${14 * s}px;background:${ACENTO};color:#fff;font-weight:800;font-size:${28 * s}px;display:flex;align-items:center;justify-content:center">${numero}</div>
-    <div style="color:#fff;font-weight:700;font-size:${34 * s}px;letter-spacing:-.01em;max-width:${vertical ? 820 : 1100}px;line-height:1.15">${escapar(titulo)}</div>
+    <div style="color:#fff;font-weight:700;font-size:${34 * s}px;letter-spacing:-.01em;max-width:${vertical ? 820 : 1100}px;line-height:1.15">${escapar(limpio)}</div>
   </div></body></html>`
 }
 
@@ -305,7 +421,7 @@ export function crearTutorialWeb({ dirFor, transcribe, motorDir }) {
       terminada(send, 't_recorte', `${recorte.pausas} pausas acortadas: ${recorte.original}s → ${recorte.final}s (${recorte.ahorrado}s de silencio fuera).`)
 
       herramienta(send, 't_transcribir', 'Transcripción palabra por palabra', 'Parakeet + alineador sobre la voz recortada')
-      const huellaRecorte = await digest(recortada)
+      let huellaRecorte = await digest(recortada)
       const cache = join(dir, 'voz', 'transcripcion.json')
       let words = null
       try { const c = JSON.parse(await fs.readFile(cache, 'utf8')); if (c.huella === huellaRecorte) words = c.words } catch {}
@@ -316,6 +432,21 @@ export function crearTutorialWeb({ dirFor, transcribe, motorDir }) {
       }
       terminada(send, 't_transcribir', `${words.length} palabras con tiempo.`)
 
+      // La voz generada a veces repite un párrafo: se corta antes de medir nada.
+      const repetidos = buscarRepeticiones(escenas, words, await duracion(recortada))
+      if (repetidos.length) {
+        herramienta(send, 't_repeticiones', 'Trozos repetidos de la voz', `${repetidos.length} tramo(s) que no están en el guion`)
+        const limpia = `${recortada}.limpia.wav`
+        await cortarAudio(recortada, limpia, repetidos, await duracion(recortada), signal)
+        await fs.rename(limpia, recortada)
+        words = quitarPalabras(words, repetidos)
+        await atomico(cache, { huella: await digest(recortada), words })
+        const fuera = repetidos.reduce((s, r) => s + r.hasta - r.desde, 0)
+        recorte = { ...recorte, final: redondear(await duracion(recortada), 2), repetido: redondear((recorte.repetido || 0) + fuera, 2) }
+        terminada(send, 't_repeticiones', `Quité ${fuera.toFixed(1)} s que la voz decía dos veces: ${repetidos.map((r) => `«${r.texto}…» (${r.palabras} palabras)`).join(' · ')}.`)
+      }
+
+      huellaRecorte = await digest(recortada)
       herramienta(send, 't_anclas', 'Sincronía voz ↔ cursor', 'cada paso en la palabra que lo nombra')
       const total = await duracion(recortada)
       const medido = anclar(escenas, words, total)
@@ -335,7 +466,9 @@ export function crearTutorialWeb({ dirFor, transcribe, motorDir }) {
         escenas: medido.escenas.map((e, i) => ({
           id: `e${String(i + 1).padStart(2, '0')}`, numero: i + 1, titulo: e.nombre || e.titulo || `Escena ${i + 1}`,
           capitulo: e.capitulo === false ? null : (e.capitulo || null), url: e.url || null, locucion: e.locucion,
-          inicio: e.inicio, duracion: e.duracion, pasos: e.pasos
+          inicio: e.inicio, duracion: e.duracion, pasos: e.pasos,
+          // Lo que dice la voz en la escena, palabra por palabra: para señalar en los huecos lo que nombra.
+          palabras: words.filter((w) => w.start >= e.inicio && w.start < e.inicio + e.duracion).map((w) => ({ t: redondear(w.start - e.inicio, 2), w: normalizeWord(w.text) })).filter((w) => w.w)
         })),
         character: null,
         production: { status: 'ready', engine: 'tutorial-web', alignmentWarning: medido.avisos.length ? `${medido.avisos.length} anclas sin encontrar` : undefined }
@@ -348,16 +481,54 @@ export function crearTutorialWeb({ dirFor, transcribe, motorDir }) {
     } finally { ocupados.delete(dir) }
   }
 
+  const muestraLogin = (escena) => escena.pasos.some((p) => tieneMarcador(p.valor))
+
+  /** Va a la URL de la escena y, si la web pide iniciar sesión (y la escena no es la del login), entra sola. */
+  async function abrirEscena(nav, escena) {
+    await nav.ir(escena.url)
+    if (!muestraLogin(escena) && await nav.pideLogin() && await nav.iniciarSesion()) await nav.ir(escena.url)
+  }
+
+  /**
+   * Deja la página como estaba al empezar la escena: con URL, la abre (con sesión); sin URL, vuelve a la última
+   * escena con URL y repite sin grabar los pasos de las escenas que la siguieron.
+   */
+  async function recuperarEstado(nav, escenas, i) {
+    if (await nav.pideLogin()) await nav.iniciarSesion()
+    let base = i
+    while (base > 0 && !escenas[base].url) base--
+    if (!escenas[base].url) return
+    await abrirEscena(nav, escenas[base])
+    for (let k = base; k < i; k++) for (const p of escenas[k].pasos) await nav.paso(p).catch(() => {})
+    await nav.quitarZoom().catch(() => {})
+  }
+
   async function grabarEscena(nav, escena, carpeta, { cancelado }) {
-    if (escena.url) await nav.ir(escena.url)
     await nav.quitarZoom().catch(() => {})
     await espera(500)
     const t0 = await nav.iniciarGrabacion(carpeta)
     const hasta = (t) => espera((t0 + t - ahora()) * 1000)
     const registro = []
     const fallos = []
+    let sesionPerdida = false
+    // Si la escena ya empieza con un login a la vista (p. ej. uno fijo en la cabecera), ese login no indica nada.
+    const vigilarSesion = !muestraLogin(escena) && !(await nav.pideLogin())
+    // En los huecos del guion (la voz explica sin que haya una acción) el cursor apunta a lo que se nombra y se ve.
+    const senalar = async (limite) => {
+      if (!escena.palabras?.length || nav.zoom || cancelado()) return
+      const desde = ahora() - t0
+      if (limite - desde < 3) return
+      const elementos = await nav.visiblesConTexto().catch(() => [])
+      for (const s of planSenalar(escena.palabras, desde + 0.7, limite - 0.5, elementos, nav.cursor)) {
+        if (cancelado() || ahora() - t0 > s.t) continue
+        await hasta(s.t - 0.5)
+        await nav.apuntar(s.x, s.y, 500).catch(() => {})
+        registro.push({ paso: null, auto: true, accion: 'señalar', texto: s.texto, objetivo: s.t, real: redondear(ahora() - t0), fin: redondear(ahora() - t0) })
+      }
+    }
     for (const [j, p] of escena.pasos.entries()) {
       if (cancelado()) break
+      await senalar(p.t - (PASO_CON_OBJETIVO(p) ? 1.05 : 0) - 0.2)
       await hasta(p.t - (PASO_CON_OBJETIVO(p) ? 1.05 : 0))
       try {
         const t = await nav.paso(p, { alLlegar: () => hasta(p.t) })
@@ -365,8 +536,17 @@ export function crearTutorialWeb({ dirFor, transcribe, motorDir }) {
       } catch (e) {
         fallos.push(`paso ${j + 1} (${p.accion}): ${String(e.message).split('\n')[0].slice(0, 160)}`)
         registro.push({ paso: j, accion: p.accion, objetivo: p.t, error: true })
+        // Se perdió la sesión: el resto de la escena fallaría igual; se corta y se vuelve a grabar con sesión.
+        if (vigilarSesion && await nav.pideLogin()) { sesionPerdida = true; break }
       }
     }
+    // Una escena que no es la del login no puede acabar en un formulario de login: la sesión caducó a mitad.
+    if (!sesionPerdida && !cancelado() && vigilarSesion && await nav.pideLogin()) {
+      sesionPerdida = true
+      fallos.push('la web cerró la sesión durante la escena')
+    }
+    if (sesionPerdida) { await nav.detenerGrabacion(); return { registro, fallos, sesionPerdida, durGrabada: 0 } }
+    await senalar(escena.duracion - 0.3)
     await hasta(escena.duracion + 0.2)
     const grabado = await nav.detenerGrabacion()
     return { registro, fallos, durGrabada: grabado.t1 - grabado.t0 }
@@ -415,8 +595,18 @@ export function crearTutorialWeb({ dirFor, transcribe, motorDir }) {
       herramienta(send, 't_chrome', 'Chrome (navegador-trama)', `Grabación de ${manifest.escenas.length} escenas con cursor sincronizado`, { formato: manifest.format })
       send({ type: 'progress', stage: 'grabar', progress: 0.02 })
       await nav.abrir({ formato: manifest.format, visible: process.env.TRAMA_NAVEGADOR_OCULTO !== '1' })
-      nav.usarCredenciales(leerCredenciales(manifest.researchPath))
-      terminada(send, 't_chrome', 'Chrome abierto con el perfil del tutorial (las sesiones iniciadas se conservan).')
+      const credenciales = leerCredenciales(manifest.researchPath)
+      nav.usarCredenciales(credenciales)
+      // Sesión lista antes de grabar: la cookie de sesión del ensayo no sobrevive a cerrar Chrome.
+      let sesion = ''
+      if (credenciales?.usuario && credenciales?.clave) {
+        const login = credenciales.sitio || manifest.escenas.find((e) => e.url && /admin|login|panel|dashboard|cuenta|account/i.test(e.url))?.url
+        if (login) {
+          await nav.ir(login).catch(() => {})
+          sesion = await nav.iniciarSesion().catch(() => false) ? ' Sesión iniciada con tus credenciales (sin grabar).' : ''
+        }
+      }
+      terminada(send, 't_chrome', `Chrome abierto con el perfil del tutorial.${sesion}`)
       const escenasListas = []
       const todosFallos = []
       for (const [i, escena] of manifest.escenas.entries()) {
@@ -424,30 +614,42 @@ export function crearTutorialWeb({ dirFor, transcribe, motorDir }) {
         const id = `t_grabar_${escena.id}`
         herramienta(send, id, 'Grabar escena', `${escena.numero}. ${escena.titulo} (${escena.duracion.toFixed(1)} s, ${escena.pasos.length} acciones)`, { url: escena.url })
         const carpeta = join(trabajo, `${escena.id}-cuadros`)
-        const { registro, fallos, durGrabada } = await grabarEscena(nav, escena, carpeta, { cancelado })
-        if (cancelado()) throw new Error('Grabación cancelada.')
+        // Autorreparación: si la escena falla (sesión perdida, la página no cargó a tiempo), se recupera el estado
+        // (iniciando sesión si hace falta) y se graba otra vez, hasta dos veces.
+        let toma
+        for (let intento = 0; ; intento++) {
+          if (intento === 0) { if (escena.url) await abrirEscena(nav, escena) }
+          else await recuperarEstado(nav, manifest.escenas, i)
+          toma = await grabarEscena(nav, escena, carpeta, { cancelado })
+          if (cancelado()) throw new Error('Grabación cancelada.')
+          if (!toma.fallos.length || intento >= 2) break
+          send({ type: 'tool_progress', toolId: id, message: `${toma.sesionPerdida ? 'Se perdió la sesión: entro otra vez' : `${toma.fallos.length} acción(es) no respondieron`} y grabo la escena de nuevo (${intento + 2}.ª toma)…` })
+        }
+        if (toma.sesionPerdida) {
+          throw new Error(`La escena ${escena.numero} pide iniciar sesión y no pude entrar solo${credenciales ? ' con las credenciales guardadas (¿cambió la contraseña o hay captcha?)' : ': no hay credenciales guardadas para este proyecto. Dáselas al director en el chat'}.`)
+        }
+        const { registro, fallos, durGrabada } = toma
         const crudo = join(trabajo, `${escena.id}-crudo.mp4`)
         await cuadrosAVideo(carpeta, crudo, { ffmpeg: ffmpegBin() })
         limpiarCuadros(carpeta)
         const tramos = planRetiempo(registro, escena.duracion, durGrabada)
-        let capituloPng = null
-        if (escena.capitulo) {
-          capituloPng = join(trabajo, `${escena.id}-capitulo.png`)
-          await pintarHtml(htmlCapitulo(escena.numero, escena.capitulo, vertical), capituloPng, { ancho, alto, transparente: true })
-        }
+        // Cada toma abre con su rótulo arriba a la izquierda: número y título de la escena.
+        const capituloPng = join(trabajo, `${escena.id}-capitulo.png`)
+        await pintarHtml(htmlCapitulo(escena.numero, escena.titulo || escena.capitulo, vertical), capituloPng, { ancho, alto, transparente: true })
         const final = join(trabajo, `${escena.id}.mp4`)
         const frames = await retimar(crudo, final, { tramos, durObjetivo: escena.duracion, capituloPng, ancho, alto })
         await fs.writeFile(join(trabajo, `${escena.id}-registro.json`), JSON.stringify({ registro, tramos, fallos }, null, 1))
-        const desfase = registro.filter((r) => !r.error).map((r) => r.real - r.objetivo)
+        const desfase = registro.filter((r) => !r.error && !r.auto).map((r) => r.real - r.objetivo)
+        const senalados = registro.filter((r) => r.auto).length
         const peor = desfase.length ? Math.max(...desfase) : 0
-        escenasListas.push({ ...escena, archivo: final, frames, registro })
+        escenasListas.push({ ...escena, archivo: final, crudo, frames, registro })
         if (fallos.length) todosFallos.push(...fallos.map((f) => `Escena ${escena.numero}: ${f}`))
-        terminada(send, id, `${fallos.length ? `⚠ ${fallos.length} acción(es) fallaron: ${fallos.join(' · ')}\n` : ''}Grabada y sincronizada: ${registro.length - fallos.length}/${escena.pasos.length} acciones en su palabra${peor > 0.3 ? ` (la web tardó hasta ${peor.toFixed(1)} s; compensado en el montaje)` : ''}.`)
+        terminada(send, id, `${fallos.length ? `⚠ ${fallos.length} acción(es) fallaron: ${fallos.join(' · ')}\n` : ''}Grabada y sincronizada: ${registro.length - senalados - fallos.length}/${escena.pasos.length} acciones en su palabra${senalados ? ` + ${senalados} señalado(s) de lo que nombra la voz` : ''}${peor > 0.3 ? ` (la web tardó hasta ${peor.toFixed(1)} s; compensado en el montaje)` : ''}.`)
         send({ type: 'progress', stage: 'grabar', progress: 0.05 + 0.65 * ((i + 1) / manifest.escenas.length) })
       }
       await nav.cerrar()
       const totalPasos = manifest.escenas.reduce((s, e) => s + e.pasos.length, 0)
-      if (totalPasos && todosFallos.length > totalPasos * 0.3) throw new Error(`Fallaron ${todosFallos.length} de ${totalPasos} acciones al grabar: la web cambió o pide iniciar sesión. Pide al director que vuelva a ensayar las escenas.\n${todosFallos.slice(0, 8).join('\n')}`)
+      if (totalPasos && todosFallos.length > totalPasos * 0.3) throw new Error(`Fallaron ${todosFallos.length} de ${totalPasos} acciones aun después de reintentar cada escena: la web cambió desde el ensayo. Pide al director «vuelve a ensayar las escenas».\n${todosFallos.slice(0, 8).join('\n')}`)
 
       // 6. Unión, voz, clics, música y masterización.
       herramienta(send, 't_montar', 'Montaje', 'escenas + voz recortada + clics → video.mp4')
@@ -484,9 +686,9 @@ export function crearTutorialWeb({ dirFor, transcribe, motorDir }) {
       herramienta(send, 't_portada', 'Portada', vertical ? 'portada.png 1080×1920 (primer fotograma)' : 'miniatura de YouTube 1280×720')
       send({ type: 'progress', stage: 'cover', progress: 0.86 })
       const primera = escenasListas[0]
-      const tFoto = Math.min(primera.frames / FPS - 0.2, Math.max(1.5, (primera.registro.find((r) => !r.error)?.real ?? 2) + 0.6))
+      const tFoto = Math.max(0.2, Math.min(await duracion(primera.crudo) - 0.2, (primera.registro.find((r) => !r.error)?.real ?? 2) + 0.6))
       const foto = join(trabajo, 'portada-fondo.jpg')
-      await correr(ffmpegBin(), ['-nostdin', '-v', 'error', '-y', '-ss', tFoto.toFixed(2), '-i', primera.archivo, '-frames:v', '1', '-q:v', '3', foto])
+      await correr(ffmpegBin(), ['-nostdin', '-v', 'error', '-y', '-ss', tFoto.toFixed(2), '-i', primera.crudo, '-frames:v', '1', '-q:v', '3', foto])
       const dominio = (() => { try { return new URL(manifest.escenas.find((e) => e.url).url).hostname.replace(/^www\./, '') } catch { return '' } })()
       const tituloPortada = manifest.portada?.titulo || manifest.title.split(/\s+/).slice(0, 5).join(' ')
       const portada = join(trabajo, 'portada.png')

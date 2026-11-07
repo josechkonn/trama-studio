@@ -202,10 +202,19 @@ export function textoParaVoz(md) {
 
 const espera = (ms) => new Promise((r) => setTimeout(r, ms));
 
+/**
+ * ¿La voz cubre su texto? Nadie habla a más de ~4,2 palabras por segundo: un audio más corto que eso salió recortado
+ * (AI Studio a veces corta una generación larga sin dar error).
+ */
+export function vozIncompleta(texto, segundos) {
+  const n = String(texto || '').split(/\s+/).filter(Boolean).length;
+  return n >= 25 && Number(segundos) > 0 && Number(segundos) < n / 4.2;
+}
+
 /** Trozos de hasta `maximo` palabras cortados en párrafos (o en frases si un párrafo es más largo). */
-export function partirTexto(texto, maximo = 550) {
+export function partirTexto(texto, maximo = 350) {
   const palabras = (t) => t.split(/\s+/).filter(Boolean).length;
-  if (palabras(texto) <= maximo + 100) return [texto];
+  if (palabras(texto) <= maximo + 80) return [texto];
   const bloques = [];
   for (const parrafo of String(texto).split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean)) {
     if (palabras(parrafo) <= maximo) { bloques.push(parrafo); continue; }
@@ -1097,7 +1106,7 @@ export function crearMotorVozAIStudio(appSupportDir) {
   }
 
   // Un guion largo (tutoriales de hasta 15 minutos) no cabe en una sola petición de voz: se parte por párrafos en
-  // trozos de ~550 palabras, cada uno con la misma voz, estilo y velocidad, y se unen en orden.
+  // trozos de ~350 palabras (2–3 minutos de voz), cada uno con la misma voz, estilo y velocidad, y se unen en orden.
   async function generarUno(t) {
     if (!grupo.cuentas.length) {
       t.estado = 'error';
@@ -1154,6 +1163,13 @@ export function crearMotorVozAIStudio(appSupportDir) {
         } while (sub.estado === 'error' && ++intento < 3 && !t.cancelado && /429|quota|cuota|rate/i.test(sub.error || ''));
         t.avisos = [...(t.avisos || []), ...(sub.avisos || [])];
         t.cuenta = sub.cuenta || t.cuenta;
+        if (sub.estado === 'lista' && vozIncompleta(texto, sub.segundos)) {
+          // Salió recortada: se pide otra vez esa parte, una sola vez.
+          t.avisos = [...(t.avisos || []), `La parte ${i + 1} salió recortada (${sub.segundos} s para ${texto.split(/\s+/).length} palabras): la repito.`];
+          sub.estado = 'generando'; sub.avisos = [];
+          await generarUno(sub);
+          if (sub.estado === 'lista' && vozIncompleta(texto, sub.segundos)) { sub.estado = 'error'; sub.error = `salió recortada dos veces (${sub.segundos} s para ${texto.split(/\s+/).length} palabras)`; }
+        }
         if (sub.estado !== 'lista') throw new Error(`Parte ${i + 1} de ${partes.length}: ${sub.error || 'no se generó'}`);
         t.voz = sub.voz || t.voz;
         archivos.push(sub.salida);
@@ -1182,7 +1198,14 @@ export function crearMotorVozAIStudio(appSupportDir) {
     t.estado = 'generando';
     const partes = partirTexto(t.texto);
     if (partes.length > 1) await generarPorPartes(t, partes);
-    else await generarUno(t);
+    else {
+      await generarUno(t);
+      if (t.estado === 'lista' && vozIncompleta(t.texto, t.segundos)) {
+        t.avisos = [...(t.avisos || []), `La voz salió recortada (${t.segundos} s): la repito.`];
+        await generarUno(t);
+        if (t.estado === 'lista' && vozIncompleta(t.texto, t.segundos)) { t.estado = 'error'; t.error = `Google AI Studio devolvió la voz recortada dos veces (${t.segundos} s). Prueba de nuevo o sube tu propio audio.`; }
+      }
+    }
   }
 
   async function procesarFila() {

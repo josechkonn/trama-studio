@@ -14,23 +14,26 @@ deja ensayado. La IA decide **qué se dice y qué hace el cursor**; el motor gar
 
 Alguien que sabe usar la web se la enseña a un amigo: dice lo que va a hacer, lo hace y explica lo que pasó. La voz y
 el cursor cuentan juntos, por eso no hay subtítulos ni tarjetas que tapen la interfaz. Lo único escrito en pantalla es
-un rótulo de capítulo de tres segundos arriba a la izquierda.
+el rótulo de cada escena (número y título) durante sus primeros tres segundos, arriba a la izquierda.
 
 ## Las leyes (heredadas de la skill de Antigravity)
 
 1. **Sincronía estricta.** Nunca se hace clic antes de que la voz lo nombre. Cada paso lleva un `ancla`: las palabras
    exactas de la locución en las que ocurre. El cursor sale ~1 s antes, llega, espera y actúa en el ancla.
+   Lo que se nombra se señala: nunca más de 6 s de voz sin un paso, y el objetivo es exactamente lo nombrado (la
+   lista entera si se habla de la lista, no un botón dentro). En los huecos que queden, la grabación lleva el cursor
+   sola a cada elemento visible cuyo texto dice la voz, en la palabra en que lo dice.
 2. **Sin huecos de audio.** Antes de medir nada, las pausas de más de 0,42 s se acortan a 0,3 s y se quitan el
    silencio inicial y el final (ffmpeg `silencedetect`). Se informa cuánto se recortó.
-3. **Voz única.** Toda la locución con la misma voz. Un guion largo se genera por partes de ~550 palabras con la misma
+3. **Voz única.** Toda la locución con la misma voz. Un guion largo se genera por partes de ~350 palabras con la misma
    voz, estilo y velocidad y se une en orden (`voz-aistudio.mjs`); ante un 429 se espera y se reintenta, nunca se
-   cambia de voz.
-4. **Interfaz limpia.** Nada tapa la web: ni subtítulos ni lower-thirds. Solo el rótulo de capítulo (si la escena abre
-   uno), el cursor, el anillo del clic, el foco de `resaltar` y el `acercar`.
+   cambia de voz. Si la voz repite un trozo (a veces AI Studio dice un párrafo dos veces), el montaje lo detecta con la
+   transcripción contra el guion y lo corta antes de medir.
+4. **Interfaz limpia.** Nada tapa la web: ni subtítulos ni lower-thirds. Solo el rótulo de la escena, el cursor, el anillo del clic, el foco de `resaltar` y el `acercar`.
 5. **Broadcast.** Mezcla a -16 LUFS, true peak ≤ -1,5 dBTP; clics a ~-10 dB bajo la voz, 8 ms después del evento;
    música opcional (`fuentes/musica.mp3|wav|m4a` en el proyecto de investigación) a -23 dB con fundidos.
-6. **Fidelidad.** Ventana 1280×720 a escala 1,5 → video 1920×1080 a 30 cps (vertical: 432×768 a escala 2,5 →
-   1080×1920). La interfaz se lee grande en el video.
+6. **Fidelidad.** Ventana de 1920×1080 a escala 1 → video 1920×1080 a 30 cps (vertical: 432×768 a escala 2,5 →
+   1080×1920). La web se ve como en un monitor Full HD.
 7. **Auditoría.** No se entrega sin hoja de revisión (16 cuadros) y sin pasar `comprobar.mjs` (h264 yuv420p, cuadros
    exactos, AAC 48 kHz, sonoridad, faststart, sin negros).
 
