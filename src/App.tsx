@@ -8,6 +8,10 @@ import { Models3DView } from './components/Models3DView';
 import { SettingsModal } from './components/SettingsModal';
 import { VideoProject, ChatMessage, Stage, RenderedVideo, GalleryImage, Model3DItem, ToolCall, WorkTimeEntry } from './types';
 
+
+/** Voces de Google AI Studio (clásicas y del panel extendido). */
+const VOCES_AI_STUDIO = new Set(['achird','kore','orus','zephyr','puck','charon','fenrir','aoede','sulafat','sadaltager','sadachbia','vindemiatrix','leda','callirrhoe','autonoe','enceladus','iapetus','umbriel','algieba','despina','erinome','algenib','rasalgethi','laomedeia','achernar','alnilam','schedar','gacrux','pulcherrima','zubenelgenubi','fola','bodi','lumi','sola','koda','nika','tavi','kira','ludo','mako','brio','jori','rami','enzo','riko','sami','gero','neno','olin','daro','hali','arlo','cleo','finn','enya','jett','knox','cruz','elio','tova']);
+
 export const App: React.FC = () => {
   const [darkMode, setDarkMode] = useState(true);
   const [storageReady, setStorageReady] = useState(false);
@@ -573,12 +577,10 @@ export const App: React.FC = () => {
       attachmentsToSave.length === 0 &&
       /aprobar guion|sintetizar voz|generar locuci[oó]n|generar la voz|regenerar locuci[oó]n|volver a generar la locuci[oó]n|ya inici[eé] sesi[oó]n en google/i.test(cleanText)
     ) {
-      const voiceMatch = /(?:con la voz|con|voz)\s+([A-Za-z][A-Za-z0-9_-]{2,20})(?:\s|$|\.)/i.exec(cleanText)?.[1];
-      const ignoreWords = new Set(['otra', 'ia', 'ai', 'google', 'studio', 'mi', 'tu', 'el', 'la']);
-      const matchedVoice =
-        voiceMatch && !ignoreWords.has(voiceMatch.toLowerCase())
-          ? voiceMatch
-          : activeProject.vozSeleccionada || 'Achird';
+      // Solo un nombre de voz real de AI Studio: «generar la voz con Achird» no puede dejar «con» como voz.
+      const voiceMatch = cleanText.split(/[^A-Za-zÁÉÍÓÚáéíóúñÑ]+/).find(word => VOCES_AI_STUDIO.has(word.toLowerCase()));
+      const actual = VOCES_AI_STUDIO.has(String(activeProject.vozSeleccionada || '').toLowerCase()) ? activeProject.vozSeleccionada : 'Achird';
+      const matchedVoice = voiceMatch ? voiceMatch.charAt(0).toUpperCase() + voiceMatch.slice(1).toLowerCase() : actual;
 
       updateProjectById(targetProjectId, (prev) => ({
         ...prev,
