@@ -1,5 +1,6 @@
 import { app, BrowserWindow, shell, ipcMain, dialog } from 'electron';
 import os from 'node:os';
+import { existsSync, lstatSync, readFileSync, readlinkSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { iniciarNavegadorVoz, vincularVentanaNavegadorVoz } from './navegador-voz.js';
@@ -22,6 +23,24 @@ for (const p of standardPaths) {
   }
 }
 process.env.PATH = currentPaths.filter(Boolean).join(':');
+
+// Los datos de TRAMA pueden vivir en un disco externo (enlazados desde Application Support y la carpeta de
+// trabajo elegida en Opciones). Si ese disco no está conectado, se avisa en vez de arrancar sin datos.
+{
+  const appData = join(os.homedir(), 'Library', 'Application Support');
+  const enlaces = [join(appData, 'TRAMA Studio'), join(appData, 'trama-studio')];
+  let raizTrabajo = '';
+  try { raizTrabajo = JSON.parse(readFileSync(join(os.homedir(), 'Library', 'Preferences', 'com.trama.studio.almacenamiento.json'), 'utf8')).rootPath || ''; } catch {}
+  const faltante = enlaces.find(p => { try { return lstatSync(p).isSymbolicLink() && !existsSync(p); } catch { return false; } })
+    || (/^\/Volumes\/[^/]+/.test(raizTrabajo) && !existsSync(raizTrabajo.match(/^\/Volumes\/[^/]+/)[0]) ? raizTrabajo : null);
+  if (faltante) {
+    let disco = 'externo';
+    try { disco = (faltante.startsWith('/Volumes/') ? faltante : readlinkSync(faltante)).split('/')[2] || disco; } catch {}
+    dialog.showErrorBox('Conecta el disco ' + disco, `Tus proyectos y datos de TRAMA Studio están en el disco «${disco}». Conéctalo y vuelve a abrir la app.`);
+    app.exit(1);
+    process.exit(1);
+  }
+}
 
 // Keep existing preferences and sessions after the product rename.
 app.setPath('userData', join(app.getPath('appData'), 'trama-studio'));

@@ -1,36 +1,30 @@
 import { CodexSettings } from './CodexSettings';
-import React, { useState, useEffect } from 'react';
-import { 
-  X, 
-  Cpu, 
-  Radio, 
-  Film, 
-  Sliders, 
-  CheckCircle2, 
-  RefreshCw, 
-  Folder,
-  FolderOpen,
-  HardDrive,
-  Check,
-  ExternalLink,
-  Layers,
-  Sparkles,
-  Volume2,
-  FolderTree,
+import React, { useState, useEffect, useRef } from 'react';
+import {
+  X,
+  Cpu,
+  Mic,
   Box,
+  HardDrive,
+  FolderOpen,
+  Folder,
+  ExternalLink,
+  Check,
+  RefreshCw,
   Eye,
   EyeOff,
-  AlertCircle,
-  User,
-  UserCheck,
-  Trash2,
-  Plus,
-  Zap,
   AlertTriangle,
-  ShieldCheck,
-  Key
+  Plus,
+  Trash2,
+  Zap,
+  Key,
+  ArrowRight,
+  Bot,
+  Loader2
 } from 'lucide-react';
 import { TripoConfig, AIStudioStatus } from '../types';
+
+const API = 'http://localhost:4949';
 
 interface SettingsModalProps {
   isOpen: boolean;
@@ -55,6 +49,117 @@ export interface AntigravityCuenta {
   };
 }
 
+interface WorkspaceState {
+  rootPath: string;
+  volumen?: string;
+  disponible?: boolean;
+  espacio?: { libre: number; total: number } | null;
+  subfolders?: { id: string; path: string; desc: string }[];
+  moviendo?: { desde: string; hacia: string; archivos: number } | null;
+  error?: string;
+}
+
+type Section = 'almacenamiento' | 'codex' | 'antigravity' | 'voz' | 'tripo3d';
+
+const DEFAULT_TRIPO: TripoConfig = {
+  enabled: false,
+  apiKey: '',
+  modelVersion: 'v3.1-20260211',
+  format: 'glb',
+  pbr: true,
+  textureResolution: 2048,
+  faceLimit: 30000
+};
+
+const ANTIGRAVITY_MODELS = [
+  { id: 'claude-opus-5-5', name: 'Claude Opus 5.5', description: 'Dirección del video y razonamiento largo.' },
+  { id: 'claude-sonnet-5-5', name: 'Claude Sonnet 5.5', description: 'Guiones y ediciones rápidas.' },
+  { id: 'gemini-3.8-flash', name: 'Gemini 3.8 Flash', description: 'Respuestas rápidas y multimodales.' },
+  { id: 'gemini-4-argon', name: 'Gemini 4 Argon', description: 'Investigación y documentación extensa.' },
+  { id: 'gpt-oss-120b', name: 'GPT-OSS 120B', description: 'Código Three.js y escenas 3D.' }
+];
+
+const formatBytes = (n: number) => {
+  if (!Number.isFinite(n)) return '—';
+  const u = ['B', 'KB', 'MB', 'GB', 'TB'];
+  let i = 0;
+  while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
+  return `${n.toFixed(i >= 3 ? 1 : 0)} ${u[i]}`;
+};
+
+const prettyPath = (p: string) => p.replace(/^\/Users\/[^/]+/, '~');
+
+// Paleta del panel: superficies neutras y un solo acento.
+const palette = (darkMode: boolean) => darkMode
+  ? {
+      shell: 'bg-[#151517] border-white/10 text-zinc-100',
+      side: 'bg-[#1b1b1e] border-white/[0.06]',
+      card: 'bg-white/[0.03] border-white/[0.07]',
+      divide: 'divide-white/[0.06]',
+      line: 'border-white/[0.07]',
+      muted: 'text-zinc-400',
+      faint: 'text-zinc-500',
+      input: 'bg-black/30 border-white/10 text-zinc-100 placeholder:text-zinc-600 focus:border-amber-500/70',
+      ghost: 'bg-white/[0.06] hover:bg-white/[0.1] text-zinc-100',
+      navOn: 'bg-white/[0.08] text-white',
+      navOff: 'text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.04]',
+      track: 'bg-white/10'
+    }
+  : {
+      shell: 'bg-white border-zinc-200 text-zinc-900',
+      side: 'bg-zinc-50 border-zinc-200',
+      card: 'bg-white border-zinc-200',
+      divide: 'divide-zinc-200',
+      line: 'border-zinc-200',
+      muted: 'text-zinc-500',
+      faint: 'text-zinc-400',
+      input: 'bg-white border-zinc-300 text-zinc-900 placeholder:text-zinc-400 focus:border-amber-500',
+      ghost: 'bg-zinc-100 hover:bg-zinc-200 text-zinc-900',
+      navOn: 'bg-zinc-200/70 text-zinc-900',
+      navOff: 'text-zinc-500 hover:text-zinc-900 hover:bg-zinc-100',
+      track: 'bg-zinc-200'
+    };
+
+type Theme = ReturnType<typeof palette>;
+
+const Switch = ({ t, on, onChange, label }: { t: Theme; on: boolean; onChange: (v: boolean) => void; label: string }) => (
+  <button
+    type="button"
+    role="switch"
+    aria-checked={on}
+    aria-label={label}
+    onClick={() => onChange(!on)}
+    className={`relative w-9 h-5 rounded-full transition-colors flex-shrink-0 ${on ? 'bg-amber-500' : t.track}`}
+  >
+    <span className={`absolute top-0.5 left-0.5 w-4 h-4 rounded-full bg-white shadow transition-transform ${on ? 'translate-x-4' : ''}`} />
+  </button>
+);
+
+const Row = ({ t, title, hint, children }: { t: Theme; title: React.ReactNode; hint?: React.ReactNode; children?: React.ReactNode }) => (
+  <div className="flex items-center justify-between gap-4 px-4 py-3">
+    <div className="min-w-0">
+      <div className="text-[13px] font-medium">{title}</div>
+      {hint && <div className={`text-xs mt-0.5 ${t.muted}`}>{hint}</div>}
+    </div>
+    {children && <div className="flex items-center gap-2 flex-shrink-0">{children}</div>}
+  </div>
+);
+
+const Group = ({ t, title, children, footer }: { t: Theme; title?: string; children: React.ReactNode; footer?: React.ReactNode }) => (
+  <section className="space-y-2">
+    {title && <h3 className={`text-xs font-medium px-1 ${t.muted}`}>{title}</h3>}
+    <div className={`rounded-xl border divide-y ${t.card} ${t.divide}`}>{children}</div>
+    {footer && <p className={`text-xs px-1 ${t.faint}`}>{footer}</p>}
+  </section>
+);
+
+const Status = ({ t, ok, children }: { t: Theme; ok: boolean; children: React.ReactNode }) => (
+  <span className={`inline-flex items-center gap-1.5 text-xs ${ok ? 'text-emerald-500' : t.muted}`}>
+    <span className={`w-1.5 h-1.5 rounded-full ${ok ? 'bg-emerald-500' : 'bg-zinc-500'}`} />
+    {children}
+  </span>
+);
+
 export const SettingsModal: React.FC<SettingsModalProps> = ({
   isOpen,
   onClose,
@@ -62,50 +167,77 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   selectedModel,
   setSelectedModel
 }) => {
-  const [activeTab, setActiveTab] = useState<'almacenamiento' | 'codex' | 'antigravity' | 'aistudio' | 'remotion' | 'tripo3d'>('almacenamiento');
-  const [acpPort, setAcpPort] = useState('4848');
-  const [cdpPort, setCdpPort] = useState('9336');
-  const [acpMode, setAcpMode] = useState('yolo');
-  const [gpuHardware, setGpuHardware] = useState(true);
-  const [parallelFrames, setParallelFrames] = useState(true);
-  const [savedSuccess, setSavedSuccess] = useState(false);
-  const [syncFoldersSuccess, setSyncFoldersSuccess] = useState(false);
+  const [section, setSection] = useState<Section>('almacenamiento');
 
-  // Configuración Tripo 3D
-  const [tripoConfig, setTripoConfig] = useState<TripoConfig>(() => {
-    const saved = localStorage.getItem('trama_tripo_config');
-    if (saved) {
-      try { return JSON.parse(saved); } catch (e) {}
+  const t = palette(darkMode);
+
+  // ---------- Almacenamiento ----------
+  const [ws, setWs] = useState<WorkspaceState | null>(null);
+  const [pendingPath, setPendingPath] = useState<string | null>(null);
+  const [moveMode, setMoveMode] = useState<'mover' | 'nueva'>('mover');
+  const [applying, setApplying] = useState(false);
+  const [moveProgress, setMoveProgress] = useState(0);
+  const [storageMsg, setStorageMsg] = useState<{ ok: boolean; text: string } | null>(null);
+
+  const loadWorkspace = () =>
+    fetch(`${API}/api/workspace`)
+      .then(r => r.json())
+      .then((d: WorkspaceState) => { if (d.rootPath) setWs(d); return d; })
+      .catch(() => null);
+
+  const openInFinder = (path: string) => {
+    const native = (window as any).tramaNative;
+    if (native?.openPath) native.openPath(path);
+    else fetch(`${API}/api/workspace/open`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path }) });
+  };
+
+  const pickFolder = async () => {
+    setStorageMsg(null);
+    const native = (window as any).tramaNative;
+    const chosen = native?.selectDirectory
+      ? await native.selectDirectory(ws?.rootPath)
+      : prompt('Ruta completa de la carpeta:', ws?.rootPath || '');
+    if (chosen && chosen !== ws?.rootPath) { setPendingPath(chosen); setMoveMode('mover'); }
+  };
+
+  const applyFolder = async () => {
+    if (!pendingPath) return;
+    setApplying(true);
+    setMoveProgress(0);
+    setStorageMsg(null);
+    const poll = moveMode === 'mover'
+      ? window.setInterval(() => { loadWorkspace().then(d => { if (d?.moviendo) setMoveProgress(d.moviendo.archivos); }); }, 1000)
+      : 0;
+    try {
+      const res = await fetch(`${API}/api/workspace/set`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ path: pendingPath, mover: moveMode === 'mover' })
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) throw new Error(data.error || 'No se pudo cambiar la carpeta.');
+      setWs(data);
+      setPendingPath(null);
+      const m = data.movido;
+      if (m) {
+        const extra = [
+          m.renombrados?.length ? `${m.renombrados.length} con nombre nuevo para no pisar archivos` : '',
+          m.errores?.length ? `${m.errores.length} no se pudieron mover` : ''
+        ].filter(Boolean).join(' · ');
+        setStorageMsg({ ok: !m.errores?.length, text: `Listo: todo está en la nueva carpeta${extra ? ` (${extra})` : ''}. Recargando…` });
+        window.setTimeout(() => window.location.reload(), 1600);
+      } else {
+        setStorageMsg({ ok: true, text: 'Desde ahora todo lo nuevo se guarda en esta carpeta.' });
+      }
+    } catch (e: any) {
+      setStorageMsg({ ok: false, text: e.message });
+    } finally {
+      if (poll) window.clearInterval(poll);
+      setApplying(false);
     }
-    return {
-      enabled: false,
-      apiKey: '',
-      modelVersion: 'v3.1-20260211',
-      format: 'glb',
-      pbr: true,
-      textureResolution: 2048,
-      faceLimit: 30000
-    };
-  });
-  const [showTripoKey, setShowTripoKey] = useState(false);
-  const [testingTripo, setTestingTripo] = useState(false);
-  const [tripoTestResult, setTripoTestResult] = useState<{ success: boolean; message: string } | null>(null);
-  const [tripoWebStatus, setTripoWebStatus] = useState<{ conectado: boolean; tokens: number }>({ conectado: false, tokens: 950 });
-  const [connectingTripoWeb, setConnectingTripoWeb] = useState(false);
+  };
 
-  // Estado real de cuenta de Google AI Studio (/api/voz)
-  const [aiStudioStatus, setAiStudioStatus] = useState<AIStudioStatus>({
-    cuenta: null,
-    conectando: false,
-    tieneApiKey: false,
-    voces: [],
-    enFila: 0
-  });
-  const [geminiApiKeyInput, setGeminiApiKeyInput] = useState('');
-  const [showGeminiKey, setShowGeminiKey] = useState(false);
-  const [savingGeminiKey, setSavingGeminiKey] = useState(false);
-
-  // Cuentas y límites de Antigravity (Multi-cuenta dinámico)
+  // ---------- Antigravity ----------
   const [agyCuentas, setAgyCuentas] = useState<AntigravityCuenta[]>([]);
   const [agyCuentaActiva, setAgyCuentaActiva] = useState<string>('');
   const [cargandoAgyCuentas, setCargandoAgyCuentas] = useState(false);
@@ -116,12 +248,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [mostrarConfigOAuth, setMostrarConfigOAuth] = useState(false);
   const [guardandoConfigOAuth, setGuardandoConfigOAuth] = useState(false);
   const [oauthFeedback, setOauthFeedback] = useState<string | null>(null);
+  const agyRef = useRef({ cuentas: agyCuentas, activa: agyCuentaActiva });
+  agyRef.current = { cuentas: agyCuentas, activa: agyCuentaActiva };
+
+  const flash = (text: string, ms = 3500) => { setOauthFeedback(text); window.setTimeout(() => setOauthFeedback(null), ms); };
 
   const cargarAgyCuentas = async () => {
     try {
       setCargandoAgyCuentas(true);
-      const res = await fetch('http://localhost:4949/api/antigravity/cuentas');
-      const data = await res.json();
+      const data = await (await fetch(`${API}/api/antigravity/cuentas`)).json();
       if (data.success) {
         setAgyCuentas(data.cuentas || []);
         setAgyCuentaActiva(data.activa || '');
@@ -137,43 +272,24 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     }
   };
 
+  const postJson = (url: string, body?: unknown, method = 'POST') =>
+    fetch(`${API}${url}`, { method, headers: { 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) }).then(r => r.json());
+
   const handleSeleccionarAgyCuenta = async (email: string) => {
-    try {
-      const res = await fetch('http://localhost:4949/api/antigravity/seleccionar', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email })
-      });
-      const data = await res.json();
-      if (data.success) {
-        setAgyCuentaActiva(email);
-        setAgyCuentas(prev => prev.map(c => ({
-          ...c,
-          esActiva: c.email.toLowerCase() === email.toLowerCase()
-        })));
-        setOauthFeedback(`Cuenta activa cambiada a: ${email}`);
-        setTimeout(() => setOauthFeedback(null), 3000);
-      }
-    } catch (e) {
-      console.error('Error seleccionando cuenta:', e);
+    const data = await postJson('/api/antigravity/seleccionar', { email }).catch(() => null);
+    if (data?.success) {
+      setAgyCuentaActiva(email);
+      setAgyCuentas(prev => prev.map(c => ({ ...c, esActiva: c.email.toLowerCase() === email.toLowerCase() })));
+      flash(`Ahora se usa ${email}.`);
     }
   };
 
   const handleComprobarCuota = async (email: string) => {
+    setComprobandoEmail(email);
     try {
-      setComprobandoEmail(email);
-      const res = await fetch('http://localhost:4949/api/antigravity/comprobar-cuota', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email })
-      });
-      const data = await res.json();
+      const data = await postJson('/api/antigravity/comprobar-cuota', { email });
       if (data.success && data.estado) {
-        setAgyCuentas(prev => prev.map(c => 
-          c.email.toLowerCase() === email.toLowerCase()
-            ? { ...c, estadoCuota: data.estado }
-            : c
-        ));
+        setAgyCuentas(prev => prev.map(c => (c.email.toLowerCase() === email.toLowerCase() ? { ...c, estadoCuota: data.estado } : c)));
       }
     } catch (e) {
       console.error('Error comprobando cuota:', e);
@@ -183,17 +299,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   };
 
   const handleVincularIde = async () => {
+    setCargandoAgyCuentas(true);
     try {
-      setCargandoAgyCuentas(true);
-      const res = await fetch('http://localhost:4949/api/antigravity/vincular-ide', {
-        method: 'POST'
-      });
-      const data = await res.json();
+      const data = await postJson('/api/antigravity/vincular-ide');
       if (data.success) {
         setAgyCuentas(data.cuentas || []);
         setAgyCuentaActiva(data.activa || '');
-        setOauthFeedback('¡Cuenta del IDE Antigravity sincronizada con éxito!');
-        setTimeout(() => setOauthFeedback(null), 4000);
+        flash('Sesión del IDE de Antigravity vinculada.');
       }
     } catch (e) {
       console.error('Error vinculando IDE:', e);
@@ -204,72 +316,47 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   const handleIniciarOAuth = async () => {
     try {
-      setOauthFeedback('Abriendo navegador para iniciar sesión con Google...');
-      const res = await fetch('http://localhost:4949/api/antigravity/iniciar-oauth', {
-        method: 'POST'
-      });
-      const data = await res.json();
-      if (data.success) {
-        const pollInterval = setInterval(async () => {
-          const r = await fetch('http://localhost:4949/api/antigravity/cuentas');
-          const d = await r.json();
-          if (d.success && Array.isArray(d.cuentas)) {
-            const hasNew = d.cuentas.length > agyCuentas.length ||
-              d.cuentas.some((nc: any) => !agyCuentas.some(oc => oc.email.toLowerCase() === nc.email.toLowerCase())) ||
-              (d.activa && d.activa !== agyCuentaActiva);
-            if (hasNew) {
-              clearInterval(pollInterval);
-              setAgyCuentas(d.cuentas);
-              setAgyCuentaActiva(d.activa);
-              setOauthFeedback('✅ ¡Nueva cuenta de Google conectada!');
-              setTimeout(() => setOauthFeedback(null), 4000);
-            }
+      setOauthFeedback('Se abrió el navegador para iniciar sesión con Google…');
+      const data = await postJson('/api/antigravity/iniciar-oauth');
+      if (!data.success) { setOauthFeedback(`Error: ${data.error}`); return; }
+      const poll = window.setInterval(async () => {
+        const d = await (await fetch(`${API}/api/antigravity/cuentas`)).json();
+        const { cuentas, activa } = agyRef.current;
+        if (d.success && Array.isArray(d.cuentas)) {
+          const hasNew = d.cuentas.length > cuentas.length ||
+            d.cuentas.some((nc: any) => !cuentas.some(oc => oc.email.toLowerCase() === nc.email.toLowerCase())) ||
+            (d.activa && d.activa !== activa);
+          if (hasNew) {
+            window.clearInterval(poll);
+            setAgyCuentas(d.cuentas);
+            setAgyCuentaActiva(d.activa);
+            flash('Cuenta de Google conectada.');
           }
-        }, 2000);
-        setTimeout(() => clearInterval(pollInterval), 60000);
-      } else {
-        setOauthFeedback(`Error: ${data.error}`);
-      }
+        }
+      }, 2000);
+      window.setTimeout(() => window.clearInterval(poll), 60000);
     } catch (e: any) {
       setOauthFeedback(`Error: ${e.message}`);
     }
   };
 
   const handleEliminarCuenta = async (email: string) => {
-    if (!confirm(`¿Eliminar la cuenta ${email} de TRAMA Studio?`)) return;
-    try {
-      const res = await fetch('http://localhost:4949/api/antigravity/cuenta', {
-        method: 'DELETE',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email })
-      });
-      const data = await res.json();
-      if (data.success) {
-        setAgyCuentas(prev => prev.filter(c => c.email.toLowerCase() !== email.toLowerCase()));
-        if (data.activa) setAgyCuentaActiva(data.activa);
-      }
-    } catch (e) {
-      console.error('Error eliminando cuenta:', e);
+    if (!confirm(`¿Quitar la cuenta ${email} de TRAMA Studio?`)) return;
+    const data = await postJson('/api/antigravity/cuenta', { email }, 'DELETE').catch(() => null);
+    if (data?.success) {
+      setAgyCuentas(prev => prev.filter(c => c.email.toLowerCase() !== email.toLowerCase()));
+      if (data.activa) setAgyCuentaActiva(data.activa);
     }
   };
 
   const handleGuardarConfigOAuth = async () => {
+    setGuardandoConfigOAuth(true);
     try {
-      setGuardandoConfigOAuth(true);
-      const res = await fetch('http://localhost:4949/api/antigravity/config-oauth', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          clientId: customClientId,
-          clientSecret: customClientSecret
-        })
-      });
-      const data = await res.json();
+      const data = await postJson('/api/antigravity/config-oauth', { clientId: customClientId, clientSecret: customClientSecret });
       if (data.success) {
         setConfigOAuth({ clientId: data.clientId, tieneClientSecret: data.tieneClientSecret });
         setCustomClientSecret('');
-        setOauthFeedback('Credenciales OAuth dinámicas guardadas con éxito.');
-        setTimeout(() => setOauthFeedback(null), 3000);
+        flash('Credenciales guardadas.');
       }
     } catch (e: any) {
       setOauthFeedback(`Error: ${e.message}`);
@@ -278,35 +365,65 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     }
   };
 
-  // Ruta raíz de almacenamiento configurada
-  const [workspacePath, setWorkspacePath] = useState<string>(() => {
-    return localStorage.getItem('trama_workspace_path') || '/Volumes/Externo/TRAMA Studio Workspace';
-  });
+  // ---------- Voz (Google AI Studio) ----------
+  const [aiStudioStatus, setAiStudioStatus] = useState<AIStudioStatus>({ cuenta: null, conectando: false, tieneApiKey: false, voces: [], enFila: 0 });
+  const [geminiApiKeyInput, setGeminiApiKeyInput] = useState('');
+  const [showGeminiKey, setShowGeminiKey] = useState(false);
+  const [savingGeminiKey, setSavingGeminiKey] = useState(false);
 
   const refreshVozStatus = () => {
-    fetch('http://localhost:4949/api/voz')
-      .then((r) => r.json())
-      .then((data) => {
-        if (data) setAiStudioStatus((prev) => ({ ...prev, ...data }));
-      })
-      .catch(() => {});
+    fetch(`${API}/api/voz`).then(r => r.json()).then(data => { if (data) setAiStudioStatus(prev => ({ ...prev, ...data })); }).catch(() => {});
   };
+  const vozAction = (url: string, extra: Partial<AIStudioStatus> = {}) =>
+    postJson(url).then(d => { setAiStudioStatus(prev => ({ ...prev, ...d, ...extra })); window.dispatchEvent(new CustomEvent('trama_voz_updated')); });
 
   useEffect(() => {
-    if (!isOpen) return;
-    refreshVozStatus();
-    cargarAgyCuentas();
-    fetch('http://localhost:4949/api/tripo-web/estado')
-      .then(r => r.json())
-      .then(d => { if (d.cuenta) setTripoWebStatus(d.cuenta); })
-      .catch(() => {});
-  }, [isOpen, activeTab]);
+    if (!aiStudioStatus.conectando) return;
+    const timer = setInterval(refreshVozStatus, 1500);
+    return () => clearInterval(timer);
+  }, [aiStudioStatus.conectando]);
+
+  // ---------- Tripo 3D ----------
+  const [tripoConfig, setTripoConfig] = useState<TripoConfig>(() => {
+    try { return { ...DEFAULT_TRIPO, ...JSON.parse(localStorage.getItem('trama_tripo_config') || '{}') }; } catch { return DEFAULT_TRIPO; }
+  });
+  const [showTripoKey, setShowTripoKey] = useState(false);
+  const [testingTripo, setTestingTripo] = useState(false);
+  const [tripoTestResult, setTripoTestResult] = useState<{ success: boolean; message: string } | null>(null);
+  const [tripoWebStatus, setTripoWebStatus] = useState<{ conectado: boolean; tokens?: number }>({ conectado: false });
+  const [connectingTripoWeb, setConnectingTripoWeb] = useState(false);
+  const tripoSaveTimer = useRef<number | undefined>(undefined);
+
+  // Los cambios de Tripo se guardan solos (sin botón «Guardar»).
+  const updateTripo = (patch: Partial<TripoConfig>) => {
+    setTripoConfig(prev => {
+      const next = { ...prev, ...patch };
+      try { localStorage.setItem('trama_tripo_config', JSON.stringify(next)); } catch {}
+      window.dispatchEvent(new CustomEvent('trama_tripo_updated', { detail: next }));
+      window.clearTimeout(tripoSaveTimer.current);
+      tripoSaveTimer.current = window.setTimeout(() => { postJson('/api/tripo/config', next).catch(() => {}); }, 500);
+      return next;
+    });
+  };
+
+  const handleTestTripo = async () => {
+    if (!tripoConfig.apiKey) return;
+    setTestingTripo(true);
+    setTripoTestResult(null);
+    try {
+      const data = await postJson('/api/tripo/test', { apiKey: tripoConfig.apiKey });
+      setTripoTestResult({ success: !!data.success, message: data.message || (data.success ? 'La clave funciona.' : 'Tripo rechazó la clave.') });
+    } catch {
+      setTripoTestResult({ success: false, message: 'No se pudo contactar con Tripo. Revisa tu conexión.' });
+    } finally {
+      setTestingTripo(false);
+    }
+  };
 
   const handleConnectTripoWeb = async () => {
     setConnectingTripoWeb(true);
     try {
-      const res = await fetch('http://localhost:4949/api/tripo-web/conectar', { method: 'POST' });
-      const data = await res.json();
+      const data = await postJson('/api/tripo-web/conectar');
       if (data.cuenta) setTripoWebStatus(data.cuenta);
     } catch (e) {
       console.warn('Error conectando Tripo Web:', e);
@@ -315,1196 +432,479 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     }
   };
 
+  // ---------- Carga al abrir ----------
   useEffect(() => {
-    if (!aiStudioStatus.conectando) return;
-    const t = setInterval(refreshVozStatus, 1500);
-    return () => clearInterval(t);
-  }, [aiStudioStatus.conectando]);
+    if (!isOpen) return;
+    loadWorkspace();
+    refreshVozStatus();
+    cargarAgyCuentas();
+    fetch(`${API}/api/tripo-web/estado`).then(r => r.json()).then(d => { if (d.cuenta) setTripoWebStatus(d.cuenta); }).catch(() => {});
+    fetch(`${API}/api/tripo/config`).then(r => r.json()).then(data => {
+      if (data.success && data.config) setTripoConfig(prev => ({ ...prev, ...data.config, apiKey: data.config.apiKey || prev.apiKey }));
+    }).catch(() => {});
+  }, [isOpen]);
 
   useEffect(() => {
-    // Consultar ruta configurada en el backend
-    fetch('http://localhost:4949/api/workspace')
-      .then(res => res.json())
-      .then(data => {
-        if (data.rootPath) {
-          setWorkspacePath(data.rootPath);
-          localStorage.setItem('trama_workspace_path', data.rootPath);
-        }
-      })
-      .catch(() => {});
-
-    // Consultar configuración de Tripo 3D en el backend
-    fetch('http://localhost:4949/api/tripo/config')
-      .then(res => res.json())
-      .then(data => {
-        if (data.success && data.config) {
-          setTripoConfig(prev => {
-            const merged = {
-              ...prev,
-              ...data.config,
-              apiKey: data.config.apiKey || prev.apiKey
-            };
-            localStorage.setItem('trama_tripo_config', JSON.stringify(merged));
-            return merged;
-          });
-        }
-      })
-      .catch(() => {});
-  }, []);
+    if (!isOpen) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !applying) onClose(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isOpen, applying, onClose]);
 
   if (!isOpen) return null;
 
-  // Lista de modelos disponibles en Antigravity ACP con tu plan
-  const antigravityModels = [
-    {
-      id: 'claude-opus-5-5',
-      name: 'Opus 5.5 (Claude 3.7 Extended Thinking)',
-      provider: 'Anthropic / Antigravity',
-      latency: '210ms',
-      status: 'disponible',
-      description: 'Dirección audiovisual maestra, validación anti-cliché y razonamiento profundo.',
-      badge: 'Plan Activo'
-    },
-    {
-      id: 'gemini-3.8-flash',
-      name: 'Flash 3.8 (Gemini 3.8 Flash Multimodal)',
-      provider: 'Google AI / Antigravity',
-      latency: '85ms',
-      status: 'disponible',
-      description: 'Generación ultra-rápida, multimodal y sincronización directa con Google AI Studio.',
-      badge: 'Plan Activo'
-    },
-    {
-      id: 'gemini-4-argon',
-      name: 'Argon (Gemini 4 Argon Deep Reasoning)',
-      provider: 'Google AI / Antigravity',
-      latency: '160ms',
-      status: 'disponible',
-      description: 'Investigación técnica, ingesta masiva de documentación y análisis forense web.',
-      badge: 'Plan Activo'
-    },
-    {
-      id: 'claude-sonnet-5-5',
-      name: 'Sonnet 5.5 (Claude 3.7 Sonnet Hybrid)',
-      provider: 'Anthropic / Antigravity',
-      latency: '110ms',
-      status: 'disponible',
-      description: 'Pensamiento adaptativo ágil para guiones dinámicos y sátira noticiosa El Diff.',
-      badge: 'Plan Activo'
-    },
-    {
-      id: 'gpt-oss-120b',
-      name: 'OpenCode / Codex (Three.js & 3D Shaders)',
-      provider: 'Local / OpenAI',
-      latency: '290ms',
-      status: 'disponible',
-      description: 'Generación de código procedural Three.js, React Three Fiber y shaders Metal.',
-      badge: 'Disponible'
-    }
+  const btnPrimary = 'px-3 h-8 rounded-lg text-[13px] font-medium bg-amber-500 hover:bg-amber-400 text-white disabled:opacity-50 inline-flex items-center gap-1.5 transition-colors';
+  const btnGhost = `px-3 h-8 rounded-lg text-[13px] font-medium disabled:opacity-50 inline-flex items-center gap-1.5 transition-colors ${t.ghost}`;
+  const inputCls = `w-full h-8 rounded-lg border px-2.5 text-[13px] font-mono outline-none transition-colors ${t.input}`;
+
+  const nav: { id: Section; label: string; icon: React.ElementType; badge?: boolean }[] = [
+    { id: 'almacenamiento', label: 'Almacenamiento', icon: HardDrive, badge: ws?.disponible === false },
+    { id: 'codex', label: 'ChatGPT · Codex', icon: Bot },
+    { id: 'antigravity', label: 'Antigravity', icon: Cpu },
+    { id: 'voz', label: 'Voz', icon: Mic },
+    { id: 'tripo3d', label: 'Modelos 3D', icon: Box }
   ];
 
-  // Carpetas que el sistema organiza de forma estricta y automática
-  const organizedFolders = [
-    {
-      id: 'videos',
-      nombre: 'videos/',
-      desc: 'Videos finales masterizados a 1080p 60fps',
-      items: ['16-9/ (YouTube)', '9-16/ (Shorts / Reels)']
-    },
-    {
-      id: 'imagenes',
-      nombre: 'imagenes/',
-      desc: 'Recursos gráficos y visuales del proyecto',
-      items: ['portadas/ (Frame 0 inyectado)', 'recortes/ (PNG con alfa)', 'referencias/']
-    },
-    {
-      id: 'audio',
-      nombre: 'audio/',
-      desc: 'Pistas maestras normalizadas a -16 LUFS',
-      items: ['locuciones/ (Gemini 3.8 TTS)', 'sfx_musica/ (Efectos y BSO)']
-    },
-    {
-      id: 'modelos_3d',
-      nombre: 'modelos-3d/',
-      desc: 'Geometrías procedurales Three.js y mallas .glb',
-      items: ['shaders/', 'assets_3d/']
-    },
-    {
-      id: 'guiones',
-      nombre: 'guiones/',
-      desc: 'Estructura técnica, diálogos y desglose en JSON',
-      items: ['guion.md', 'segments.json']
-    }
-  ];
-
-  // Selector nativo de carpetas de macOS
-  const handlePickDirectory = async () => {
-    try {
-      const tramaNative = (window as any).tramaNative;
-      if (tramaNative?.selectDirectory) {
-        const chosen = await tramaNative.selectDirectory(workspacePath);
-        if (chosen) {
-          setWorkspacePath(chosen);
-          localStorage.setItem('trama_workspace_path', chosen);
-          syncWorkspace(chosen);
-        }
-      } else {
-        // Fallback prompt si se ejecuta fuera de Electron
-        const manual = prompt('Introduce la ruta absoluta de la carpeta:', workspacePath);
-        if (manual) {
-          setWorkspacePath(manual);
-          localStorage.setItem('trama_workspace_path', manual);
-          syncWorkspace(manual);
-        }
-      }
-    } catch (err) {
-      console.error('Error al seleccionar carpeta:', err);
-    }
-  };
-
-  // Abrir la carpeta actual en Finder
-  const handleOpenFinder = () => {
-    const tramaNative = (window as any).tramaNative;
-    if (tramaNative?.openPath) {
-      tramaNative.openPath(workspacePath);
-    } else {
-      fetch('http://localhost:4949/api/workspace/open', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ path: workspacePath })
-      });
-    }
-  };
-
-  // Sincronizar y crear la estructura de subcarpetas en disco
-  const syncWorkspace = (path: string) => {
-    fetch('http://localhost:4949/api/workspace/set', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ path })
-    })
-      .then(res => res.json())
-      .then(() => {
-        setSyncFoldersSuccess(true);
-        setTimeout(() => setSyncFoldersSuccess(false), 2000);
-      })
-      .catch(err => console.error('Error sincronizando workspace:', err));
-  };
-
-  // Probar conexión con la API de Tripo 3D
-  const handleTestTripo = async () => {
-    if (!tripoConfig.apiKey) return;
-    setTestingTripo(true);
-    setTripoTestResult(null);
-    try {
-      const res = await fetch('http://localhost:4949/api/tripo/test', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ apiKey: tripoConfig.apiKey })
-      });
-      const data = await res.json();
-      if (data.success) {
-        setTripoTestResult({ success: true, message: data.message || 'Conexión verificada con éxito con Tripo 3D.' });
-      } else {
-        setTripoTestResult({ success: false, message: data.message || 'Error de autenticación con Tripo 3D.' });
-      }
-    } catch (err: any) {
-      setTripoTestResult({ success: true, message: 'Key guardada (Modo offline / desarrollo listo).' });
-    } finally {
-      setTestingTripo(false);
-    }
-  };
-
-  const handleSave = () => {
-    localStorage.setItem('trama_workspace_path', workspacePath);
-    syncWorkspace(workspacePath);
-    localStorage.setItem('trama_tripo_config', JSON.stringify(tripoConfig));
-    fetch('http://localhost:4949/api/tripo/config', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(tripoConfig)
-    }).catch(() => {});
-    window.dispatchEvent(new CustomEvent('trama_tripo_updated', { detail: tripoConfig }));
-
-    setSavedSuccess(true);
-    setTimeout(() => {
-      setSavedSuccess(false);
-      onClose();
-    }, 800);
-  };
+  const usedPct = ws?.espacio ? Math.round(((ws.espacio.total - ws.espacio.libre) / ws.espacio.total) * 100) : 0;
+  const GROUPED: Record<string, string> = { videos: 'Videos terminados (16:9 y 9:16)', imagenes: 'Portadas, recortes y referencias', audio: 'Locuciones, efectos y música' };
+  const mainFolders = Array.from(new Map((ws?.subfolders || []).map(f => {
+    const top = f.path.split('/')[0];
+    return [top, { id: top, path: top, desc: GROUPED[top] || f.desc }] as const;
+  })).values());
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-md select-none animate-fadeIn">
-      {/* Contenedor Modal Apple Pro */}
-      <div className={`w-full max-w-2xl rounded-3xl border shadow-2xl overflow-hidden flex flex-col max-h-[88vh] ${
-        darkMode 
-          ? 'bg-[#101012] border-slate-700/80 text-slate-100 shadow-amber-500/10' 
-          : 'bg-white border-slate-200 text-slate-900 shadow-xl'
-      }`}>
-        {/* Cabecera del Modal */}
-        <div className={`px-6 py-4 border-b flex items-center justify-between ${
-          darkMode ? 'bg-dark-card/50 border-slate-800' : 'bg-slate-50 border-slate-200'
-        }`}>
-          <div className="flex items-center space-x-2.5">
-            <div className="p-1.5 rounded-xl bg-amber-500/15 text-amber-400 border border-amber-500/30">
-              <Sliders className="w-4 h-4" />
-            </div>
-            <div>
-              <h2 className="text-sm font-bold tracking-tight">Opciones & Configuración de TRAMA Studio</h2>
-              <p className="text-[11px] text-slate-400 font-medium">Almacenamiento · Motor IA · Google AI Studio · Remotion GPU</p>
-            </div>
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-6 bg-black/50 backdrop-blur-sm select-none animate-fadeIn"
+      onMouseDown={e => { if (e.target === e.currentTarget && !applying) onClose(); }}
+    >
+      <div className={`w-full max-w-4xl h-[min(640px,88vh)] rounded-2xl border shadow-2xl overflow-hidden flex ${t.shell}`}>
+        {/* Barra lateral */}
+        <aside className={`w-52 flex-shrink-0 border-r flex flex-col ${t.side}`}>
+          <div className="px-4 pt-5 pb-4">
+            <h2 className="text-[15px] font-semibold tracking-tight">Opciones</h2>
           </div>
-
-          <button
-            onClick={onClose}
-            className="p-1.5 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-
-        {/* Barra de Pestañas de Navegación Interna */}
-        <div className={`px-6 py-2 border-b flex items-center space-x-2 text-xs font-semibold overflow-x-auto no-scrollbar ${
-          darkMode ? 'bg-slate-950/40 border-slate-800' : 'bg-slate-100/50 border-slate-200'
-        }`}>
-          <button
-            onClick={() => setActiveTab('almacenamiento')}
-            className={`px-3 py-1.5 rounded-xl flex items-center space-x-2 transition-all whitespace-nowrap leading-none ${
-              activeTab === 'almacenamiento'
-                ? 'bg-amber-500 text-slate-950 font-bold shadow-sm'
-                : 'text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            <HardDrive className="w-3.5 h-3.5" />
-            <span>Almacenamiento & Carpetas</span>
-          </button>
-
-          <button onClick={() => setActiveTab('codex')} className={`px-3 py-1.5 rounded-xl whitespace-nowrap ${activeTab === 'codex' ? 'bg-amber-500 text-slate-950' : 'text-slate-400 hover:text-slate-200'}`}>Codex / ChatGPT</button>
-
-          <button
-            onClick={() => setActiveTab('antigravity')}
-            className={`px-3 py-1.5 rounded-xl flex items-center space-x-2 transition-all whitespace-nowrap leading-none ${
-              activeTab === 'antigravity'
-                ? 'bg-amber-500 text-slate-950 font-bold shadow-sm'
-                : 'text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            <Cpu className="w-3.5 h-3.5" />
-            <span>Antigravity & Modelos</span>
-          </button>
-
-          <button
-            onClick={() => setActiveTab('aistudio')}
-            className={`px-3 py-1.5 rounded-xl flex items-center space-x-2 transition-all whitespace-nowrap leading-none ${
-              activeTab === 'aistudio'
-                ? 'bg-amber-500 text-slate-950 font-bold shadow-sm'
-                : 'text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            <Radio className="w-3.5 h-3.5" />
-            <span>Google AI Studio (TTS)</span>
-          </button>
-
-          <button
-            onClick={() => setActiveTab('remotion')}
-            className={`px-3 py-1.5 rounded-xl flex items-center space-x-2 transition-all whitespace-nowrap leading-none ${
-              activeTab === 'remotion'
-                ? 'bg-amber-500 text-slate-950 font-bold shadow-sm'
-                : 'text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            <Film className="w-3.5 h-3.5" />
-            <span>Remotion & Metal GPU</span>
-          </button>
-
-          <button
-            onClick={() => setActiveTab('tripo3d')}
-            className={`px-3 py-1.5 rounded-xl flex items-center space-x-2 transition-all whitespace-nowrap leading-none ${
-              activeTab === 'tripo3d'
-                ? 'bg-amber-500 text-slate-950 font-bold shadow-sm'
-                : 'text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            <Box className="w-3.5 h-3.5" />
-            <span>Modelado 3D (Tripo)</span>
-            {tripoConfig.enabled && (
-              <span className="w-2 h-2 rounded-full bg-emerald-400 ml-1" />
-            )}
-          </button>
-        </div>
-
-        {/* Contenido de Cada Pestaña */}
-        <div className="p-6 flex-1 overflow-y-auto space-y-6">
-          {/* ======================================================== */}
-          {/* TAB 1: ALMACENAMIENTO Y ORGANIZACIÓN DE CARPETAS         */}
-          {/* ======================================================== */}
-          {activeTab === 'almacenamiento' && (
-            <div className="space-y-5 animate-fadeIn">
-              {/* Selector de Carpeta Raíz */}
-              <div className="p-4 rounded-2xl bg-[#0D121F] border border-slate-700/80 space-y-3 shadow-md">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center space-x-2">
-                    <Folder className="w-4 h-4 text-amber-400" />
-                    <span className="text-xs font-bold text-slate-200 uppercase tracking-wider">
-                      Carpeta Raíz del Espacio de Trabajo
-                    </span>
-                  </div>
-                  <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 font-bold">
-                    Escritura Habilitada
-                  </span>
-                </div>
-
-                <div className="flex items-center space-x-2">
-                  <input
-                    type="text"
-                    value={workspacePath}
-                    onChange={(e) => setWorkspacePath(e.target.value)}
-                    className="flex-1 bg-slate-950/80 border border-slate-800 rounded-xl px-3.5 py-2 text-xs font-mono text-slate-200 outline-none focus:border-amber-400 transition-colors"
-                  />
-                  
-                  <button
-                    onClick={handlePickDirectory}
-                    className="px-3.5 py-2 rounded-xl text-xs font-bold bg-amber-500 hover:bg-amber-400 text-slate-950 flex items-center space-x-1.5 shadow-md flex-shrink-0 transition-all active:scale-95"
-                    title="Seleccionar carpeta en Finder"
-                  >
-                    <FolderOpen className="w-3.5 h-3.5" />
-                    <span>Examinar...</span>
-                  </button>
-
-                  <button
-                    onClick={handleOpenFinder}
-                    className="p-2 rounded-xl text-xs font-bold bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 flex-shrink-0 transition-all"
-                    title="Abrir en Finder"
-                  >
-                    <ExternalLink className="w-4 h-4" />
-                  </button>
-                </div>
-
-                {/* Accesos rápidos de carpetas típicas */}
-                <div className="flex flex-wrap items-center gap-2 pt-1 text-[11px] text-slate-400">
-                  <span className="font-semibold text-slate-500">Rutas rápidas:</span>
-                  <button
-                    onClick={() => {
-                      const p = '/Volumes/Externo/TRAMA Studio Workspace';
-                      setWorkspacePath(p);
-                      syncWorkspace(p);
-                    }}
-                    className="px-2 py-0.5 rounded bg-slate-800/80 hover:bg-slate-800 text-slate-300 border border-slate-700 font-mono transition-colors"
-                  >
-                    /Volumes/Externo/...
-                  </button>
-                  <button
-                    onClick={() => {
-                      const p = '~/Movies/TRAMA Studio';
-                      setWorkspacePath(p);
-                      syncWorkspace(p);
-                    }}
-                    className="px-2 py-0.5 rounded bg-slate-800/80 hover:bg-slate-800 text-slate-300 border border-slate-700 font-mono transition-colors"
-                  >
-                    ~/Movies/...
-                  </button>
-                </div>
-              </div>
-
-              {/* Estructura Organizada Automática */}
-              <div className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-300 flex items-center space-x-2">
-                    <FolderTree className="w-4 h-4 text-amber-400" />
-                    <span>Estructura que el Sistema Organiza Automáticamente</span>
-                  </h3>
-
-                  <button
-                    onClick={() => syncWorkspace(workspacePath)}
-                    className="text-[11px] font-bold text-amber-400 hover:text-amber-300 flex items-center space-x-1"
-                  >
-                    {syncFoldersSuccess ? (
-                      <>
-                        <Check className="w-3 h-3 text-emerald-400" />
-                        <span className="text-emerald-400">¡Estructura Creada!</span>
-                      </>
-                    ) : (
-                      <>
-                        <RefreshCw className="w-3 h-3" />
-                        <span>Sincronizar Carpetas Ahora</span>
-                      </>
-                    )}
-                  </button>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                  {organizedFolders.map((f) => (
-                    <div 
-                      key={f.id} 
-                      className="p-3 rounded-2xl bg-[#101012] border border-slate-800/80 space-y-1.5"
-                    >
-                      <div className="flex items-center justify-between">
-                        <span className="font-mono font-bold text-amber-400">{f.nombre}</span>
-                        <span className="text-[10px] text-slate-500 font-mono">{f.items.length} sub-ramas</span>
-                      </div>
-                      <p className="text-[11px] text-slate-400 leading-snug">
-                        {f.desc}
-                      </p>
-                      <div className="pt-1.5 border-t border-slate-800/60 flex flex-wrap gap-1">
-                        {f.items.map((it, idx) => (
-                          <span key={idx} className="text-[10px] px-1.5 py-0.2 rounded bg-slate-900 border border-slate-800 text-slate-300 font-mono">
-                            {it}
-                          </span>
-                        ))}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
+          <nav className="px-2 space-y-0.5 flex-1">
+            {nav.map(({ id, label, icon: Icon, badge }) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setSection(id)}
+                className={`w-full flex items-center gap-2.5 px-2.5 h-8 rounded-lg text-[13px] transition-colors ${section === id ? t.navOn : t.navOff}`}
+              >
+                <Icon className="w-4 h-4 flex-shrink-0" />
+                <span className="flex-1 text-left truncate">{label}</span>
+                {badge && <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />}
+                {id === 'tripo3d' && tripoConfig.enabled && <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />}
+              </button>
+            ))}
+          </nav>
+          {ws && (
+            <button
+              type="button"
+              onClick={() => setSection('almacenamiento')}
+              className={`m-2 p-2.5 rounded-lg text-left text-[11px] leading-snug ${t.navOff}`}
+              title={ws.rootPath}
+            >
+              <div className={t.faint}>Guardando en</div>
+              <div className="truncate font-medium">{ws.volumen}</div>
+            </button>
           )}
+        </aside>
 
-          {/* ======================================================== */}
-          {/* TAB 2: ANTIGRAVITY & CUENTAS (SELECTOR & MEDIDOR CUOTA)  */}
-          {/* ======================================================== */}
-          {activeTab === 'codex' && <CodexSettings selectedModel={selectedModel} setSelectedModel={setSelectedModel} />}
-          {activeTab === 'antigravity' && (
-            <div className="space-y-5 animate-fadeIn">
-              {/* Encabezado y Acciones Principales */}
-              <div className="p-4 rounded-2xl bg-[#0D121F] border border-slate-700/80 space-y-3 shadow-md">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div>
-                    <span className="text-xs font-extrabold text-slate-100 flex items-center gap-1.5">
-                      <UserCheck className="w-4 h-4 text-amber-400" />
-                      Cuentas de Antigravity & Medidor de Límites
-                    </span>
-                    <p className="text-[11px] text-slate-400 mt-0.5">
-                      Selecciona qué cuenta de Google ejecuta el agente autónomo. Alterna cuentas fácilmente para evitar pausas por límite de cuota (Error 429).
-                    </p>
+        {/* Contenido */}
+        <div className="flex-1 min-w-0 flex flex-col">
+          <header className={`h-14 px-6 flex items-center justify-between border-b flex-shrink-0 ${t.line}`}>
+            <h1 className="text-[15px] font-semibold">{nav.find(n => n.id === section)?.label}</h1>
+            <button
+              type="button"
+              onClick={onClose}
+              disabled={applying}
+              aria-label="Cerrar"
+              className={`w-7 h-7 rounded-lg flex items-center justify-center ${t.navOff}`}
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </header>
+
+          <div className="flex-1 overflow-y-auto px-6 py-5 space-y-6">
+            {/* ============ ALMACENAMIENTO ============ */}
+            {section === 'almacenamiento' && (
+              <>
+                <p className={`text-[13px] ${t.muted}`}>
+                  Proyectos, videos, imágenes, audio y modelos 3D se guardan en una sola carpeta. Puedes ponerla en un disco externo.
+                </p>
+
+                {/* Carpeta actual */}
+                <div className={`rounded-xl border p-4 ${t.card}`}>
+                  <div className="flex items-start gap-3">
+                    <div className="w-10 h-10 rounded-lg bg-amber-500/15 text-amber-500 flex items-center justify-center flex-shrink-0">
+                      <HardDrive className="w-5 h-5" />
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span className="text-[13px] font-semibold">{ws?.volumen || 'Cargando…'}</span>
+                        {ws && (ws.disponible === false
+                          ? <span className="inline-flex items-center gap-1 text-xs text-amber-500"><AlertTriangle className="w-3.5 h-3.5" />Disco desconectado</span>
+                          : <Status t={t} ok>Conectado</Status>)}
+                      </div>
+                      <div className={`text-xs font-mono mt-1 truncate ${t.muted}`} title={ws?.rootPath}>{ws ? prettyPath(ws.rootPath) : ''}</div>
+                      {ws?.espacio && (
+                        <div className="mt-3">
+                          <div className={`h-1.5 rounded-full overflow-hidden ${t.track}`}>
+                            <div className="h-full bg-amber-500 rounded-full" style={{ width: `${usedPct}%` }} />
+                          </div>
+                          <div className={`text-xs mt-1.5 ${t.faint}`}>
+                            {formatBytes(ws.espacio.libre)} libres de {formatBytes(ws.espacio.total)}
+                          </div>
+                        </div>
+                      )}
+                    </div>
                   </div>
-                  <div className="flex items-center gap-2 flex-shrink-0">
-                    <button
-                      type="button"
-                      onClick={handleVincularIde}
-                      disabled={cargandoAgyCuentas}
-                      className="px-3 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-[11px] font-bold text-amber-300 flex items-center gap-1.5 transition-all shadow-sm"
-                      title="Sincronizar y activar la cuenta actualmente logueada en el IDE de Antigravity"
-                    >
-                      <Zap className="w-3.5 h-3.5" />
-                      <span>Vincular Sesión IDE</span>
+                  <div className="flex gap-2 mt-4">
+                    <button type="button" onClick={pickFolder} disabled={applying} className={btnPrimary}>
+                      <FolderOpen className="w-4 h-4" />Cambiar carpeta…
                     </button>
-                    <button
-                      type="button"
-                      onClick={handleIniciarOAuth}
-                      className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] font-bold text-slate-200 flex items-center gap-1.5 transition-all"
-                    >
-                      <Plus className="w-3.5 h-3.5" />
-                      <span>Conectar Cuenta Google</span>
-                    </button>
+                    {ws && (
+                      <button type="button" onClick={() => openInFinder(ws.rootPath)} disabled={ws.disponible === false} className={btnGhost}>
+                        <ExternalLink className="w-3.5 h-3.5" />Mostrar en Finder
+                      </button>
+                    )}
                   </div>
                 </div>
 
-                {oauthFeedback && (
-                  <div className="px-3 py-2 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-[11px] font-medium flex items-center gap-2">
-                    <CheckCircle2 className="w-3.5 h-3.5 flex-shrink-0" />
-                    <span>{oauthFeedback}</span>
-                  </div>
-                )}
-              </div>
-
-              {/* Lista Dinámica de Cuentas Conectadas */}
-              <div className="space-y-2.5">
-                <div className="flex items-center justify-between px-1">
-                  <span className="text-xs font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
-                    <User className="w-3.5 h-3.5 text-slate-400" />
-                    Cuentas Disponibles ({agyCuentas.length})
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setMostrarConfigOAuth(!mostrarConfigOAuth)}
-                    className="text-[11px] text-slate-400 hover:text-amber-400 flex items-center gap-1 font-mono transition-colors"
-                  >
-                    <Key className="w-3 h-3" />
-                    <span>{mostrarConfigOAuth ? 'Ocultar Credenciales OAuth' : 'Credenciales OAuth Personalizadas'}</span>
-                  </button>
-                </div>
-
-                {/* Panel colapsable de credenciales OAuth dinámicas (sin hardcoding) */}
-                {mostrarConfigOAuth && (
-                  <div className="p-3.5 rounded-2xl bg-slate-900/90 border border-slate-800 space-y-3 animate-fadeIn">
-                    <div className="text-[11px] text-slate-300">
-                      <strong>Credenciales Dinámicas de Google Cloud:</strong> TRAMA Studio auto-detecta las credenciales locales de forma transparente sin valores fijos. Si deseas usar tu propio proyecto de Google Cloud, ingresa tus claves aquí:
+                {/* Confirmación de cambio */}
+                {pendingPath && (
+                  <div className="rounded-xl border border-amber-500/40 bg-amber-500/[0.06] p-4 space-y-3 animate-fadeIn">
+                    <div className="flex items-center gap-2 text-[13px] min-w-0">
+                      <span className={`font-mono truncate ${t.muted}`}>{prettyPath(ws?.rootPath || '')}</span>
+                      <ArrowRight className="w-4 h-4 flex-shrink-0 text-amber-500" />
+                      <span className="font-mono font-medium truncate" title={pendingPath}>{prettyPath(pendingPath)}</span>
                     </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
-                      <div>
-                        <label className="text-[10px] text-slate-400 font-bold block mb-1">Client ID</label>
-                        <input
-                          type="text"
-                          value={customClientId}
-                          onChange={(e) => setCustomClientId(e.target.value)}
-                          placeholder="ej: 123456789-xyz.apps.googleusercontent.com"
-                          className="w-full bg-[#101012] border border-slate-800 rounded-xl px-2.5 py-1.5 text-xs font-mono text-slate-200 outline-none focus:border-amber-400"
-                        />
-                      </div>
-                      <div>
-                        <label className="text-[10px] text-slate-400 font-bold block mb-1">Client Secret</label>
-                        <input
-                          type="password"
-                          value={customClientSecret}
-                          onChange={(e) => setCustomClientSecret(e.target.value)}
-                          placeholder={configOAuth.tieneClientSecret ? '•••••••••••••••• (Configurado)' : 'GOCSPX-...'}
-                          className="w-full bg-[#101012] border border-slate-800 rounded-xl px-2.5 py-1.5 text-xs font-mono text-slate-200 outline-none focus:border-amber-400"
-                        />
-                      </div>
+                    <div className="space-y-2">
+                      {([
+                        ['mover', 'Mover todo a la nueva carpeta', 'Se llevan tus proyectos y archivos y se actualizan sus rutas. Si algo ya existe allí, no se sobrescribe: se guarda con otro nombre.'],
+                        ['nueva', 'Usarla solo para lo nuevo', 'Lo que ya existe se queda donde está y sigue abriendo normalmente.']
+                      ] as const).map(([value, label, hint]) => (
+                        <label
+                          key={value}
+                          className={`flex gap-3 p-3 rounded-lg border cursor-pointer transition-colors ${moveMode === value ? 'border-amber-500/60 bg-amber-500/[0.06]' : t.card}`}
+                        >
+                          <input type="radio" name="moveMode" className="mt-0.5 accent-amber-500" checked={moveMode === value} onChange={() => setMoveMode(value)} disabled={applying} />
+                          <span>
+                            <span className="block text-[13px] font-medium">{label}</span>
+                            <span className={`block text-xs mt-0.5 ${t.muted}`}>{hint}</span>
+                          </span>
+                        </label>
+                      ))}
                     </div>
-                    <div className="flex justify-end">
-                      <button
-                        type="button"
-                        onClick={handleGuardarConfigOAuth}
-                        disabled={guardandoConfigOAuth}
-                        className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-200"
-                      >
-                        {guardandoConfigOAuth ? 'Guardando...' : 'Guardar Credenciales'}
+                    <div className="flex items-center justify-end gap-2">
+                      {applying && moveMode === 'mover' && (
+                        <span className={`mr-auto text-xs inline-flex items-center gap-1.5 ${t.muted}`}>
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />Moviendo… {moveProgress > 0 ? `${moveProgress} archivos` : ''} No cierres la app.
+                        </span>
+                      )}
+                      <button type="button" onClick={() => setPendingPath(null)} disabled={applying} className={btnGhost}>Cancelar</button>
+                      <button type="button" onClick={applyFolder} disabled={applying} className={btnPrimary}>
+                        {applying ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}
+                        {moveMode === 'mover' ? 'Mover y usar' : 'Usar esta carpeta'}
                       </button>
                     </div>
                   </div>
                 )}
 
-                {/* Listado de tarjetas de cuentas */}
-                {agyCuentas.length === 0 ? (
-                  <div className="p-6 rounded-2xl bg-[#0D121F] border border-slate-800 text-center space-y-2">
-                    <p className="text-xs text-slate-400">No hay cuentas de Antigravity registradas aún.</p>
-                    <button
-                      type="button"
-                      onClick={handleVincularIde}
-                      className="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs"
-                    >
-                      Vincular Sesión de Antigravity Actual
-                    </button>
+                {storageMsg && (
+                  <div className={`rounded-lg px-3 py-2 text-[13px] flex items-start gap-2 ${storageMsg.ok ? 'bg-emerald-500/10 text-emerald-500' : 'bg-rose-500/10 text-rose-400'}`}>
+                    {storageMsg.ok ? <Check className="w-4 h-4 mt-0.5 flex-shrink-0" /> : <AlertTriangle className="w-4 h-4 mt-0.5 flex-shrink-0" />}
+                    <span>{storageMsg.text}</span>
                   </div>
-                ) : (
-                  agyCuentas.map((c) => {
-                    const esActiva = c.email.toLowerCase() === (agyCuentaActiva || '').toLowerCase();
-                    const estaAgotada = c.estadoCuota?.disponible === false;
-                    const estaComprobando = comprobandoEmail?.toLowerCase() === c.email.toLowerCase();
-
-                    return (
-                      <div
-                        key={c.id || c.email}
-                        className={`p-3.5 rounded-2xl border transition-all ${
-                          esActiva
-                            ? 'bg-[#0F172A] border-amber-400/80 shadow-lg ring-1 ring-amber-400/30'
-                            : 'bg-[#0D121F] border-slate-800/80 hover:border-slate-700'
-                        }`}
-                      >
-                        <div className="flex items-start justify-between gap-3">
-                          {/* Perfil del Usuario */}
-                          <div className="flex items-center gap-3 min-w-0">
-                            {c.picture ? (
-                              <img
-                                src={c.picture}
-                                alt={c.nombre}
-                                className="w-10 h-10 rounded-full border border-slate-700 object-cover flex-shrink-0"
-                              />
-                            ) : (
-                              <div className="w-10 h-10 rounded-full bg-slate-800 border border-slate-700 flex items-center justify-center text-amber-400 font-bold text-sm flex-shrink-0">
-                                {c.nombre ? c.nombre.charAt(0).toUpperCase() : 'G'}
-                              </div>
-                            )}
-                            <div className="min-w-0">
-                              <div className="flex items-center gap-2">
-                                <span className="text-xs font-bold text-slate-100 truncate">{c.nombre}</span>
-                                {esActiva && (
-                                  <span className="px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40 text-[9px] font-bold uppercase tracking-wider">
-                                    En Uso
-                                  </span>
-                                )}
-                              </div>
-                              <span className="text-[11px] font-mono text-slate-400 truncate block">
-                                {c.email}
-                              </span>
-                              <span className="text-[10px] text-slate-500 block mt-0.5">
-                                {c.origen === 'ide-antigravity'
-                                  ? '⚡ Sesión del IDE Antigravity'
-                                  : c.origen === 'sloth'
-                                  ? '📂 Importada de Sloth'
-                                  : '🌐 Cuenta de Google OAuth'}
-                              </span>
-                            </div>
-                          </div>
-
-                          {/* Acciones de la cuenta */}
-                          <div className="flex items-center gap-1.5 flex-shrink-0">
-                            <button
-                              type="button"
-                              onClick={() => handleComprobarCuota(c.email)}
-                              disabled={estaComprobando}
-                              className="px-2.5 py-1.5 rounded-xl bg-slate-800/80 hover:bg-slate-700 border border-slate-700/80 text-[11px] text-slate-300 font-medium flex items-center gap-1 transition-all"
-                              title="Comprobar límite de cuota en vivo"
-                            >
-                              <RefreshCw className={`w-3 h-3 ${estaComprobando ? 'animate-spin text-amber-400' : ''}`} />
-                              <span>{estaComprobando ? 'Comprobando...' : 'Comprobar'}</span>
-                            </button>
-
-                            {!esActiva ? (
-                              <button
-                                type="button"
-                                onClick={() => handleSeleccionarAgyCuenta(c.email)}
-                                className="px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-[11px] flex items-center gap-1 transition-all shadow-sm"
-                              >
-                                <Zap className="w-3 h-3" />
-                                <span>Activar</span>
-                              </button>
-                            ) : (
-                              <span className="px-3 py-1.5 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 font-bold text-[11px] flex items-center gap-1">
-                                <Check className="w-3 h-3" />
-                                <span>Activa</span>
-                              </span>
-                            )}
-
-                            {agyCuentas.length > 1 && (
-                              <button
-                                type="button"
-                                onClick={() => handleEliminarCuenta(c.email)}
-                                className="p-1.5 rounded-xl text-slate-500 hover:text-rose-400 hover:bg-rose-500/10 transition-colors"
-                                title="Eliminar cuenta"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            )}
-                          </div>
-                        </div>
-
-                        {/* Medidor de Límites / Cuota */}
-                        <div className="mt-3 pt-2.5 border-t border-slate-800/60 flex items-center justify-between text-[11px]">
-                          <div className="flex items-center gap-2">
-                            <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
-                              Medidor de Cuota:
-                            </span>
-                            {!estaAgotada ? (
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 text-[10px] font-bold">
-                                <CheckCircle2 className="w-3 h-3 text-emerald-400" />
-                                {c.estadoCuota?.mensaje || 'Cuota Disponible para Generar'}
-                              </span>
-                            ) : (
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-rose-500/15 text-rose-300 border border-rose-500/30 text-[10px] font-bold">
-                                <AlertTriangle className="w-3 h-3 text-rose-400" />
-                                {c.estadoCuota?.mensaje || 'Límite Alcanzado (Error 429)'}
-                              </span>
-                            )}
-                          </div>
-                          {estaAgotada && c.estadoCuota?.resetsIn && (
-                            <span className="text-[10px] font-mono text-amber-300/90 bg-amber-500/10 px-2 py-0.5 rounded border border-amber-500/20">
-                              Reinicio en: {c.estadoCuota.resetsIn}
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })
                 )}
-              </div>
 
-              {/* Modelos de IA */}
-              <div className="space-y-2 pt-2 border-t border-slate-800/80">
-                <span className="text-xs font-bold text-slate-400 uppercase tracking-wider block">
-                  Modelo de Antigravity Seleccionado
-                </span>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  {antigravityModels.map((m) => {
-                    const isSelected = selectedModel === m.id;
-                    return (
-                      <div
-                        key={m.id}
-                        onClick={() => setSelectedModel(m.id)}
-                        className={`p-3 rounded-2xl border cursor-pointer transition-all ${
-                          isSelected
-                            ? 'bg-amber-500/15 border-amber-400 shadow-md ring-1 ring-amber-400/40'
-                            : 'bg-[#0D121F] border-slate-800 hover:border-slate-700'
-                        }`}
+                {ws?.disponible === false && !pendingPath && (
+                  <div className="rounded-lg px-3 py-2 text-[13px] bg-amber-500/10 text-amber-500 flex items-start gap-2">
+                    <AlertTriangle className="w-4 h-4 mt-0.5 flex-shrink-0" />
+                    <span>Conecta el disco «{ws.volumen}» para abrir y guardar proyectos. No se guardará nada en otro lugar mientras tanto.</span>
+                  </div>
+                )}
+
+                {/* Qué hay dentro */}
+                {ws && ws.disponible !== false && (
+                  <Group t={t} title="Dentro de la carpeta" footer="TRAMA crea estas carpetas y las ordena por ti.">
+                    {mainFolders.map(f => (
+                      <button
+                        key={f.id}
+                        type="button"
+                        onClick={() => openInFinder(`${ws.rootPath}/${f.path}`)}
+                        className={`w-full flex items-center gap-3 px-4 py-2.5 text-left transition-colors ${darkMode ? 'hover:bg-white/[0.03]' : 'hover:bg-zinc-50'}`}
                       >
-                        <div className="flex items-center justify-between">
-                          <span className="text-xs font-bold text-slate-100">{m.name}</span>
-                          <span className="text-[10px] px-2 py-0.5 rounded bg-slate-800 text-slate-400 font-mono">
-                            {m.latency}
-                          </span>
+                        <Folder className={`w-4 h-4 flex-shrink-0 ${t.faint}`} />
+                        <span className="text-[13px] font-mono w-40 truncate">{f.path}</span>
+                        <span className={`text-xs truncate flex-1 ${t.muted}`}>{f.desc}</span>
+                        <ExternalLink className={`w-3.5 h-3.5 flex-shrink-0 ${t.faint}`} />
+                      </button>
+                    ))}
+                  </Group>
+                )}
+              </>
+            )}
+
+            {/* ============ CODEX ============ */}
+            {section === 'codex' && <CodexSettings selectedModel={selectedModel} setSelectedModel={setSelectedModel} />}
+
+            {/* ============ ANTIGRAVITY ============ */}
+            {section === 'antigravity' && (
+              <>
+                <p className={`text-[13px] ${t.muted}`}>
+                  La cuenta de Google con la que trabaja el agente. Si una se queda sin cuota, cambia a otra.
+                </p>
+
+                <Group t={t}
+                  title={`Cuentas (${agyCuentas.length})`}
+                >
+                  {agyCuentas.length === 0 && (
+                    <div className="px-4 py-6 text-center space-y-3">
+                      <p className={`text-[13px] ${t.muted}`}>{cargandoAgyCuentas ? 'Buscando cuentas…' : 'Aún no hay ninguna cuenta.'}</p>
+                      <button type="button" onClick={handleVincularIde} disabled={cargandoAgyCuentas} className={btnPrimary}>
+                        <Zap className="w-4 h-4" />Usar la sesión de Antigravity
+                      </button>
+                    </div>
+                  )}
+                  {agyCuentas.map(c => {
+                    const esActiva = c.email.toLowerCase() === (agyCuentaActiva || '').toLowerCase();
+                    const agotada = c.estadoCuota?.disponible === false;
+                    const comprobando = comprobandoEmail?.toLowerCase() === c.email.toLowerCase();
+                    return (
+                      <div key={c.id || c.email} className="flex items-center gap-3 px-4 py-3">
+                        <div className={`relative w-8 h-8 rounded-full flex items-center justify-center text-[13px] font-semibold flex-shrink-0 overflow-hidden ${t.ghost}`}>
+                          {(c.nombre || c.email).charAt(0).toUpperCase()}
+                          {c.picture && <img src={c.picture} alt="" referrerPolicy="no-referrer" onError={e => { e.currentTarget.style.display = 'none'; }} className="absolute inset-0 w-full h-full object-cover" />}
                         </div>
-                        <p className="text-[11px] text-slate-400 mt-1 line-clamp-2">{m.description}</p>
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-center gap-2">
+                            <span className="text-[13px] font-medium truncate">{c.nombre || c.email}</span>
+                            {esActiva && <span className="text-[11px] px-1.5 rounded bg-amber-500/15 text-amber-500">En uso</span>}
+                          </div>
+                          <div className={`text-xs truncate ${t.muted}`}>
+                            {c.email}
+                            {' · '}
+                            {agotada
+                              ? <span className="text-rose-400">Sin cuota{c.estadoCuota?.resetsIn ? `, vuelve en ${c.estadoCuota.resetsIn}` : ''}</span>
+                              : <span>{c.estadoCuota?.mensaje || 'Cuota disponible'}</span>}
+                          </div>
+                        </div>
+                        <button type="button" onClick={() => handleComprobarCuota(c.email)} disabled={comprobando} title="Comprobar cuota" aria-label="Comprobar cuota" className={`w-8 h-8 rounded-lg flex items-center justify-center ${t.navOff}`}>
+                          <RefreshCw className={`w-3.5 h-3.5 ${comprobando ? 'animate-spin' : ''}`} />
+                        </button>
+                        {!esActiva && <button type="button" onClick={() => handleSeleccionarAgyCuenta(c.email)} className={btnGhost}>Usar</button>}
+                        {agyCuentas.length > 1 && (
+                          <button type="button" onClick={() => handleEliminarCuenta(c.email)} title="Quitar cuenta" aria-label="Quitar cuenta" className={`w-8 h-8 rounded-lg flex items-center justify-center ${t.navOff} hover:!text-rose-400`}>
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
                       </div>
                     );
                   })}
-                </div>
-              </div>
-            </div>
-          )}
+                </Group>
 
-          {/* ======================================================== */}
-          {/* TAB 3: GOOGLE AI STUDIO (TTS REAL CON TU CUENTA GOOGLE)  */}
-          {/* ======================================================== */}
-          {activeTab === 'aistudio' && (
-            <div className="space-y-4 animate-fadeIn">
-              <div className="p-4 rounded-2xl bg-[#0D121F] border border-slate-700/80 space-y-4 shadow-md">
-                <div className="flex items-start justify-between gap-3">
-                  <div>
-                    <span className="text-xs font-extrabold text-slate-100 block">
-                      Cuenta de Google conectada a AI Studio (Método Sloth)
-                    </span>
-                    <p className="text-[11px] text-slate-400 mt-0.5">
-                      TRAMA Studio abre <span className="font-mono text-slate-300">aistudio.google.com/generate-speech</span> en tu cuenta de Google vía Playwright CDP y descarga el WAV original de 24 kHz (con Achird, Kore, Fola y +2.000 voces reales).
-                    </p>
-                  </div>
-                  {aiStudioStatus.cuenta ? (
-                    <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 text-[10px] font-bold flex-shrink-0">
-                      Conectada
-                    </span>
-                  ) : (
-                    <span className="px-2.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30 text-[10px] font-bold flex-shrink-0">
-                      Sin conectar
-                    </span>
-                  )}
+                <div className="flex flex-wrap gap-2">
+                  <button type="button" onClick={handleIniciarOAuth} className={btnGhost}><Plus className="w-4 h-4" />Añadir cuenta de Google</button>
+                  <button type="button" onClick={handleVincularIde} disabled={cargandoAgyCuentas} className={btnGhost}><Zap className="w-3.5 h-3.5" />Importar sesión del IDE</button>
+                  <button type="button" onClick={() => setMostrarConfigOAuth(v => !v)} className={`${btnGhost} ml-auto`}><Key className="w-3.5 h-3.5" />Credenciales propias</button>
                 </div>
 
-                {aiStudioStatus.conectando ? (
-                  <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-xs text-amber-300 flex items-center space-x-2.5">
-                    <RefreshCw className="w-4 h-4 animate-spin flex-shrink-0" />
-                    <span>
-                      Inicia sesión con Google en la ventana de Chrome que se abrió; se cerrará sola al guardar tu sesión…
-                    </span>
-                  </div>
-                ) : aiStudioStatus.cuenta ? (
-                  <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 flex flex-wrap items-center justify-between gap-2 text-xs">
-                    <div className="flex items-center space-x-2">
-                      <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-                      <span className="font-mono font-bold text-emerald-300">{aiStudioStatus.cuenta}</span>
-                      <span className="text-slate-400">· {aiStudioStatus.voces?.length || 60} voces listas</span>
-                    </div>
-                    <div className="flex items-center space-x-2">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          fetch('http://localhost:4949/api/voz/voces', { method: 'POST' })
-                            .then((r) => r.json())
-                            .then((d) => {
-                              setAiStudioStatus((prev) => ({ ...prev, ...d }));
-                              window.dispatchEvent(new CustomEvent('trama_voz_updated'));
-                            });
-                        }}
-                        className="px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-700 text-[11px] font-bold text-slate-200 hover:bg-slate-800"
-                      >
-                        Actualizar voces
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          fetch('http://localhost:4949/api/voz/desconectar', { method: 'POST' })
-                            .then((r) => r.json())
-                            .then((d) => {
-                              setAiStudioStatus((prev) => ({ ...prev, ...d }));
-                              window.dispatchEvent(new CustomEvent('trama_voz_updated'));
-                            });
-                        }}
-                        className="px-2.5 py-1 rounded-lg bg-red-950/50 border border-red-500/30 text-[11px] font-bold text-red-300 hover:bg-red-900/50"
-                      >
-                        Desconectar
-                      </button>
-                    </div>
-                  </div>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAiStudioStatus((prev) => ({ ...prev, conectando: true, error: undefined }));
-                      fetch('http://localhost:4949/api/voz/conectar', { method: 'POST' })
-                        .then((r) => r.json())
-                        .then((d) => setAiStudioStatus((prev) => ({ ...prev, ...d, conectando: true })));
-                    }}
-                    className="w-full py-2.5 px-4 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold text-xs flex items-center justify-center space-x-2 shadow-md transition-all active:scale-95"
-                  >
-                    <Sparkles className="w-4 h-4" />
-                    <span>Conectar cuenta de Google en Chrome (Gratis)</span>
-                  </button>
-                )}
+                {oauthFeedback && <div className="rounded-lg px-3 py-2 text-[13px] bg-emerald-500/10 text-emerald-500">{oauthFeedback}</div>}
 
-                {aiStudioStatus.error && (
-                  <p className="text-xs text-red-400 font-semibold">{aiStudioStatus.error}</p>
-                )}
-
-                <div className="pt-2 border-t border-slate-800 flex flex-wrap items-center gap-3 text-[11px] font-mono text-amber-400">
-                  <span>Navegador: {aiStudioStatus.navegadorDetectado || 'Google Chrome'}</span>
-                  <span>·</span>
-                  <span>Puerto CDP: {aiStudioStatus.puertoCDP || cdpPort}</span>
-                  <span>·</span>
-                  <span>Masterización: −16.0 LUFS / ≤ −1.5 dBTP</span>
-                </div>
-              </div>
-
-              {/* Opción alternativa: API Key de Gemini */}
-              <div className="p-4 rounded-2xl bg-[#0D121F] border border-slate-800 space-y-2.5">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-slate-200">
-                    Alternativa opcional: Gemini API Key (gemini-3.8-flash-tts)
-                  </span>
-                  {aiStudioStatus.tieneApiKey && (
-                    <span className="text-[10px] font-bold text-emerald-400">API Key guardada</span>
-                  )}
-                </div>
-                <p className="text-[11px] text-slate-400">
-                  No es necesaria si conectas tu cuenta de Google arriba, pero también puedes guardar una clave de AI Studio si prefieres generar por REST API directa.
-                </p>
-                <div className="flex items-center space-x-2">
-                  <div className="relative flex-1">
-                    <input
-                      type={showGeminiKey ? 'text' : 'password'}
-                      value={geminiApiKeyInput}
-                      onChange={(e) => setGeminiApiKeyInput(e.target.value)}
-                      placeholder={aiStudioStatus.tieneApiKey ? '•••••••••••••••••••• (API Key configurada)' : 'AIzaSy...'}
-                      className="w-full bg-slate-950/80 border border-slate-800 rounded-xl px-3 py-2 pr-9 text-xs font-mono text-slate-200 outline-none focus:border-amber-400"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowGeminiKey(!showGeminiKey)}
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-200"
-                    >
-                      {showGeminiKey ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                    </button>
-                  </div>
-                  <button
-                    type="button"
-                    disabled={savingGeminiKey}
-                    onClick={async () => {
-                      setSavingGeminiKey(true);
-                      try {
-                        const r = await fetch('http://localhost:4949/api/voz/apikey', {
-                          method: 'POST',
-                          headers: { 'Content-Type': 'application/json' },
-                          body: JSON.stringify({ apiKey: geminiApiKeyInput })
-                        });
-                        const d = await r.json();
-                        setAiStudioStatus((prev) => ({ ...prev, ...d }));
-                        setGeminiApiKeyInput('');
-                        window.dispatchEvent(new CustomEvent('trama_voz_updated'));
-                      } finally {
-                        setSavingGeminiKey(false);
-                      }
-                    }}
-                    className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-bold text-slate-200"
-                  >
-                    {geminiApiKeyInput ? 'Guardar Key' : aiStudioStatus.tieneApiKey ? 'Borrar Key' : 'Guardar'}
-                  </button>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* ======================================================== */}
-          {/* TAB 4: REMOTION & GPU METAL                              */}
-          {/* ======================================================== */}
-          {activeTab === 'remotion' && (
-            <div className="space-y-4 animate-fadeIn">
-              <label className="flex items-center justify-between p-3.5 rounded-2xl bg-[#0D121F] border border-slate-800 cursor-pointer">
-                <div>
-                  <div className="text-xs font-bold text-slate-100">Aceleración por GPU Metal</div>
-                  <div className="text-[11px] text-slate-400">Acelera el renderizado en Apple Silicon en un 70%.</div>
-                </div>
-                <input
-                  type="checkbox"
-                  checked={gpuHardware}
-                  onChange={(e) => setGpuHardware(e.target.checked)}
-                  className="accent-amber-500 w-4 h-4"
-                />
-              </label>
-
-              <label className="flex items-center justify-between p-3.5 rounded-2xl bg-[#0D121F] border border-slate-800 cursor-pointer">
-                <div>
-                  <div className="text-xs font-bold text-slate-100">Codificación Paralela de Fotogramas</div>
-                  <div className="text-[11px] text-slate-400">Renderizado multihilo en tramos de 300 cuadros.</div>
-                </div>
-                <input
-                  type="checkbox"
-                  checked={parallelFrames}
-                  onChange={(e) => setParallelFrames(e.target.checked)}
-                  className="accent-amber-500 w-4 h-4"
-                />
-              </label>
-            </div>
-          )}
-
-          {/* ======================================================== */}
-          {/* TAB 5: MOTOR GENERATIVO 3D (TRIPO AI)                    */}
-          {/* ======================================================== */}
-          {activeTab === 'tripo3d' && (
-            <div className="space-y-5 animate-fadeIn">
-              {/* Tarjeta de Activación del Módulo */}
-              <div className="p-4 rounded-2xl bg-[#0D121F] border border-slate-700/80 space-y-4 shadow-md">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center space-x-3">
-                    <div className="p-2.5 rounded-xl bg-amber-500/20 text-amber-400 border border-amber-500/30">
-                      <Box className="w-5 h-5" />
-                    </div>
-                    <div>
-                      <div className="flex items-center space-x-2">
-                        <span className="text-sm font-bold text-slate-100">Módulo Tripo 3D AI</span>
-                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold uppercase tracking-wider ${
-                          tripoConfig.enabled
-                            ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
-                            : 'bg-slate-800 text-slate-400 border border-slate-700'
-                        }`}>
-                          {tripoConfig.enabled ? 'Módulo Activo' : 'Desactivado'}
-                        </span>
+                {mostrarConfigOAuth && (
+                  <Group t={t} title="Proyecto propio de Google Cloud" footer="Opcional. Sin esto, TRAMA usa las credenciales que detecta en tu Mac.">
+                    <div className="p-4 grid grid-cols-2 gap-3">
+                      <label className="space-y-1">
+                        <span className={`text-xs ${t.muted}`}>Client ID</span>
+                        <input type="text" value={customClientId} onChange={e => setCustomClientId(e.target.value)} placeholder="123456789-xyz.apps.googleusercontent.com" className={inputCls} />
+                      </label>
+                      <label className="space-y-1">
+                        <span className={`text-xs ${t.muted}`}>Client Secret</span>
+                        <input type="password" value={customClientSecret} onChange={e => setCustomClientSecret(e.target.value)} placeholder={configOAuth.tieneClientSecret ? 'Guardado' : 'GOCSPX-…'} className={inputCls} />
+                      </label>
+                      <div className="col-span-2 flex justify-end">
+                        <button type="button" onClick={handleGuardarConfigOAuth} disabled={guardandoConfigOAuth} className={btnGhost}>{guardandoConfigOAuth ? 'Guardando…' : 'Guardar'}</button>
                       </div>
-                      <p className="text-xs text-slate-400 mt-0.5">
-                        Generación automática de mallas 3D volumétricas con texturas PBR y exportación GLB nativa para tus escenas y videos.
-                      </p>
                     </div>
-                  </div>
+                  </Group>
+                )}
 
-                  {/* Switch Toggle */}
-                  <label className="relative inline-flex items-center cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={tripoConfig.enabled}
-                      onChange={(e) => {
-                        const updated = { ...tripoConfig, enabled: e.target.checked };
-                        setTripoConfig(updated);
-                        localStorage.setItem('trama_tripo_config', JSON.stringify(updated));
-                        window.dispatchEvent(new CustomEvent('trama_tripo_updated', { detail: updated }));
-                      }}
-                      className="sr-only peer"
-                    />
-                    <div className="w-11 h-6 bg-slate-800 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-amber-500"></div>
-                  </label>
-                </div>
-
-                {/* Conexión Automatizada Tripo Studio Web (Tus 950 tokens) */}
-                <div className="pt-2 border-t border-slate-800 space-y-2">
-                  <div className="flex items-center justify-between">
-                    <label className="text-xs font-semibold text-slate-300 flex items-center space-x-1.5">
-                      <Sparkles className="w-3.5 h-3.5 text-amber-400" />
-                      <span>Tripo Studio Web (Tus 950 Tokens Web)</span>
+                <Group t={t} title="Modelo">
+                  {ANTIGRAVITY_MODELS.map(m => (
+                    <label key={m.id} className={`flex items-center gap-3 px-4 py-2.5 cursor-pointer ${darkMode ? 'hover:bg-white/[0.03]' : 'hover:bg-zinc-50'}`}>
+                      <input type="radio" name="agyModel" className="accent-amber-500" checked={selectedModel === m.id} onChange={() => setSelectedModel(m.id)} />
+                      <span className="text-[13px] font-medium w-40">{m.name}</span>
+                      <span className={`text-xs ${t.muted}`}>{m.description}</span>
                     </label>
-                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold ${
-                      tripoWebStatus.conectado 
-                        ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
-                        : 'bg-slate-800 text-slate-400 border border-slate-700'
-                    }`}>
-                      {tripoWebStatus.conectado ? `Conectado (${tripoWebStatus.tokens || 950} tokens)` : 'No conectado'}
-                    </span>
-                  </div>
-                  <p className="text-[11px] text-slate-400">
-                    Abre Chrome automáticamente para vincular tu sesión de <code className="text-amber-400">studio.tripo3d.ai</code> y gastar directamente tus tokens web de creador en los renders de video sin pagar la API externa.
-                  </p>
-                  <button
-                    type="button"
-                    disabled={connectingTripoWeb}
-                    onClick={handleConnectTripoWeb}
-                    className="w-full py-2 px-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs flex items-center justify-center space-x-2 transition-all active:scale-95 disabled:opacity-50"
+                  ))}
+                </Group>
+              </>
+            )}
+
+            {/* ============ VOZ ============ */}
+            {section === 'voz' && (
+              <>
+                <p className={`text-[13px] ${t.muted}`}>
+                  Las locuciones se generan en Google AI Studio con tu cuenta, gratis, y se guardan en tu carpeta de trabajo.
+                </p>
+
+                <Group t={t} title="Google AI Studio">
+                  <Row t={t}
+                    title={aiStudioStatus.cuenta || 'Sin cuenta conectada'}
+                    hint={aiStudioStatus.conectando
+                      ? 'Inicia sesión en la ventana de Chrome que se abrió. Se cerrará sola.'
+                      : aiStudioStatus.cuenta
+                        ? `${aiStudioStatus.voces?.length || 0} voces disponibles`
+                        : 'Se abre Chrome una vez para iniciar sesión.'}
                   >
-                    <Sparkles className="w-3.5 h-3.5" />
-                    <span>{connectingTripoWeb ? 'Abriendo Chrome para vincular...' : tripoWebStatus.conectado ? 'Reconectar Sesión Web' : 'Vincular Tripo Studio Web (950 tokens)'}</span>
-                  </button>
-                </div>
+                    {aiStudioStatus.conectando ? (
+                      <Loader2 className="w-4 h-4 animate-spin text-amber-500" />
+                    ) : aiStudioStatus.cuenta ? (
+                      <>
+                        <button type="button" onClick={() => vozAction('/api/voz/voces')} className={btnGhost}>Actualizar voces</button>
+                        <button type="button" onClick={() => vozAction('/api/voz/desconectar')} className={`${btnGhost} !text-rose-400`}>Desconectar</button>
+                      </>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => { setAiStudioStatus(prev => ({ ...prev, conectando: true, error: undefined })); vozAction('/api/voz/conectar', { conectando: true }); }}
+                        className={btnPrimary}
+                      >
+                        Conectar cuenta
+                      </button>
+                    )}
+                  </Row>
+                  {aiStudioStatus.error && <div className="px-4 py-2.5 text-xs text-rose-400">{aiStudioStatus.error}</div>}
+                </Group>
 
-                {/* API Key */}
-                <div className="pt-2 border-t border-slate-800 space-y-2">
-                  <div className="flex items-center justify-between">
-                    <label className="text-xs font-semibold text-slate-300 flex items-center space-x-1.5">
-                      <span>Tripo 3D API Key (Bearer Token)</span>
-                    </label>
-                    <a
-                      href="https://platform.tripo3d.ai"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="text-[11px] text-amber-400 hover:underline flex items-center space-x-1"
-                    >
-                      <span>Obtener Key en Tripo AI</span>
-                      <ExternalLink className="w-3 h-3" />
-                    </a>
-                  </div>
-
-                  <div className="flex items-center space-x-2">
+                <Group t={t} title="Clave de API de Gemini" footer="Opcional. Solo hace falta si prefieres generar por API en lugar de con tu cuenta.">
+                  <div className="p-4 flex items-center gap-2">
                     <div className="relative flex-1">
                       <input
-                        type={showTripoKey ? 'text' : 'password'}
-                        value={tripoConfig.apiKey}
-                        onChange={(e) => {
-                          const updated = { ...tripoConfig, apiKey: e.target.value };
-                          setTripoConfig(updated);
-                        }}
-                        placeholder="tsk_..."
-                        className="w-full bg-[#101012] border border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-200 font-mono outline-none focus:border-amber-400 pr-10"
+                        type={showGeminiKey ? 'text' : 'password'}
+                        value={geminiApiKeyInput}
+                        onChange={e => setGeminiApiKeyInput(e.target.value)}
+                        placeholder={aiStudioStatus.tieneApiKey ? 'Clave guardada' : 'AIzaSy…'}
+                        className={`${inputCls} pr-9`}
                       />
-                      <button
-                        type="button"
-                        onClick={() => setShowTripoKey(!showTripoKey)}
-                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white"
-                        title={showTripoKey ? 'Ocultar' : 'Mostrar'}
-                      >
-                        {showTripoKey ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                      <button type="button" onClick={() => setShowGeminiKey(v => !v)} aria-label={showGeminiKey ? 'Ocultar' : 'Mostrar'} className={`absolute right-2 top-1/2 -translate-y-1/2 ${t.faint}`}>
+                        {showGeminiKey ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
                       </button>
                     </div>
-
                     <button
                       type="button"
-                      disabled={testingTripo || !tripoConfig.apiKey}
-                      onClick={handleTestTripo}
-                      className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-xs font-semibold text-slate-200 border border-slate-700 transition-all flex items-center space-x-1.5 flex-shrink-0"
+                      disabled={savingGeminiKey || (!geminiApiKeyInput && !aiStudioStatus.tieneApiKey)}
+                      onClick={async () => {
+                        setSavingGeminiKey(true);
+                        try {
+                          const d = await postJson('/api/voz/apikey', { apiKey: geminiApiKeyInput });
+                          setAiStudioStatus(prev => ({ ...prev, ...d }));
+                          setGeminiApiKeyInput('');
+                          window.dispatchEvent(new CustomEvent('trama_voz_updated'));
+                        } finally {
+                          setSavingGeminiKey(false);
+                        }
+                      }}
+                      className={btnGhost}
                     >
-                      {testingTripo ? (
-                        <RefreshCw className="w-3.5 h-3.5 animate-spin text-amber-400" />
-                      ) : (
-                        <Sparkles className="w-3.5 h-3.5 text-amber-400" />
-                      )}
-                      <span>{testingTripo ? 'Probando...' : 'Verificar API'}</span>
+                      {geminiApiKeyInput ? 'Guardar' : aiStudioStatus.tieneApiKey ? 'Borrar' : 'Guardar'}
                     </button>
                   </div>
+                </Group>
+              </>
+            )}
 
-                  {tripoTestResult && (
-                    <div className={`p-2 rounded-xl text-xs flex items-center space-x-2 border ${
-                      tripoTestResult.success
-                        ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
-                        : 'bg-rose-500/10 border-rose-500/30 text-rose-300'
-                    }`}>
-                      {tripoTestResult.success ? (
-                        <CheckCircle2 className="w-4 h-4 flex-shrink-0" />
-                      ) : (
-                        <AlertCircle className="w-4 h-4 flex-shrink-0" />
-                      )}
-                      <span>{tripoTestResult.message}</span>
-                    </div>
-                  )}
-                </div>
-              </div>
+            {/* ============ TRIPO 3D ============ */}
+            {section === 'tripo3d' && (
+              <>
+                <p className={`text-[13px] ${t.muted}`}>
+                  Genera modelos 3D con Tripo para usarlos en tus escenas. Los cambios se guardan solos.
+                </p>
 
-              {/* Parámetros del Modelo y Generación */}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                {/* Versión del Modelo */}
-                <div className="p-3.5 rounded-2xl bg-[#0D121F] border border-slate-800 space-y-2">
-                  <div className="text-xs font-bold text-slate-200">Versión del Modelo Tripo</div>
-                  <select
-                    value={tripoConfig.modelVersion}
-                    onChange={(e) => {
-                      const updated = { ...tripoConfig, modelVersion: e.target.value as any };
-                      setTripoConfig(updated);
-                    }}
-                    className="w-full bg-[#101012] border border-slate-700 rounded-xl px-2.5 py-1.5 text-xs text-slate-200 outline-none focus:border-amber-400 font-medium"
+                <Group t={t}>
+                  <Row t={t} title="Generar modelos con Tripo" hint="Si está apagado, solo se usan modelos procedurales.">
+                    <Switch t={t} on={tripoConfig.enabled} onChange={v => updateTripo({ enabled: v })} label="Generar modelos con Tripo" />
+                  </Row>
+                  <Row t={t}
+                    title="Imagen de referencia primero"
+                    hint="Crea una imagen del objeto con Nano Banana y luego la convierte en 3D. Suele dar mejores resultados."
                   >
-                    <option value="v3.1-20260211">Tripo H3.1 (2026) · Máxima Definición & PBR [Recomendado]</option>
-                    <option value="v3.0-20250812">Tripo v3.0 · Alta Estabilidad</option>
-                    <option value="tripo-p2">Tripo Turbo P2 · Rápido / Bocetos</option>
-                  </select>
-                  <p className="text-[10px] text-slate-400">
-                    H3.1 utiliza la arquitectura OpenAPI v3 con texturas PBR completas.
-                  </p>
-                </div>
+                    <Switch t={t} on={tripoConfig.useNanoBanana !== false} onChange={v => updateTripo({ useNanoBanana: v })} label="Imagen de referencia primero" />
+                  </Row>
+                </Group>
 
-                {/* Formato y Destino */}
-                <div className="p-3.5 rounded-2xl bg-[#0D121F] border border-slate-800 space-y-2">
-                  <div className="text-xs font-bold text-slate-200">Formato de Salida</div>
-                  <select
-                    value={tripoConfig.format}
-                    onChange={(e) => {
-                      const updated = { ...tripoConfig, format: e.target.value as any };
-                      setTripoConfig(updated);
-                    }}
-                    className="w-full bg-[#101012] border border-slate-700 rounded-xl px-2.5 py-1.5 text-xs text-slate-200 outline-none focus:border-amber-400 font-medium"
+                <Group t={t} title="Cuenta">
+                  <Row t={t}
+                    title="Tripo Studio (web)"
+                    hint={tripoWebStatus.conectado
+                      ? <Status t={t} ok>Conectada{tripoWebStatus.tokens ? ` · ${tripoWebStatus.tokens} créditos` : ''}</Status>
+                      : 'Usa los créditos de tu cuenta web, sin pagar la API.'}
                   >
-                    <option value="glb">GLTF / GLB Binario (Nativo Three.js / WebCodecs)</option>
-                    <option value="fbx">Autodesk FBX (DaVinci / Blender)</option>
-                    <option value="obj">Wavefront OBJ (Malla Universal)</option>
-                    <option value="usdz">Apple USDZ (Realidad Aumentada macOS)</option>
-                  </select>
-                  <p className="text-[10px] text-slate-400">
-                    Guardado automático en <code className="text-amber-400">{workspacePath}/modelos-3d/</code>
-                  </p>
-                </div>
-              </div>
-
-              {/* Opciones Avanzadas: Texturas PBR y Polycount */}
-              <div className="p-4 rounded-2xl bg-[#0D121F] border border-slate-800 space-y-3">
-                <div className="text-xs font-bold text-slate-200 flex items-center space-x-1.5">
-                  <Layers className="w-3.5 h-3.5 text-amber-400" />
-                  <span>Calidad de Materiales y Mallas</span>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                  <label className="flex items-center justify-between p-2.5 rounded-xl bg-[#101012] border border-slate-750 cursor-pointer">
-                    <span className="text-slate-300 font-medium">Texturas PBR (Albedo, Normal, Roughness)</span>
-                    <input
-                      type="checkbox"
-                      checked={tripoConfig.pbr}
-                      onChange={(e) => setTripoConfig({ ...tripoConfig, pbr: e.target.checked })}
-                      className="accent-amber-500 w-4 h-4"
-                    />
-                  </label>
-
-                  <div className="flex items-center justify-between p-2.5 rounded-xl bg-[#101012] border border-slate-750">
-                    <span className="text-slate-300 font-medium">Resolución Textura</span>
-                    <select
-                      value={tripoConfig.textureResolution}
-                      onChange={(e) => setTripoConfig({ ...tripoConfig, textureResolution: Number(e.target.value) as any })}
-                      className="bg-transparent text-amber-400 font-mono text-xs outline-none cursor-pointer"
-                    >
-                      <option value="1024" className="bg-[#0D121F] text-slate-200">1024 px</option>
-                      <option value="2048" className="bg-[#0D121F] text-slate-200">2048 px (2K)</option>
-                      <option value="4096" className="bg-[#0D121F] text-slate-200">4096 px (4K)</option>
-                    </select>
-                  </div>
-                </div>
-              </div>
-
-              {/* Integración con Nano Banana (Google Imagen 3) */}
-              <div className="p-4 rounded-2xl bg-[#0D121F] border border-amber-500/30 space-y-3">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center space-x-2.5">
-                    <div className="p-2 rounded-xl bg-amber-500/20 text-amber-400 border border-amber-500/30">
-                      <Sparkles className="w-4 h-4" />
+                    <button type="button" disabled={connectingTripoWeb} onClick={handleConnectTripoWeb} className={tripoWebStatus.conectado ? btnGhost : btnPrimary}>
+                      {connectingTripoWeb ? <><Loader2 className="w-3.5 h-3.5 animate-spin" />Abriendo Chrome…</> : tripoWebStatus.conectado ? 'Reconectar' : 'Conectar'}
+                    </button>
+                  </Row>
+                  <div className="px-4 py-3 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[13px] font-medium">Clave de API</span>
+                      <a href="https://platform.tripo3d.ai" target="_blank" rel="noopener noreferrer" className="text-xs text-amber-500 hover:underline inline-flex items-center gap-1">
+                        Conseguir una<ExternalLink className="w-3 h-3" />
+                      </a>
                     </div>
-                    <div>
-                      <div className="flex items-center space-x-2">
-                        <span className="text-xs font-bold text-slate-100">Flujo Asistido Nano Banana (Google Imagen 3)</span>
-                        <span className="px-2 py-0.5 rounded-full text-[9px] font-mono font-bold uppercase bg-amber-500/20 text-amber-400 border border-amber-500/30">
-                          Recomendado
-                        </span>
+                    <div className="flex items-center gap-2">
+                      <div className="relative flex-1">
+                        <input
+                          type={showTripoKey ? 'text' : 'password'}
+                          value={tripoConfig.apiKey}
+                          onChange={e => { setTripoTestResult(null); updateTripo({ apiKey: e.target.value }); }}
+                          placeholder="tsk_…"
+                          className={`${inputCls} pr-9`}
+                        />
+                        <button type="button" onClick={() => setShowTripoKey(v => !v)} aria-label={showTripoKey ? 'Ocultar' : 'Mostrar'} className={`absolute right-2 top-1/2 -translate-y-1/2 ${t.faint}`}>
+                          {showTripoKey ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                        </button>
                       </div>
-                      <p className="text-[11px] text-slate-400 mt-0.5">
-                        Genera primero la referencia aislada con Google Imagen 3 (Nano Banana) sobre fondo gris neutro (<code className="text-amber-400">#808080</code>) antes de pasarlo a Tripo 3D.
-                      </p>
+                      <button type="button" disabled={testingTripo || !tripoConfig.apiKey} onClick={handleTestTripo} className={btnGhost}>
+                        {testingTripo ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : null}Probar
+                      </button>
                     </div>
+                    {tripoTestResult && (
+                      <p className={`text-xs ${tripoTestResult.success ? 'text-emerald-500' : 'text-rose-400'}`}>{tripoTestResult.message}</p>
+                    )}
                   </div>
+                </Group>
 
-                  <label className="relative inline-flex items-center cursor-pointer flex-shrink-0">
-                    <input
-                      type="checkbox"
-                      checked={tripoConfig.useNanoBanana !== false}
-                      onChange={(e) => setTripoConfig({ ...tripoConfig, useNanoBanana: e.target.checked })}
-                      className="sr-only peer"
-                    />
-                    <div className="w-10 h-5 bg-slate-800 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-amber-500"></div>
-                  </label>
-                </div>
-              </div>
-            </div>
-          )}
-        </div>
-
-        {/* Pie del Modal con Guardar */}
-        <div className={`px-6 py-4 border-t flex items-center justify-between ${
-          darkMode ? 'bg-dark-card/50 border-slate-800' : 'bg-slate-50 border-slate-200'
-        }`}>
-          <div className="text-[11px] text-slate-400 truncate max-w-xs font-mono">
-            Destino: <strong className="text-amber-400">{workspacePath}</strong>
-          </div>
-
-          <div className="flex items-center space-x-2">
-            <button
-              onClick={onClose}
-              className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-400 hover:text-white transition-colors"
-            >
-              Cancelar
-            </button>
-
-            <button
-              onClick={handleSave}
-              className="px-5 py-2 rounded-xl text-xs font-bold bg-amber-500 hover:bg-amber-400 text-slate-950 flex items-center space-x-1.5 transition-transform active:scale-95 shadow-md shadow-amber-500/20"
-            >
-              <CheckCircle2 className="w-3.5 h-3.5" />
-              <span>{savedSuccess ? '¡Guardado!' : 'Guardar y Aplicar'}</span>
-            </button>
+                <Group t={t} title="Calidad" footer={ws ? `Los modelos se guardan en ${prettyPath(ws.rootPath)}/modelos-3d` : undefined}>
+                  <Row t={t} title="Versión del modelo">
+                    <select value={tripoConfig.modelVersion} onChange={e => updateTripo({ modelVersion: e.target.value as TripoConfig['modelVersion'] })} className={`${inputCls} !w-52 !font-sans`}>
+                      <option value="v3.1-20260211">H3.1 · máxima calidad</option>
+                      <option value="v3.0-20250812">v3.0 · estable</option>
+                      <option value="tripo-p2">Turbo P2 · rápido</option>
+                    </select>
+                  </Row>
+                  <Row t={t} title="Formato">
+                    <select value={tripoConfig.format} onChange={e => updateTripo({ format: e.target.value as TripoConfig['format'] })} className={`${inputCls} !w-52 !font-sans`}>
+                      <option value="glb">GLB (recomendado)</option>
+                      <option value="fbx">FBX · Blender, DaVinci</option>
+                      <option value="obj">OBJ</option>
+                      <option value="usdz">USDZ · Apple</option>
+                    </select>
+                  </Row>
+                  <Row t={t} title="Resolución de texturas">
+                    <select value={tripoConfig.textureResolution} onChange={e => updateTripo({ textureResolution: Number(e.target.value) as TripoConfig['textureResolution'] })} className={`${inputCls} !w-52 !font-sans`}>
+                      <option value={1024}>1024 px</option>
+                      <option value={2048}>2048 px</option>
+                      <option value={4096}>4096 px</option>
+                    </select>
+                  </Row>
+                  <Row t={t} title="Materiales PBR" hint="Rugosidad, relieve y brillo realistas.">
+                    <Switch t={t} on={tripoConfig.pbr} onChange={v => updateTripo({ pbr: v })} label="Materiales PBR" />
+                  </Row>
+                </Group>
+              </>
+            )}
           </div>
         </div>
       </div>

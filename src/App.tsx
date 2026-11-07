@@ -321,7 +321,6 @@ export const App: React.FC = () => {
           title: activeProject.guionData?.titulo || activeProject.titulo,
           escenas: activeProject.guionData?.escenas || [],
           guionMd: activeProject.guionMd || activeProject.guionData?.textoCompletoMd || '',
-          customWorkspacePath: localStorage.getItem('trama_workspace_path'),
           forceRegen
         })
       });
@@ -708,7 +707,6 @@ export const App: React.FC = () => {
           format: activeProject.formato,
           durationSeconds: activeProject.duracionSegundos,
           selectedVoice: activeProject.vozSeleccionada,
-          customWorkspacePath: localStorage.getItem('trama_workspace_path')
         })
       });
 
@@ -1110,7 +1108,7 @@ Puedes revisar el desglose en el panel central o elegir una opción rápida para
           recursosInvestigacion: project.recursosInvestigacion,
           guionEscenas: project.guionData?.escenas,
           guionMd: project.guionMd || project.guionData?.textoCompletoMd,
-          workspace: localStorage.getItem('trama_workspace_path') || undefined
+          workspace: undefined
         })
       });
       if (!response.ok) {
@@ -1214,7 +1212,7 @@ Puedes revisar el desglose en el panel central o elegir una opción rápida para
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         signal: controller.signal,
-        body: JSON.stringify({ workspace: localStorage.getItem('trama_workspace_path') || undefined })
+        body: JSON.stringify({})
       });
 
       if (!renderRes.ok) {

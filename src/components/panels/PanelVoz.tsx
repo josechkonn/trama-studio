@@ -404,7 +404,6 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
           fileName: file.name,
           audioBase64: base64Data,
           title: project.titulo,
-          customWorkspacePath: localStorage.getItem('trama_workspace_path')
         })
       });
 
