@@ -12,6 +12,7 @@ import { existsSync, mkdirSync, writeFileSync, readFileSync, cpSync, rmSync, rea
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { spawn } from 'node:child_process'
+import { resolverMarcadores, tieneMarcador } from './credenciales.mjs'
 
 export const ACCIONES = ['ir', 'mover', 'clic', 'escribir', 'tecla', 'desplazar', 'resaltar', 'acercar', 'alejar', 'esperar']
 
@@ -83,6 +84,25 @@ const SCRIPT_CURSOR = () => {
       const m = 8
       Object.assign(foco.style, { left: (r.x - m) + 'px', top: (r.y - m) + 'px', width: (r.w + 2 * m) + 'px', height: (r.h + 2 * m) + 'px' })
       foco.classList.add('va')
+    },
+    // Cuadro negro sobre un campo con un dato secreto (usuario, contraseña): lo sigue mientras exista en la página.
+    tapar(el) {
+      if (!el || el.__tramaTapa) return
+      const t = document.createElement('div')
+      t.className = 'trama-tapa'
+      t.innerHTML = '<span>🔒 Dato oculto</span>'
+      Object.assign(t.style, { position: 'fixed', zIndex: 2147483644, pointerEvents: 'none', background: '#000', borderRadius: '8px',
+        display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'rgba(255,255,255,.75)', font: '600 13px -apple-system,Arial,sans-serif' })
+      document.documentElement.appendChild(t)
+      el.__tramaTapa = t
+      const seguir = () => {
+        if (!el.isConnected) { t.remove(); return }
+        const r = el.getBoundingClientRect()
+        const visible = r.width > 0 && r.height > 0
+        Object.assign(t.style, { display: visible ? 'flex' : 'none', left: (r.x - 3) + 'px', top: (r.y - 3) + 'px', width: (r.width + 6) + 'px', height: (r.height + 6) + 'px' })
+        requestAnimationFrame(seguir)
+      }
+      seguir()
     }
   }
 }
@@ -146,7 +166,11 @@ export class Navegador {
     this.zoom = null
     this.grabando = null
     this.perfilTemporal = null
+    this.credenciales = null
   }
+
+  /** Valores para los marcadores {{usuario}} / {{clave}} de los pasos (credenciales.mjs). */
+  usarCredenciales(credenciales) { this.credenciales = credenciales || null }
 
   get lienzo() { return LIENZOS[this.formato] || LIENZOS.horizontal }
   abierto() { return !!(this.page && !this.page.isClosed()) }
@@ -336,13 +360,16 @@ export class Navegador {
         break
       }
       case 'escribir': {
+        // Un valor con marcador ({{usuario}}, {{clave}}) o un campo de contraseña es secreto: se tapa antes de escribir.
+        const secreto = !!paso.secreto || tieneMarcador(paso.valor) || await destino.loc?.evaluate((el) => el.type === 'password').catch(() => false)
+        if (secreto && destino.loc) await destino.loc.evaluate((el) => window.__tramaCursor.tapar(el))
         await this.page.evaluate(({ x, y }) => window.__tramaCursor.pulsar(x, y), { x: destino.x, y: destino.y })
         await this.page.mouse.click(destino.x, destino.y, { delay: 60 })
         if (paso.limpiar !== false) {
           await this.page.keyboard.press(process.platform === 'darwin' ? 'Meta+A' : 'Control+A')
           await this.page.keyboard.press('Backspace')
         }
-        const valor = String(paso.valor ?? '')
+        const valor = resolverMarcadores(String(paso.valor ?? ''), this.credenciales)
         const retardo = Math.max(18, Math.min(120, Number(paso.retardo) || (valor.length > 60 ? 28 : 55)))
         await this.page.keyboard.type(valor, { delay: retardo })
         if (paso.enter) await this.page.keyboard.press('Enter')

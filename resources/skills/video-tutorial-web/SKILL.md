@@ -61,6 +61,7 @@ inicia sesión en una web en esa ventana, la sesión queda para la grabación. H
 | `hacer_paso(paso)` | Ejecuta un paso con el cursor visible, como en el video. |
 | `ensayar_escena(url, pasos)` | Corre una escena entera y devuelve ✔/✘ por paso. **Obligatorio para cada escena.** |
 | `grabar_prueba(id, url, pasos)` | Graba la escena a ritmo natural en `tutorial/pruebas/<id>.mp4` para mirarla. |
+| `guardar_credenciales(usuario, clave, sitio)` | Guarda el acceso que dio el usuario, fuera del guion. |
 | `cerrar_navegador()` | Libera el perfil para la grabación final. |
 
 Lo usan los tres motores: Claude Code (como `mcpServers` del SDK, con sus herramientas permitidas), Codex
@@ -92,7 +93,7 @@ Lo usan los tres motores: Claude Code (como `mcpServers` del SDK, con sus herram
 
 - `url`: se carga **antes** de grabar la escena (no se ve la carga). Sin `url`, la escena sigue donde terminó la
   anterior: se ensayan y se graban en orden.
-- Acciones: `mover`, `clic` (`doble`), `escribir` (`valor`, `enter`, `limpiar`, `retardo`), `tecla` (`tecla`),
+- Acciones: `mover`, `clic` (`doble`), `escribir` (`valor` —o `{{usuario}}`/`{{clave}}`—, `enter`, `limpiar`, `retardo`, `secreto`), `tecla` (`tecla`),
   `desplazar` (`cantidad` o un objetivo), `resaltar` (`segundos`), `acercar` (`nivel` 1,3–2), `alejar`, `esperar`
   (`segundos`), `ir` (`url`).
 - Objetivo: `selector` CSS (el que da `ver_pagina`; mejor `#id`, `[data-testid]`, `[name]`, `[aria-label]`),
@@ -111,10 +112,16 @@ Lo usan los tres motores: Claude Code (como `mcpServers` del SDK, con sus herram
 
 ## Seguridad
 
-Nunca se escriben contraseñas, tarjetas ni datos personales reales; los formularios se llenan con datos de ejemplo
-evidentes. Si algo pide iniciar sesión, se le pide al usuario que lo haga él en la ventana de Chrome del tutorial. No
-se envían pagos, compras ni mensajes reales, ni se borra nada fuera de una cuenta de demostración que el usuario haya
-indicado: se muestra el formulario lleno y se explica el botón final sin pulsarlo.
+- **Login con las credenciales del usuario.** Si el usuario da usuario y contraseña de su propio sitio, la IA entra sin
+  pedir permiso: primero `guardar_credenciales` (quedan en un archivo privado de la app, fuera del proyecto, con
+  permisos 600) y después escribe siempre con marcadores (`"valor": "{{usuario}}"`, `"valor": "{{clave}}"`). El login
+  puede salir en el video: los campos con dato secreto (marcador o campo de contraseña) se tapan con un cuadro negro
+  «Dato oculto» antes de escribir. La locución nunca dice las credenciales; si las dice, el montaje se detiene, y si
+  aparecen escritas en el guion o en `fuentes/`, se cambian por el marcador o por `[oculto]`.
+- Con captcha o segundo factor no se intenta entrar: se guioniza lo público y se avisa.
+- Nunca se escriben tarjetas ni datos personales reales; los formularios se llenan con datos de ejemplo evidentes. No
+  se envían pagos, compras ni mensajes reales, ni se borra nada fuera de una cuenta de demostración que el usuario haya
+  indicado: se muestra el formulario lleno y se explica el botón final sin pulsarlo.
 
 ## Lo que hace el motor después de aprobar la voz
 

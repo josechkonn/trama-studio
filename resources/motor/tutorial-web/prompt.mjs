@@ -33,7 +33,7 @@ ${steer}
 ESPECIFICACIONES
 - Estilo: tutorial-web (screencast con cursor, SIN subtítulos y SIN personaje). La voz y el cursor cuentan juntos.
 - Formato: ${vertical ? '9:16 vertical (ventana móvil 432×768, video 1080×1920)' : '16:9 YouTube (ventana 1280×720, video 1920×1080)'}.
-- Duración objetivo: ~${minutos} min (${durationSeconds} s) → ~${palabras} palabras de locución (≈140 por minuto) en unas ${escenas} escenas de 25–60 s.
+- DURACIÓN OBLIGATORIA: ${minutos} min (${durationSeconds} s) → entre ${Math.round(palabras * 0.9)} y ${Math.round(palabras * 1.15)} palabras de locución (≈140 por minuto) en unas ${escenas} escenas de 25–60 s. Es lo que pidió el usuario: un guion más corto es un guion incompleto, no se entrega. Si la web parece pequeña, cubre cada sección, cada formulario campo por campo, los filtros, la configuración, los casos de uso reales, los errores comunes y los consejos; nunca rellenes con frases vacías.
 - Voz: ${selectedVoice}. Español ${marca?.habla || 'neutro, de tú'}.
 
 TIENES UN NAVEGADOR: el MCP «navegador-trama» (Chrome visible con cursor que se ve en el video).
@@ -54,10 +54,12 @@ FLUJO OBLIGATORIO DE ESTE TURNO
      · Ritmo: una acción cada 3–8 s; entre acciones la voz explica lo que se ve. Usa resaltar/acercar para lo que la voz describe sin pulsar (un dato, un campo, un gráfico) y alejar después de acercar.
    - "capitulo": título corto del capítulo cuando la escena abre uno (sale como rótulo 3 s arriba a la izquierda; es lo único escrito en pantalla), o null.
 4. ENSAYA CADA ESCENA en orden con ensayar_escena(url, pasos). Si un paso falla (✘), mira la vista, corrige selector/texto/orden y vuelve a ensayar hasta que TODAS den ✔. Las escenas sin url empiezan donde acabó la anterior: ensáyalas en secuencia.
-5. GUARDA: guiones/guion.md (locución legible por escenas), guiones/tutorial.json ({"titulo", "sitio", "portada": {"titulo", "destacado"}, "escenas": [...]}) con los pasos ensayados, y cierra el navegador (cerrar_navegador).
+5. COMPRUEBA LA DURACIÓN antes de guardar: cuenta las palabras de todas las locuciones (p. ej. con un script o wc -w). Si hay menos de ${Math.round(palabras * 0.9)}, vuelve al paso 1 y amplía con más secciones y flujos hasta llegar; solo entonces sigue.
+6. GUARDA: guiones/guion.md (locución legible por escenas), guiones/tutorial.json ({"titulo", "sitio", "portada": {"titulo", "destacado"}, "escenas": [...]}) con los pasos ensayados, y cierra el navegador (cerrar_navegador).
 
 SEGURIDAD Y DATOS
-- Nunca escribas contraseñas, tarjetas ni datos personales reales. Si algo pide iniciar sesión, NO lo intentes: termina el turno diciendo al usuario que inicie sesión en la ventana de Chrome del tutorial (queda guardada) y que te avise; guioniza mientras tanto lo público.
+- INICIAR SESIÓN: si el usuario te dio usuario y contraseña de SU sitio, entra sin pedir permiso. Primero llama a guardar_credenciales(usuario, clave, sitio) y desde ahí escribe SIEMPRE con marcadores: "valor": "{{usuario}}" y "valor": "{{clave}}" (también al explorar con hacer_paso). Así los valores reales no quedan en el guion y en el video esos campos salen tapados con un cuadro negro. El login puede ser una escena del tutorial si ayuda a entender ("entra con tu usuario y tu contraseña"), pero la locución NUNCA dice el usuario ni la contraseña, y ningún archivo (guiones/, fuentes/) los lleva escritos. Recorre a fondo lo privado (el panel /admin, etc.), que suele ser lo más valioso del tutorial. Solo si el login muestra un captcha o un segundo factor, o no hay credenciales, no entres: guioniza a fondo lo público hasta la duración pedida y di en respuestaChat qué faltó.
+- Nunca escribas tarjetas, contraseñas que no te dio el usuario ni datos personales reales.
 - En formularios usa datos de ejemplo evidentes (Ana Pérez, ana@ejemplo.com). No envíes pagos, compras, mensajes reales ni borres nada que no sea de una cuenta de demostración que el usuario haya indicado; si el flujo lo exige, muestra el formulario lleno y explica el botón final sin pulsarlo.
 
 PORTADA: "portada": {"titulo": 2–5 palabras que prometen el resultado ("Domina Notion en 10 minutos"), "destacado": la palabra a pintar en color}.

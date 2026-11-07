@@ -586,6 +586,8 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
   const palabrasPorSegundo = (estilo: VideoStyleId) => estilo === 'tutorial-web' ? 2.35 : 3.7;
   const DURACIONES = [30, 60, 90, 120, 180, 300, 480, 600, 720, 900];
   const etiquetaDuracion = (secs: number) => secs < 120 ? `${secs}s` : `${secs / 60} min`;
+  // La que eligió el usuario, no la que estimó el guion o midió la voz.
+  const duracionElegida = project.duracionObjetivo || project.duracionSegundos;
 
   const handleSend = (textToSend?: string) => {
     const text = textToSend || inputText;
@@ -1361,25 +1363,6 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
           </select>
         </div>
 
-        {/* Duración */}
-        <div className="flex items-center space-x-1 bg-[#111625] border border-slate-700 rounded-xl px-2 py-1 text-slate-300">
-          <Clock className="w-3.5 h-3.5 text-amber-400 flex-shrink-0" />
-          <select
-            value={project.duracionSegundos}
-            onChange={(e) => {
-              const secs = Number(e.target.value);
-              setProject(prev => ({ ...prev, duracionSegundos: secs, palabras: Math.round(secs * palabrasPorSegundo(prev.estilo)) }));
-            }}
-            className="bg-transparent text-[11px] font-bold text-slate-200 outline-none cursor-pointer"
-          >
-            {(DURACIONES.includes(project.duracionSegundos) ? DURACIONES : [...DURACIONES, project.duracionSegundos].sort((a, b) => a - b)).map(secs => (
-              <option key={secs} value={secs} className="bg-[#0D121F] text-slate-200">
-                {etiquetaDuracion(secs)} (~{Math.round(secs * palabrasPorSegundo(project.estilo)).toLocaleString('es')} pal)
-              </option>
-            ))}
-          </select>
-        </div>
-
         {/* Voz (Selector idéntico a Sloth: Voces reales de Google AI Studio + Tu voz propia) */}
         <div className="flex items-center space-x-1 bg-[#111625] border border-slate-700 rounded-xl px-2 py-1 text-slate-300">
           <Mic className="w-3.5 h-3.5 text-amber-400 flex-shrink-0" />
@@ -1425,6 +1408,24 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
         </div>
         </>
         )}
+        {/* Duración */}
+        <div className="flex items-center space-x-1 bg-[#111625] border border-slate-700 rounded-xl px-2 py-1 text-slate-300">
+          <Clock className="w-3.5 h-3.5 text-amber-400 flex-shrink-0" />
+          <select
+            value={duracionElegida}
+            onChange={(e) => {
+              const secs = Number(e.target.value);
+              setProject(prev => ({ ...prev, duracionObjetivo: secs, duracionSegundos: secs, palabras: Math.round(secs * palabrasPorSegundo(prev.estilo)) }));
+            }}
+            className="bg-transparent text-[11px] font-bold text-slate-200 outline-none cursor-pointer"
+          >
+            {(DURACIONES.includes(duracionElegida) ? DURACIONES : [...DURACIONES, duracionElegida].sort((a, b) => a - b)).map(secs => (
+              <option key={secs} value={secs} className="bg-[#0D121F] text-slate-200">
+                {etiquetaDuracion(secs)} (~{Math.round(secs * palabrasPorSegundo(project.estilo)).toLocaleString('es')} pal)
+              </option>
+            ))}
+          </select>
+        </div>
       </div>
     </div>
   );
@@ -1895,8 +1896,9 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                     type="button"
                     onClick={() => setProject(prev => {
                       // Un tutorial web suele ser largo: si venía de un short, arranca en 8 minutos.
-                      const duracion = s.id === 'tutorial-web' && prev.duracionSegundos < 300 ? 480 : prev.duracionSegundos;
-                      return { ...prev, estilo: s.id, duracionSegundos: duracion, palabras: Math.round(duracion * palabrasPorSegundo(s.id)) };
+                      const actual = prev.duracionObjetivo || prev.duracionSegundos;
+                      const duracion = s.id === 'tutorial-web' && actual < 300 ? 480 : actual;
+                      return { ...prev, estilo: s.id, duracionObjetivo: duracion, duracionSegundos: duracion, palabras: Math.round(duracion * palabrasPorSegundo(s.id)) };
                     })}
                     className={`p-5 rounded-2xl text-left border transition-all duration-200 flex flex-col justify-between min-h-[160px] ${
                       isSelected

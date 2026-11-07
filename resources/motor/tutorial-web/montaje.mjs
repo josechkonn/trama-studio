@@ -18,6 +18,7 @@ import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { chromium } from 'playwright-core'
 import { Navegador, LIENZOS, ACCIONES, cuadrosAVideo, limpiarCuadros, correr } from './navegador.mjs'
+import { leerCredenciales, sanearCredenciales } from './credenciales.mjs'
 import { tokenize, normalizeWord, matchTokens, alignScenes, masterVideo, ffmpegBin } from '../medicion.mjs'
 
 const exec = promisify(execFile)
@@ -267,6 +268,12 @@ export function crearTutorialWeb({ dirFor, transcribe, motorDir }) {
       const gemela = deArchivo.find((d) => d.numero === e.numero) || deArchivo[i] || {}
       return { ...gemela, ...e, pasos: Array.isArray(e.pasos) && e.pasos.length ? e.pasos : (gemela.pasos || []), url: e.url || gemela.url }
     })
+    // Las credenciales nunca van al guion ni se dicen en voz alta.
+    const credenciales = leerCredenciales(body.researchPath)
+    if (credenciales?.clave && escenas.some((e) => String(e.locucion || '').includes(credenciales.clave))) {
+      throw Object.assign(new Error('La locución dice la contraseña. Quítala del guion y vuelve a generar la voz.'), { status: 400 })
+    }
+    sanearCredenciales(escenas, credenciales)
     const errores = []
     escenas.forEach((e, i) => {
       if (!String(e.locucion || '').trim()) errores.push(`la escena ${i + 1} no tiene locución`)
@@ -408,6 +415,7 @@ export function crearTutorialWeb({ dirFor, transcribe, motorDir }) {
       herramienta(send, 't_chrome', 'Chrome (navegador-trama)', `Grabación de ${manifest.escenas.length} escenas con cursor sincronizado`, { formato: manifest.format })
       send({ type: 'progress', stage: 'grabar', progress: 0.02 })
       await nav.abrir({ formato: manifest.format, visible: process.env.TRAMA_NAVEGADOR_OCULTO !== '1' })
+      nav.usarCredenciales(leerCredenciales(manifest.researchPath))
       terminada(send, 't_chrome', 'Chrome abierto con el perfil del tutorial (las sesiones iniciadas se conservan).')
       const escenasListas = []
       const todosFallos = []

@@ -12,6 +12,7 @@ import { registrarProduccion } from './resources/motor/produccion.mjs';
 import { DIRECCION_IA } from './resources/motor/direccion-ia.mjs';
 import { searchRealNews } from './resources/motor/investigador.mjs';
 import { buildTutorialWebPrompt, mcpNavegador } from './resources/motor/tutorial-web/prompt.mjs';
+import { leerCredenciales, sanearCredenciales } from './resources/motor/tutorial-web/credenciales.mjs';
 import cors from 'cors';
 import { existsSync, createReadStream, statSync, readFileSync, writeFileSync } from 'node:fs';
 import fs from 'node:fs/promises';
@@ -3457,7 +3458,43 @@ async function generarConAcp(req,res,stream) {
     }
 
     depurarPersonaje(data, body.topic, workspace, cwd);
+    if (esTutorialWeb) {
+      // Las credenciales que el usuario dio no se guardan en el guion: los pasos llevan {{usuario}} / {{clave}}.
+      const credenciales = leerCredenciales(cwd);
+      sanearCredenciales(data, credenciales);
+      const tutorialJson = join(cwd, 'guiones', 'tutorial.json');
+      if (credenciales && existsSync(tutorialJson)) {
+        try { const t = JSON.parse(await fs.readFile(tutorialJson, 'utf8')); if (sanearCredenciales(t, credenciales)) await fs.writeFile(tutorialJson, JSON.stringify(t, null, 2)); } catch {}
+      }
+    }
     await saveGeneratedArtifacts(cwd,data);
+    if (esTutorialWeb && leerCredenciales(cwd)) {
+      const credenciales = leerCredenciales(cwd);
+      for (const sub of ['guiones', 'fuentes']) {
+        let nombres = [];
+        try { nombres = await fs.readdir(join(cwd, sub)); } catch {}
+        for (const nombre of nombres.filter(n => /\.(md|json|txt)$/i.test(n))) {
+          const ruta = join(cwd, sub, nombre);
+          try {
+            const caja = { texto: await fs.readFile(ruta, 'utf8') };
+            if (sanearCredenciales(caja, credenciales)) await fs.writeFile(ruta, caja.texto);
+          } catch {}
+        }
+      }
+    }
+    if (esTutorialWeb) {
+      // Un guion corto no es lo que se pidió: se dice en el chat y se ofrece ampliarlo (no se rellena a escondidas).
+      const objetivo = Math.min(900, Math.max(60, Number(body.durationSeconds) || 480));
+      const palabrasGuion = (data.guion.escenas || []).reduce((n, e) => n + String(e.locucion || '').split(/\s+/).filter(Boolean).length, 0);
+      const estimado = Math.round(palabrasGuion / 2.35);
+      data.guion.duracionEstimada = estimado;
+      data.guion.palabrasTotales = palabrasGuion;
+      if (estimado < objetivo * 0.75) {
+        const min = (x) => x >= 120 ? `${Math.round(x / 60)} min` : `${x} s`;
+        data.avisoDuracion = `⚠️ El guion quedó en ~${min(estimado)} (${palabrasGuion} palabras) y pediste ${min(objetivo)}.`;
+        data.opciones = [`Ampliar el guion hasta ${min(objetivo)} cubriendo más secciones y flujos`, ...(data.opciones || []).slice(0, 3)];
+      }
+    }
     if (esTutorialWeb) {
       // El montaje lee la portada y, si faltan, los pasos de guiones/tutorial.json: si la IA no lo dejó, se escribe con su respuesta.
       const tutorialJson = join(cwd, 'guiones', 'tutorial.json');
@@ -3469,7 +3506,8 @@ async function generarConAcp(req,res,stream) {
     projectData.ideaData=data.idea;
     projectData.titulo=data.guion.titulo||data.idea.tema;
     activeProject = projectData;
-    const {limpio,opciones}=parseTramaOpciones(data.respuestaChat||data.chatText||output.chatText);
+    let {limpio,opciones}=parseTramaOpciones(data.respuestaChat||data.chatText||output.chatText);
+    if (data.avisoDuracion) limpio = `${data.avisoDuracion}\n\n${limpio}`;
     const result={
       success:true,
       source: isClaudeCodeModel(body.model) ? 'claude-code' : isCodexModel(body.model) ? 'codex-chatgpt' : usedDirectGemini ? 'gemini-api-direct' : 'antigravity-acp',
