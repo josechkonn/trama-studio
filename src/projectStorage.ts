@@ -10,13 +10,25 @@ function open() {
   });
   return database;
 }
+const API = 'http://localhost:4949/api/workspace/proyectos';
+const valid = (saved: unknown): saved is VideoProject[] =>
+  Array.isArray(saved) && saved.length > 0 && saved.every(p => typeof p.id === 'string' && Array.isArray(p.messages) && Array.isArray(p.etapas));
+
+// The workspace folder chosen in Settings is the source of truth; IndexedDB is the local fallback.
 export async function loadProjects(): Promise<VideoProject[] | null> {
+  try {
+    const data = await (await fetch(API)).json();
+    if (valid(data.proyectos)) return data.proyectos;
+  } catch { /* server not ready: fall back to the local copy */ }
+  return loadLocal();
+}
+async function loadLocal(): Promise<VideoProject[] | null> {
   const db = await open();
   return new Promise((resolve, reject) => {
     const request = db.transaction('state').objectStore('state').get(KEY);
     request.onsuccess = () => {
       const saved = request.result;
-      resolve(Array.isArray(saved) && saved.length && saved.every(p => typeof p.id === 'string' && Array.isArray(p.messages) && Array.isArray(p.etapas)) ? saved : null);
+      resolve(valid(saved) ? saved : null);
     };
     request.onerror = () => reject(request.error);
   });
@@ -31,6 +43,8 @@ export async function saveProjects(projects: VideoProject[]) {
     transaction.onerror = () => reject(transaction.error);
     transaction.onabort = () => reject(transaction.error);
   });
+  const response = await fetch(API, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ proyectos: projects }) });
+  if (!response.ok) throw new Error((await response.json().catch(() => ({}))).error || 'la carpeta de trabajo no está disponible');
   // Keep a compact recovery copy for startup or unavailable IndexedDB.
   try {
     localStorage.setItem(KEY, JSON.stringify(projects.map(p => ({...p, imagenesAdjuntas:[],

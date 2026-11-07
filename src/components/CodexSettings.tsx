@@ -31,10 +31,7 @@ export function CodexSettings({ selectedModel, setSelectedModel }: { selectedMod
   const buckets = status?.limits?.rateLimitsByLimitId;
   const limits = buckets && Object.keys(buckets).length ? Object.values(buckets) : status?.limits?.rateLimits ? [status.limits.rateLimits] : [];
   return <section className="space-y-5">
-    <div>
-      <h3 className="text-lg font-bold">Codex / ChatGPT</h3>
-      <p className="text-sm text-slate-400 mt-1">Usa tu plan de ChatGPT con los modelos que Codex ofrece a tu cuenta.</p>
-    </div>
+    <p className="text-[13px] text-slate-400">Usa tu plan de ChatGPT con los modelos que Codex ofrece a tu cuenta.</p>
     <div className="rounded-xl border border-slate-600/40 p-4 space-y-3">
       <p className="font-semibold">{status?.account?.email || (status?.account ? 'Cuenta de ChatGPT conectada' : 'Conecta tu cuenta')}</p>
       {status?.account && <p className="text-sm">Plan: <strong>{status.account.planType}</strong>{status.account.workspaceName && ` · ${status.account.workspaceName}`}</p>}
