@@ -17,7 +17,7 @@ import { crearCuentaEpidemic, mcpSonido, EPIDEMIC_CLAVES_URL } from './resources
 import { PERFILES, perfilDe, instruccionesSonido } from './resources/motor/sonido/perfiles.mjs';
 import { leerCredenciales, sanearCredenciales } from './resources/motor/tutorial-web/credenciales.mjs';
 import cors from 'cors';
-import { existsSync, createReadStream, statSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, createReadStream, statSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import { exec, execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -2924,28 +2924,38 @@ function resolveTramaSkillForStyle(style) {
   return { skillName, skillPath, exists: existsSync(skillPath) };
 }
 
-function getRecentWorkspaceTopics(workspaceRoot) {
-  const guionesDir = join(workspaceRoot, 'guiones');
-  const topics = [];
-  if (existsSync(guionesDir)) {
+// Guiones de los chats anteriores (cada chat investiga en research-projects/<id>): el más reciente primero, sin el chat actual.
+function getRecentWorkspaceTopics(workspaceRoot, actual = '') {
+  const base = join(workspaceRoot, 'research-projects');
+  const vistos = [];
+  try {
+    for (const nombre of readdirSync(base)) {
+      const carpeta = join(base, nombre);
+      if (carpeta === actual) continue;
+      const ruta = join(carpeta, 'fuentes', 'investigacion_resumen.md');
+      try { vistos.push({ ruta, t: statSync(ruta).mtimeMs }); } catch {}
+    }
+  } catch {}
+  const temas = [];
+  for (const { ruta } of vistos.sort((a, b) => b.t - a.t).slice(0, 8)) {
     try {
-      const files = readdirSync(guionesDir)
-        .filter(f => f.startsWith('guion_') && f.endsWith('.md'))
-        .sort((a, b) => b.localeCompare(a))
-        .slice(0, 8);
-      for (const f of files) {
-        try {
-          const content = readFileSync(join(guionesDir, f), 'utf8');
-          const firstLine = content.split('\n').find(l => l.startsWith('# '));
-          if (firstLine) {
-            const clean = firstLine.replace(/^#\s*(?:Guion Maestro:\s*)?/i, '').trim();
-            if (clean && !topics.includes(clean)) topics.push(clean);
-          }
-        } catch {}
-      }
+      const texto = readFileSync(ruta, 'utf8');
+      const tema = texto.match(/^# Investigación y Enfoque:\s*(.+)$/m)?.[1]?.trim();
+      const campo = (k) => texto.match(new RegExp(`^\\*\\*${k}:\\*\\*\\s*(.+)$`, 'm'))?.[1]?.trim();
+      if (tema) temas.push([tema, campo('Hook \\(Primeros 3s\\)') && `gancho: ${campo('Hook \\(Primeros 3s\\)')}`, campo('Premisa') && `premisa: ${campo('Premisa')}`].filter(Boolean).join(' — '));
     } catch {}
   }
-  return topics;
+  return temas;
+}
+
+// Sección del prompt que impide repetir lo de los chats anteriores (si el pedido es el mismo, cambia el ángulo).
+function seccionTemasPrevios(previousTopics, topic) {
+  const pideRepetir = /(?:mismo tema|repite|repetir|mismo enfoque|rehacer el mismo|mismo guion)/i.test(topic || '');
+  if (!previousTopics.length || pideRepetir) return '';
+  return `\nGUIONES QUE YA SE HICIERON EN CHATS ANTERIORES (REGLA DE NO REPETICIÓN):
+${previousTopics.map((t, i) => `  ${i + 1}. ${t}`).join('\n')}
+
+Este es un video NUEVO. No repitas ninguno de esos títulos, ganchos, premisas ni estructuras. Si el pedido es el mismo tema que uno de ellos, el tema se mantiene pero cambia el ángulo: otra pregunta de partida, otro gancho, otras cifras o casos protagonistas, otro orden de la historia y otro título.\n`;
 }
 
 function buildTramaPrompt({ topic, style, format, durationSeconds, selectedVoice, steeredNotes = [], characterInfo = null, realNews = [], previousTopics = [] }) {
@@ -2957,17 +2967,7 @@ function buildTramaPrompt({ topic, style, format, durationSeconds, selectedVoice
   const fechaActual = new Intl.DateTimeFormat('es-ES', { month: 'long', year: 'numeric' }).format(new Date());
   const corteLabel = fechaActual.charAt(0).toUpperCase() + fechaActual.slice(1);
 
-  // Detección de si el usuario pide explícitamente repetir o regenerar el mismo tema
-  const userWantsRepetition = /(?:mismo tema|repite|repetir|repite el tema|mismo enfoque|con el mismo tema|rehacer el mismo)/i.test(topic || '');
-
-  const previousTopicsSection = (previousTopics.length > 0 && !userWantsRepetition)
-    ? `\nHISTORIAL DE TEMAS Y GUIONES RECIENTES EN EL WORKSPACE (OBLIGATORIO - REGLA DE UNICIDAD Y NO REPETICIÓN):
-Los siguientes temas ya fueron producidos en episodios previos:
-${previousTopics.map((t, idx) => `  ${idx + 1}. "${t}"`).join('\n')}
-
-IMPORTANTE - NO REPETIR:
-El usuario ha solicitado un nuevo contenido. A menos que el prompt pida explícitamente repetir un tema previo, TIENES ESTRICTAMENTE PROHIBIDO repetir estas premisas, ganchos o historias. Selecciona una noticia, avance, tecnología, empresa o ángulo COMPLETAMENTE DISTINTO y fresco de la investigación en vivo.\n`
-    : '';
+  const previousTopicsSection = seccionTemasPrevios(previousTopics, topic);
 
   // Carga dinámica de la marca del canal si existe (NUNCA hardcodear nombres o personajes fijos)
   let marca = null;
@@ -3384,7 +3384,7 @@ async function generarConAcp(req,res,stream) {
         projectData.realNews = realNews;
       } catch (_) {}
     }
-    const previousTopics = getRecentWorkspaceTopics(workspace);
+    const previousTopics = esTutorialWeb ? [] : getRecentWorkspaceTopics(workspace, cwd);
     const {baseModel,validEffort}=resolveAgyModel(body.model,body.effort);
     let marcaWorkspace = null;
     try { marcaWorkspace = JSON.parse(readFileSync(join(workspace, 'marca.json'), 'utf8')); } catch {}
@@ -3410,7 +3410,8 @@ async function generarConAcp(req,res,stream) {
       selectedVoice: body.selectedVoice || 'Fola',
       steeredNotes: body.steeredNotes || [],
       marca: marcaWorkspace,
-      characterInfo: body.characterInfo || null
+      characterInfo: body.characterInfo || null,
+      temasPrevios: seccionTemasPrevios(previousTopics, body.topic)
     }) : esTutorialWeb ? buildTutorialWebPrompt({
       instrucciones: TRAMA_INSTRUCCIONES,
       direccionIA: DIRECCION_IA,
