@@ -350,7 +350,7 @@ export async function renderizarFlujo({ dir, manifest, runtime, motorDir, send =
       portadaPath: join(salida, 'portada.png'), hojaPath: join(salida, 'hoja.png'), hojaUrl: `/api/workspace/file?path=${encodeURIComponent(join(salida, 'hoja.png'))}`,
       duration: await duracion(finalVideo), engine: 'flujo', fps: composition.fps, width: composition.width, height: composition.height,
       sizeBytes: statSync(finalVideo).size, revision: manifest.revision, exportedAt: new Date().toISOString(), loudness: sonoridad,
-      movimiento: movimiento.metricas, revision: revision.metricas, revisionPath: revision.hoja,
+      movimiento: movimiento.metricas, revisionVisual: revision.metricas, revisionPath: revision.hoja,
       avisos: [...movimiento.errores, ...revision.errores, ...movimiento.avisos, ...revision.avisos], audioPath: manifest.audio?.path ?? null, previewOnly: false
     }
   } finally {
