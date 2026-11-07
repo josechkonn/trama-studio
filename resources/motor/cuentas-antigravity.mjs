@@ -10,6 +10,17 @@ const SCOPES_DEFAULT = [
   'https://www.googleapis.com/auth/aicode'
 ];
 
+/** «2h 30m», «3 hours», «45 minutes», «1 day» → milisegundos; sin dato, 5 horas. */
+export function duracionReset(texto) {
+  const t = String(texto || '').toLowerCase();
+  let ms = 0;
+  for (const [, n, u] of t.matchAll(/(\d+(?:\.\d+)?)\s*(d|day|days|día|días|h|hr|hrs|hour|hours|hora|horas|m|min|mins|minute|minutes|minuto|minutos|s|sec|secs|second|seconds)\b/g)) {
+    const v = Number(n);
+    if (/^d/.test(u)) ms += v * 864e5; else if (/^h/.test(u)) ms += v * 36e5; else if (/^m/.test(u)) ms += v * 6e4; else ms += v * 1e3;
+  }
+  return ms > 0 ? ms : 5 * 36e5;
+}
+
 export class GestorCuentasAntigravity {
   constructor(appSupportDir = path.join(os.homedir(), 'Library', 'Application Support', 'TRAMA Studio')) {
     this.appSupportDir = appSupportDir;
@@ -375,6 +386,40 @@ export class GestorCuentasAntigravity {
     };
     this.guardarCuentasData(data);
     return c.estadoCuota;
+  }
+
+  /** Marca la cuenta como agotada hasta que Google la libere («resets in 3h 20m» → esa hora; sin dato, 5 horas). */
+  marcarAgotada(email, mensaje = '') {
+    const data = this.cargarCuentasData();
+    const c = data.cuentas.find(acc => acc.email.toLowerCase() === String(email || '').toLowerCase());
+    if (!c) return null;
+    const resetsIn = (String(mensaje).match(/(?:resets? in|restablece en) ([^).,\n]+)/i) || [])[1]?.trim() || null;
+    c.estadoCuota = {
+      disponible: false,
+      mensaje: 'Límite alcanzado (429): se usa la siguiente cuenta',
+      resetsIn,
+      agotadaHasta: Date.now() + duracionReset(resetsIn),
+      verificadoAt: Date.now()
+    };
+    this.guardarCuentasData(data);
+    return c.estadoCuota;
+  }
+
+  /** La siguiente cuenta que no esté agotada (las que ya pasaron su hora de liberación vuelven a contar). */
+  siguienteDisponible(excepto = []) {
+    const data = this.cargarCuentasData();
+    const fuera = new Set(excepto.map(e => String(e).toLowerCase()));
+    const libre = c => c.estadoCuota?.disponible !== false || (c.estadoCuota?.agotadaHasta && c.estadoCuota.agotadaHasta <= Date.now());
+    const orden = [...data.cuentas];
+    const i = orden.findIndex(c => c.email.toLowerCase() === String(data.activa || '').toLowerCase());
+    const rotadas = i >= 0 ? [...orden.slice(i + 1), ...orden.slice(0, i + 1)] : orden;
+    return rotadas.find(c => !fuera.has(c.email.toLowerCase()) && libre(c) && c.token) || null;
+  }
+
+  /** La primera hora en que alguna cuenta se libera (para el mensaje cuando todas están agotadas). */
+  proximaLiberacion() {
+    const horas = this.cargarCuentasData().cuentas.map(c => c.estadoCuota?.agotadaHasta).filter(Boolean);
+    return horas.length ? Math.min(...horas) : null;
   }
 
   async iniciarLoginOAuth() {

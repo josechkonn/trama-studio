@@ -46,9 +46,13 @@ export interface AntigravityCuenta {
     disponible: boolean;
     mensaje: string;
     resetsIn: string | null;
+    agotadaHasta?: number;
     verificadoAt?: number;
   };
 }
+
+const horaCorta = (ms: number) => new Date(ms).toLocaleTimeString('es', { hour: '2-digit', minute: '2-digit' });
+const duracionCorta = (s: number) => s >= 60 ? `${Math.floor(s / 60)} min ${Math.round(s % 60)} s` : `${Math.round(s)} s`;
 
 interface WorkspaceState {
   rootPath: string;
@@ -692,7 +696,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             {c.email}
                             {' · '}
                             {agotada
-                              ? <span className="text-rose-400">Sin cuota{c.estadoCuota?.resetsIn ? `, vuelve en ${c.estadoCuota.resetsIn}` : ''}</span>
+                              ? <span className="text-rose-400">Sin cuota{c.estadoCuota?.agotadaHasta ? `, vuelve hacia las ${horaCorta(c.estadoCuota.agotadaHasta)}` : c.estadoCuota?.resetsIn ? `, vuelve en ${c.estadoCuota.resetsIn}` : ''}</span>
                               : <span>{c.estadoCuota?.mensaje || 'Cuota disponible'}</span>}
                           </div>
                         </div>
@@ -755,43 +759,64 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   Las locuciones se generan en Google AI Studio con tu cuenta, gratis, y se guardan en tu carpeta de trabajo.
                 </p>
 
-                <Group t={t} title="Google AI Studio">
-                  <Row t={t}
-                    title={aiStudioStatus.cuenta || 'Sin cuenta conectada'}
-                    hint={aiStudioStatus.conectando
-                      ? 'Inicia sesión en la ventana de Chrome que se abrió. Se cerrará sola.'
-                      : aiStudioStatus.cuenta
-                        ? `${aiStudioStatus.voces?.length || 0} voces disponibles`
-                        : 'Se abre Chrome una vez para iniciar sesión.'}
-                  >
-                    {aiStudioStatus.conectando ? (
-                      <Loader2 className="w-4 h-4 animate-spin text-amber-500" />
-                    ) : aiStudioStatus.cuenta ? (
-                      <>
-                        <button type="button" onClick={() => vozAction('/api/voz/voces')} className={btnGhost}>Actualizar voces</button>
-                        <button type="button" onClick={() => vozAction('/api/voz/desconectar')} className={`${btnGhost} !text-rose-400`}>Desconectar</button>
-                      </>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => { setAiStudioStatus(prev => ({ ...prev, conectando: true, error: undefined })); vozAction('/api/voz/conectar', { conectando: true }); }}
-                        className={btnPrimary}
-                      >
-                        Conectar cuenta
+                <Group t={t} title="Cuentas de Google AI Studio" footer="Se usa la cuenta «En uso»; cuando una llega a su límite de Google (429), pasa sola a la siguiente y vuelve a ella cuando se libera. Google no informa de los créditos que quedan: se muestra el estado de cada cuenta y lo que generó hoy.">
+                  {!(aiStudioStatus.cuentas || []).length && !aiStudioStatus.conectando && (
+                    <div className={`px-4 py-3 text-[13px] ${t.muted}`}>Aún no hay ninguna cuenta. Se abre Chrome una vez para iniciar sesión.</div>
+                  )}
+                  {(aiStudioStatus.cuentas || []).map(c => (
+                    <div key={c.id} className="flex items-center gap-3 px-4 py-3">
+                      <div className={`w-8 h-8 rounded-full flex items-center justify-center text-[13px] font-semibold flex-shrink-0 ${t.ghost}`}>
+                        {c.tipo === 'apikey' ? <Key className="w-3.5 h-3.5" /> : c.nombre.charAt(0).toUpperCase()}
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center gap-2">
+                          <span className="text-[13px] font-medium truncate">{c.nombre}</span>
+                          {c.activa && <span className="text-[11px] px-1.5 rounded bg-amber-500/15 text-amber-500">En uso</span>}
+                        </div>
+                        <div className={`text-xs truncate ${t.muted}`}>
+                          {c.estado === 'agotada'
+                            ? <span className="text-rose-400">{c.motivo || 'Sin cuota'}{c.agotadaHasta ? ` · vuelve hacia las ${horaCorta(c.agotadaHasta)}` : ''}</span>
+                            : <span className="text-emerald-500">Disponible</span>}
+                          {' · '}hoy: {c.hoy.audios} {c.hoy.audios === 1 ? 'audio' : 'audios'}{c.hoy.segundos ? ` (${duracionCorta(c.hoy.segundos)})` : ''}
+                        </div>
+                      </div>
+                      {c.estado === 'agotada' && (
+                        <button type="button" onClick={() => vozAction(`/api/voz/cuentas/${c.id}/liberar`)} title="Volver a intentarla ya" className={btnGhost}>Reintentar</button>
+                      )}
+                      {!c.activa && <button type="button" onClick={() => vozAction(`/api/voz/cuentas/${c.id}/activar`)} className={btnGhost}>Usar</button>}
+                      <button type="button" onClick={() => postJson(`/api/voz/cuentas/${c.id}`, undefined, 'DELETE').then(d => { setAiStudioStatus(prev => ({ ...prev, ...d })); window.dispatchEvent(new CustomEvent('trama_voz_updated')); })} title="Quitar cuenta" aria-label="Quitar cuenta" className={`w-8 h-8 rounded-lg flex items-center justify-center ${t.navOff} hover:!text-rose-400`}>
+                        <Trash2 className="w-3.5 h-3.5" />
                       </button>
-                    )}
-                  </Row>
+                    </div>
+                  ))}
+                  {aiStudioStatus.conectando && (
+                    <div className={`flex items-center gap-2 px-4 py-3 text-[13px] ${t.muted}`}>
+                      <Loader2 className="w-4 h-4 animate-spin text-amber-500" />Inicia sesión con la otra cuenta en la ventana de Chrome que se abrió. Se cerrará sola.
+                    </div>
+                  )}
                   {aiStudioStatus.error && <div className="px-4 py-2.5 text-xs text-rose-400">{aiStudioStatus.error}</div>}
                 </Group>
 
-                <Group t={t} title="Clave de API de Gemini" footer="Opcional. Solo hace falta si prefieres generar por API en lugar de con tu cuenta.">
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    disabled={aiStudioStatus.conectando}
+                    onClick={() => { setAiStudioStatus(prev => ({ ...prev, conectando: true, error: undefined })); postJson('/api/voz/conectar', { nueva: true }).then(d => setAiStudioStatus(prev => ({ ...prev, ...d, conectando: true }))); }}
+                    className={btnPrimary}
+                  >
+                    <Plus className="w-4 h-4" />Añadir cuenta de Google
+                  </button>
+                  {!!aiStudioStatus.cuenta && <button type="button" onClick={() => vozAction('/api/voz/voces')} className={btnGhost}>Actualizar voces</button>}
+                </div>
+
+                <Group t={t} title="Añadir una clave de API de Gemini" footer="Opcional. Cada clave entra al grupo de arriba como una cuenta más y también rota cuando se agota.">
                   <div className="p-4 flex items-center gap-2">
                     <div className="relative flex-1">
                       <input
                         type={showGeminiKey ? 'text' : 'password'}
                         value={geminiApiKeyInput}
                         onChange={e => setGeminiApiKeyInput(e.target.value)}
-                        placeholder={aiStudioStatus.tieneApiKey ? 'Clave guardada' : 'AIzaSy…'}
+                        placeholder="AIzaSy…"
                         className={`${inputCls} pr-9`}
                       />
                       <button type="button" onClick={() => setShowGeminiKey(v => !v)} aria-label={showGeminiKey ? 'Ocultar' : 'Mostrar'} className={`absolute right-2 top-1/2 -translate-y-1/2 ${t.faint}`}>
@@ -800,7 +825,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     </div>
                     <button
                       type="button"
-                      disabled={savingGeminiKey || (!geminiApiKeyInput && !aiStudioStatus.tieneApiKey)}
+                      disabled={savingGeminiKey || !geminiApiKeyInput.trim()}
                       onClick={async () => {
                         setSavingGeminiKey(true);
                         try {
@@ -814,7 +839,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       }}
                       className={btnGhost}
                     >
-                      {geminiApiKeyInput ? 'Guardar' : aiStudioStatus.tieneApiKey ? 'Borrar' : 'Guardar'}
+                      Añadir
                     </button>
                   </div>
                 </Group>

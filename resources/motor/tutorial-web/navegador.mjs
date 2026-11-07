@@ -236,8 +236,10 @@ export class Navegador {
   }
 
   async asegurarCursor() {
-    await this.page.evaluate(SCRIPT_CURSOR)
-    await this.page.evaluate(({ x, y }) => window.__tramaCursor.poner(x, y, 0), this.cursor)
+    await this.enPaginaQuieta(async () => {
+      await this.page.evaluate(SCRIPT_CURSOR)
+      await this.page.evaluate(({ x, y }) => window.__tramaCursor.poner(x, y, 0), this.cursor)
+    })
   }
 
   async ir(url, { esperarQuieta = true } = {}) {
@@ -357,6 +359,8 @@ export class Navegador {
         if (paso.doble) await this.page.mouse.dblclick(destino.x, destino.y)
         else await this.page.mouse.click(destino.x, destino.y, { delay: 70 })
         await espera(250)
+        // Si el clic navegó, la página nueva tiene que estar lista antes del siguiente paso.
+        await this.page.waitForLoadState('domcontentloaded', { timeout: 10000 }).catch(() => {})
         break
       }
       case 'escribir': {
@@ -411,13 +415,24 @@ export class Navegador {
     await espera(950)
   }
 
+  /** Si un clic acaba de cambiar de página, espera a que la nueva cargue y vuelve a intentar. */
+  async enPaginaQuieta(fn) {
+    for (let intento = 0; ; intento++) {
+      try { return await fn() } catch (e) {
+        if (intento >= 4 || !/Execution context was destroyed|navigation|Target closed|frame was detached/i.test(String(e.message))) throw e
+        await this.page.waitForLoadState('domcontentloaded', { timeout: 10000 }).catch(() => {})
+        await espera(300)
+      }
+    }
+  }
+
   async elementos() {
-    return this.page.evaluate(SCRIPT_ELEMENTOS)
+    return this.enPaginaQuieta(() => this.page.evaluate(SCRIPT_ELEMENTOS))
   }
 
   /** Captura a escala CSS (1280×720 o 432×768): basta para que la IA lea la página y cuesta poco. */
   async captura({ calidad = 62 } = {}) {
-    return this.page.screenshot({ type: 'jpeg', quality: calidad, scale: 'css' })
+    return this.enPaginaQuieta(() => this.page.screenshot({ type: 'jpeg', quality: calidad, scale: 'css' }))
   }
 
   // ───────────── Grabación ─────────────

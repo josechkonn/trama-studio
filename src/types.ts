@@ -110,7 +110,21 @@ export interface AIStudioVoiceItem {
   grupo: string;
 }
 
+/** Una cuenta del grupo de voz: de Google (con su perfil de Chrome) o una API key de Gemini. */
+export interface AIStudioCuenta {
+  id: string;
+  tipo: 'google' | 'apikey';
+  nombre: string;
+  activa: boolean;
+  estado: 'disponible' | 'agotada';
+  agotadaHasta: number | null;
+  motivo: string | null;
+  hoy: { audios: number; segundos: number };
+  ultimoUso: number | null;
+}
+
 export interface AIStudioStatus {
+  cuentas?: AIStudioCuenta[];
   cuenta: string | null;
   conectando: boolean;
   tieneApiKey?: boolean;

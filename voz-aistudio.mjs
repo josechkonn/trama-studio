@@ -291,7 +291,8 @@ async function postprocesarWav({ entrada, salida, velocidad = 1.0 }) {
 export function crearMotorVozAIStudio(appSupportDir) {
   const carpetaVoz = join(appSupportDir, 'data', 'voz');
   const carpetaDescargas = join(carpetaVoz, 'descargas');
-  const carpetaPerfil = join(carpetaVoz, 'perfil');
+  let carpetaPerfil = join(carpetaVoz, 'perfil');
+  const archivoCuentas = join(carpetaVoz, 'cuentas.json');
   const archivoCuenta = join(carpetaVoz, 'cuenta.json');
   const archivoIntegrado = join(appSupportDir, 'data', 'navegador-integrado.json');
 
@@ -314,13 +315,41 @@ export function crearMotorVozAIStudio(appSupportDir) {
     guardada = JSON.parse(readFileSync(archivoCuenta, 'utf8'));
   } catch {}
 
-  let cuenta = guardada.correo ?? null;
-  let apiKey = guardada.apiKey || process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || '';
+  // ── Varias cuentas: cada cuenta de Google con su perfil de Chrome y cada API key, en orden. Cuando una llega a su
+  // límite (429) se marca agotada hasta que Google la libera y el trabajo sigue con la siguiente. `cuenta` y `apiKey`
+  // son las de la cuenta activa (lo que el resto del motor ya usaba).
+  let grupo = { activa: null, cuentas: [] };
+  try { grupo = JSON.parse(readFileSync(archivoCuentas, 'utf8')); } catch {
+    // Migración desde la cuenta única de antes: su perfil sigue siendo «perfil».
+    if (guardada.correo) grupo.cuentas.push({ id: 'g1', tipo: 'google', correo: guardada.correo, perfil: 'perfil' });
+    const keyInicial = guardada.apiKey || process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || '';
+    if (keyInicial) grupo.cuentas.push({ id: 'k1', tipo: 'apikey', apiKey: keyInicial });
+    grupo.activa = grupo.cuentas[0]?.id || null;
+  }
+  if (!Array.isArray(grupo.cuentas)) grupo = { activa: null, cuentas: [] };
+  const guardarGrupo = () => guardarAtomico(archivoCuentas, JSON.stringify(grupo, null, 2));
+  const cuentaActiva = () => grupo.cuentas.find((c) => c.id === grupo.activa) || grupo.cuentas[0] || null;
+  const libre = (c) => !c.agotadaHasta || c.agotadaHasta <= Date.now();
+  let cuenta = null;
+  let apiKey = '';
+  const sincronizar = () => {
+    const c = cuentaActiva();
+    if (c && grupo.activa !== c.id) grupo.activa = c.id;
+    const google = c?.tipo === 'google' ? c : grupo.cuentas.find((x) => x.tipo === 'google');
+    cuenta = google ? (google.correo || 'Cuenta de Google conectada') : null;
+    carpetaPerfil = join(carpetaVoz, google?.perfil || 'perfil');
+    apiKey = (c?.tipo === 'apikey' ? c : grupo.cuentas.find((x) => x.tipo === 'apikey'))?.apiKey || '';
+  };
+  sincronizar();
   let voces = combinarVoces(guardada.voces ?? []);
   let conectando = false;
   let ultimoError = undefined;
 
   const guardarCuenta = () => {
+    // El correo que se lea de la página pertenece a la cuenta de Google activa.
+    const g = cuentaActiva();
+    if (g?.tipo === 'google' && cuenta && cuenta !== 'Cuenta de Google conectada') g.correo = cuenta;
+    guardarGrupo();
     guardarAtomico(
       archivoCuenta,
       JSON.stringify(
@@ -617,11 +646,9 @@ export function crearMotorVozAIStudio(appSupportDir) {
       if (intento === 0 && (await copiarSesion().catch(() => false))) {
         continue;
       }
-      cuenta = null;
-      guardarCuenta();
-      throw new Error(
-        'Google AI Studio no tiene una sesión activa de tu cuenta de Google. Haz clic en «Conectar con Google» en la sección Voz.'
-      );
+      throw Object.assign(new Error(
+        `Google AI Studio no tiene una sesión activa de ${cuenta || 'tu cuenta de Google'}. Vuelve a conectarla en Opciones → Google AI Studio.`
+      ), { sinSesion: true });
     }
 
     // Buscar la caja de texto de locución (Speech block text) o crear un diálogo nuevo si AI Studio abre en la portada
@@ -752,10 +779,22 @@ export function crearMotorVozAIStudio(appSupportDir) {
     }
   }
 
-  async function conectar() {
+  async function conectar({ nueva = false } = {}) {
     if (conectando) return;
     conectando = true;
     ultimoError = undefined;
+    const anterior = grupo.activa;
+    let creada = null;
+    if (nueva || !grupo.cuentas.some((c) => c.tipo === 'google')) {
+      // Cuenta nueva: perfil de Chrome vacío propio, para iniciar sesión con otra cuenta de Google.
+      const id = `g${Date.now().toString(36)}`;
+      const perfilNuevo = grupo.cuentas.some((c) => c.perfil === 'perfil') ? `perfil-${id}` : 'perfil';
+      creada = { id, tipo: 'google', correo: null, perfil: perfilNuevo };
+      grupo.cuentas.push(creada);
+      grupo.activa = id;
+      sincronizar();
+      await matarProcesoCDP();
+    }
     try {
       if (!(await enTurno(copiarSesion))) {
         await matarProcesoCDP();
@@ -784,31 +823,110 @@ export function crearMotorVozAIStudio(appSupportDir) {
       }
 
       await enTurno(leerVoces).catch(() => {});
+      if (creada) {
+        // Qué cuenta es: si ya estaba en el grupo, se queda la vieja y se borra el perfil nuevo.
+        cuenta = null;
+        await enTurno(verificarSesionHeadless).catch(() => false);
+        const repetida = cuenta && grupo.cuentas.find((c) => c !== creada && c.tipo === 'google' && c.correo?.toLowerCase() === cuenta.toLowerCase());
+        if (repetida) {
+          grupo.cuentas = grupo.cuentas.filter((c) => c !== creada);
+          rmSync(join(carpetaVoz, creada.perfil), { recursive: true, force: true });
+          grupo.activa = repetida.id;
+          ultimoError = `${repetida.correo} ya estaba añadida.`;
+        } else {
+          creada.correo = cuenta || 'Cuenta de Google conectada';
+        }
+      }
+      sincronizar();
       cuenta = cuenta || 'Cuenta de Google conectada';
       guardarCuenta();
     } catch (e) {
       ultimoError = mensajeError(e);
+      if (creada) {
+        grupo.cuentas = grupo.cuentas.filter((c) => c !== creada);
+        rmSync(join(carpetaVoz, creada.perfil), { recursive: true, force: true });
+        grupo.activa = anterior;
+        sincronizar();
+        guardarGrupo();
+      }
     } finally {
       conectando = false;
     }
   }
 
-  async function desconectar() {
+  /** Quita una cuenta del grupo (por defecto la activa) y, si es de Google, su perfil de Chrome. */
+  async function desconectar(id) {
     await enTurno(async () => {
-      try {
-        rmSync(carpetaPerfil, { recursive: true, force: true });
-      } catch {}
-      cuenta = null;
+      const c = grupo.cuentas.find((x) => x.id === (id || grupo.activa));
+      if (!c) return;
+      if (c.tipo === 'google') {
+        await matarProcesoCDP();
+        try { rmSync(join(carpetaVoz, c.perfil), { recursive: true, force: true }); } catch {}
+      }
+      grupo.cuentas = grupo.cuentas.filter((x) => x !== c);
+      if (grupo.activa === c.id) grupo.activa = grupo.cuentas[0]?.id || null;
       ultimoError = undefined;
+      sincronizar();
       guardarCuenta();
     });
   }
 
+  /** Añade una API key al grupo; vacía, quita todas las API keys. */
   function configurarApiKey(nuevaKey) {
-    apiKey = String(nuevaKey || '').trim();
+    const key = String(nuevaKey || '').trim();
+    if (!key) grupo.cuentas = grupo.cuentas.filter((c) => c.tipo !== 'apikey');
+    else if (!grupo.cuentas.some((c) => c.apiKey === key)) grupo.cuentas.push({ id: `k${Date.now().toString(36)}`, tipo: 'apikey', apiKey: key });
+    if (!grupo.cuentas.some((c) => c.id === grupo.activa)) grupo.activa = grupo.cuentas[0]?.id || null;
     ultimoError = undefined;
+    sincronizar();
     guardarCuenta();
     return estadoPublico();
+  }
+
+  function activarCuenta(id) {
+    if (!grupo.cuentas.some((c) => c.id === id)) throw new Error('No existe esa cuenta.');
+    grupo.activa = id;
+    sincronizar();
+    guardarCuenta();
+    return estadoPublico();
+  }
+
+  function liberarCuenta(id) {
+    const c = grupo.cuentas.find((x) => x.id === id);
+    if (c) { delete c.agotadaHasta; delete c.motivo; guardarGrupo(); }
+    return estadoPublico();
+  }
+
+  /** Cuándo vuelve la cuota: un límite por minuto en un minuto; uno diario a medianoche del Pacífico. */
+  function hastaCuandoAgotada(texto) {
+    if (/minute|minuto|per min|rpm/i.test(texto)) return Date.now() + 65_000;
+    const ahora = new Date();
+    const pacifico = new Date(ahora.toLocaleString('en-US', { timeZone: 'America/Los_Angeles' }));
+    const medianoche = new Date(pacifico); medianoche.setHours(24, 0, 0, 0);
+    return ahora.getTime() + (medianoche - pacifico) + 60_000;
+  }
+
+  const esCuota = (t) => t.codigo === 429 || /\b429\b|resource.?exhausted|quota exceeded|exceeded your|rate limit|limit reached|quota has been/i.test(t.error || '');
+
+  /** Pasa a la cuenta `c`: otro perfil de Chrome (cerrando el que estaba abierto) o la otra API key. */
+  async function usarCuenta(c) {
+    const antes = carpetaPerfil;
+    grupo.activa = c.id;
+    sincronizar();
+    if (c.tipo === 'google' && carpetaPerfil !== antes) {
+      await matarProcesoCDP();
+      if (navegadorIntegrado()?.voz) await copiarSesion().catch(() => false);
+    }
+    guardarGrupo();
+  }
+
+  function anotarUso(c, segundos) {
+    const hoy = new Date().toISOString().slice(0, 10);
+    if (c.uso?.dia !== hoy) c.uso = { dia: hoy, generados: 0, segundos: 0 };
+    c.uso.generados++;
+    c.uso.segundos = Math.round((c.uso.segundos + (Number(segundos) || 0)) * 10) / 10;
+    c.ultimoUso = Date.now();
+    guardarGrupo();
   }
 
   function completoWav(dir) {
@@ -862,6 +980,7 @@ export function crearMotorVozAIStudio(appSupportDir) {
 
     const json = await resp.json().catch(() => ({}));
     if (!resp.ok) {
+      t.codigo = resp.status;
       throw new Error(json?.error?.message || `Error ${resp.status} en API Gemini 3.8 TTS`);
     }
 
@@ -923,6 +1042,7 @@ export function crearMotorVozAIStudio(appSupportDir) {
 
       const r = await promesaRespuesta;
       if (r.status() !== 200) {
+        t.codigo = r.status();
         await p.page.waitForTimeout(1500);
         throw new Error(
           `AI Studio no generó la voz (${r.status()}${await avisosPagina(p.page)}). Si alcanzaste la cuota diaria de Google, puedes subir tu propio audio.`
@@ -967,6 +1087,7 @@ export function crearMotorVozAIStudio(appSupportDir) {
     } catch (e) {
       t.estado = 'error';
       t.error = mensajeError(e);
+      if (e?.sinSesion) t.sinSesion = true;
       await p.page.screenshot({ path: join(carpetaVoz, 'error.png') }).catch(() => {});
     } finally {
       paginaActivaAbort = null;
@@ -978,19 +1099,40 @@ export function crearMotorVozAIStudio(appSupportDir) {
   // Un guion largo (tutoriales de hasta 15 minutos) no cabe en una sola petición de voz: se parte por párrafos en
   // trozos de ~550 palabras, cada uno con la misma voz, estilo y velocidad, y se unen en orden.
   async function generarUno(t) {
-    if (cuenta) {
-      await generarEnNavegadorAIStudio(t);
-    } else if (apiKey) {
-      try {
-        await generarPorApiKey(t);
-      } catch (e) {
-        t.estado = 'error';
-        t.error = mensajeError(e);
-      }
-    } else {
+    if (!grupo.cuentas.length) {
       t.estado = 'error';
       t.error =
         'No hay cuenta de Google conectada para AI Studio. Conéctala con el botón «Conectar cuenta de Google» en la sección Voz.';
+      return;
+    }
+    const probadas = new Set();
+    for (;;) {
+      // La activa si está libre; si no, la siguiente libre en orden.
+      const orden = [...grupo.cuentas];
+      const i = Math.max(0, orden.findIndex((c) => c.id === grupo.activa));
+      const c = [...orden.slice(i), ...orden.slice(0, i)].find((x) => libre(x) && !probadas.has(x.id));
+      if (!c) {
+        const proxima = Math.min(...grupo.cuentas.map((x) => x.agotadaHasta || Infinity));
+        t.estado = 'error';
+        t.error = `Todas tus cuentas de Google AI Studio llegaron a su límite${Number.isFinite(proxima) ? `; la primera se libera hacia las ${new Date(proxima).toLocaleTimeString('es', { hour: '2-digit', minute: '2-digit' })}` : ''}. Añade otra cuenta o API key en Opciones → Google AI Studio, o sube tu propio audio.${t.error ? `\n(${t.error})` : ''}`;
+        return;
+      }
+      probadas.add(c.id);
+      if (c.id !== grupo.activa || (c.tipo === 'google' && carpetaPerfil !== join(carpetaVoz, c.perfil))) await usarCuenta(c);
+      t.estado = 'generando';
+      t.error = undefined; t.codigo = undefined; t.sinSesion = undefined;
+      t.cuenta = c.correo || (c.apiKey ? `API key …${c.apiKey.slice(-4)}` : c.id);
+      if (c.tipo === 'google') await generarEnNavegadorAIStudio(t);
+      else {
+        try { await generarPorApiKey(t); } catch (e) { t.estado = 'error'; t.error = mensajeError(e); }
+      }
+      if (t.estado === 'lista') { anotarUso(c, t.segundos); return; }
+      if (t.cancelado || !(esCuota(t) || t.sinSesion)) return;
+      // Agotada (o sin sesión): se marca y se sigue con la siguiente.
+      c.agotadaHasta = t.sinSesion ? Date.now() + 10 * 60_000 : hastaCuandoAgotada(t.error);
+      c.motivo = t.sinSesion ? 'Sin sesión iniciada' : 'Límite de Google alcanzado (429)';
+      guardarGrupo();
+      t.avisos = [...(t.avisos || []), `La cuenta ${t.cuenta} ${t.sinSesion ? 'no tiene la sesión iniciada' : 'llegó a su límite'}: sigo con la siguiente.`];
     }
   }
 
@@ -1003,13 +1145,15 @@ export function crearMotorVozAIStudio(appSupportDir) {
       for (const [i, texto] of partes.entries()) {
         if (t.cancelado) throw new Error('Síntesis detenida por el usuario.');
         t.progreso = `parte ${i + 1} de ${partes.length}`;
-        const sub = { ...t, id: `${t.id}-p${i + 1}`, texto, salida: join(carpetaPartes, `parte-${String(i + 1).padStart(2, '0')}.wav`), estado: 'generando' };
+        const sub = { ...t, avisos: [], id: `${t.id}-p${i + 1}`, texto, salida: join(carpetaPartes, `parte-${String(i + 1).padStart(2, '0')}.wav`), estado: 'generando' };
         let intento = 0;
         do {
           if (intento) await espera(15000);
           sub.estado = 'generando';
           await generarUno(sub);
         } while (sub.estado === 'error' && ++intento < 3 && !t.cancelado && /429|quota|cuota|rate/i.test(sub.error || ''));
+        t.avisos = [...(t.avisos || []), ...(sub.avisos || [])];
+        t.cuenta = sub.cuenta || t.cuenta;
         if (sub.estado !== 'lista') throw new Error(`Parte ${i + 1} de ${partes.length}: ${sub.error || 'no se generó'}`);
         t.voz = sub.voz || t.voz;
         archivos.push(sub.salida);
@@ -1057,6 +1201,10 @@ export function crearMotorVozAIStudio(appSupportDir) {
   function pedirVoz({ texto, voz = 'Achird', estilo = '', velocidad = 1.0, salida }) {
     let nombreVoz = String(voz || 'Achird').trim();
     if (/^(archid|orchid)$/i.test(nombreVoz)) nombreVoz = 'Achird';
+    // Un nombre que no es de ninguna voz conocida (p. ej. «con», sacado de «generar la voz con Achird») cae en Achird
+    // en vez de dejar la generación colgada buscándolo en AI Studio.
+    const conocidas = [...VOCES_CLASICAS_AISTUDIO, ...VOCES_PANEL_EXTENDIDO].map((v) => v.nombre.toLowerCase());
+    if (!conocidas.includes(nombreVoz.toLowerCase()) && !/^[A-Z][a-z]{2,}$/.test(nombreVoz)) nombreVoz = 'Achird';
 
     const velNorm = Number.isFinite(Number(velocidad)) ? Number(Number(velocidad).toFixed(2)) : 1.0;
     const estiloLimpio = String(estilo || '').trim();
@@ -1131,6 +1279,17 @@ export function crearMotorVozAIStudio(appSupportDir) {
   const limpiarPublico = ({ texto: _t, salida: _s, huella: _h, cancelado: _c, ...pub }) => pub;
 
   const estadoPublico = () => ({
+    cuentas: grupo.cuentas.map((c) => ({
+      id: c.id,
+      tipo: c.tipo,
+      nombre: c.tipo === 'google' ? (c.correo || 'Cuenta de Google') : `API key …${String(c.apiKey).slice(-4)}`,
+      activa: c.id === grupo.activa,
+      estado: libre(c) ? 'disponible' : 'agotada',
+      agotadaHasta: libre(c) ? null : c.agotadaHasta,
+      motivo: libre(c) ? null : c.motivo || null,
+      hoy: c.uso?.dia === new Date().toISOString().slice(0, 10) ? { audios: c.uso.generados, segundos: c.uso.segundos } : { audios: 0, segundos: 0 },
+      ultimoUso: c.ultimoUso || null
+    })),
     cuenta,
     conectando,
     tieneApiKey: Boolean(apiKey),
@@ -1146,9 +1305,20 @@ export function crearMotorVozAIStudio(appSupportDir) {
       res.json(estadoPublico());
     });
 
-    app.post('/api/voz/conectar', (_req, res) => {
-      void conectar();
+    app.post('/api/voz/conectar', (req, res) => {
+      void conectar({ nueva: req.body?.nueva === true });
       res.json({ ...estadoPublico(), conectando: true });
+    });
+
+    app.post('/api/voz/cuentas/:id/activar', (req, res) => {
+      try { res.json(activarCuenta(req.params.id)); } catch (e) { res.status(404).json({ error: e.message }); }
+    });
+
+    app.post('/api/voz/cuentas/:id/liberar', (req, res) => res.json(liberarCuenta(req.params.id)));
+
+    app.delete('/api/voz/cuentas/:id', async (req, res) => {
+      await desconectar(req.params.id);
+      res.json(estadoPublico());
     });
 
     app.post('/api/voz/desconectar', async (_req, res) => {
