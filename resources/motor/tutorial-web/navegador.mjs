@@ -1,0 +1,470 @@
+// Chrome manejado para los tutoriales web: abre una ventana visible con un perfil propio (los inicios de sesión que
+// haga el usuario se conservan), dibuja un cursor que se ve en el video, hace clics, escribe, desplaza, resalta y
+// acerca, y graba la pestaña con el screencast de DevTools (JPEG con la hora de cada cuadro).
+//
+// Lo usan dos caminos con el mismo código:
+//   · el MCP `navegador-trama` (navegador-mcp.mjs), con el que la IA (Claude, Codex o Antigravity) explora la web,
+//     ensaya cada escena y graba pruebas a ritmo natural;
+//   · el montaje (montaje.mjs), que vuelve a grabar cada escena cronometrada con la voz aprobada: cada acción cae en
+//     la palabra que la nombra.
+import { chromium } from 'playwright-core'
+import { existsSync, mkdirSync, writeFileSync, readFileSync, cpSync, rmSync, readdirSync, statSync } from 'node:fs'
+import { homedir, tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { spawn } from 'node:child_process'
+
+export const ACCIONES = ['ir', 'mover', 'clic', 'escribir', 'tecla', 'desplazar', 'resaltar', 'acercar', 'alejar', 'esperar']
+
+/** Lienzo de cada formato: la ventana en px CSS y la escala; los cuadros salen a 1920×1080 o 1080×1920. */
+export const LIENZOS = {
+  horizontal: { viewport: { width: 1280, height: 720 }, escala: 1.5, ancho: 1920, alto: 1080 },
+  vertical: { viewport: { width: 432, height: 768 }, escala: 2.5, ancho: 1080, alto: 1920 }
+}
+
+export function perfilPorDefecto() {
+  const base = process.platform === 'darwin'
+    ? join(homedir(), 'Library', 'Application Support', 'TRAMA Studio')
+    : join(homedir(), '.trama-studio')
+  return join(base, 'navegador-tutorial')
+}
+
+const espera = (ms) => new Promise((r) => setTimeout(r, Math.max(0, ms)))
+const ahora = () => Date.now() / 1000
+
+function chromeDelSistema() {
+  const candidatos = process.platform === 'darwin'
+    ? ['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', join(homedir(), 'Applications/Google Chrome.app/Contents/MacOS/Google Chrome'), '/Applications/Chromium.app/Contents/MacOS/Chromium', '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge']
+    : process.platform === 'win32'
+      ? ['C:/Program Files/Google/Chrome/Application/chrome.exe', join(process.env.LOCALAPPDATA || '', 'Google/Chrome/Application/chrome.exe'), 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe']
+      : ['/usr/bin/google-chrome', '/opt/google/chrome/chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser']
+  return [process.env.TRAMA_CHROME, ...candidatos].filter(Boolean).find((p) => existsSync(p)) || null
+}
+
+// El cursor y sus efectos viven en <html>, fuera de <body>: no los borra un framework que re-renderiza el body y no se
+// deforman cuando se acerca la página (el acercamiento transforma el body).
+const SCRIPT_CURSOR = () => {
+  if (window.__tramaCursor) return
+  const css = document.createElement('style')
+  css.id = 'trama-cursor-css'
+  css.textContent = `
+    #trama-cursor{position:fixed;left:0;top:0;width:30px;height:30px;z-index:2147483647;pointer-events:none;
+      transform:translate(var(--x,-100px),var(--y,-100px));will-change:transform}
+    #trama-cursor.mueve{transition:transform var(--d,700ms) cubic-bezier(.45,.05,.25,1)}
+    #trama-cursor svg{width:30px;height:30px;filter:drop-shadow(0 3px 5px rgba(0,0,0,.38));transform-origin:4px 3px;transition:transform .12s ease}
+    #trama-cursor.pulsa svg{transform:scale(.82)}
+    #trama-onda{position:fixed;left:0;top:0;width:44px;height:44px;margin:-22px 0 0 -22px;border-radius:50%;z-index:2147483646;
+      pointer-events:none;border:3px solid rgba(255,92,100,.95);background:rgba(255,92,100,.22);opacity:0;transform:scale(.2)}
+    #trama-onda.va{animation:trama-onda .55s ease-out}
+    @keyframes trama-onda{0%{opacity:1;transform:scale(.25)}100%{opacity:0;transform:scale(2.1)}}
+    #trama-foco{position:fixed;z-index:2147483645;pointer-events:none;border-radius:12px;opacity:0;
+      box-shadow:0 0 0 3px rgba(255,92,100,.95),0 0 0 9999px rgba(8,10,16,.42);transition:opacity .35s ease,left .35s ease,top .35s ease,width .35s ease,height .35s ease}
+    #trama-foco.va{opacity:1}`
+  document.documentElement.appendChild(css)
+  const c = document.createElement('div')
+  c.id = 'trama-cursor'
+  c.innerHTML = '<svg viewBox="0 0 24 24"><path d="M4.5 2.2 L4.5 19.6 L9.1 15.4 L12 21.8 L14.9 20.5 L12.1 14.3 L18.4 14.3 Z" fill="#111" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg>'
+  const onda = document.createElement('div')
+  onda.id = 'trama-onda'
+  const foco = document.createElement('div')
+  foco.id = 'trama-foco'
+  document.documentElement.append(c, onda, foco)
+  window.__tramaCursor = {
+    poner(x, y, ms) {
+      if (ms > 0) { c.style.setProperty('--d', ms + 'ms'); c.classList.add('mueve') } else c.classList.remove('mueve')
+      c.style.setProperty('--x', (x - 4) + 'px'); c.style.setProperty('--y', (y - 3) + 'px')
+    },
+    pulsar(x, y) {
+      c.classList.add('pulsa'); setTimeout(() => c.classList.remove('pulsa'), 160)
+      onda.style.left = x + 'px'; onda.style.top = y + 'px'
+      onda.classList.remove('va'); void onda.offsetWidth; onda.classList.add('va')
+    },
+    foco(r) {
+      if (!r) { foco.classList.remove('va'); return }
+      const m = 8
+      Object.assign(foco.style, { left: (r.x - m) + 'px', top: (r.y - m) + 'px', width: (r.w + 2 * m) + 'px', height: (r.h + 2 * m) + 'px' })
+      foco.classList.add('va')
+    }
+  }
+}
+
+// Lo que la IA necesita para elegir a qué apuntar: los elementos con los que se interactúa, visibles, con un selector
+// estable si lo hay, su texto y dónde están.
+const SCRIPT_ELEMENTOS = () => {
+  const visible = (el) => {
+    const r = el.getBoundingClientRect()
+    if (r.width < 4 || r.height < 4) return null
+    const s = getComputedStyle(el)
+    if (s.visibility === 'hidden' || s.display === 'none' || Number(s.opacity) === 0) return null
+    return r
+  }
+  const unico = (sel) => { try { return document.querySelectorAll(sel).length === 1 } catch { return false } }
+  const q = (v) => JSON.stringify(String(v))
+  const selector = (el) => {
+    if (el.id && !/\d{3,}|^[:_]|[:.]/.test(el.id) && unico('#' + CSS.escape(el.id))) return '#' + CSS.escape(el.id)
+    for (const a of ['data-testid', 'data-test', 'data-cy', 'data-qa']) {
+      const v = el.getAttribute(a); if (v && unico(`[${a}=${q(v)}]`)) return `[${a}=${q(v)}]`
+    }
+    const tag = el.tagName.toLowerCase()
+    const name = el.getAttribute('name'); if (name && unico(`${tag}[name=${q(name)}]`)) return `${tag}[name=${q(name)}]`
+    const aria = el.getAttribute('aria-label'); if (aria && unico(`${tag}[aria-label=${q(aria)}]`)) return `${tag}[aria-label=${q(aria)}]`
+    const ph = el.getAttribute('placeholder'); if (ph && unico(`${tag}[placeholder=${q(ph)}]`)) return `${tag}[placeholder=${q(ph)}]`
+    const href = tag === 'a' && el.getAttribute('href'); if (href && href.length < 90 && unico(`a[href=${q(href)}]`)) return `a[href=${q(href)}]`
+    return null
+  }
+  const texto = (el) => (el.innerText || el.value || el.getAttribute('aria-label') || el.getAttribute('placeholder') || el.title || el.alt || '').replace(/\s+/g, ' ').trim().slice(0, 70)
+  const sel = 'a[href],button,input:not([type=hidden]),select,textarea,summary,label,[role=button],[role=link],[role=tab],[role=menuitem],[role=checkbox],[role=switch],[role=option],[contenteditable=true],[onclick],[tabindex]:not([tabindex="-1"])'
+  const vistos = new Set()
+  const elementos = []
+  for (const el of document.querySelectorAll(sel)) {
+    if (el.closest('#trama-cursor')) continue
+    const r = visible(el); if (!r) continue
+    const clave = `${Math.round(r.x)}:${Math.round(r.y)}:${texto(el)}`
+    if (vistos.has(clave)) continue
+    vistos.add(clave)
+    const enVista = r.bottom > 0 && r.top < innerHeight && r.right > 0 && r.left < innerWidth
+    elementos.push({
+      etiqueta: el.tagName.toLowerCase() + (el.type && el.tagName === 'INPUT' ? `[${el.type}]` : ''),
+      rol: el.getAttribute('role') || undefined,
+      texto: texto(el),
+      selector: selector(el),
+      x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2), w: Math.round(r.width), h: Math.round(r.height),
+      enVista
+    })
+    if (elementos.length >= 140) break
+  }
+  const titulos = [...document.querySelectorAll('h1,h2,h3')].map((h) => h.innerText.replace(/\s+/g, ' ').trim()).filter(Boolean).slice(0, 25)
+  return { url: location.href, titulo: document.title, alto: document.documentElement.scrollHeight, vista: { ancho: innerWidth, alto: innerHeight, y: Math.round(scrollY) }, titulos, elementos }
+}
+
+export class Navegador {
+  constructor() {
+    this.context = null
+    this.page = null
+    this.cdp = null
+    this.formato = 'horizontal'
+    this.cursor = { x: 640, y: 360 }
+    this.zoom = null
+    this.grabando = null
+    this.perfilTemporal = null
+  }
+
+  get lienzo() { return LIENZOS[this.formato] || LIENZOS.horizontal }
+  abierto() { return !!(this.page && !this.page.isClosed()) }
+
+  /** Abre Chrome visible. Si el perfil está tomado (otra ventana del tutorial abierta), usa una copia. */
+  async abrir({ formato = 'horizontal', perfil = perfilPorDefecto(), visible = true } = {}) {
+    if (this.abierto() && formato === this.formato) return this
+    await this.cerrar()
+    this.formato = LIENZOS[formato] ? formato : 'horizontal'
+    const { viewport, escala } = this.lienzo
+    mkdirSync(perfil, { recursive: true })
+    const ejecutable = chromeDelSistema()
+    const opciones = {
+      headless: !visible,
+      viewport,
+      deviceScaleFactor: escala,
+      isMobile: this.formato === 'vertical',
+      hasTouch: false,
+      locale: 'es-ES',
+      ignoreDefaultArgs: ['--enable-automation'],
+      args: [
+        `--window-size=${viewport.width + 40},${viewport.height + 140}`,
+        '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--disable-background-timer-throttling',
+        '--no-first-run', '--no-default-browser-check', '--disable-infobars', '--hide-crash-restore-bubble'
+      ],
+      ...(ejecutable ? { executablePath: ejecutable } : { channel: 'chrome' })
+    }
+    try {
+      this.context = await chromium.launchPersistentContext(perfil, opciones)
+    } catch (error) {
+      // Perfil en uso: una copia sin los candados conserva los inicios de sesión.
+      if (!/lock|in use|already running|ProcessSingleton|exited/i.test(String(error.message))) throw error
+      this.perfilTemporal = join(tmpdir(), `trama-perfil-${process.pid}-${Date.now()}`)
+      cpSync(perfil, this.perfilTemporal, { recursive: true, filter: (p) => !/Singleton(Lock|Socket|Cookie)$/.test(p) })
+      this.context = await chromium.launchPersistentContext(this.perfilTemporal, opciones)
+    }
+    this.page = this.context.pages()[0] || await this.context.newPage()
+    for (const p of this.context.pages()) if (p !== this.page) await p.close().catch(() => {})
+    // Una pestaña nueva (target=_blank) se trae a la misma: el video graba una sola.
+    this.context.on('page', async (nueva) => {
+      try {
+        await nueva.waitForLoadState('domcontentloaded', { timeout: 8000 }).catch(() => {})
+        const url = nueva.url()
+        await nueva.close()
+        if (url && url !== 'about:blank') await this.page.goto(url, { waitUntil: 'domcontentloaded' })
+      } catch {}
+    })
+    this.cdp = await this.context.newCDPSession(this.page)
+    this.page.on('framenavigated', async (f) => {
+      if (f !== this.page.mainFrame()) return
+      this.zoom = null
+      if (this.grabando) this.cdp.send('Page.startScreencast', this.grabando.parametros).catch(() => {})
+    })
+    this.page.on('load', () => this.asegurarCursor().catch(() => {}))
+    return this
+  }
+
+  async cerrar() {
+    try { if (this.grabando) await this.detenerGrabacion() } catch {}
+    try { await this.context?.close() } catch {}
+    this.context = null; this.page = null; this.cdp = null
+    if (this.perfilTemporal) { rmSync(this.perfilTemporal, { recursive: true, force: true }); this.perfilTemporal = null }
+  }
+
+  async asegurarCursor() {
+    await this.page.evaluate(SCRIPT_CURSOR)
+    await this.page.evaluate(({ x, y }) => window.__tramaCursor.poner(x, y, 0), this.cursor)
+  }
+
+  async ir(url, { esperarQuieta = true } = {}) {
+    if (!/^https?:\/\/|^file:\/\//i.test(url)) url = 'https://' + url
+    await this.page.goto(url, { waitUntil: 'domcontentloaded', timeout: 45000 })
+    if (esperarQuieta) await this.page.waitForLoadState('networkidle', { timeout: 6000 }).catch(() => {})
+    await this.asegurarCursor()
+  }
+
+  localizador(paso) {
+    const p = this.page
+    let loc
+    if (paso.selector) loc = p.locator(paso.selector)
+    else if (paso.rol) loc = p.getByRole(paso.rol, paso.nombre ? { name: paso.nombre, exact: !!paso.exacto } : {})
+    else if (paso.etiqueta) loc = p.getByLabel(paso.etiqueta, { exact: !!paso.exacto })
+    else if (paso.placeholder) loc = p.getByPlaceholder(paso.placeholder, { exact: !!paso.exacto })
+    else if (paso.texto) loc = p.getByText(paso.texto, { exact: !!paso.exacto })
+    else return null
+    return loc.filter({ visible: true }).nth(Number.isInteger(paso.indice) ? paso.indice : 0)
+  }
+
+  /** Dónde está el objetivo del paso en la ventana (px CSS), trayéndolo a la vista con un desplazamiento suave. */
+  async ubicar(paso, { timeout = 12000 } = {}) {
+    if (Number.isFinite(paso.x) && Number.isFinite(paso.y) && !paso.selector && !paso.texto && !paso.rol && !paso.etiqueta && !paso.placeholder) {
+      return { x: paso.x, y: paso.y, w: 0, h: 0, loc: null }
+    }
+    const loc = this.localizador(paso)
+    if (!loc) throw new Error(`El paso «${paso.accion}» necesita selector, texto, rol, etiqueta, placeholder o x/y.`)
+    await loc.waitFor({ state: 'visible', timeout })
+    const { height } = this.lienzo.viewport
+    let caja = await loc.boundingBox()
+    if (!caja) throw new Error('El elemento no tiene caja visible.')
+    if (caja.y < 60 || caja.y + caja.height > height - 40) {
+      await loc.evaluate((el) => el.scrollIntoView({ behavior: 'smooth', block: 'center' }))
+      for (let i = 0, antes = null; i < 20; i++) {
+        await espera(80)
+        caja = await loc.boundingBox()
+        if (antes && caja && Math.abs(caja.y - antes.y) < 0.5) break
+        antes = caja
+      }
+    }
+    if (!caja) throw new Error('El elemento desapareció al desplazar.')
+    return { x: caja.x + caja.width / 2, y: caja.y + caja.height / 2, w: caja.width, h: caja.height, caja, loc }
+  }
+
+  /** Cuánto tarda el cursor en llegar: más lejos, más tiempo, sin pasar de un segundo. */
+  duracionMovimiento(x, y) {
+    const d = Math.hypot(x - this.cursor.x, y - this.cursor.y)
+    return d < 4 ? 0 : Math.round(Math.min(1000, Math.max(380, 260 + d * 0.75)))
+  }
+
+  async moverCursor(x, y, ms = this.duracionMovimiento(x, y)) {
+    await this.asegurarCursor().catch(() => {})
+    await this.page.evaluate(({ x, y, ms }) => window.__tramaCursor.poner(x, y, ms), { x, y, ms })
+    // El ratón real acompaña al dibujado para que se activen los :hover y menús desplegables de la página.
+    const pasos = Math.max(4, Math.round(ms / 30))
+    await this.page.mouse.move(x, y, { steps: pasos })
+    this.cursor = { x, y }
+    await espera(ms - pasos * 4)
+  }
+
+  /**
+   * Ejecuta un paso. `alLlegar` (opcional) se espera entre que el cursor llega y la acción: es lo que usa la grabación
+   * cronometrada para soltar el clic en la palabra exacta. Devuelve los tiempos reales (epoch, s).
+   */
+  async paso(paso, { alLlegar, cronometro = ahora } = {}) {
+    const accion = paso.accion
+    if (!ACCIONES.includes(accion)) throw new Error(`Acción desconocida: ${accion}. Usa una de: ${ACCIONES.join(', ')}.`)
+    const t = { inicio: cronometro() }
+    if (accion === 'esperar') {
+      if (alLlegar) await alLlegar()
+      else await espera((Number(paso.segundos) || 1) * 1000)
+      t.accion = cronometro(); t.fin = t.accion
+      return t
+    }
+    if (accion === 'ir') {
+      if (alLlegar) await alLlegar()
+      t.accion = cronometro()
+      await this.ir(paso.url)
+      t.fin = cronometro()
+      return t
+    }
+    if (accion === 'tecla') {
+      if (alLlegar) await alLlegar()
+      t.accion = cronometro()
+      await this.page.keyboard.press(paso.tecla || 'Enter')
+      t.fin = cronometro()
+      return t
+    }
+    if (accion === 'alejar') {
+      if (alLlegar) await alLlegar()
+      t.accion = cronometro()
+      await this.quitarZoom()
+      t.fin = cronometro()
+      return t
+    }
+    if (accion === 'desplazar' && !paso.selector && !paso.texto && !paso.rol) {
+      if (alLlegar) await alLlegar()
+      t.accion = cronometro()
+      const px = Number(paso.cantidad) || 600
+      await this.page.evaluate((px) => window.scrollBy({ top: px, behavior: 'smooth' }), px)
+      await espera(Math.min(1600, 450 + Math.abs(px) * 0.6))
+      t.fin = cronometro()
+      return t
+    }
+
+    const destino = await this.ubicar(paso)
+    t.movimiento = cronometro()
+    await this.moverCursor(destino.x, destino.y)
+    if (alLlegar) await alLlegar()
+    t.accion = cronometro()
+    switch (accion) {
+      case 'mover':
+        break
+      case 'clic': {
+        await this.page.evaluate(({ x, y }) => window.__tramaCursor.pulsar(x, y), { x: destino.x, y: destino.y })
+        if (paso.doble) await this.page.mouse.dblclick(destino.x, destino.y)
+        else await this.page.mouse.click(destino.x, destino.y, { delay: 70 })
+        await espera(250)
+        break
+      }
+      case 'escribir': {
+        await this.page.evaluate(({ x, y }) => window.__tramaCursor.pulsar(x, y), { x: destino.x, y: destino.y })
+        await this.page.mouse.click(destino.x, destino.y, { delay: 60 })
+        if (paso.limpiar !== false) {
+          await this.page.keyboard.press(process.platform === 'darwin' ? 'Meta+A' : 'Control+A')
+          await this.page.keyboard.press('Backspace')
+        }
+        const valor = String(paso.valor ?? '')
+        const retardo = Math.max(18, Math.min(120, Number(paso.retardo) || (valor.length > 60 ? 28 : 55)))
+        await this.page.keyboard.type(valor, { delay: retardo })
+        if (paso.enter) await this.page.keyboard.press('Enter')
+        break
+      }
+      case 'desplazar':
+        break // ya quedó a la vista al ubicarlo
+      case 'resaltar': {
+        await this.page.evaluate((r) => window.__tramaCursor.foco(r), { x: destino.caja.x, y: destino.caja.y, w: destino.caja.width, h: destino.caja.height })
+        await espera((Number(paso.segundos) || 2.2) * 1000)
+        await this.page.evaluate(() => window.__tramaCursor.foco(null))
+        break
+      }
+      case 'acercar': {
+        await this.ponerZoom({ x: destino.x, y: destino.y }, Number(paso.nivel) || 1.6)
+        break
+      }
+    }
+    t.fin = cronometro()
+    return t
+  }
+
+  async ponerZoom(destino, nivel) {
+    const z = Math.max(1.15, Math.min(2.6, nivel))
+    await this.page.evaluate(({ x, y, z }) => {
+      const b = document.body
+      b.style.transition = 'transform .9s cubic-bezier(.45,.05,.25,1)'
+      b.style.transformOrigin = `${x + scrollX}px ${y + scrollY}px`
+      b.style.transform = `scale(${z})`
+    }, { x: destino.x, y: destino.y, z })
+    this.zoom = { z, x: destino.x, y: destino.y }
+    await espera(950)
+  }
+
+  async quitarZoom() {
+    if (!this.zoom) return
+    await this.page.evaluate(() => { document.body.style.transform = 'none' })
+    this.zoom = null
+    await espera(950)
+  }
+
+  async elementos() {
+    return this.page.evaluate(SCRIPT_ELEMENTOS)
+  }
+
+  /** Captura a escala CSS (1280×720 o 432×768): basta para que la IA lea la página y cuesta poco. */
+  async captura({ calidad = 62 } = {}) {
+    return this.page.screenshot({ type: 'jpeg', quality: calidad, scale: 'css' })
+  }
+
+  // ───────────── Grabación ─────────────
+
+  async iniciarGrabacion(carpeta) {
+    if (this.grabando) throw new Error('Ya hay una grabación en curso.')
+    rmSync(carpeta, { recursive: true, force: true })
+    mkdirSync(carpeta, { recursive: true })
+    const { ancho, alto } = this.lienzo
+    const parametros = { format: 'jpeg', quality: 90, maxWidth: ancho, maxHeight: alto, everyNthFrame: 1 }
+    const estado = { carpeta, parametros, cuadros: [], t0: ahora(), n: 0 }
+    estado.oyente = async ({ data, metadata, sessionId }) => {
+      this.cdp?.send('Page.screencastFrameAck', { sessionId }).catch(() => {})
+      const archivo = `c${String(++estado.n).padStart(6, '0')}.jpg`
+      writeFileSync(join(carpeta, archivo), Buffer.from(data, 'base64'))
+      estado.cuadros.push({ archivo, t: Number(metadata?.timestamp) || ahora() })
+    }
+    this.cdp.on('Page.screencastFrame', estado.oyente)
+    this.grabando = estado
+    await this.cdp.send('Page.startScreencast', parametros)
+    await this.asegurarCursor().catch(() => {})
+    estado.t0 = ahora()
+    return estado.t0
+  }
+
+  async detenerGrabacion() {
+    const estado = this.grabando
+    if (!estado) return null
+    await espera(120)
+    await this.cdp?.send('Page.stopScreencast').catch(() => {})
+    this.cdp?.off('Page.screencastFrame', estado.oyente)
+    this.grabando = null
+    estado.t1 = ahora()
+    const registro = { t0: estado.t0, t1: estado.t1, ancho: this.lienzo.ancho, alto: this.lienzo.alto, cuadros: estado.cuadros }
+    writeFileSync(join(estado.carpeta, 'cuadros.json'), JSON.stringify(registro))
+    return registro
+  }
+}
+
+/**
+ * Convierte los cuadros del screencast (llegan solo cuando algo cambia) en un MP4 de 30 cps del largo exacto
+ * [t0, t1]: cada cuadro dura hasta que llega el siguiente.
+ */
+export async function cuadrosAVideo(carpeta, salida, { ffmpeg = 'ffmpeg', fps = 30, crf = 17 } = {}) {
+  const { t0, t1, ancho, alto, cuadros } = JSON.parse(readFileSync(join(carpeta, 'cuadros.json'), 'utf8'))
+  const validos = cuadros.filter((c) => existsSync(join(carpeta, c.archivo)) && statSync(join(carpeta, c.archivo)).size > 0).sort((a, b) => a.t - b.t)
+  if (!validos.length) throw new Error('La grabación no tiene cuadros: la ventana de Chrome no se pintó (¿minimizada?).')
+  const lineas = ['ffconcat version 1.0']
+  for (let i = 0; i < validos.length; i++) {
+    const desde = i === 0 ? t0 : Math.max(t0, validos[i].t)
+    const hasta = i + 1 < validos.length ? Math.max(desde, validos[i + 1].t) : t1
+    const dur = Math.max(0, hasta - desde)
+    if (dur <= 0 && i + 1 < validos.length) continue
+    lineas.push(`file '${validos[i].archivo}'`, `duration ${Math.max(dur, 0.001).toFixed(4)}`)
+  }
+  lineas.push(`file '${validos.at(-1).archivo}'`)
+  writeFileSync(join(carpeta, 'lista.ffconcat'), lineas.join('\n'))
+  await correr(ffmpeg, ['-nostdin', '-v', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', join(carpeta, 'lista.ffconcat'),
+    '-vf', `scale=${ancho}:${alto}:flags=lanczos:in_range=full:out_range=limited:force_original_aspect_ratio=decrease,pad=${ancho}:${alto}:(ow-iw)/2:(oh-ih)/2:color=white,fps=${fps},format=yuv420p`,
+    '-t', (t1 - t0).toFixed(3), '-c:v', 'libx264', '-preset', 'veryfast', '-crf', String(crf), '-an', salida])
+  return { duracion: t1 - t0, cuadros: validos.length }
+}
+
+export function correr(bin, args, { signal } = {}) {
+  return new Promise((resolve, reject) => {
+    const hijo = spawn(bin, args, { stdio: ['ignore', 'pipe', 'pipe'], signal })
+    let err = ''
+    hijo.stderr.on('data', (d) => { err = (err + d).slice(-4000) })
+    hijo.stdout.on('data', () => {})
+    hijo.on('error', reject)
+    hijo.on('close', (code) => code === 0 ? resolve() : reject(new Error(`${bin} salió con ${code}: ${err.trim().split('\n').slice(-3).join(' | ')}`)))
+  })
+}
+
+export function limpiarCuadros(carpeta) {
+  try { for (const f of readdirSync(carpeta)) if (/^c\d+\.jpg$/.test(f)) rmSync(join(carpeta, f), { force: true }) } catch {}
+}

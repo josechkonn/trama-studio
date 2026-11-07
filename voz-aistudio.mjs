@@ -201,6 +201,30 @@ export function textoParaVoz(md) {
 }
 
 const espera = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** Trozos de hasta `maximo` palabras cortados en párrafos (o en frases si un párrafo es más largo). */
+export function partirTexto(texto, maximo = 550) {
+  const palabras = (t) => t.split(/\s+/).filter(Boolean).length;
+  if (palabras(texto) <= maximo + 100) return [texto];
+  const bloques = [];
+  for (const parrafo of String(texto).split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean)) {
+    if (palabras(parrafo) <= maximo) { bloques.push(parrafo); continue; }
+    let actual = '';
+    for (const frase of parrafo.match(/[^.!?…]+[.!?…]+[»"”)]*\s*|[^.!?…]+$/g) || [parrafo]) {
+      if (actual && palabras(actual + frase) > maximo) { bloques.push(actual.trim()); actual = ''; }
+      actual += frase;
+    }
+    if (actual.trim()) bloques.push(actual.trim());
+  }
+  const partes = [];
+  let actual = '';
+  for (const b of bloques) {
+    if (actual && palabras(actual) + palabras(b) > maximo) { partes.push(actual); actual = ''; }
+    actual = actual ? `${actual}\n\n${b}` : b;
+  }
+  if (actual) partes.push(actual);
+  return partes;
+}
 const mensajeError = (e) => String(e instanceof Error ? e.message : e).split('\n')[0];
 
 async function avisosPagina(page) {
@@ -951,13 +975,9 @@ export function crearMotorVozAIStudio(appSupportDir) {
     }
   }
 
-  async function ejecutarTrabajo(t) {
-    if (t.cancelado) {
-      t.estado = 'error';
-      t.error = 'Síntesis detenida por el usuario.';
-      return;
-    }
-    t.estado = 'generando';
+  // Un guion largo (tutoriales de hasta 15 minutos) no cabe en una sola petición de voz: se parte por párrafos en
+  // trozos de ~550 palabras, cada uno con la misma voz, estilo y velocidad, y se unen en orden.
+  async function generarUno(t) {
     if (cuenta) {
       await generarEnNavegadorAIStudio(t);
     } else if (apiKey) {
@@ -972,6 +992,53 @@ export function crearMotorVozAIStudio(appSupportDir) {
       t.error =
         'No hay cuenta de Google conectada para AI Studio. Conéctala con el botón «Conectar cuenta de Google» en la sección Voz.';
     }
+  }
+
+  async function generarPorPartes(t, partes) {
+    const carpetaPartes = `${t.salida}.partes`;
+    rmSync(carpetaPartes, { recursive: true, force: true });
+    mkdirSync(carpetaPartes, { recursive: true });
+    const archivos = [];
+    try {
+      for (const [i, texto] of partes.entries()) {
+        if (t.cancelado) throw new Error('Síntesis detenida por el usuario.');
+        t.progreso = `parte ${i + 1} de ${partes.length}`;
+        const sub = { ...t, id: `${t.id}-p${i + 1}`, texto, salida: join(carpetaPartes, `parte-${String(i + 1).padStart(2, '0')}.wav`), estado: 'generando' };
+        let intento = 0;
+        do {
+          if (intento) await espera(15000);
+          sub.estado = 'generando';
+          await generarUno(sub);
+        } while (sub.estado === 'error' && ++intento < 3 && !t.cancelado && /429|quota|cuota|rate/i.test(sub.error || ''));
+        if (sub.estado !== 'lista') throw new Error(`Parte ${i + 1} de ${partes.length}: ${sub.error || 'no se generó'}`);
+        t.voz = sub.voz || t.voz;
+        archivos.push(sub.salida);
+      }
+      const entradas = archivos.flatMap((a) => ['-i', a]);
+      const filtro = archivos.map((_, i) => `[${i}:a]aresample=24000,aformat=channel_layouts=mono,apad=pad_dur=0.45[a${i}]`).join(';') + `;${archivos.map((_, i) => `[a${i}]`).join('')}concat=n=${archivos.length}:v=0:a=1[out]`;
+      await new Promise((ok, mal) => execFile('ffmpeg', ['-nostdin', '-y', '-v', 'error', ...entradas, '-filter_complex', filtro, '-map', '[out]', '-ar', '24000', '-ac', '1', '-c:a', 'pcm_s16le', t.salida], (e) => (e ? mal(e) : ok())));
+      guardarAtomico(`${t.salida}.huella`, t.huella);
+      t.segundos = Math.round((segundosWav(readFileSync(t.salida)) || 0) * 10) / 10;
+      t.archivo = t.salida;
+      t.estado = 'lista';
+    } catch (e) {
+      t.estado = 'error';
+      t.error = mensajeError(e);
+    } finally {
+      rmSync(carpetaPartes, { recursive: true, force: true });
+    }
+  }
+
+  async function ejecutarTrabajo(t) {
+    if (t.cancelado) {
+      t.estado = 'error';
+      t.error = 'Síntesis detenida por el usuario.';
+      return;
+    }
+    t.estado = 'generando';
+    const partes = partirTexto(t.texto);
+    if (partes.length > 1) await generarPorPartes(t, partes);
+    else await generarUno(t);
   }
 
   async function procesarFila() {
