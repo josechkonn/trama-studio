@@ -47,6 +47,7 @@ ocurra en la palabra exacta y que nada se quede quieto.
 | `scripts/buscar-recursos.mjs` | Íconos (Iconify), logos (Simple Icons, Wikimedia), fotos (Openverse, Commons), capturas (Chrome) |
 | `<motor>/comprobar-partitura.mjs` | Audita la partitura antes de producir (con la voz estimada o la real) |
 | `<motor>/comprobar-movimiento.mjs` | Mide el video renderizado cuadro a cuadro: tramos quietos, cortes no declarados, destellos |
+| `<motor>/revisar.mjs` | La revisión visual: hoja con tres cuadros por escena, escenas que se ven iguales, pantallas vacías y la lista de lo que hay que mirar |
 | `<motor>/probar.mjs` | Prueba de punta a punta sin la app: partitura → render → auditorías |
 
 ## Formato
@@ -81,6 +82,8 @@ palabras por minuto, frases de 3–9 palabras, cifras escritas en letras.
 3. **El concepto visual.** Antes del guion, decide en `fuentes/concepto.md` (corto): la paleta (fondo, texto, un
    acento, un secundario), la tipografía, el **elemento conductor** (lo que viaja por todo el video: el hilo de luz,
    el logo, el personaje, una forma) y la cadena de transiciones (qué elemento de cada escena se vuelve la siguiente).
+   Escribe también una línea por escena con su encuadre, su fondo y el sitio del personaje: ninguna escena es la
+   anterior con otro texto ([CALIDAD.md](CALIDAD.md), variedad).
    Mira [CALIDAD.md](CALIDAD.md) y los ejemplos. *Listo cuando* puedes contar el video como una sola cadena: «el
    número se acerca hasta llenar la pantalla → de su color sale la frase → la palabra clave se vuelve botón → …».
 4. **El guion.** `guiones/guion.md`: gancho en los primeros 2 s (el dato o la imagen que para el dedo), frases
@@ -95,9 +98,12 @@ palabras por minuto, frases de 3–9 palabras, cifras escritas en letras.
    de serie, escribe un componente propio en `flujo/componentes/<Nombre>.tsx`. *Listo cuando*
    `node <motor>/comprobar-partitura.mjs guiones/flujo.json --formato <formato>` sale sin ✘ y los ⚠ que quedan los
    decidiste a propósito.
-7. **El ensayo (si hay componentes propios o algo nuevo).** `node <motor>/probar.mjs guiones/flujo.json
-   <carpeta-temporal> --formato <formato>` renderiza el video con una voz estimada (1–2 min por cada 20 s): mira su
-   hoja y lo que dice el medidor de movimiento. *Listo cuando* compila y no hay ✘.
+7. **El ensayo y la revisión visual (siempre).** `node <motor>/probar.mjs guiones/flujo.json ensayo --formato
+   <formato>` renderiza el video con una voz estimada (1–2 min por cada 20 s) y deja en `ensayo/render-*/revision/`
+   la hoja por escena (`escenas.png`), cada escena en grande (`escena-NN.png`) y la lista `REVISAR.md`. **Mírala**:
+   las auditorías miden la partitura y el movimiento, pero un texto tapado por el personaje, una etiqueta ilegible o
+   dos escenas que se ven iguales solo se ven mirando. Anota en `fuentes/revision.md` lo que viste y lo que cambiaste.
+   *Listo cuando* compila, no hay ✘ y las siete preguntas de `REVISAR.md` salen sí en todas las escenas.
 8. **Entregar la fase.** Devuelve el JSON de TRAMA (idea, guion con las escenas, voz) y di en dos líneas el concepto y
    la cadena de transiciones. El usuario aprueba y graba o genera la voz.
 
@@ -119,3 +125,13 @@ la estimada), corrige la partitura (más acciones en ese tramo) y vuelve a produ
 - **Todo en español** lo que ve el usuario; el texto en pantalla, en el idioma del video.
 - **No se usan emojis** en pantalla: íconos SVG.
 - El proyecto va en la carpeta que diga la línea `Carpeta:` del mensaje, con ese nombre exacto.
+
+## Sonido
+
+El sonido lo hace el motor sonoro del estilo (`resources/motor/sonido/`, perfil `motion-flujo`). Tú decides QUÉ suena con
+el MCP `sonido-trama`: `perfil_sonoro` → (con Epidemic Sound) `SearchRecordings` / `SearchSoundEffects` →
+`traer_de_epidemic` → `escribir_plan_sonido` (`sonido/plan.json`: música sí/no con motivo, y el archivo de cada
+categoría: whoosh, swish, golpe, pop, tick). El motor decide DÓNDE (cada transición, llegada, corte y contador de la
+partitura, alineando el golpe del archivo con el cuadro), baja la música 19 dB bajo la voz y la sube en los silencios,
+y al montar mide la mezcla real: efectos en su cuadro, el sonido que toca y la música sin tapar la voz.
+

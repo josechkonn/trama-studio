@@ -8,6 +8,7 @@ import { type Estado, estadoEn, ultima, valorContador } from './animar'
 import * as mov from './movimiento'
 import { Personaje } from './Personaje'
 import { Texto } from './Texto'
+import { ImagenTratada } from './Trato'
 import propios from '../propios'
 
 const { limitar, mezclar, salida, suave, tramo, campana, expo } = mov
@@ -52,11 +53,26 @@ function Contenido({ el, est, t, lz }: { el: Elemento; est: Estado; t: number; l
     case 'texto':
       return <Texto el={el} est={est} paleta={paleta} fuente={lz.fuente} t={t} />
 
-    case 'imagen':
+    case 'imagen': {
+      // Una foto con su tratamiento (duotono, byn, tinte…). Un recorte (PNG con transparencia) va sin caja: con
+      // `contorno`, el borde blanco de tijera de los collages, y su sombra sigue la silueta.
+      const recorte = Boolean(el.contorno) || /recortes\//.test(el.src ?? '')
+      const g = Math.max(3, w * 0.008)
+      const silueta = [
+        el.contorno ? `drop-shadow(${g}px 0 0 #fff) drop-shadow(-${g}px 0 0 #fff) drop-shadow(0 ${g}px 0 #fff) drop-shadow(0 -${g}px 0 #fff)` : '',
+        el.sombra !== false ? `drop-shadow(0 ${w * 0.03}px ${w * 0.05}px rgba(0,0,0,0.4))` : ''
+      ].filter(Boolean).join(' ')
+      return (
+        <div style={{ filter: recorte ? silueta || undefined : undefined, boxShadow: recorte ? resalteBorde || undefined : [sombra(el, lz), resalteBorde].filter(Boolean).join(', '), borderRadius: recorte ? 0 : r }}>
+          <ImagenTratada id={el.id} src={el.src} trato={el.trato as never} tonos={el.tonos} paleta={paleta} ajuste={recorte ? 'contiene' : el.ajuste}
+            estilo={{ width: w, height: h, borderRadius: recorte ? 0 : r }} imagenEstilo={!h ? { height: 'auto' } : undefined} />
+        </div>
+      )
+    }
     case 'logo':
       return (
         <Img src={fuente(el.src)} style={{
-          width: w, height: h, objectFit: el.ajuste === 'contiene' || el.tipo === 'logo' ? 'contain' : 'cover', borderRadius: el.tipo === 'logo' ? 0 : r,
+          width: w, height: h, objectFit: 'contain', borderRadius: 0,
           boxShadow: el.tipo === 'logo' ? undefined : [sombra(el, lz), resalteBorde].filter(Boolean).join(', '),
           filter: el.tipo === 'logo' && el.brillo ? `drop-shadow(0 0 ${w * 0.08}px ${paleta.acento})` : undefined
         }} />
@@ -265,7 +281,7 @@ function Contenido({ el, est, t, lz }: { el: Elemento; est: Estado; t: number; l
             return (
               <div key={i} style={{ width: bw, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8 }}>
                 <div style={{ width: '100%', height: (v / max) * altoG * 0.85 * p, borderRadius: 14, background: i === n - 1 ? paleta.acento : paleta.secundario ?? 'rgba(255,255,255,0.25)', boxShadow: i === n - 1 ? `0 0 30px ${paleta.acento}88` : undefined }} />
-                {el.etiquetas?.[i] ? <div style={{ fontSize: 26, color: paleta.texto, opacity: 0.7 }}>{el.etiquetas[i]}</div> : null}
+                {el.etiquetas?.[i] ? <div style={{ fontSize: Math.max(30, Math.min(48, bw * 0.2)) * mov.unidad(lz.ancho, lz.alto), fontWeight: 700, color: paleta.texto, opacity: 0.85, whiteSpace: 'nowrap' }}>{el.etiquetas[i]}</div> : null}
               </div>
             )
           })}

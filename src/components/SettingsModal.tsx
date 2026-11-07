@@ -21,7 +21,8 @@ import {
   Key,
   ArrowRight,
   Bot,
-  Loader2
+  Loader2,
+  Music
 } from 'lucide-react';
 import { TripoConfig, AIStudioStatus } from '../types';
 
@@ -64,7 +65,7 @@ interface WorkspaceState {
   error?: string;
 }
 
-type Section = 'almacenamiento' | 'codex' | 'claude' | 'antigravity' | 'voz' | 'tripo3d';
+type Section = 'almacenamiento' | 'codex' | 'claude' | 'antigravity' | 'voz' | 'sonido' | 'tripo3d';
 
 const DEFAULT_TRIPO: TripoConfig = {
   enabled: false,
@@ -165,6 +166,107 @@ const Status = ({ t, ok, children }: { t: Theme; ok: boolean; children: React.Re
   </span>
 );
 
+interface EpidemicCuenta {
+  conectada: boolean;
+  activa: boolean;
+  clave?: string;
+  guardada?: number | null;
+  vence?: number | null;
+  porVencer?: boolean;
+  verificada?: number | null;
+  herramientas?: string[];
+  error?: string | null;
+}
+interface PerfilSonoro { id: string; nombre: string; musica: string; bajoVoz: number; hueco: number; efectos: string[]; montaje: string }
+
+const POLITICA: Record<string, string> = { recomendada: 'Música casi siempre', opcional: 'Música según el video', rara: 'Música solo en el clímax' };
+const MONTAJE: Record<string, string> = { motor: 'Mezcla y comprobación automáticas', remotion: 'Mezcla en la composición', skill: 'Mezcla en su skill' };
+
+const SonidoSettings = ({ t, btnPrimary, btnGhost, inputCls, onEstado }: { t: Theme; btnPrimary: string; btnGhost: string; inputCls: string; onEstado: (v: boolean) => void }) => {
+  const [cuenta, setCuenta] = useState<EpidemicCuenta | null>(null);
+  const [perfiles, setPerfiles] = useState<PerfilSonoro[]>([]);
+  const [clavesUrl, setClavesUrl] = useState('https://www.epidemicsound.com/account/api-keys');
+  const [clave, setClave] = useState('');
+  const [ver, setVer] = useState(false);
+  const [ocupado, setOcupado] = useState('');
+  const [error, setError] = useState('');
+
+  const aplicar = (d: any) => {
+    if (d?.cuenta) { setCuenta(d.cuenta); onEstado(!!d.cuenta.conectada && d.cuenta.activa); }
+    if (d?.perfiles) setPerfiles(d.perfiles);
+    if (d?.clavesUrl) setClavesUrl(d.clavesUrl);
+  };
+  useEffect(() => { fetch(`${API}/api/epidemic/cuenta`).then(r => r.json()).then(aplicar).catch(() => setError('No se pudo leer la cuenta.')); }, []);
+
+  const pedir = async (accion: string, url: string, init: RequestInit = { method: 'POST' }) => {
+    setOcupado(accion); setError('');
+    try {
+      const r = await fetch(`${API}${url}`, { headers: { 'Content-Type': 'application/json' }, ...init });
+      const d = await r.json();
+      aplicar(d);
+      if (!r.ok || !d.success) throw new Error(d.error || 'No se pudo completar.');
+      return true;
+    } catch (e) { setError(e instanceof Error ? e.message : String(e)); return false; }
+    finally { setOcupado(''); }
+  };
+  const fecha = (ms?: number | null) => ms ? new Date(ms).toLocaleDateString('es', { day: 'numeric', month: 'short', year: 'numeric' }) : '—';
+
+  return (
+    <>
+      <p className={`text-[13px] ${t.muted}`}>
+        Conecta tu cuenta de Epidemic Sound y la IA que elijas (Claude Code, Codex o Antigravity) buscará música y efectos para cada video, decidirá si lleva música y los descargará al proyecto. Cada estilo los coloca con su propio motor sonoro y comprueba la mezcla.
+      </p>
+
+      <Group t={t} title="Cuenta" footer={<>La clave se guarda solo en este Mac y no se muestra a la IA. Descargar requiere suscripción de pago; con una cuenta gratuita solo se puede buscar.</>}>
+        {cuenta?.conectada ? (
+          <>
+            <Row t={t} title={<span className="inline-flex items-center gap-2">Epidemic Sound <Status t={t} ok={!cuenta.error && cuenta.activa}>{cuenta.error ? 'Con error' : cuenta.activa ? 'Conectada' : 'En pausa'}</Status></span>}
+              hint={<span className="font-mono">{cuenta.clave} · guardada el {fecha(cuenta.guardada)} · vence hacia el {fecha(cuenta.vence)}</span>}>
+              <Switch t={t} on={cuenta.activa} label="Usar Epidemic Sound en los videos" onChange={v => pedir('activar', '/api/epidemic/activar', { method: 'POST', body: JSON.stringify({ activa: v }) })} />
+            </Row>
+            <Row t={t} title="Herramientas disponibles" hint={cuenta.herramientas?.length ? cuenta.herramientas.join(' · ') : 'Sin verificar'}>
+              <button type="button" className={btnGhost} disabled={!!ocupado} onClick={() => pedir('verificar', '/api/epidemic/verificar')}>
+                {ocupado === 'verificar' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}Verificar
+              </button>
+              <button type="button" className={btnGhost} disabled={!!ocupado} onClick={() => { if (window.confirm('¿Desconectar Epidemic Sound de TRAMA? La clave se borra de este Mac.')) pedir('borrar', '/api/epidemic/cuenta', { method: 'DELETE' }); }}>
+                <Trash2 className="w-3.5 h-3.5" />Desconectar
+              </button>
+            </Row>
+            {cuenta.porVencer && <Row t={t} title={<span className="inline-flex items-center gap-1.5 text-amber-500"><AlertTriangle className="w-3.5 h-3.5" />La clave está por vencer</span>} hint="Las claves de Epidemic Sound duran un año. Crea otra y pégala abajo." />}
+          </>
+        ) : (
+          <Row t={t} title="Sin conectar" hint="Sin cuenta, cada estilo usa su kit de efectos y no busca música." />
+        )}
+        <div className="px-4 py-3 space-y-2">
+          <div className="text-[13px] font-medium">{cuenta?.conectada ? 'Cambiar clave' : 'Conectar con una clave de API'}</div>
+          <ol className={`text-xs list-decimal pl-4 space-y-0.5 ${t.muted}`}>
+            <li>Abre <a href={clavesUrl} target="_blank" rel="noreferrer" className="text-amber-500 underline inline-flex items-center gap-0.5">Cuenta → API keys<ExternalLink className="w-3 h-3" /></a> en Epidemic Sound y crea una clave del servidor MCP.</li>
+            <li>Pégala aquí. TRAMA la prueba antes de guardarla.</li>
+          </ol>
+          <div className="flex gap-2">
+            <div className="relative flex-1">
+              <input type={ver ? 'text' : 'password'} value={clave} onChange={e => setClave(e.target.value)} placeholder="Clave del servidor MCP de Epidemic Sound" className={`${inputCls} pr-8`} autoComplete="off" spellCheck={false} />
+              <button type="button" onClick={() => setVer(!ver)} aria-label={ver ? 'Ocultar clave' : 'Mostrar clave'} className={`absolute right-2 top-1/2 -translate-y-1/2 ${t.faint}`}>{ver ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}</button>
+            </div>
+            <button type="button" className={btnPrimary} disabled={!clave.trim() || !!ocupado} onClick={async () => { if (await pedir('guardar', '/api/epidemic/cuenta', { method: 'POST', body: JSON.stringify({ apiKey: clave.trim() }) })) setClave(''); }}>
+              {ocupado === 'guardar' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Key className="w-3.5 h-3.5" />}Probar y guardar
+            </button>
+          </div>
+        </div>
+      </Group>
+      {error && <p role="alert" className="text-[13px] text-amber-500">{error}</p>}
+
+      <Group t={t} title="Motor sonoro de cada estilo" footer="La música se mide contra la voz: baja mientras se habla y sube en los silencios largos. Al montar, el motor comprueba que cada efecto suene en su cuadro y que la música no tape la voz.">
+        {perfiles.map(p => (
+          <Row key={p.id} t={t} title={p.nombre} hint={<>{POLITICA[p.musica] || p.musica} · {p.bajoVoz} dB bajo la voz, {p.hueco} dB en silencios · efectos: {p.efectos.join(', ')}</>}>
+            <span className={`text-xs ${t.faint}`}>{MONTAJE[p.montaje] || p.montaje}</span>
+          </Row>
+        ))}
+      </Group>
+    </>
+  );
+};
+
 export const SettingsModal: React.FC<SettingsModalProps> = ({
   isOpen,
   onClose,
@@ -173,6 +275,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   setSelectedModel
 }) => {
   const [section, setSection] = useState<Section>('almacenamiento');
+  const [epidemicConectada, setEpidemicConectada] = useState(false);
 
   const t = palette(darkMode);
 
@@ -443,6 +546,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     loadWorkspace();
     refreshVozStatus();
     cargarAgyCuentas();
+    fetch(`${API}/api/epidemic/cuenta`).then(r => r.json()).then(d => setEpidemicConectada(!!d.cuenta?.conectada && d.cuenta?.activa)).catch(() => {});
     fetch(`${API}/api/tripo-web/estado`).then(r => r.json()).then(d => { if (d.cuenta) setTripoWebStatus(d.cuenta); }).catch(() => {});
     fetch(`${API}/api/tripo/config`).then(r => r.json()).then(data => {
       if (data.success && data.config) setTripoConfig(prev => ({ ...prev, ...data.config, apiKey: data.config.apiKey || prev.apiKey }));
@@ -468,6 +572,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     { id: 'claude', label: 'Claude Code', icon: Bot },
     { id: 'antigravity', label: 'Antigravity', icon: Cpu },
     { id: 'voz', label: 'Voz', icon: Mic },
+    { id: 'sonido', label: 'Sonido · Epidemic', icon: Music },
     { id: 'tripo3d', label: 'Modelos 3D', icon: Box }
   ];
 
@@ -501,6 +606,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <span className="flex-1 text-left truncate">{label}</span>
                 {badge && <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />}
                 {id === 'tripo3d' && tripoConfig.enabled && <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />}
+                {id === 'sonido' && epidemicConectada && <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />}
               </button>
             ))}
           </nav>
@@ -654,6 +760,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             )}
 
             {/* ============ CODEX ============ */}
+            {section === 'sonido' && <SonidoSettings t={t} btnPrimary={btnPrimary} btnGhost={btnGhost} inputCls={inputCls} onEstado={setEpidemicConectada} />}
+
             {section === 'codex' && <CodexSettings selectedModel={selectedModel} setSelectedModel={setSelectedModel} />}
 
             {/* ============ CLAUDE CODE ============ */}

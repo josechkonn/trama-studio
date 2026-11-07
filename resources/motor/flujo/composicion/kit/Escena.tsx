@@ -3,6 +3,7 @@
 import React from 'react'
 import type { Camara, Escena as EscenaT } from '../tipos'
 import { Fondo } from './Fondo'
+import { luminancia } from './Trato'
 import { type Lienzo, Pieza } from './Piezas'
 import { duraAccion } from './animar'
 import { mezclar, ruido, suave, tramo } from './movimiento'
@@ -62,16 +63,29 @@ export function aPantalla(cam: Camara, x: number, y: number) {
   return { x: (x - cam.x) * cam.zoom + 0.5, y: (y - cam.y) * cam.zoom + 0.5, escala: cam.zoom }
 }
 
-export function Escena({ esc, t, cuadro, lz, ocultar }: { esc: EscenaT; t: number; cuadro: number; lz: Lienzo; ocultar?: string }) {
+/** ¿El fondo de la escena es claro? Lo dice el fondo o se deduce de su tipo y de su color de base. */
+export function fondoClaro(esc: EscenaT) {
+  const f = esc.fondo
+  if (typeof f.claro === 'boolean') return f.claro
+  if (f.tipo === 'papel' || f.tipo === 'blanco') return true
+  if (f.tipo === 'imagen' || f.tipo === 'textura' || f.tipo === 'video') return Boolean(f.aclarar && f.aclarar >= 0.5)
+  return luminancia(f.colores?.[0] ?? '#000') > 0.45
+}
+
+export function Escena({ esc, t, cuadro, lz: lzVideo, ocultar }: { esc: EscenaT; t: number; cuadro: number; lz: Lienzo; ocultar?: string }) {
   const cam = camaraEn(esc, t)
-  const { ancho: W, alto: H } = lz
+  const { ancho: W, alto: H } = lzVideo
+  // Sobre un fondo claro, el texto y las tarjetas se invierten; la escena puede cambiar además sus propios colores.
+  const claro = fondoClaro(esc)
+  const paleta = { ...lzVideo.paleta, ...(claro ? { texto: '#141416', suave: '#ffffff' } : {}), ...(esc.fondo.paleta ?? {}) }
+  const lz = { ...lzVideo, paleta }
   const elementos = esc.elementos.slice().sort((a, b) => (a.capa ?? 0) - (b.capa ?? 0))
   // El fondo acompaña a la cámara con paralaje (se mueve menos): da profundidad.
   const fondoT = `translate(${(0.5 - cam.x) * W * 0.18}px, ${(0.5 - cam.y) * H * 0.18}px) scale(${1.12 + (cam.zoom - 1) * 0.25})`
   return (
     <div style={{ position: 'absolute', inset: 0, overflow: 'hidden' }}>
       <div style={{ position: 'absolute', inset: 0, transform: fondoT }}>
-        <Fondo fondo={esc.fondo} t={t} cuadro={cuadro} ancho={W} alto={H} />
+        <Fondo fondo={esc.fondo} t={t} cuadro={cuadro} ancho={W} alto={H} id={esc.id} paleta={paleta} />
       </div>
       <div style={{ position: 'absolute', left: 0, top: 0, width: W, height: H, transformOrigin: '0 0', transform: `translate(${W / 2}px, ${H / 2}px) rotate(${cam.rot}deg) scale(${cam.zoom}) translate(${-cam.x * W}px, ${-cam.y * H}px)` }}>
         {elementos.map((el) => <Pieza key={el.id} el={el} t={t} lz={lz} oculto={el.id === ocultar} />)}

@@ -8,10 +8,28 @@ cd <investigación>
 node <skill>/scripts/buscar-recursos.mjs icono "rocket" --n 6          # recursos/iconos/*.svg (Phosphor, Lucide, Tabler, Solar, MDI)
 node <skill>/scripts/buscar-recursos.mjs logo spotify                  # recursos/logos/spotify.svg (Simple Icons, si no Wikimedia)
 node <skill>/scripts/buscar-recursos.mjs foto "coffee shop" --n 4 --vertical   # recursos/fotos/*.jpg (Openverse, Wikimedia Commons)
+node <skill>/scripts/buscar-recursos.mjs foto "cooling tower" --n 3 --recortar # + recursos/recortes/*.png (el sujeto sin fondo)
+node <skill>/scripts/buscar-recursos.mjs textura concrete --n 3              # recursos/texturas/*.jpg (papel, hormigón, metal, tela…)
+node <skill>/scripts/buscar-recursos.mjs recorte recursos/fotos/x.jpg         # recorta una foto ya bajada (Vision de macOS)
 node <skill>/scripts/buscar-recursos.mjs captura https://ejemplo.com --movil    # recursos/capturas/*.png (Chrome)
 node <skill>/scripts/buscar-recursos.mjs creditos                      # lo bajado, con su licencia
 ```
 
+- **Lo primero son las fotos, no los íconos.** Un video hecho solo de íconos y texto sobre fondos de luz se ve
+  simple y genérico. Por cada cosa que nombra la voz, busca su foto real: el lugar (la central, la ciudad, la
+  fábrica), el objeto (el reactor, el chip, el teléfono), la gente o la empresa (su sede, su producto). En inglés
+  y concreto: «Three Mile Island», «cooling tower», «Tokyo night», «data center aisle». La auditoría pide una
+  imagen real en al menos una de cada cuatro escenas.
+- **Recortes**: `--recortar` (o `recorte` después) separa el sujeto con Vision de macOS: un objeto o una persona
+  recortados, con `contorno` (borde de tijera) y su sombra, se ven como collage editorial y no como una foto
+  pegada. Funciona con un sujeto claro sobre un fondo que se distingue; **mira el recorte**: si sale sucio (muchas
+  cosas, bordes mordidos), usa la foto entera.
+- **Texturas**: fondos que no son luces: papel, hormigón, metal cepillado, tela, cartón, pizarra, «grunge». Van de
+  `fondo` con `"tipo": "textura"` y casi siempre con `trato` (`byn`, `duotono` con dos colores de la paleta) y
+  `aclarar`/`oscurecer` para que el texto se lea encima.
+- **Tratamiento**: una foto sin tratar choca con la paleta. `trato`: `duotono` (sus sombras y luces pasan a dos
+  colores, `tonos: [oscuro, claro]`; por defecto el fondo y el acento), `byn` (blanco y negro duro), `tinte` (un
+  color, `tonos: [color]`), `contraste`, `desenfoque` (detrás de un texto), `claro`, `oscuro`. Se pueden combinar.
 - **Íconos**: busca en inglés («chart up», «shield check»). El script prefiere la variante rellena o en negrita (se
   lee mejor en video). Úsalos como `icono` (se tiñen con la paleta) y de un mismo set en todo el video.
 - **Logos**: Simple Icons da el SVG de una tinta de casi cualquier marca (tíñelo con `icono` o úsalo como `logo`).

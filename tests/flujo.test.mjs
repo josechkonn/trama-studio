@@ -5,6 +5,7 @@ import { anclarPartitura, auditarPartitura, normalizarPartitura, tramosQuietos, 
 import { analizar, UMBRAL_QUIETO } from '../resources/motor/flujo/comprobar-movimiento.mjs'
 import { planEfectos } from '../resources/motor/flujo/montaje.mjs'
 import { buildFlujoPrompt, PALABRAS_POR_SEGUNDO_FLUJO } from '../resources/motor/flujo/prompt.mjs'
+import { contenido, diferencia, momentos } from '../resources/motor/flujo/revisar.mjs'
 
 const voz = (texto, desde = 0, paso = 0.4) => texto.split(/\s+/).map((t, i) => ({ text: t, start: desde + i * paso, end: desde + i * paso + 0.3 }))
 const resolver = (json, formato = 'vertical') => {
@@ -70,6 +71,27 @@ test('el texto fuera de la zona segura de TikTok se avisa', () => {
   assert.ok(avisos.some((a) => a.includes('zona segura') && a.includes('abajo')))
 })
 
+test('la plantilla repetida se rechaza: mismo fondo, misma composición y el personaje clavado', () => {
+  const frases = ['Uno dos tres cuatro', 'Cinco seis siete ocho', 'Nueve diez once doce', 'Trece catorce quince dieciséis', 'Diecisiete dieciocho diecinueve veinte', 'Veintiuno veintidós veintitrés veinticuatro']
+  const escena = (locucion, i, variada) => ({
+    locucion,
+    fondo: variada ? { tipo: ['papel', 'anillos', 'lineas', 'negro', 'malla', 'vivo'][i], colores: i === 0 ? ['#efe9dc'] : i === 3 ? ['#000000'] : ['#0a0b12', '#00f2fe44'] } : { tipo: 'vivo', colores: ['#0a0b12', '#00f2fe44'] },
+    elementos: [
+      { id: `t${i}`, tipo: 'texto', texto: 'Dato', x: variada ? [0.3, 0.6, 0.47, 0.35, 0.55, 0.47][i] : 0.47, y: variada ? [0.2, 0.5, 0.35, 0.6, 0.25, 0.45][i] : 0.28, entra: { en: locucion.split(' ')[0], mas: -0.3 }, acciones: [{ en: locucion.split(' ')[1], hace: 'pulso' }, { en: locucion.split(' ')[2], hace: 'pulso' }] },
+      { id: `i${i}`, tipo: 'icono', src: 'x.svg', x: variada ? [0.7, 0.3, 0.2, 0.7, 0.3, 0.75][i] : 0.47, y: 0.42, entra: { en: locucion.split(' ')[1] }, acciones: [{ en: locucion.split(' ')[3], hace: 'pulso' }] },
+      { id: 'pj', tipo: 'personaje', src: 'p.png', x: variada ? [0.2, 0.8, 0.5, 0.25, 0.75, 0.4][i] : 0.47, y: variada ? [0.65, 0.6, 0.3, 0.66, 0.62, 0.68][i] : 0.65, ancho: variada ? [0.26, 0.2, 0.34, 0.24, 0.3, 0.18][i] : 0.35, entra: { en: locucion.split(' ')[0] }, acciones: [] }
+    ],
+    transicion: i < frases.length - 1 ? { tipo: ['zoom', 'giro', 'barrido', 'paneo', 'foco'][i], de: `t${i}` } : undefined
+  })
+  const plantilla = auditarPartitura(resolver({ escenas: frases.map((f, i) => escena(f, i, false)) })).errores.join('\n')
+  assert.match(plantilla, /mismo fondo/)
+  assert.match(plantilla, /tipo\(s\) de fondo/)
+  assert.match(plantilla, /misma composición/)
+  assert.match(plantilla, /personaje está en el mismo sitio/)
+  const variada = auditarPartitura(resolver({ escenas: frases.map((f, i) => escena(f, i, true)) })).errores
+  assert.ok(!variada.some((e) => /fondo|composición|personaje/.test(e)), variada.join('\n'))
+})
+
 test('las partituras de ejemplo de la skill pasan la auditoría sin errores', () => {
   for (const [archivo, formato] of [['flujo-vertical.json', 'vertical'], ['flujo-horizontal.json', 'horizontal']]) {
     const json = JSON.parse(readFileSync(new URL(`../resources/skills/video-flujo/ejemplos/apps/guiones/${archivo}`, import.meta.url), 'utf8'))
@@ -121,4 +143,45 @@ test('el prompt pide la duración, la partitura y las auditorías', () => {
   assert.ok(p.includes('guiones/flujo.json') && p.includes('comprobar-partitura.mjs') && p.includes('buscar-recursos.mjs'))
   assert.ok(p.includes('Bity') && p.includes('PERSONAJES.md'))
   assert.ok(p.includes('16:9'))
+})
+
+test('la revisión visual: mira cada escena ya entrada y antes de irse, y mide parecido y vacío', () => {
+  const escenas = [
+    { inicio: 0, fin: 3, transicion: { tipo: 'zoom', dura: 0.6 } },
+    { inicio: 3, fin: 6 }
+  ]
+  const [a, m, b] = momentos(escenas[1], 1, escenas)
+  assert.ok(a > 3.3 && a < m && m < b && b < 6, `${a} ${m} ${b}`)
+  assert.equal(diferencia(Buffer.from([10, 20, 30]), Buffer.from([10, 20, 30])), 0)
+  assert.equal(diferencia(Buffer.from([0, 0]), Buffer.from([100, 50])), 75)
+  const liso = contenido(Buffer.alloc(32 * 32, 20))
+  assert.equal(liso.lisos, 1)
+  const ruidoso = contenido(Buffer.from(Array.from({ length: 32 * 32 }, (_, i) => (i * 37) % 255)))
+  assert.ok(ruidoso.lisos < 0.2)
+})
+
+test('el prompt obliga a ensayar y mirar la revisión visual', () => {
+  const p = buildFlujoPrompt({ instrucciones: '', direccionIA: '', skillPath: '/s/video-flujo/SKILL.md', topic: 'x', format: 'vertical', durationSeconds: 30, selectedVoice: 'v' })
+  assert.match(p, /ENSAYA Y MIRA/)
+  assert.match(p, /REVISAR\.md/)
+  assert.match(p, /UNA LÍNEA POR ESCENA/)
+})
+
+test('todo neón y solo íconos se rechaza; papel, negro y fotos lo arreglan', () => {
+  const frases = ['Uno dos tres', 'Cuatro cinco seis', 'Siete ocho nueve', 'Diez once doce', 'Trece catorce quince', 'Dieciséis diecisiete dieciocho']
+  const hacer = (mundo) => ({ escenas: frases.map((f, i) => ({
+    locucion: f,
+    fondo: mundo && i === 1 ? { tipo: 'papel' } : mundo && i === 4 ? { tipo: 'imagen', src: 'f.jpg', trato: 'duotono' } : { tipo: ['rayos', 'anillos', 'lineas', 'particulas', 'malla', 'vivo'][i], colores: ['#0a0b12', '#00f2fe44'] },
+    elementos: [
+      mundo && i % 2 === 0 ? { id: `f${i}`, tipo: 'imagen', src: 'recortes/x.png', x: 0.5, y: 0.4, entra: { en: f.split(' ')[0], mas: -0.3 }, acciones: [{ en: f.split(' ')[1], hace: 'pulso' }] }
+        : { id: `i${i}`, tipo: 'icono', src: 'x.svg', x: 0.5, y: 0.4, entra: { en: f.split(' ')[0], mas: -0.3 }, acciones: [{ en: f.split(' ')[1], hace: 'pulso' }] }
+    ],
+    transicion: i < frases.length - 1 ? { tipo: 'zoom', de: mundo && i % 2 === 0 ? `f${i}` : `i${i}` } : undefined
+  })) })
+  const neon = auditarPartitura(resolver(hacer(false))).errores.join('\n')
+  assert.match(neon, /luces de neón/)
+  assert.match(neon, /imagen real/)
+  const mezcla = auditarPartitura(resolver(hacer(true))).errores.join('\n')
+  assert.doesNotMatch(mezcla, /luces de neón|imagen real/)
+  assert.ok(normalizarPartitura({ escenas: [{ locucion: 'a', fondo: { tipo: 'textura', src: 't.jpg', trato: 'sepia' }, elementos: [] }] }).errores.some((e) => e.includes('trato «sepia»')))
 })

@@ -41,7 +41,7 @@ cuadro. `tam`: tamaño de letra en px (lienzo de lado corto 1080). `capa`: orden
 |---|---|---|
 | `texto` | La palabra clave, el titular | `texto`, `tam`, `peso` (400–900), `color`, `destacar` (palabras en el acento), `brillo`, `alinear` |
 | `contador` | Un número que rueda (frena al llegar) | `desde`, `hasta`, `prefijo`, `sufijo`, `decimales`, `tam`, `brillo` |
-| `imagen` | Foto, captura, ilustración | `src`, `ancho`, `alto`, `ajuste` (`cubre`/`contiene`), `redondeo`, `sombra` |
+| `imagen` | Foto, recorte, captura, ilustración | `src`, `ancho`, `alto`, `ajuste` (`cubre`/`contiene`), `redondeo`, `sombra`, `trato`, `tonos`, `contorno` (borde de tijera; los de `recursos/recortes/` van sin caja y con sombra que sigue la silueta) |
 | `logo` | Un logo con su color | `src`, `ancho`, `brillo` |
 | `icono` | SVG de una tinta, teñido con la paleta | `src`, `ancho`, `color`, `brillo` |
 | `tarjeta` / `ui` | Panel, pantalla de app, ventana | `marco` (`telefono`, `ventana`, `ninguno`), `src` (la captura), `titulo`, `subtitulo`, `texto`, `relleno`, `vidrio`, `hijos` (elementos dentro, con x/y relativos a la tarjeta) |
@@ -85,10 +85,31 @@ casi nunca). `dura` cambia su duración. `sale` usa los mismos nombres; sin `sal
 
 ## Fondo de la escena (`fondo`)
 
-`tipo`: `vivo` (manchas de luz que derivan: el de casi siempre), `malla` (gradiente de varios colores que se mueve,
-para golpes de color), `degradado`, `plano`, `rejilla` (puntos que se desplazan), `imagen`/`video` (+ `src`,
-`oscurecer` 0–1). `colores`: el primero es la base, los demás las luces (con transparencia: `#3ee88a55`). `grano`
-(0–0,15), `velocidad`. Varía el fondo cuando cambia la idea; un golpe de color (`malla`) marca el giro.
+| `tipo` | Cómo se ve | Para qué |
+|---|---|---|
+| `vivo` | Manchas de luz que derivan despacio | La base tranquila (no más de 2 escenas seguidas) |
+| `malla` | Gradiente de varios colores que se mueve rápido | El golpe de color, el giro de la historia |
+| `rayos` | Haces de luz que giran desde `centro` | El dato que deslumbra, la revelación, la marca |
+| `anillos` | Ondas que se abren desde `centro` | Energía, alcance, señal, algo que se expande |
+| `particulas` | Polvo de luz que sube y parpadea | Lo técnico, lo pequeño, la profundidad |
+| `lineas` | Estelas de velocidad en diagonal | Velocidad, urgencia, avance, «cada vez más» |
+| `rejilla` | Puntos que se desplazan | Datos, planos, tecnología |
+| `degradado` / `plano` | Gradiente que gira apenas / un color | Un cambio de mundo (una base clara o del acento) |
+| `imagen` / `video` | Foto o clip (+ `src`, `trato`, `oscurecer`/`aclarar` 0–1) | Un lugar o una cosa real |
+| `textura` | Una textura real de internet (+ `src`, `trato`) | Papel, hormigón, metal: materia, no luz |
+| `papel` | Papel claro con fibra y manchas (sin archivo) | Lo explicativo, lo editorial; el texto pasa a oscuro |
+| `blanco` | Estudio claro y limpio | Un dato limpio, una marca, un respiro |
+| `negro` | Negro puro, solo grano | El golpe, el silencio, lo serio |
+
+**Sobre fondo claro** (`papel`, `blanco`, una base clara o `"claro": true`) el texto y las tarjetas pasan solos a
+oscuros. `paleta` en el fondo cambia colores solo en esa escena: `{"acento": "#0a6cff"}` (un acento que se lea sobre
+papel), `{"texto": "#ffffff"}`. `trato` y `tonos` tratan la foto o la textura (ver RECURSOS.md).
+
+`colores`: el primero es la base, los demás las luces (con transparencia: `#3ee88a55`); en los fondos con forma, la
+primera luz es el halo y la forma toma el primer color que no sea oscuro. `centro`: `[x, y]` de donde salen rayos,
+anillos y el halo (ponlo detrás de lo que importa). `grano` (0–0,15), `velocidad`. **El fondo cambia con la idea:**
+nunca tres escenas seguidas con el mismo tipo y la misma base, al menos 4 tipos en un video de 12 escenas y al
+menos dos escenas fuera del neón oscuro (papel, blanco, negro, textura o foto): la auditoría lo exige.
 
 ## Cámara (`camara`)
 
