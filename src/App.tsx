@@ -705,7 +705,7 @@ export const App: React.FC = () => {
           effort: effortToUse,
           style: activeProject.estilo,
           format: activeProject.formato,
-          durationSeconds: activeProject.duracionSegundos,
+          durationSeconds: activeProject.duracionObjetivo || activeProject.duracionSegundos,
           selectedVoice: activeProject.vozSeleccionada,
         })
       });

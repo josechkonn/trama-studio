@@ -210,6 +210,8 @@ export interface VideoProject {
   estilo: VideoStyleId;
   formato: 'horizontal' | 'vertical'; // 16:9 vs 9:16
   duracionSegundos: number;
+  /** La duración que eligió el usuario. duracionSegundos cambia con la estimación del guion, la voz y el render. */
+  duracionObjetivo?: number;
   palabras: number;
   etapaActual: StageFase;
   seccionActiva?: StageFase;

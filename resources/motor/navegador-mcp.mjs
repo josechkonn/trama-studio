@@ -12,10 +12,12 @@ import { createInterface } from 'node:readline'
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { join, resolve, sep } from 'node:path'
 import { Navegador, ACCIONES, cuadrosAVideo, limpiarCuadros } from './tutorial-web/navegador.mjs'
+import { guardarCredenciales, leerCredenciales, tieneMarcador } from './tutorial-web/credenciales.mjs'
 
 const PROYECTO = process.env.TRAMA_PROYECTO ? resolve(process.env.TRAMA_PROYECTO) : process.cwd()
 const FFMPEG = existsSync('/opt/homebrew/bin/ffmpeg') ? '/opt/homebrew/bin/ffmpeg' : 'ffmpeg'
 const nav = new Navegador()
+nav.usarCredenciales(leerCredenciales(PROYECTO))
 let formato = process.env.TRAMA_FORMATO === 'vertical' ? 'vertical' : 'horizontal'
 
 async function abierto() {
@@ -51,7 +53,8 @@ function validarPasos(pasos) {
   pasos.forEach((p, i) => { if (!ACCIONES.includes(p?.accion)) throw new Error(`Paso ${i + 1}: acción «${p?.accion}» no existe. Usa: ${ACCIONES.join(', ')}.`) })
 }
 
-const describirPaso = (p) => `${p.accion}${p.selector ? ` ${p.selector}` : p.texto ? ` «${p.texto}»` : p.rol ? ` [${p.rol}${p.nombre ? ` «${p.nombre}»` : ''}]` : p.url ? ` ${p.url}` : ''}${p.valor ? ` = «${String(p.valor).slice(0, 40)}»` : ''}`
+const esSecreto = (p) => p.secreto || (!tieneMarcador(p.valor) && Object.values(nav.credenciales || {}).includes(String(p.valor))) || /pass|contrase|clave|password|pwd/i.test([p.selector, p.etiqueta, p.placeholder, p.nombre, p.texto].filter(Boolean).join(' '))
+const describirPaso = (p) => `${p.accion}${p.selector ? ` ${p.selector}` : p.texto ? ` «${p.texto}»` : p.rol ? ` [${p.rol}${p.nombre ? ` «${p.nombre}»` : ''}]` : p.url ? ` ${p.url}` : ''}${p.valor ? ` = «${esSecreto(p) ? '••••••' : String(p.valor).slice(0, 40)}»` : ''}`
 
 async function correrPasos(pasos, { seguir = false } = {}) {
   const informe = []
@@ -102,6 +105,11 @@ const HERRAMIENTAS = [
     inputSchema: { type: 'object', properties: { id: { type: 'string' }, url: { type: 'string' }, pasos: { type: 'array', items: { type: 'object' } } }, required: ['id', 'pasos'] }
   },
   {
+    name: 'guardar_credenciales',
+    description: 'Guarda el usuario y la contraseña que el usuario te dio en su mensaje para entrar a SU sitio (p. ej. su panel /admin). Quedan fuera del proyecto, en un archivo privado de TRAMA. Después escribe SIEMPRE con marcadores: {"accion":"escribir","selector":"#usuario","valor":"{{usuario}}"} y {"accion":"escribir","selector":"#clave","valor":"{{clave}}"}. Nunca pongas los valores reales en pasos, locución ni archivos: en el video esos campos salen tapados con un cuadro negro.',
+    inputSchema: { type: 'object', properties: { usuario: { type: 'string' }, clave: { type: 'string' }, sitio: { type: 'string', description: 'URL del login' } }, required: ['usuario', 'clave'] }
+  },
+  {
     name: 'cerrar_navegador',
     description: 'Cierra la ventana de Chrome del tutorial. Hazlo al terminar el guion: la grabación final abre la suya con el mismo perfil.',
     inputSchema: { type: 'object', properties: {} }
@@ -147,6 +155,10 @@ const LLAMADAS = {
     limpiarCuadros(carpeta)
     writeFileSync(join(base, `${limpio}.txt`), informe.join('\n'))
     return [{ type: 'text', text: `${fallos ? '✘' : '✔'} Prueba grabada: ${salida} (${duracion.toFixed(1)} s)\n${informe.join('\n')}` }]
+  },
+  async guardar_credenciales({ usuario, clave, sitio }) {
+    nav.usarCredenciales(guardarCredenciales(PROYECTO, { usuario, clave, sitio }))
+    return [{ type: 'text', text: 'Credenciales guardadas para este proyecto (fuera del guion). Úsalas con "valor": "{{usuario}}" y "valor": "{{clave}}".' }]
   },
   async cerrar_navegador() { await nav.cerrar(); return [{ type: 'text', text: 'Chrome del tutorial cerrado.' }] }
 }
