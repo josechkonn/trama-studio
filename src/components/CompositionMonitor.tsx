@@ -115,7 +115,7 @@ export function CompositionMonitor(props: Props) {
     if (!render?.videoPath || !render.videoUrl) return project;
     const videoUrl = new URL(render.videoUrl, API).toString();
     const hojaUrl = render.hojaUrl ? new URL(render.hojaUrl, API).toString() : undefined;
-    const current = project.videoRevision == null || render.revision === project.videoRevision;
+    const current = project.videoRevision == null || (typeof render.revision !== 'number' || render.revision === project.videoRevision);
     return {
       ...project, videoUrl, renderPath: render.videoPath, portadaPath: render.portadaPath,
       hojaPath: render.hojaPath, hojaUrl,

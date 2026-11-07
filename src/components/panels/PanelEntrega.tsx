@@ -25,7 +25,9 @@ export const PanelEntrega: React.FC<PanelEntregaProps> = ({
   const metadata = project.videoMetadata;
   const videoUrl = mediaUrl(project.videoUrl) || (project.renderPath ? fileUrl(project.renderPath) : undefined);
   const isVideoReady = Boolean(project.videoGenerado && videoUrl && metadata);
-  const stale = metadata && project.videoRevision != null && metadata.revision !== project.videoRevision;
+  // Renders de Flujo anteriores guardaron aquí las métricas de la revisión visual (un objeto), no el número.
+  const revision = typeof metadata?.revision === 'number' ? metadata.revision : project.videoRevision;
+  const stale = metadata && project.videoRevision != null && revision !== project.videoRevision;
   const folder = project.renderPath?.replace(/[\\/][^\\/]+$/, '');
   const filename = project.renderPath?.split(/[\\/]/).pop() || 'video.mp4';
 
@@ -113,7 +115,7 @@ export const PanelEntrega: React.FC<PanelEntregaProps> = ({
                 />
               </div>
             )}
-            <p className="text-xs text-slate-500">Revisión exportada: {metadata?.revision}{metadata?.exportedAt ? ` · ${new Date(metadata.exportedAt).toLocaleString()}` : ''}</p>
+            <p className="text-xs text-slate-500">Revisión exportada: {revision}{metadata?.exportedAt ? ` · ${new Date(metadata.exportedAt).toLocaleString()}` : ''}</p>
           </div>
         )}
       </div>
