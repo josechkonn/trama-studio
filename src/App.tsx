@@ -422,7 +422,7 @@ export const App: React.FC = () => {
                 thinking: accumulatedThinking || undefined,
                 tools: accumulatedTools,
                 opciones: ev.opciones || [
-                  'Aprobar voz y pasar al montaje de Video 3D',
+                  'Aprobar voz y pasar al montaje del video',
                   'Subir mi propio archivo de audio en Voz',
                   'Regenerar locución con otra voz de AI Studio'
                 ],
@@ -876,7 +876,7 @@ export const App: React.FC = () => {
             `Aprobar guion y generar locución con ${activeProject.vozSeleccionada}`,
             'Hacer el gancho de los primeros 3 segundos más directo',
             'Ajustar el ritmo o añadir más métricas verificadas',
-            'Pasar al montaje de escenas 3D en Remotion'
+            activeProject.estilo === 'tutorial-web' ? 'Pasar al montaje del video (grabar la web)' : activeProject.estilo === 'motion-flujo' ? 'Pasar al montaje del motion graphics' : 'Pasar al montaje de escenas 3D en Remotion'
           ])
             .map((o: unknown) => String(o || '').replace(/^[-*•\d.)\s]+/, '').trim())
             .filter((o: string) => Boolean(o) && !o.toLowerCase().includes('opciones') && !o.startsWith('<') && !o.endsWith('>'))
@@ -1069,7 +1069,7 @@ Puedes revisar el desglose en el panel central o elegir una opción rápida para
     }];
     accumulatedVideoTools = [...initialTools];
     setLiveToolsFor(targetProjectId, accumulatedVideoTools);
-    setLiveThinkingFor(targetProjectId, project.estilo === 'tutorial-web' ? 'Recortando silencios de la voz y anclando cada acción del cursor a su palabra...' : 'Construyendo y auditando escenas 3D; el render comenzará después...');
+    setLiveThinkingFor(targetProjectId, project.estilo === 'tutorial-web' ? 'Recortando silencios de la voz y anclando cada acción del cursor a su palabra...' : project.estilo === 'motion-flujo' ? 'Recortando silencios y anclando cada movimiento de la partitura a su palabra...' : 'Construyendo y auditando escenas 3D; el render comenzará después...');
     update(p => ({
       ...p,
       archivoVozPropio: effectiveAudioPath,
@@ -1171,7 +1171,7 @@ Puedes revisar el desglose en el panel central o elegir una opción rápida para
       if (!result) throw new Error('La conexión terminó antes de completar la preparación visual.');
       
       accumulatedVideoTools = [...accumulatedVideoTools.filter(tool=>tool.id!==toolAlignId),
-        ...(project.estilo === 'tutorial-web' ? [] : [{
+        ...(project.estilo === 'tutorial-web' || project.estilo === 'motion-flujo' ? [] : [{
           id: toolStickersId,
           name: 'Bash',
           target: 'python3 -B scripts/sticker.py <poses> --lado 840',
@@ -1203,7 +1203,9 @@ Puedes revisar el desglose en el panel central o elegir una opción rápida para
             sender: 'agent',
             timestamp: new Date().toLocaleTimeString(),
             tools: [...accumulatedVideoTools],
-            text: project.estilo === 'tutorial-web'
+            text: project.estilo === 'motion-flujo'
+              ? `🌊 **Partitura anclada a la voz.** Renderizando el motion graphics: cada entrada, acción y transición cae en su palabra…`
+              : project.estilo === 'tutorial-web'
               ? `🖱️ **Voz recortada y anclada.** Abriendo Chrome para grabar cada escena: el cursor llega antes y cada clic cae en la palabra que lo nombra…`
               : `🎬 **Composición 3D preparada.** Iniciando renderizado de alta fidelidad con Remotion y WebGL (ANGLE) y codificación multi-hilo en CPU…`
           }
@@ -1211,7 +1213,7 @@ Puedes revisar el desglose en el panel central o elegir una opción rápida para
       }));
 
       // 2. Ejecutar inmediatamente el renderizado real
-      setLiveThinkingFor(targetProjectId, project.estilo === 'tutorial-web' ? 'Grabando la web en Chrome...' : 'Renderizando video 3D (GPU ANGLE + CPU multi-core)...');
+      setLiveThinkingFor(targetProjectId, project.estilo === 'tutorial-web' ? 'Grabando la web en Chrome...' : project.estilo === 'motion-flujo' ? 'Renderizando el motion graphics y midiendo su movimiento cuadro a cuadro...' : 'Renderizando video 3D (GPU ANGLE + CPU multi-core)...');
       const renderRes = await fetch(`http://localhost:4949/api/video/projects/${encodeURIComponent(project.id)}/render`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -1317,7 +1319,23 @@ Puedes revisar el desglose en el panel central o elegir una opción rápida para
                 'Descargar video MP4'
               ],
               turnEnd: { ok: true, durationMs: Date.now() - work.startedAt },
-              text: `🎬 **¡Video 3D renderizado y masterizado con éxito!**\n` +
+              text: project.estilo === 'motion-flujo'
+                ? `🌊 **¡Motion graphics listo!**\n` +
+                  `- **Resolución:** ${renderCompletedData.width}×${renderCompletedData.height} (${Number(renderCompletedData.fps || 30).toFixed(0)} FPS)\n` +
+                  `- **Duración:** ${Number(renderCompletedData.duration).toFixed(1)} s\n` +
+                  `- **Sonoridad:** ${renderCompletedData.loudness ? `${renderCompletedData.loudness.lufs} LUFS (pico ${renderCompletedData.loudness.truePeak} dBTP)` : '-16 LUFS'}\n` +
+                  (renderCompletedData.movimiento ? `- **Movimiento:** tramo quieto máximo ${renderCompletedData.movimiento.tramoQuietoMax} s · ${renderCompletedData.movimiento.cortesNoDeclarados} cortes secos sin declarar\n` : '') +
+                  (renderCompletedData.avisos?.length ? `- ⚠️ **Auditoría de movimiento:** ${renderCompletedData.avisos.slice(0, 3).join(' · ')}\n` : '') +
+                  `\nHe abierto la etapa **Entrega** para reproducirlo y descargarlo.`
+                : project.estilo === 'tutorial-web'
+                ? `🖱️ **¡Tutorial grabado y montado!**\n` +
+                  `- **Resolución:** ${renderCompletedData.width}×${renderCompletedData.height} (${Number(renderCompletedData.fps || 30).toFixed(0)} FPS)\n` +
+                  `- **Duración:** ${Math.floor(Number(renderCompletedData.duration) / 60)} min ${Math.round(Number(renderCompletedData.duration) % 60)} s\n` +
+                  `- **Sonoridad:** ${renderCompletedData.loudness ? `${renderCompletedData.loudness.lufs} LUFS (pico ${renderCompletedData.loudness.truePeak} dBTP)` : '-16 LUFS'}\n` +
+                  (renderCompletedData.capitulos?.length ? `- **Capítulos para YouTube:**\n\`\`\`\n${renderCompletedData.capitulos.join('\n')}\n\`\`\`\n` : '') +
+                  (renderCompletedData.avisos?.length ? `- ⚠️ **Acciones que fallaron al grabar:** ${renderCompletedData.avisos.length}\n` : '') +
+                  `\nHe abierto la etapa **Entrega** para reproducirlo y descargarlo; la miniatura está junto al video.`
+                : `🎬 **¡Video 3D renderizado y masterizado con éxito!**\n` +
                 `- **Resolución:** ${renderCompletedData.width}×${renderCompletedData.height} (${Number(renderCompletedData.fps || 30).toFixed(0)} FPS)\n` +
                 `- **Duración:** ${Number(renderCompletedData.duration).toFixed(1)} segundos\n` +
                 `- **Sonoridad EBU R128:** ${renderCompletedData.loudness ? `${renderCompletedData.loudness.lufs} LUFS (Pico ${renderCompletedData.loudness.truePeak} dBTP)` : '-14.0 LUFS'}\n` +

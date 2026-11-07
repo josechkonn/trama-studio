@@ -279,9 +279,13 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
       .then((r) => r.json())
       .then((data) => {
         if (Array.isArray(data.peaks) && data.peaks.length > 0) {
-          setPeaks(data.peaks.slice(0, 120));
+          // 120 barras que resumen TODO el audio (el pico de cada tramo), no sus primeros segundos.
+          const barras = 120;
+          const tramo = data.peaks.length / barras;
+          setPeaks(data.peaks.length <= barras ? data.peaks : Array.from({ length: barras }, (_, i) =>
+            Math.max(...data.peaks.slice(Math.floor(i * tramo), Math.max(Math.floor(i * tramo) + 1, Math.floor((i + 1) * tramo))))));
         }
-        if (data.duration && (!duration || duration === 0)) {
+        if (data.duration && (!duration || duration === 0 || Math.abs(duration - data.duration) > 1)) {
           setDuration(data.duration);
         }
       })
@@ -440,7 +444,7 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
             timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
             text: `🎙️ **Audio propio verificado y masterizado:** \`${file.name}\` (${data.duration}s · WAV 24 kHz −16.0 LUFS).\n\nYa puedes escucharlo en el reproductor o aprobarlo para pasar al montaje de video.`,
             opciones: [
-              'Aprobar voz y pasar al montaje de Video 3D',
+              'Aprobar voz y pasar al montaje del video',
               'Subir otro archivo de audio'
             ]
           }
