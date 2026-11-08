@@ -19,6 +19,7 @@ import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import os from 'node:os'
 import { ffmpegBin, masterVideo } from '../medicion.mjs'
+import { pintarMiniatura, tituloCorto } from '../miniatura.mjs'
 import { recortarSilencios } from '../tutorial-web/montaje.mjs'
 import { FPS, anclarPartitura, auditarPartitura, normalizarPartitura } from './partitura.mjs'
 import { analizar, leerCuadros, medir } from './comprobar-movimiento.mjs'
@@ -304,11 +305,21 @@ export async function renderizarFlujo({ dir, manifest, runtime, motorDir, send =
 
     herramienta(send, 't_portada', 'Portada', vertical ? 'primer fotograma 1080×1920' : 'miniatura 1280×720 para YouTube')
     const portada = join(trabajo, 'portada.png')
-    if (vertical) {
-      await fs.copyFile(fotoPortada, portada)
-      await exec(process.execPath, [join(motorDir, 'portada.mjs'), videoPath, portada], { env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } })
-    } else await exec(ffmpegBin(), ['-nostdin', '-v', 'error', '-y', '-i', fotoPortada, '-vf', 'scale=1280:720:flags=lanczos', portada])
-    terminada(send, 't_portada', vertical ? 'Portada puesta como primer fotograma.' : 'Miniatura lista (no va dentro del video).')
+    // La miniatura llamativa: el cuadro y el título de portada de la partitura (o el del video), en el acento del tema.
+    const tituloPortada = tituloCorto(manifest.portada?.titulo || manifest.title)
+    let conTitulo = true
+    try {
+      await pintarMiniatura({ salida: portada, vertical, titulo: tituloPortada, destacado: manifest.portada?.destacado, acento: partitura.paleta?.acento,
+        imagen: `data:image/png;base64,${(await fs.readFile(fotoPortada)).toString('base64')}` })
+    } catch (e) {
+      conTitulo = false
+      console.warn('[flujo] Miniatura con título no salió, uso el cuadro:', e.message)
+      if (vertical) await fs.copyFile(fotoPortada, portada)
+      else await exec(ffmpegBin(), ['-nostdin', '-v', 'error', '-y', '-i', fotoPortada, '-vf', 'scale=1280:720:flags=lanczos', portada])
+    }
+    if (vertical) await exec(process.execPath, [join(motorDir, 'portada.mjs'), videoPath, portada], { env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } })
+    const dicho = conTitulo ? `«${tituloPortada}»` : 'sin título'
+    terminada(send, 't_portada', vertical ? `Portada ${dicho} puesta como primer fotograma.` : `Miniatura ${dicho} lista (no va dentro del video).`)
 
     herramienta(send, 't_auditoria', 'Auditoría', 'hoja de 16 cuadros · comprobar.mjs · movimiento cuadro a cuadro')
     const hoja = join(trabajo, 'hoja.png')

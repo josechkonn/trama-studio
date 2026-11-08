@@ -21,6 +21,15 @@ import {normalizarFondo, fondoDesdeBgStyle} from './fondos-catalogo.mjs';
 import {firmaRender} from './dinamismo.mjs';
 import {crearTutorialWeb} from './tutorial-web/montaje.mjs';
 import {crearFlujo} from './flujo/montaje.mjs';
+import {pintarMiniatura,tituloCorto} from './miniatura.mjs';
+
+/** El cuadro de la portada: el centro de la segunda escena (la primera suele ser la tarjeta del título), o el 30 %. */
+function frameDePortada(manifest,composition){
+ const ultimo=composition.durationInFrames-1,escenas=manifest.scenes||[];
+ let t=composition.durationInFrames/composition.fps*.3;
+ if(escenas.length>1&&escenas.every(e=>Number(e.duration)>0))t=Number(escenas[0].duration)+Number(escenas[1].duration)*.5;
+ return Math.max(0,Math.min(ultimo,Math.round(t*composition.fps)));
+}
 const executeFile = promisify(execFile);
 const exec = async (...args) => {try{return await executeFile(...args);}catch(error){error.message += `\n${String(error.stdout||'').slice(-6000)}`;throw error;}};
 const failure = (message, status=400) => Object.assign(new Error(message), {status});
@@ -560,11 +569,16 @@ export function registrarProduccion(app,{workspaceRoot,runtimeRoot,motorDir,gene
     puppeteerInstance,
     output:coverTemp,
     imageFormat:'png',
-    frame:Math.min(composition.durationInFrames-1,Math.floor(composition.fps*.5)),
+    frame:frameDePortada(manifest,composition),
     chromiumOptions,
     cancelSignal
    });
    if(job.cancelled)throw new Error('Render cancelado.');
+   // La miniatura llamativa: el cuadro con el título del video encima, en el acento del estilo. Si no sale, queda el cuadro.
+   try{
+    await pintarMiniatura({salida:coverTemp,vertical:composition.height>composition.width,titulo:tituloCorto(manifest.title),acento:manifest.theme?.accent,
+     imagen:`data:image/png;base64,${(await fs.readFile(coverTemp)).toString('base64')}`});
+   }catch(e){console.warn('[produccion] Miniatura con título no salió, uso el cuadro:',e.message);}
    await run(process.execPath,[join(resolvedMotorDir,'portada.mjs'),videoPath,coverTemp,'--sin-recodificar']);
    send({type:'tool_complete',toolId:'t_cover',output:'Fotograma de portada inyectado en frame 0 sin recodificar.'});
    if(job.cancelled)throw new Error('Render cancelado.');
