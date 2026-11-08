@@ -1,4 +1,4 @@
-export type VideoStyleId = 'el-diff' | 'explicativo-3d' | 'reel-collage' | 'documental-ev1' | 'tutorial-web' | 'motion-flujo';
+export type VideoStyleId = 'el-diff' | 'explicativo-3d' | 'reel-collage' | 'documental-ev1' | 'tutorial-web' | 'motion-flujo' | 'cartoon-3d';
 
 export type StageFase = 'idea' | 'guion' | 'voz' | 'video' | 'entrega';
 

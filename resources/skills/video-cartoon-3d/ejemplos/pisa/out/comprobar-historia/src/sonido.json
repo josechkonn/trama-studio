@@ -1,0 +1,27 @@
+{
+  "tono": "F",
+  "bpm": 112,
+  "musica": [
+    { "desde": "inicio", "estilo": "marcha" },
+    { "desde": { "en": "inclinarse" }, "estilo": "tension" },
+    { "desde": { "en": "Los" }, "estilo": "suave" },
+    { "desde": { "en": "Cuando volvieron" }, "estilo": "marcha" },
+    { "desde": { "en": "Por" }, "estilo": "paseo" }
+  ],
+  "efectos": [
+    { "en": "empezó", "tipo": "martillo", "dt": -0.3, "nivel": -12 },
+    { "en": "inclinarse", "tipo": "crujido", "dur": 1.2 },
+    { "en": "inclinarse", "tipo": "whoas", "dt": 0.4 },
+    { "en": "pararon", "tipo": "murmullo", "dur": 2.0, "nivel": -22 },
+    { "en": "volvieron", "tipo": "martillo" },
+    { "en": "nuevos", "tipo": "martillo", "dt": 0.1, "nivel": -12 },
+    { "en": "compensar", "tipo": "whoosh" },
+    { "en": "plátano", "tipo": "golpe", "nivel": -12 },
+    { "en": "plátano", "tipo": "hurra", "dt": 0.2, "dur": 2.0, "nivel": -14 }
+  ],
+  "ambiente": [
+    { "desde": "inicio", "hasta": { "en": "Los" }, "tipo": "dia" },
+    { "desde": { "en": "Los" }, "hasta": { "en": "Cuando volvieron" }, "tipo": "dorado" },
+    { "desde": { "en": "Cuando volvieron" }, "tipo": "ciudad" }
+  ]
+}

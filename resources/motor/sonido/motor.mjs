@@ -407,7 +407,7 @@ export async function comprobarMusica({ voz, musicaOriginal, inicio = 0, musicaM
  *   eventos: [{ancla, tipo, vol?}] de la línea de tiempo del estilo
  *   musicaLegada: la pista que se dejaba antes en fuentes/musica.* (se usa si no hay plan)
  */
-export async function mezclarSonido({ estilo, proyecto, skillsDir, soloVideo, voz, eventos, total, trabajo, salida, musicaLegada = null, fps = 30 }) {
+export async function mezclarSonido({ estilo, proyecto, skillsDir, soloVideo, voz, eventos, total, trabajo, salida, musicaLegada = null, inicioMusica = null, fps = 30 }) {
   const perfil = perfilDe(estilo)
   if (!perfil) throw new Error(`El estilo «${estilo}» no tiene perfil sonoro.`)
   const planCrudo = await leerPlan(proyecto)
@@ -422,7 +422,7 @@ export async function mezclarSonido({ estilo, proyecto, skillsDir, soloVideo, vo
 
   const usarMusica = plan ? plan.musica.usar : !!musicaLegada
   const musica = plan?.musica.usar ? plan.musica.archivo : !plan ? musicaLegada : null
-  const inicio = plan?.musica.inicio || 0
+  const inicio = plan?.musica.inicio || inicioMusica || 0
   let mus = null
   if (usarMusica && musica) mus = await mezclarMusica({ voz, musica, inicio, total, perfil, salida: join(trabajo, 'musica-mezcla.wav') })
 

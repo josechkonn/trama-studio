@@ -3,7 +3,9 @@
 import React from 'react'
 import type { Elemento, Paleta } from '../tipos'
 import type { Estado } from './animar'
-import { limitar, salida } from './movimiento'
+import { limitar } from './movimiento'
+
+const vuelo = (p: number) => 1 - Math.pow(1 - p, 3)
 
 const normal = (s: string) => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9ñ%]/g, '')
 
@@ -30,17 +32,18 @@ export function Texto({ el, est, paleta, fuente, t }: { el: Elemento; est: Estad
       const letras = [...p].map((ch, j) => {
         const k = letra++
         // Cada letra entra 0,7/(n) después de la anterior y tarda un tercio del total.
-        const q = salida(limitar((est.revelado * 1.5 - (k / totalLetras)) / 0.5))
+        // MEDIDAS.md: cada pieza vuela ~0,5–0,7 s con el pico de velocidad al principio (ease-out cúbica, no cuártica)
+        const q = vuelo(limitar((est.revelado * 1.7 - (k / totalLetras)) / 0.7))
         return (
-          <span key={j} style={{ display: 'inline-block', opacity: q, filter: `blur(${(1 - q) * tam * 0.12}px)`, transform: `translateY(${(1 - q) * tam * 0.18}px) scale(${1 + (1 - q) * 0.15})` }}>{ch}</span>
+          <span key={j} style={{ display: 'inline-block', opacity: q, filter: `blur(${(1 - q) * tam * 0.12}px)`, transform: `translateY(${(1 - q) * tam * 0.9}px) scale(${1 + (1 - q) * 0.35})` }}>{ch}</span>
         )
       })
       return <span key={i} style={{ color: c, textShadow: brillo(c, fuerzaBrillo), whiteSpace: 'nowrap' }}>{letras}</span>
     }
     if (como === 'palabra') {
-      const q = salida(limitar((est.revelado * 1.35 - iPalabra / totalPalabras) / 0.35))
+      const q = vuelo(limitar((est.revelado * 1.6 - iPalabra / totalPalabras) / 0.6))
       return (
-        <span key={i} style={{ display: 'inline-block', color: c, opacity: q, filter: `blur(${(1 - q) * tam * 0.14}px)`, transform: `translateY(${(1 - q) * tam * 0.3}px)`, textShadow: brillo(c, fuerzaBrillo) }}>{p}</span>
+        <span key={i} style={{ display: 'inline-block', color: c, opacity: q, filter: `blur(${(1 - q) * tam * 0.14}px)`, transform: `translateY(${(1 - q) * tam * 1.1}px) scale(${1 + (1 - q) * 0.15})`, textShadow: brillo(c, fuerzaBrillo) }}>{p}</span>
       )
     }
     return <span key={i} style={{ color: c, textShadow: brillo(c, fuerzaBrillo) }}>{p}</span>

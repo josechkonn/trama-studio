@@ -39,7 +39,7 @@ ESPECIFICACIONES
 ${personaje}
 - Carpeta de investigación: la actual. Herramientas del motor: ${motor}
 
-LEE PRIMERO (en este orden): ${skillPath}, ${skillDir}/CALIDAD.md, ${skillDir}/PARTITURA.md, y mira ${skillDir}/ejemplos/apps/guiones/flujo-${vertical ? 'vertical' : 'horizontal'}.json.
+LEE PRIMERO (en este orden): ${skillPath}, ${skillDir}/CALIDAD.md, ${skillDir}/MEDIDAS.md (los números de las referencias: escenas de ~0,8 s, 1–3 palabras que viven ≤ 1 s, un solo acento, mucho aire, movimientos que salen rápido y frenan, eventos en el pulso), ${skillDir}/PARTITURA.md, y mira ${skillDir}/ejemplos/apps/guiones/flujo-${vertical ? 'vertical' : 'horizontal'}.json.
 
 FLUJO OBLIGATORIO DE ESTE TURNO
 1. INVESTIGA el tema (search_web y lectura de fuentes primarias): fuentes/investigacion.md con las cifras y su fuente. En motion graphics cada cifra fuerte se vuelve un contador o un gráfico.

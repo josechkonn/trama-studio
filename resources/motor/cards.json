@@ -328,6 +328,48 @@
     ]
   },
   {
+    "id": "cartoon-3d",
+    "title": "Cartoon 3D · Historias animadas",
+    "description": "Una historia real con personajes 2D con tinta en un mundo 3D pintado: lente desenfocada, cámaras que se deslizan, banda y efectos sintetizados. La duración la eliges tú.",
+    "skill": "video-cartoon-3d",
+    "icon": "claqueta",
+    "etapas": [
+      {
+        "nombre": "Investigación",
+        "listo": "fuentes/investigacion.md",
+        "fase": "idea"
+      },
+      {
+        "nombre": "Guion",
+        "listo": "guiones/guion.md",
+        "copiar": true,
+        "fase": "guion"
+      },
+      {
+        "nombre": "Historia y tomas",
+        "listo": "cartoon/story.ts",
+        "muestra": "out/fotos/*.jpg",
+        "fase": "guion"
+      },
+      {
+        "nombre": "Voz",
+        "listo": "audio/locuciones/*.wav",
+        "espera": "Genera la voz o graba el guion (con el celular basta) y súbelo aquí.",
+        "fase": "sonido"
+      },
+      {
+        "nombre": "Video",
+        "listo": "video-projects/*/render-r*/video.mp4",
+        "fase": "video"
+      },
+      {
+        "nombre": "Portada",
+        "listo": "video-projects/*/render-r*/portada.png",
+        "fase": "entrega"
+      }
+    ]
+  },
+  {
     "id": "nuevo-estilo",
     "title": "Nuevo estilo",
     "description": "Cuéntale el video que quieres hacer, o pásale ejemplos, y Sloth arma tu propio estilo con su card, listo para usarlo como los demás.",

@@ -1,0 +1,26 @@
+{
+  "tono": "Bb",
+  "bpm": 120,
+  "musica": [
+    { "desde": "inicio", "estilo": "tutti" },
+    { "desde": { "en": "Marchaban" }, "estilo": "marcha" },
+    { "desde": { "en": "empezó" }, "estilo": "tension" },
+    { "desde": { "en": "perno" }, "estilo": "silencio" },
+    { "desde": { "en": "Todos" }, "estilo": "paseo" }
+  ],
+  "efectos": [
+    { "en": "setenta", "tipo": "marcha", "dur": 3.0, "nivel": -14 },
+    { "en": "Marchaban", "tipo": "marcha", "dur": 2.6 },
+    { "en": "botar", "tipo": "crujido", "dur": 0.8 },
+    { "en": "perno", "tipo": "metal-rompe" },
+    { "en": "perno", "tipo": "cadena", "dt": 0.05, "dur": 0.8 },
+    { "en": "perno", "tipo": "whoas", "dt": 0.35 },
+    { "en": "cayó", "tipo": "madera-rompe", "dt": 0.6 },
+    { "en": "agua", "tipo": "chapuzon", "dt": 0.15 },
+    { "en": "Todos", "tipo": "oofs", "dt": -0.1 }
+  ],
+  "ambiente": [
+    { "desde": "inicio", "hasta": { "en": "Todos" }, "tipo": "dia" },
+    { "desde": { "en": "Todos" }, "tipo": "agua" }
+  ]
+}

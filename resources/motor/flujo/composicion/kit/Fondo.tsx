@@ -176,7 +176,7 @@ export function Fondo({ fondo, t, cuadro, ancho, alto, id = '', paleta }: { fond
   if (fondo.aclarar) capas.push(<div key="acl" style={{ position: 'absolute', inset: 0, background: `rgba(255,255,255,${fondo.aclarar})` }} />)
   // Viñeta: centra la mirada (más suave en los fondos claros; ninguna en el negro puro).
   const claro = fondo.tipo === 'papel' || fondo.tipo === 'blanco'
-  if (fondo.tipo !== 'negro') capas.push(<div key="vin" style={{ position: 'absolute', inset: 0, background: `radial-gradient(ellipse at center, rgba(0,0,0,0) 55%, rgba(0,0,0,${claro ? 0.1 : 0.28}) 100%)` }} />)
+  if (fondo.tipo !== 'negro') capas.push(<div key="vin" style={{ position: 'absolute', inset: 0, background: `radial-gradient(ellipse at center, rgba(0,0,0,0) 70%, rgba(0,0,0,${claro ? 0.03 : 0.06}) 100%)` }} />) // MEDIDAS.md: las referencias casi no tienen viñeta (esquinas/bordes ≈ 1,0; Flujo daba 0,73)
   capas.push(<Grano key="grano" cuadro={cuadro} cantidad={fondo.grano ?? (claro ? 0.05 : fondo.tipo === 'negro' ? 0.045 : 0.07)} />)
   return <div style={{ position: 'absolute', inset: 0, overflow: 'hidden' }}>{capas}</div>
 }

@@ -28,8 +28,9 @@ const CHROME = ['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', 
 
 /** Diferencia media (0–255) entre dos cuadros de 24×24 en color por debajo de la cual dos escenas «se ven iguales». */
 export const UMBRAL_PARECIDO = 16
-/** Fracción de bloques lisos por encima de la cual la pantalla está vacía. */
-export const UMBRAL_VACIO = 0.9
+/** Fracción de bloques lisos por encima de la cual la pantalla está vacía. MEDIDAS.md: las referencias pasan del 90 %
+ *  liso en el 17–26 % de sus cuadros (una palabra sobre un fondo limpio es el estilo); del 97 % solo el 0–3 %. */
+export const UMBRAL_VACIO = 0.97
 
 function cuadro(video, t, filtro) {
   const r = spawnSync(ffmpeg(), ['-v', 'error', '-nostdin', '-ss', t.toFixed(3), '-i', video, '-frames:v', '1', '-vf', filtro, '-f', 'rawvideo', '-'], { maxBuffer: 64 * 1024 * 1024 })
@@ -122,7 +123,8 @@ export function revisar({ video, partitura, salida }) {
 
   filas.forEach((f, i) => {
     if (f.lisos > UMBRAL_VACIO) { f.marcas.push('casi vacía'); avisos.push(`Escena ${i + 1}: a la mitad la pantalla está casi vacía (${Math.round(f.lisos * 100)} % liso). Algo grande que mirar.`) }
-    if (f.brillo < 10) { f.marcas.push('muy oscura'); avisos.push(`Escena ${i + 1}: muy oscura a la mitad (brillo ${f.brillo.toFixed(0)}).`) }
+    // oscura de verdad: negro Y casi nada encima (una palabra blanca sobre negro es el estilo: la R4 vive en brillo < 10)
+    if (f.brillo < 10 && f.lisos > UMBRAL_VACIO) { f.marcas.push('muy oscura'); avisos.push(`Escena ${i + 1}: muy oscura a la mitad (brillo ${f.brillo.toFixed(0)}).`) }
     if (f.quemados > 0.35) { f.marcas.push('quemada'); avisos.push(`Escena ${i + 1}: ${Math.round(f.quemados * 100)} % de la pantalla en blanco puro.`) }
   })
 

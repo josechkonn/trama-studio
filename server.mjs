@@ -13,6 +13,7 @@ import { DIRECCION_IA } from './resources/motor/direccion-ia.mjs';
 import { searchRealNews } from './resources/motor/investigador.mjs';
 import { buildTutorialWebPrompt, mcpNavegador } from './resources/motor/tutorial-web/prompt.mjs';
 import { buildFlujoPrompt } from './resources/motor/flujo/prompt.mjs';
+import { buildCartoonPrompt } from './resources/motor/cartoon/prompt.mjs';
 import { crearCuentaEpidemic, mcpSonido, EPIDEMIC_CLAVES_URL } from './resources/motor/sonido/epidemic.mjs';
 import { PERFILES, perfilDe, instruccionesSonido } from './resources/motor/sonido/perfiles.mjs';
 import { leerCredenciales, sanearCredenciales } from './resources/motor/tutorial-web/credenciales.mjs';
@@ -2917,7 +2918,8 @@ function resolveTramaSkillForStyle(style) {
     'reel-collage': 'reel-collage',
     'documental-ev1': 'video-documental',
     'tutorial-web': 'video-tutorial-web',
-    'motion-flujo': 'video-flujo'
+    'motion-flujo': 'video-flujo',
+    'cartoon-3d': 'video-cartoon-3d'
   };
   const skillName = map[style] || 'video-explicativo';
   const skillPath = join(TRAMA_SKILLS_DIR, skillName, 'SKILL.md');
@@ -3377,7 +3379,8 @@ async function generarConAcp(req,res,stream) {
     let realNews = Array.isArray(body.realNews) && body.realNews.length > 0 ? body.realNews : [];
     const esTutorialWeb = body.style === 'tutorial-web';
     const esFlujo = body.style === 'motion-flujo';
-    if (!esTutorialWeb && !esFlujo && realNews.length === 0 && body.topic && typeof body.topic === 'string') {
+    const esCartoon = body.style === 'cartoon-3d';
+    if (!esTutorialWeb && !esFlujo && !esCartoon && realNews.length === 0 && body.topic && typeof body.topic === 'string') {
       try {
         realNews = await searchRealNews(body.topic, 'es');
         const projectData = getProjectState(body.projectId);
@@ -3400,7 +3403,20 @@ async function generarConAcp(req,res,stream) {
     if (seccionSonido) body.mcpExtra = [...(body.mcpExtra || []), ...mcpSonido({ proyecto: cwd, estilo: estiloSonido, apiKey: claveEpidemic })];
     // Flujo: la IA busca recursos en internet, escribe la partitura y la audita (puede ensayar un render): más tiempo.
     if (esFlujo) body.promptTimeoutMs = Math.max(Number(body.promptTimeoutMs) || 0, 45 * 60 * 1000);
-    const prompt = esFlujo ? buildFlujoPrompt({
+    // Cartoon 3D: la IA escribe el corto en TypeScript (story.ts y lo que cambie del mundo), lo audita y lo mira en fotos.
+    if (esCartoon) body.promptTimeoutMs = Math.max(Number(body.promptTimeoutMs) || 0, 60 * 60 * 1000);
+    const prompt = esCartoon ? buildCartoonPrompt({
+      instrucciones: TRAMA_INSTRUCCIONES,
+      direccionIA: DIRECCION_IA,
+      skillPath: resolveTramaSkillForStyle('cartoon-3d').skillPath,
+      topic: body.topic || 'Analiza los adjuntos',
+      format: body.format || 'vertical',
+      durationSeconds: Math.min(300, Math.max(10, Number(body.durationSeconds) || 60)),
+      selectedVoice: body.selectedVoice || 'Fola',
+      steeredNotes: body.steeredNotes || [],
+      marca: marcaWorkspace,
+      temasPrevios: seccionTemasPrevios(previousTopics, body.topic)
+    }) : esFlujo ? buildFlujoPrompt({
       instrucciones: TRAMA_INSTRUCCIONES,
       direccionIA: DIRECCION_IA,
       skillPath: resolveTramaSkillForStyle('motion-flujo').skillPath,

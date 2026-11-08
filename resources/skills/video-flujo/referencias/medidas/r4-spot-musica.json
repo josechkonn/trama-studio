@@ -1,0 +1,253 @@
+{
+ "video": "r4-spot-musica",
+ "tamano": [
+  1276,
+  718
+ ],
+ "fps": 30.0,
+ "duracion_s": 8.9,
+ "movimiento": {
+  "velocidad_de_lo_que_mas_se_mueve": {
+   "p10": 0.005,
+   "p50": 1.479,
+   "p90": 6.535,
+   "n": 266
+  },
+  "cambio_visible_p995": {
+   "p10": 0.0,
+   "p50": 84.5,
+   "p90": 205.0,
+   "n": 266
+  },
+  "velocidad_media_de_lo_que_se_mueve": {
+   "p10": 0.298,
+   "p50": 1.307,
+   "p90": 4.568,
+   "n": 226
+  },
+  "parte_de_la_imagen_en_movimiento": {
+   "p10": 0.0,
+   "p50": 0.048,
+   "p90": 0.231,
+   "n": 266
+  },
+  "cuadros_quietos_pct": 12.8,
+  "tramo_quieto_max_s": 0.9,
+  "tramos_quietos_s": {
+   "p10": 0.9,
+   "p50": 0.9,
+   "p90": 0.9,
+   "n": 1
+  },
+  "reposo_final_s": 0.17,
+  "movimientos_por_s": 0.56,
+  "duracion_movimiento_s": {
+   "p10": 0.5,
+   "p50": 0.733,
+   "p90": 2.42,
+   "n": 5
+  },
+  "pico_de_velocidad_en_el_movimiento": {
+   "p10": 0.099,
+   "p50": 0.15,
+   "p90": 0.48,
+   "n": 5
+  },
+  "ease_out_pct": 80.0,
+  "ease_in_out_pct": 20.0,
+  "resorte_pct": 0.0,
+  "velocidad_pico_movimiento": {
+   "p10": 5.595,
+   "p50": 7.119,
+   "p90": 13.127,
+   "n": 5
+  }
+ },
+ "cortes": {
+  "cambios_de_escena": 8,
+  "escena_dura_s": {
+   "p10": 0.587,
+   "p50": 0.767,
+   "p90": 1.547,
+   "n": 9
+  },
+  "cambios_por_10s": 8.99,
+  "transicion_dura_s": {
+   "p10": 0.033,
+   "p50": 0.088,
+   "p90": 0.112,
+   "n": 8
+  },
+  "cortes_secos": 0,
+  "cortes_secos_t": []
+ },
+ "tipografia": {
+  "cuadros_con_texto_pct": 80.0,
+  "alto_letra_pct_lado_corto": {
+   "p10": 3.89,
+   "p50": 5.26,
+   "p90": 12.21,
+   "n": 73
+  },
+  "palabras_en_pantalla": {
+   "p10": 1.0,
+   "p50": 3.0,
+   "p90": 21.0,
+   "n": 36
+  },
+  "caracteres_por_linea": {
+   "p10": 7.0,
+   "p50": 12.0,
+   "p90": 63.0,
+   "n": 73
+  },
+  "posicion_y": {
+   "p10": 0.229,
+   "p50": 0.514,
+   "p90": 0.754,
+   "n": 73
+  },
+  "posicion_x": {
+   "p10": 0.287,
+   "p50": 0.487,
+   "p90": 0.668,
+   "n": 73
+  },
+  "centrado_pct": 52.1,
+  "mayusculas_pct": 6.8,
+  "grosor_trazo_rel": {
+   "p10": 0.103,
+   "p50": 0.127,
+   "p90": 0.151,
+   "n": 73
+  },
+  "vida_texto_s": {
+   "p10": 0.2,
+   "p50": 0.4,
+   "p90": 0.8,
+   "n": 28
+  }
+ },
+ "color": {
+  "luma": {
+   "p10": 0.017,
+   "p50": 0.025,
+   "p90": 0.087,
+   "n": 27
+  },
+  "contraste": {
+   "p10": 0.11,
+   "p50": 0.133,
+   "p90": 0.554,
+   "n": 27
+  },
+  "croma_p90": {
+   "p10": 5.814,
+   "p50": 8.544,
+   "p90": 25.08,
+   "n": 27
+  },
+  "acento_pct": {
+   "p10": 0.0,
+   "p50": 0.02,
+   "p90": 0.928,
+   "n": 27
+  },
+  "fondo_luma": {
+   "p10": 0.0,
+   "p50": 0.0,
+   "p90": 0.056,
+   "n": 27
+  },
+  "fondo_oscuro_pct": 100.0,
+  "gradiente": {
+   "p10": 0.082,
+   "p50": 0.112,
+   "p90": 0.193,
+   "n": 27
+  },
+  "grano": {
+   "p10": 0.464,
+   "p50": 1.258,
+   "p90": 3.296,
+   "n": 27
+  },
+  "vineta": {
+   "p10": 0.798,
+   "p50": 1.809,
+   "p90": 1.88,
+   "n": 27
+  },
+  "brillo_acento": {
+   "p10": 0.0,
+   "p50": 0.0,
+   "p90": 21.954,
+   "n": 11
+  },
+  "paleta": [
+   {
+    "hex": "#000002",
+    "parte": 0.782,
+    "croma": 1.0
+   },
+   {
+    "hex": "#002303",
+    "parte": 0.193,
+    "croma": 24.9
+   }
+  ],
+  "colores_que_pesan": 2
+ },
+ "composicion": {
+  "ocupacion": {
+   "p10": 0.008,
+   "p50": 0.031,
+   "p90": 0.071,
+   "n": 27
+  },
+  "margen_x": {
+   "p10": 0.077,
+   "p50": 0.297,
+   "p90": 0.412,
+   "n": 26
+  },
+  "margen_y": {
+   "p10": 0.056,
+   "p50": 0.365,
+   "p90": 0.453,
+   "n": 26
+  },
+  "centro_x": {
+   "p10": 0.336,
+   "p50": 0.473,
+   "p90": 0.506,
+   "n": 26
+  },
+  "centro_y": {
+   "p10": 0.319,
+   "p50": 0.501,
+   "p90": 0.538,
+   "n": 26
+  },
+  "elementos": {
+   "p10": 1.0,
+   "p50": 2.0,
+   "p90": 6.0,
+   "n": 26
+  },
+  "pantallas_vacias_pct": 25.9
+ },
+ "ritmo": {
+  "golpes_audio_por_s": 3.37,
+  "tempo_bpm": 105.5,
+  "golpes_visuales_por_s": 2.02,
+  "desfase_cuadros": {
+   "p10": -5.2,
+   "p50": -0.8,
+   "p90": 2.1,
+   "n": 18
+  },
+  "visual_a_2_cuadros_de_un_golpe_pct": 55.6,
+  "lufs": -14.1
+ }
+}
