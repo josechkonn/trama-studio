@@ -1,0 +1,61 @@
+[
+ {
+  "archivo": "recursos/fotos/smartphone-home-screen-apps-1.jpg",
+  "tipo": "foto",
+  "fuente": "https://commons.wikimedia.org/wiki/File:OnePlus_Nord_smartphone_displaying_Android_home_screen.jpg",
+  "licencia": "CC BY-SA 4.0",
+  "autor": "Gannu03",
+  "consulta": "smartphone home screen apps",
+  "bajado": "2026-11-08T13:18:03.003Z"
+ },
+ {
+  "archivo": "recursos/recortes/smartphone-home-screen-apps-1.png",
+  "tipo": "recorte",
+  "fuente": "https://commons.wikimedia.org/wiki/File:OnePlus_Nord_smartphone_displaying_Android_home_screen.jpg",
+  "licencia": "CC BY-SA 4.0",
+  "autor": "Gannu03",
+  "consulta": "smartphone home screen apps",
+  "bajado": "2026-11-08T13:18:06.989Z",
+  "de": "recursos/fotos/smartphone-home-screen-apps-1.jpg"
+ },
+ {
+  "archivo": "recursos/fotos/programming-code-on-screen-1.jpg",
+  "tipo": "foto",
+  "fuente": "https://www.flickr.com/photos/61623410@N08/6887025506",
+  "licencia": "BY-SA 2.0",
+  "autor": "hackNY",
+  "titulo": "Spring 2012 Student Hackathon Coding",
+  "consulta": "programming code on screen",
+  "bajado": "2026-11-08T13:18:13.703Z"
+ },
+ {
+  "archivo": "recursos/fotos/gold-trophy-cup-2.jpg",
+  "tipo": "foto",
+  "fuente": "https://www.flickr.com/photos/42988571@N08/16348656998",
+  "licencia": "BY-SA 2.0",
+  "autor": "dluders",
+  "titulo": "Gold & Silver Lego Trophy Cup",
+  "consulta": "gold trophy cup",
+  "bajado": "2026-11-08T13:18:27.329Z"
+ },
+ {
+  "archivo": "recursos/recortes/gold-trophy-cup-2.png",
+  "tipo": "recorte",
+  "fuente": "https://www.flickr.com/photos/42988571@N08/16348656998",
+  "licencia": "BY-SA 2.0",
+  "autor": "dluders",
+  "titulo": "Gold & Silver Lego Trophy Cup",
+  "consulta": "gold trophy cup",
+  "bajado": "2026-11-08T13:18:29.409Z",
+  "de": "recursos/fotos/gold-trophy-cup-2.jpg"
+ },
+ {
+  "fuente": "https://commons.wikimedia.org/wiki/File:Free_crumpled_paper_texture_for_layers_(2978651767).jpg",
+  "licencia": "CC BY 2.0",
+  "autor": "Pink Sherbet Photography from USA",
+  "archivo": "recursos/texturas/paper-2.jpg",
+  "tipo": "textura",
+  "consulta": "paper",
+  "bajado": "2026-11-08T13:18:40.832Z"
+ }
+]

@@ -27,6 +27,16 @@ export const DURA_ENTRADA: Record<string, number> = {
   gira3d: 0.75, rebote: 0.8, punto: 0.5, escribe: 1.0, desliza: 0.55, aparece: 0.35, morph: 0.6
 }
 
+// MEDIDAS.md: en las referencias un texto vive ~0,4 s y siempre hay algo llegando (algo se mueve rápido el 60 % del
+// tiempo). La tipografía cinética dura según el texto: ~0,25 s por palabra, ~0,045 s por letra; no un tiempo fijo.
+export function duraCinetica(el: { texto?: string }, como: string): number | undefined {
+  const txt = (el.texto ?? '').trim()
+  if (!txt) return undefined
+  if (como === 'palabra') return Math.max(0.5, Math.min(2.2, 0.25 * txt.split(/\s+/).length))
+  if (como === 'letra') return Math.max(0.5, Math.min(1.6, 0.045 * txt.replace(/\s/g, '').length))
+  return undefined
+}
+
 const lado = (d?: string) => (d === 'izquierda' ? [-1, 0] : d === 'derecha' ? [1, 0] : d === 'arriba' ? [0, -1] : [0, 1])
 
 /** Lo que aporta la entrada (p: 0 → 1) o la salida (p: 1 → 0, mismo dibujo al revés). */
@@ -36,8 +46,9 @@ function aplicarMomento(e: Estado, como: string, p: number, desde: string | unde
     case 'sube':
     case 'baja': {
       const s = como === 'sube' ? 1 : -1
-      e.ty += s * 70 * (1 - q)
-      e.blur += 8 * (1 - q)
+      // MEDIDAS.md: en las referencias lo que entra recorre de verdad (lo que más se mueve: 1,3–1,5 % del lado por cuadro)
+      e.ty += s * 150 * (1 - q)
+      e.blur += 10 * (1 - q)
       e.opacidad *= q
       break
     }
@@ -85,7 +96,8 @@ function aplicarMomento(e: Estado, como: string, p: number, desde: string | unde
     case 'desenfoque':
     default:
       e.blur += 18 * (1 - q)
-      e.escala *= mezclar(1.08, 1, q)
+      e.escala *= mezclar(1.18, 1, q)
+      e.ty += 40 * (1 - q)
       e.opacidad *= q
   }
 }
@@ -102,7 +114,7 @@ export function estadoEn(el: Elemento, t: number, ancho: number, alto: number): 
     recorte: 0, revelado: 1, resalte: 0, mezclaColor: 0
   }
   const comoE = el.entra.como || 'desenfoque'
-  const duraE = el.entra.dura ?? DURA_ENTRADA[comoE] ?? 0.55
+  const duraE = el.entra.dura ?? duraCinetica(el, comoE) ?? DURA_ENTRADA[comoE] ?? 0.55
   if (t < el.entra.t) return { ...e, visible: false, opacidad: 0 }
   if (el.sale && t > el.sale.t + (el.sale.dura ?? 0.45)) return { ...e, visible: false, opacidad: 0 }
 

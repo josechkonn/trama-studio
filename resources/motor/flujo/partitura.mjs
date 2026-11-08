@@ -19,6 +19,15 @@ export const FONDOS = ['vivo', 'plano', 'malla', 'imagen', 'video', 'rejilla', '
 export const TRATOS = ['duotono', 'byn', 'tinte', 'contraste', 'desenfoque', 'claro', 'oscuro']
 
 /** Cuánto dura lo que hace cada cosa (s): con esto se mide si hay movimiento en cada instante. */
+// MEDIDAS.md: en las referencias un texto vive ~0,4 s y siempre hay algo llegando (algo se mueve rápido el 60 % del
+// tiempo). La tipografía cinética dura según el texto: ~0,25 s por palabra, ~0,045 s por letra; no un tiempo fijo.
+const duraCinetica = (el, como) => {
+  const txt = String(el.texto ?? '').trim()
+  if (!txt) return undefined
+  if (como === 'palabra') return Math.max(0.5, Math.min(2.2, 0.25 * txt.split(/\s+/).length))
+  if (como === 'letra') return Math.max(0.5, Math.min(1.6, 0.045 * txt.replace(/\s/g, '').length))
+  return undefined
+}
 const DURA_ENTRADA = { desenfoque: 0.55, sube: 0.5, baja: 0.5, escala: 0.6, mascara: 0.55, letra: 0.7, palabra: 0.8, dibuja: 0.9, gira3d: 0.75, rebote: 0.8, punto: 0.5, escribe: 1.0, desliza: 0.55, aparece: 0.35 }
 const DURA_ACCION = { mueve: 0.7, escala: 0.5, gira: 0.8, pulso: 0.35, salta: 0.45, sacude: 0.5, resalta: 0.4, subraya: 0.5, colorea: 0.35, aparta: 0.5, vuelve: 0.5, cuenta: 1.4, reordena: 0.8, enfoca: 0.8, aleja: 0.8, pose: 0.28, habla: 2, mira: 0.3, escribe: 1.0, 'mueve-parte': 0.6 }
 
@@ -241,7 +250,7 @@ export function ventanasDeMovimiento(part) {
   const v = []
   const recorrer = (el, esc) => {
     const como = el.entra.como || 'desenfoque'
-    v.push([el.entra.t, el.entra.t + (el.entra.dura ?? DURA_ENTRADA[como] ?? 0.55), `${esc.id}/${el.id} entra`])
+    v.push([el.entra.t, el.entra.t + (el.entra.dura ?? duraCinetica(el, como) ?? DURA_ENTRADA[como] ?? 0.55), `${esc.id}/${el.id} entra`])
     if (el.tipo === 'contador' && !el.acciones.some((a) => a.hace === 'cuenta')) v.push([el.entra.t, el.entra.t + 1.4, `${esc.id}/${el.id} cuenta`])
     if (el.tipo === 'lista') v.push([el.entra.t, el.entra.t + 0.45 + 0.07 * (el.filas?.length ?? 0), `${esc.id}/${el.id} filas`])
     for (const a of el.acciones) if (a.hace !== 'habla') v.push([a.t, a.t + (a.dura ?? DURA_ACCION[a.hace] ?? 0.5), `${esc.id}/${el.id} ${a.hace}`])
@@ -308,7 +317,15 @@ export function auditarVariedad(part, errores, avisos) {
       e.elementos.some((el) => el.acciones.some((x) => x.hace === 'enfoca'))
   }
   const huecos = (e) => new Set(e.elementos.filter((el) => el.tipo !== 'linea').map((el) => `${Math.round(el.x * 10)},${Math.round(el.y * 10)}`))
+  // MEDIDAS.md: en las referencias la tipografía cinética va al centro escena tras escena; lo que cambia es el MUNDO
+  // (fondo claro ↔ oscuro ↔ golpe de acento) y la ESCALA (texto pequeño ↔ golpe enorme). Eso también es recomponer.
+  const claroHex = (h) => { const m = /^#?([0-9a-f]{6})/i.exec(String(h || '')); if (!m) return false; const n = parseInt(m[1], 16); return (0.2126 * (n >> 16) + 0.7152 * ((n >> 8) & 255) + 0.0722 * (n & 255)) / 255 > 0.6 }
+  const mundo = (e) => { const f = e.fondo; if (['blanco', 'papel'].includes(f.tipo) || f.claro === true) return 'claro'; if (['plano', 'degradado', 'malla'].includes(f.tipo) && claroHex(f.colores?.[0])) return 'claro'; if (['imagen', 'video', 'textura'].includes(f.tipo)) return 'foto'; return 'oscuro' }
+  const escala = (e) => Math.max(1, ...e.elementos.map((el) => el.tam ?? (el.ancho ?? 0) * 100))
   const parecidas = (a, b) => {
+    if (mundo(a) !== mundo(b)) return false
+    const ea = escala(a), eb = escala(b)
+    if (Math.max(ea, eb) / Math.min(ea, eb) >= 1.5) return false
     const A = huecos(a), B = huecos(b)
     const comunes = [...A].filter((k) => B.has(k)).length
     return comunes / Math.max(1, new Set([...A, ...B]).size) >= 0.6
@@ -339,8 +356,10 @@ export function auditarVariedad(part, errores, avisos) {
   // Lo que se ve: escenas que solo tienen texto (y el personaje) se sienten como diapositivas.
   const visual = new Set(['imagen', 'logo', 'icono', 'tarjeta', 'ui', 'lista', 'buscador', 'forma', 'linea', 'grafico', 'video', 'componente'])
   const soloTexto = escenas.filter((e) => !e.elementos.some((el) => visual.has(el.tipo))).length
-  if (soloTexto / n > 0.6) errores.push(`${soloTexto} de ${n} escenas solo tienen texto: se sienten como diapositivas. Que cada dato tenga su imagen (un gráfico, un mapa, un objeto, un logo, una captura).`)
-  else if (soloTexto / n > 0.35) avisos.push(`${soloTexto} de ${n} escenas solo tienen texto. Dale a cada una algo que mirar (gráfico, ícono grande, foto, interfaz).`)
+  // MEDIDAS.md: la tipografía cinética (1–3 palabras que cambian con la voz) es la mitad o más de una referencia; lo que
+  // no puede faltar es algo que mirar en los datos. Error solo si casi todo es texto.
+  if (soloTexto / n > 0.85) errores.push(`${soloTexto} de ${n} escenas solo tienen texto: se sienten como diapositivas. Que cada dato tenga su imagen (un gráfico, un mapa, un objeto, un logo, una captura).`)
+  else if (soloTexto / n > 0.6) avisos.push(`${soloTexto} de ${n} escenas solo tienen texto. Dale a cada una algo que mirar (gráfico, ícono grande, foto, interfaz).`)
 
   // Cifras: un número se entiende mejor comparado.
   const contadores = escenas.reduce((s, e) => s + e.elementos.filter((el) => el.tipo === 'contador').length, 0)

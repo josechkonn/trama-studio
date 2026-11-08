@@ -7,6 +7,7 @@ import {
   Tv, 
   MousePointerClick,
   Waves,
+  Clapperboard,
   Box, 
   Smile, 
   FileText,
@@ -587,11 +588,18 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
       desc: 'Nada se queda quieto y las escenas se transforman una en otra: texto cinético, contadores, interfaces, recursos reales de internet y tu personaje, animado.',
       tag: 'Motion graphics · sin cortes',
       icon: Waves
+    },
+    {
+      id: 'cartoon-3d',
+      title: 'Cartoon 3D · Historias animadas',
+      desc: 'Una historia real contada con personajes 2D con tinta en un mundo 3D pintado: lente desenfocada, cámaras que se deslizan, banda y efectos propios. Dura lo que elijas.',
+      tag: 'three.js · personajes 2D en 3D',
+      icon: Clapperboard
     }
   ];
 
   // Palabras por segundo de la locución: un tutorial va más pausado que un explicativo.
-  const palabrasPorSegundo = (estilo: VideoStyleId) => estilo === 'tutorial-web' ? 2.35 : estilo === 'motion-flujo' ? 2.75 : 3.7;
+  const palabrasPorSegundo = (estilo: VideoStyleId) => estilo === 'tutorial-web' ? 2.35 : estilo === 'motion-flujo' ? 2.75 : estilo === 'cartoon-3d' ? 3.0 : 3.7;
   const DURACIONES = [30, 60, 90, 120, 180, 300, 480, 600, 720, 900];
   const etiquetaDuracion = (secs: number) => secs < 120 ? `${secs}s` : `${secs / 60} min`;
   // La que eligió el usuario, no la que estimó el guion o midió la voz.
@@ -1258,7 +1266,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
         {!isSidebar && (
           <>
           {/* Selector de Modo 3D Tripo (no aplica a un tutorial web grabado en pantalla) */}
-          <div className={`relative ${project.estilo === 'tutorial-web' || project.estilo === 'motion-flujo' ? 'hidden' : ''}`} ref={tripoDropdownRef}>
+          <div className={`relative ${project.estilo === 'tutorial-web' || project.estilo === 'motion-flujo' || project.estilo === 'cartoon-3d' ? 'hidden' : ''}`} ref={tripoDropdownRef}>
           <button
             type="button"
             onClick={() => setTripoDropdownOpen(!tripoDropdownOpen)}
@@ -1911,7 +1919,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                       // Un tutorial web suele ser largo: si venía de un short, arranca en 8 minutos.
                       const actual = prev.duracionObjetivo || prev.duracionSegundos;
                       // Un motion graphics es corto: si venía de un video largo, arranca en 45 s.
-                      const duracion = s.id === 'tutorial-web' && actual < 300 ? 480 : s.id === 'motion-flujo' && actual > 180 ? 45 : actual;
+                      const duracion = s.id === 'tutorial-web' && actual < 300 ? 480 : s.id === 'motion-flujo' && actual > 180 ? 45 : s.id === 'cartoon-3d' && actual > 180 ? 60 : actual;
                       return { ...prev, estilo: s.id, duracionObjetivo: duracion, duracionSegundos: duracion, palabras: Math.round(duracion * palabrasPorSegundo(s.id)) };
                     })}
                     className={`group relative flex items-start gap-3 p-3.5 rounded-xl text-left border transition-all duration-200 ${

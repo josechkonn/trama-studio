@@ -41,6 +41,7 @@ ocurra en la palabra exacta y que nada se quede quieto.
 | [PARTITURA.md](PARTITURA.md) | El formato completo: elementos, entradas, acciones, transiciones, fondos, cámara, hilo, componentes propios |
 | [CALIDAD.md](CALIDAD.md) | Las instrucciones de calidad: lo que hace bueno a un motion graphics, lo que lo arruina y cómo arreglar cada aviso |
 | [REFERENCIAS.md](REFERENCIAS.md) | Lo medido en los cuatro videos de referencia: ritmo, transiciones, recursos |
+| [MEDIDAS.md](MEDIDAS.md) | Las referencias medidas con NÚMEROS (movimiento, escena, tipografía, color, composición, pulso) y las reglas que salen de ellas; `comprobar-estilo.py` las mide en cada render |
 | [RECURSOS.md](RECURSOS.md) | Buscar íconos, logos, fotos y capturas en internet, con licencia y crédito |
 | [PERSONAJES.md](PERSONAJES.md) | El personaje del usuario hecho motion graphics: poses, boca, rig por partes |
 | `ejemplos/` | Dos partituras completas (vertical y horizontal) que pasan las dos auditorías |

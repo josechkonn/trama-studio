@@ -24,9 +24,17 @@ import { recortarSilencios } from '../tutorial-web/montaje.mjs'
 import { FPS, anclarPartitura, auditarPartitura, normalizarPartitura } from './partitura.mjs'
 import { analizar, leerCuadros, medir } from './comprobar-movimiento.mjs'
 import { revisar } from './revisar.mjs'
-import { colocar, mezclarSonido, resumirInforme, sonidosKit } from '../sonido/motor.mjs'
+import { colocar, leerPlan, mezclarSonido, resumirInforme, sonidosKit } from '../sonido/motor.mjs'
 
 const exec = promisify(execFile)
+const pythons = {}
+/** Python con numpy y scipy (pulso.py) o además OpenCV (comprobar-estilo.py, medir-estilo.py). */
+async function pythonParaPulso(extra = []) {
+  const k = extra.join(',')
+  if (k in pythons) return pythons[k]
+  try { pythons[k] = await (await import('../cartoon/proyecto.mjs')).pythonConNumpy(extra) } catch { pythons[k] = null }
+  return pythons[k]
+}
 const redondear = (v, d = 3) => Math.round(v * 10 ** d) / 10 ** d
 const ffprobeBin = () => (existsSync('/opt/homebrew/bin/ffprobe') ? '/opt/homebrew/bin/ffprobe' : 'ffprobe')
 const hash = (v) => createHash('sha256').update(v).digest('hex').slice(0, 16)
@@ -297,7 +305,27 @@ export async function renderizarFlujo({ dir, manifest, runtime, motorDir, send =
     const musicaLegada = ['mp3', 'wav', 'm4a', 'aac', 'ogg'].map((x) => manifest.researchPath && join(manifest.researchPath, 'fuentes', `musica.${x}`)).find((p) => p && existsSync(p))
     const crudo = join(trabajo, 'video-crudo.mov')
     const voz = manifest.audio?.path && existsSync(manifest.audio.path) ? manifest.audio.path : null
-    const sonido = await mezclarSonido({ estilo: 'motion-flujo', proyecto: manifest.researchPath, skillsDir: resolve(motorDir, '..', 'skills'), soloVideo, voz, eventos: eventosFlujo(partitura), total, trabajo, salida: crudo, musicaLegada, fps: composition.fps })
+    // Pulso (MEDIDAS.md: en las referencias los golpes visuales caen sobre los de la música): sin música elegida, una
+    // cama propia con el tempo y la fase que ponen los eventos de la imagen sobre la rejilla; con música elegida y sin
+    // punto de inicio, el inicio de la pista que mejor alinea sus golpes con la imagen.
+    const PESO = { 'transicion-organica': 2, corte: 2, color: 2, barrido: 2, llegada: 1, hilo: 1, pulso: 0.5, conteo: 0.5 }
+    const visuales = eventosFlujo(partitura).filter((e) => e.tipo !== 'conteo' || e.vol >= 0.45).map((e) => ({ t: e.ancla, peso: PESO[e.tipo] ?? 1 }))
+    const listaEv = join(trabajo, 'eventos-visuales.json')
+    await fs.writeFile(listaEv, JSON.stringify(visuales))
+    const plan = manifest.researchPath ? await leerPlan(manifest.researchPath).catch(() => null) : null
+    let pulso = null, inicioMusica = null
+    try {
+      const py = await pythonParaPulso()
+      if (!plan && !musicaLegada && py) {
+        const r = JSON.parse((await exec(py, [join(motorDir, 'flujo', 'pulso.py'), 'generar', listaEv, String(total), join(trabajo, 'pulso.wav')], { maxBuffer: 16 * 1024 * 1024 })).stdout)
+        pulso = r
+      } else if (plan?.musica?.usar && plan.musica.archivo && !plan.musica.inicio && py) {
+        const archivo = isAbsolute(plan.musica.archivo) ? plan.musica.archivo : join(manifest.researchPath, plan.musica.archivo)
+        const r = JSON.parse((await exec(py, [join(motorDir, 'flujo', 'pulso.py'), 'alinear', listaEv, archivo], { maxBuffer: 16 * 1024 * 1024 })).stdout)
+        inicioMusica = r.inicio; pulso = { alineada: true, ...r }
+      }
+    } catch (e) { console.warn('[flujo] pulso:', e.message) }
+    const sonido = await mezclarSonido({ estilo: 'motion-flujo', proyecto: manifest.researchPath, skillsDir: resolve(motorDir, '..', 'skills'), soloVideo, voz, eventos: eventosFlujo(partitura), total, trabajo, salida: crudo, musicaLegada: musicaLegada || pulso?.archivo || null, inicioMusica, fps: composition.fps })
     const videoPath = join(trabajo, 'video.mp4')
     // -2 dBTP en el limitador: el AAC sube el pico unas décimas y la auditoría pide ≤ -1,5.
     const sonoridad = await masterVideo(crudo, videoPath, { lufs: -16, peak: -2 })
@@ -354,7 +382,20 @@ export async function renderizarFlujo({ dir, manifest, runtime, motorDir, send =
     let revision = { errores: [], avisos: [], metricas: null, hoja: null }
     try { revision = revisar({ video: finalVideo, partitura, salida }) } catch (e) { revision.avisos.push(`No se pudo hacer la revisión visual: ${e.message}`) }
     terminada(send, 't_revision', [revision.metricas ? `Diferencia entre escenas seguidas: media ${revision.metricas.distanciaMedia}, mínima ${revision.metricas.distanciaMinima}; vacías ${revision.metricas.vacias}.` : '', ...revision.errores.map((e) => `✘ ${e}`), ...revision.avisos.map((a) => `⚠ ${a}`)].filter(Boolean).join('\n'))
-    await fs.writeFile(join(salida, 'auditoria.json'), JSON.stringify({ partitura: manifest.auditoria, movimiento: { errores: movimiento.errores, avisos: movimiento.avisos, metricas: movimiento.metricas }, revision: { errores: revision.errores, avisos: revision.avisos, metricas: revision.metricas } }, null, 2))
+    // Estilo medido contra las referencias (MEDIDAS.md): movimiento, ritmo de escena, color, composición, tipografía, pulso.
+    herramienta(send, 't_estilo', 'Estilo', 'comprobar-estilo.py: el video medido como las referencias')
+    let estilo = { errores: [], avisos: [] }
+    try {
+      const py = await pythonParaPulso(['cv2'])
+      if (!py) estilo.avisos.push('No se pudo medir el estilo: falta un Python con OpenCV (pip install opencv-python).')
+      if (py) {
+        const r = await exec(py, [join(motorDir, 'flujo', 'comprobar-estilo.py'), finalVideo, join(salida, 'estilo')], { maxBuffer: 16 * 1024 * 1024 }).catch((e) => ({ stdout: e.stdout || '' }))
+        const lineas = String(r.stdout).split('\n')
+        estilo = { errores: lineas.filter((l) => l.startsWith('✘')).map((l) => l.slice(2)), avisos: lineas.filter((l) => l.startsWith('⚠')).map((l) => l.slice(2)) }
+      }
+    } catch (e) { estilo.avisos.push(`No se pudo medir el estilo: ${e.message}`) }
+    terminada(send, 't_estilo', [...estilo.errores.map((e) => `✘ ${e}`), ...estilo.avisos.map((a) => `⚠ ${a}`)].join('\n') || '✔ Dentro del rango de las referencias.')
+    await fs.writeFile(join(salida, 'auditoria.json'), JSON.stringify({ partitura: manifest.auditoria, movimiento: { errores: movimiento.errores, avisos: movimiento.avisos, metricas: movimiento.metricas }, revision: { errores: revision.errores, avisos: revision.avisos, metricas: revision.metricas }, estilo, pulso }, null, 2))
     await fs.rm(trabajo, { recursive: true, force: true }).catch(() => {})
     return {
       videoPath: finalVideo, videoUrl: `/api/workspace/file?path=${encodeURIComponent(finalVideo)}`,
@@ -362,7 +403,7 @@ export async function renderizarFlujo({ dir, manifest, runtime, motorDir, send =
       duration: await duracion(finalVideo), engine: 'flujo', fps: composition.fps, width: composition.width, height: composition.height,
       sizeBytes: statSync(finalVideo).size, revision: manifest.revision, exportedAt: new Date().toISOString(), loudness: sonoridad,
       movimiento: movimiento.metricas, revisionVisual: revision.metricas, revisionPath: revision.hoja,
-      avisos: [...movimiento.errores, ...revision.errores, ...movimiento.avisos, ...revision.avisos], audioPath: manifest.audio?.path ?? null, previewOnly: false
+      avisos: [...movimiento.errores, ...revision.errores, ...estilo.errores, ...movimiento.avisos, ...revision.avisos, ...estilo.avisos], pulso, audioPath: manifest.audio?.path ?? null, previewOnly: false
     }
   } finally {
     await navegador.close({ silent: true }).catch(() => {})

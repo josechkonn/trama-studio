@@ -44,3 +44,6 @@ test_out.txt
 *.pyc
 __pycache__/
 
+
+# Pruebas del estilo Cartoon 3D (renders)
+scratch/cartoon-3d/

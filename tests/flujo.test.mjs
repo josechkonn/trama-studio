@@ -99,7 +99,8 @@ test('las partituras de ejemplo de la skill pasan la auditoría sin errores', ()
     assert.deepEqual(e1, [])
     const { errores, metricas } = auditarPartitura(resolver(json, formato), { base: new URL('../resources/skills/video-flujo/ejemplos/apps/', import.meta.url).pathname })
     assert.deepEqual(errores, [], `${archivo}: ${errores.join(' · ')}`)
-    assert.equal(metricas.organicasPorCiento, 100)
+    // MEDIDAS.md: las referencias meten golpes de color declarados (la R1, 10); el resto, orgánicas
+    assert.ok(metricas.organicasPorCiento >= 80, `${archivo}: ${metricas.organicasPorCiento} % orgánicas`)
     assert.ok(metricas.eventosPorSegundo >= 1)
   }
 })

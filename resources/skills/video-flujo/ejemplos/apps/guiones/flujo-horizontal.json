@@ -4,7 +4,6 @@
   "fondo": "#0a0b10",
   "texto": "#f5f6f8",
   "acento": "#3ee88a",
-  "secundario": "#7c5cff",
   "suave": "#16181f"
  },
  "hilo": {
@@ -12,24 +11,27 @@
   "grosor": 6,
   "brillo": 1
  },
+ "cola": 1.2,
+ "portada": {
+  "titulo": "Hazla encontrable",
+  "destacado": "encontrable"
+ },
  "escenas": [
   {
-   "locucion": "Cada día nacen cien mil apps nuevas.",
+   "locucion": "Cada día",
    "fondo": {
-    "tipo": "vivo",
-    "colores": [
-     "#0a0b10",
-     "#3ee88a55",
-     "#7c5cff44"
-    ]
+    "tipo": "negro"
    },
    "camara": {
     "desde": {
+     "x": 0.5,
+     "y": 0.56,
      "zoom": 1.0
     },
     "hasta": {
-     "zoom": 1.08,
-     "y": 0.48
+     "x": 0.5,
+     "y": 0.46,
+     "zoom": 1.12
     }
    },
    "elementos": [
@@ -37,184 +39,273 @@
      "id": "t1",
      "tipo": "texto",
      "texto": "Cada día",
-     "tam": 96,
-     "x": 0.3,
-     "y": 0.38,
+     "tam": 68,
+     "peso": 700,
+     "x": 0.5,
+     "y": 0.5,
+     "alinear": "centro",
      "entra": {
       "en": "Cada día",
-      "como": "palabra"
-     },
-     "acciones": [
-      {
-       "en": "apps",
-       "hace": "aparta"
-      }
-     ]
-    },
-    {
-     "id": "halo",
-     "tipo": "forma",
-     "forma": "circulo",
-     "relleno": "#3ee88a22",
-     "brillo": true,
-     "ancho": 0.36,
-     "x": 0.66,
-     "y": 0.5,
-     "capa": -1,
-     "entra": {
-      "en": "cien mil",
-      "como": "escala"
+      "como": "palabra",
+      "mas": -0.3
      }
+    }
+   ],
+   "transicion": {
+    "tipo": "foco",
+    "dura": 0.45
+   }
+  },
+  {
+   "locucion": "nacen cien mil",
+   "fondo": {
+    "tipo": "rayos",
+    "colores": [
+     "#08090d",
+     "#3ee88a40"
+    ],
+    "centro": [
+     0.5,
+     0.5
+    ],
+    "velocidad": 2.2
+   },
+   "camara": {
+    "desde": {
+     "zoom": 1.0
     },
+    "hasta": {
+     "zoom": 1.08
+    }
+   },
+   "elementos": [
     {
      "id": "c1",
      "tipo": "contador",
      "desde": 0,
      "hasta": 100000,
      "prefijo": "+",
-     "tam": 170,
-     "x": 0.66,
+     "tam": 112,
+     "x": 0.5,
      "y": 0.5,
-     "ancho": 0.4,
+     "ancho": 0.5,
      "brillo": true,
+     "color": "#3ee88a",
      "entra": {
       "en": "nacen",
-      "como": "escala"
-     },
-     "acciones": [
-      {
-       "en": "cien mil",
-       "hace": "cuenta"
-      },
-      {
-       "en": "nuevas",
-       "hace": "pulso"
-      }
-     ]
-    },
-    {
-     "id": "t2",
-     "tipo": "texto",
-     "texto": "apps nuevas",
-     "tam": 60,
-     "x": 0.3,
-     "y": 0.55,
-     "color": "#9aa0ad",
-     "entra": {
-      "en": "apps",
-      "como": "sube"
-     }
-    }
-   ],
-   "transicion": {
-    "tipo": "zoom",
-    "de": "c1"
-   }
-  },
-  {
-   "locucion": "Pero solo una de cada diez sobrevive al primer año.",
-   "fondo": {
-    "tipo": "malla",
-    "colores": [
-     "#ff5f6d",
-     "#ffc371",
-     "#ff3d7f",
-     "#ff8a3d"
-    ]
-   },
-   "elementos": [
-    {
-     "id": "pre",
-     "tipo": "texto",
-     "texto": "pero solo",
-     "tam": 56,
-     "color": "#ffffffcc",
-     "x": 0.5,
-     "y": 0.24,
-     "entra": {
-      "en": "Pero solo",
-      "como": "desenfoque",
+      "como": "escala",
+      "dura": 0.3,
       "mas": -0.3
      },
      "acciones": [
       {
-       "en": "una",
-       "hace": "aparta"
-      }
-     ]
-    },
-    {
-     "id": "t3",
-     "tipo": "texto",
-     "texto": "una de cada diez",
-     "destacar": [
-      "diez"
-     ],
-     "tam": 120,
-     "peso": 800,
-     "ancho": 0.7,
-     "x": 0.5,
-     "y": 0.4,
-     "color": "#ffffff",
-     "entra": {
-      "en": "una de cada",
-      "como": "palabra",
-      "dura": 1.2
-     },
-     "acciones": [
-      {
-       "en": "diez",
-       "hace": "pulso"
-      },
-      {
-       "en": "sobrevive",
-       "hace": "subraya",
-       "dura": 1.6
-      }
-     ]
-    },
-    {
-     "id": "anillo",
-     "tipo": "grafico",
-     "grafico": "anillo",
-     "datos": [
-      10,
-      100
-     ],
-     "ancho": 0.2,
-     "x": 0.5,
-     "y": 0.7,
-     "entra": {
-      "en": "diez",
-      "como": "escala",
-      "mas": 0.25
-     },
-     "acciones": [
-      {
-       "en": "primer año",
-       "hace": "pulso"
+       "en": "cien mil",
+       "hace": "cuenta",
+       "dura": 0.7
       }
      ]
     }
    ],
    "transicion": {
     "tipo": "forma",
-    "de": "anillo",
-    "forma": "circulo"
+    "de": "c1",
+    "forma": "circulo",
+    "dura": 0.45
+   },
+   "hilo": {
+    "puntos": [
+     [
+      0.3,
+      0.6
+     ],
+     [
+      0.5,
+      0.64
+     ],
+     [
+      0.7,
+      0.6
+     ]
+    ],
+    "en": "cien mil",
+    "dura": 0.5
    }
   },
   {
-   "locucion": "La diferencia no está en el código. Está en cómo la buscan.",
+   "locucion": "apps nuevas.",
    "fondo": {
-    "tipo": "rejilla",
-    "colores": [
-     "#0d0f16",
-     "#7c5cff33"
-    ]
+    "tipo": "blanco"
    },
    "camara": {
     "desde": {
-     "zoom": 1.05
+     "x": 0.44,
+     "zoom": 1.02
+    },
+    "hasta": {
+     "x": 0.54,
+     "zoom": 1.08
+    }
+   },
+   "elementos": [
+    {
+     "id": "tel",
+     "tipo": "imagen",
+     "src": "recursos/recortes/smartphone-home-screen-apps-1.png",
+     "ancho": 0.18,
+     "x": 0.33,
+     "y": 0.5,
+     "contorno": true,
+     "entra": {
+      "en": "apps",
+      "como": "escala",
+      "dura": 0.3,
+      "mas": -0.3
+     },
+     "acciones": [
+      {
+       "en": "nuevas",
+       "hace": "gira",
+       "grados": -6
+      }
+     ]
+    },
+    {
+     "id": "t2",
+     "tipo": "texto",
+     "texto": "apps nuevas.",
+     "tam": 64,
+     "peso": 700,
+     "x": 0.64,
+     "y": 0.5,
+     "alinear": "centro",
+     "entra": {
+      "en": "nuevas",
+      "como": "palabra"
+     }
+    }
+   ],
+   "transicion": {
+    "tipo": "barrido",
+    "direccion": "izquierda",
+    "dura": 0.45
+   }
+  },
+  {
+   "locucion": "Pero solo",
+   "fondo": {
+    "tipo": "blanco"
+   },
+   "camara": {
+    "desde": {
+     "zoom": 1.0
+    },
+    "hasta": {
+     "zoom": 1.12,
+     "rot": -1
+    }
+   },
+   "elementos": [
+    {
+     "id": "t3",
+     "tipo": "texto",
+     "texto": "pero solo",
+     "tam": 64,
+     "peso": 600,
+     "x": 0.5,
+     "y": 0.5,
+     "alinear": "centro",
+     "entra": {
+      "en": "Pero",
+      "como": "palabra",
+      "mas": -0.3
+     }
+    }
+   ],
+   "transicion": {
+    "tipo": "color",
+    "motivo": "el golpe del dato: de lo muchas que nacen a lo pocas que quedan",
+    "dura": 0.1
+   }
+  },
+  {
+   "locucion": "una de cada diez",
+   "fondo": {
+    "tipo": "negro"
+   },
+   "camara": {
+    "desde": {
+     "x": 0.44,
+     "zoom": 1.0
+    },
+    "hasta": {
+     "x": 0.56,
+     "zoom": 1.12,
+     "rot": 2
+    }
+   },
+   "elementos": [
+    {
+     "id": "t4",
+     "tipo": "texto",
+     "texto": "una de cada diez",
+     "tam": 72,
+     "peso": 700,
+     "x": 0.5,
+     "y": 0.5,
+     "alinear": "centro",
+     "entra": {
+      "en": "una",
+      "como": "palabra",
+      "mas": -0.3
+     },
+     "destacar": [
+      "diez"
+     ],
+     "brillo": 1
+    }
+   ],
+   "transicion": {
+    "tipo": "forma",
+    "de": "t4",
+    "forma": "circulo",
+    "dura": 0.45
+   },
+   "hilo": {
+    "puntos": [
+     [
+      0.3,
+      0.57
+     ],
+     [
+      0.5,
+      0.59
+     ],
+     [
+      0.7,
+      0.57
+     ]
+    ],
+    "en": "diez",
+    "dura": 0.45
+   }
+  },
+  {
+   "locucion": "sobrevive al primer año.",
+   "fondo": {
+    "tipo": "anillos",
+    "colores": [
+     "#0a0b10",
+     "#3ee88a38"
+    ],
+    "centro": [
+     0.38,
+     0.5
+    ],
+    "velocidad": 2.2
+   },
+   "camara": {
+    "desde": {
+     "zoom": 1.04
     },
     "hasta": {
      "zoom": 1.0
@@ -222,72 +313,268 @@
    },
    "elementos": [
     {
-     "id": "t4",
-     "tipo": "texto",
-     "texto": "no está en el código",
-     "tam": 72,
-     "x": 0.32,
-     "y": 0.28,
+     "id": "anillo",
+     "tipo": "grafico",
+     "grafico": "anillo",
+     "datos": [
+      10
+     ],
+     "ancho": 0.2,
+     "x": 0.38,
+     "y": 0.5,
      "entra": {
-      "en": "La diferencia",
-      "como": "palabra",
-      "mas": -0.35
+      "en": "sobrevive",
+      "como": "dibuja",
+      "dura": 0.5,
+      "mas": -0.3
      },
      "acciones": [
       {
-       "en": "Está en",
-       "hace": "aparta"
+       "en": "año",
+       "hace": "pulso"
       }
      ]
     },
     {
-     "id": "b1",
-     "tipo": "buscador",
-     "ancho": 0.5,
-     "x": 0.36,
-     "y": 0.52,
-     "tam": 46,
+     "id": "t5",
+     "tipo": "texto",
+     "texto": "sobrevive",
+     "tam": 56,
+     "peso": 600,
+     "x": 0.64,
+     "y": 0.5,
+     "alinear": "centro",
      "entra": {
-      "en": "código",
-      "como": "gira3d"
+      "en": "primer",
+      "como": "letra"
      },
      "acciones": [
       {
-       "en": "cómo",
-       "hace": "enfoca",
-       "zoom": 1.3
+       "en": "año",
+       "hace": "resalta",
+       "dura": 0.4
+      }
+     ]
+    }
+   ],
+   "transicion": {
+    "tipo": "forma",
+    "de": "anillo",
+    "forma": "circulo",
+    "dura": 0.45
+   }
+  },
+  {
+   "locucion": "La diferencia",
+   "fondo": {
+    "tipo": "blanco"
+   },
+   "camara": {
+    "desde": {
+     "y": 0.57,
+     "zoom": 1.0
+    },
+    "hasta": {
+     "y": 0.45,
+     "zoom": 1.12
+    }
+   },
+   "elementos": [
+    {
+     "id": "t6",
+     "tipo": "texto",
+     "texto": "la diferencia",
+     "tam": 68,
+     "peso": 700,
+     "x": 0.5,
+     "y": 0.5,
+     "alinear": "centro",
+     "entra": {
+      "en": "La diferencia",
+      "como": "palabra",
+      "mas": -0.3
+     }
+    }
+   ],
+   "transicion": {
+    "tipo": "paneo",
+    "direccion": "arriba",
+    "dura": 0.45
+   }
+  },
+  {
+   "locucion": "no está en el código.",
+   "fondo": {
+    "tipo": "imagen",
+    "src": "recursos/fotos/programming-code-on-screen-1.jpg",
+    "trato": "duotono",
+    "tonos": [
+     "#0a0b10",
+     "#3ee88a"
+    ],
+    "oscurecer": 0.55
+   },
+   "camara": {
+    "desde": {
+     "zoom": 1.12
+    },
+    "hasta": {
+     "zoom": 1.0
+    }
+   },
+   "elementos": [
+    {
+     "id": "t7",
+     "tipo": "texto",
+     "texto": "no está en el código",
+     "tam": 64,
+     "peso": 700,
+     "x": 0.5,
+     "y": 0.5,
+     "alinear": "centro",
+     "entra": {
+      "en": "no",
+      "como": "palabra",
+      "mas": -0.3
+     },
+     "acciones": [
+      {
+       "en": "está",
+       "hace": "escala",
+       "escala": 1.1
       },
       {
-       "en": "cómo",
+       "en": "el código",
+       "hace": "subraya",
+       "dura": 0.4
+      },
+      {
+       "en": "código",
+       "hace": "sacude"
+      }
+     ]
+    }
+   ],
+   "transicion": {
+    "tipo": "barrido",
+    "direccion": "derecha",
+    "dura": 0.45
+   }
+  },
+  {
+   "locucion": "Está en cómo",
+   "fondo": {
+    "tipo": "textura",
+    "src": "recursos/texturas/paper-2.jpg",
+    "trato": "byn",
+    "aclarar": 0.25,
+    "claro": true,
+    "paleta": {
+     "acento": "#0b7a3e"
+    }
+   },
+   "camara": {
+    "desde": {
+     "zoom": 1.0
+    },
+    "hasta": {
+     "zoom": 1.12
+    }
+   },
+   "elementos": [
+    {
+     "id": "t8",
+     "tipo": "texto",
+     "texto": "está en cómo",
+     "tam": 68,
+     "peso": 700,
+     "x": 0.5,
+     "y": 0.5,
+     "alinear": "centro",
+     "entra": {
+      "en": "Está",
+      "como": "palabra",
+      "mas": -0.3
+     },
+     "destacar": [
+      "cómo"
+     ]
+    }
+   ],
+   "transicion": {
+    "tipo": "foco",
+    "dura": 0.45
+   }
+  },
+  {
+   "locucion": "la buscan.",
+   "fondo": {
+    "tipo": "vivo",
+    "colores": [
+     "#0a0b10",
+     "#3ee88a33"
+    ],
+    "velocidad": 2.2
+   },
+   "camara": {
+    "desde": {
+     "x": 0.48,
+     "zoom": 1.02
+    },
+    "hasta": {
+     "x": 0.52,
+     "zoom": 1.1
+    }
+   },
+   "elementos": [
+    {
+     "id": "b1",
+     "tipo": "buscador",
+     "ancho": 0.5,
+     "x": 0.45,
+     "y": 0.5,
+     "tam": 46,
+     "entra": {
+      "en": "la buscan",
+      "como": "gira3d",
+      "dura": 0.45,
+      "mas": -0.3
+     },
+     "acciones": [
+      {
+       "en": "buscan",
        "hace": "escribe",
-       "texto": "mejor app para ahorrar"
+       "texto": "mejor app"
       },
       {
        "en": "buscan",
-       "hace": "resalta"
+       "hace": "resalta",
+       "dura": 0.5
+      },
+      {
+       "en": "buscan",
+       "hace": "pulso",
+       "mas": 0.35
       }
      ]
     },
     {
      "id": "pj",
      "tipo": "personaje",
-     "ancho": 0.2,
-     "x": 0.8,
-     "y": 0.62,
+     "ancho": 0.12,
+     "x": 0.78,
+     "y": 0.6,
      "boca": {
       "cerrada": "recursos/personaje/cerrada.svg",
       "abierta": "recursos/personaje/abierta.svg"
      },
      "habla": true,
      "entra": {
-      "en": "diferencia",
-      "como": "rebote"
+      "en": "la buscan",
+      "como": "rebote",
+      "dura": 0.3
      },
      "acciones": [
-      {
-       "en": "código",
-       "hace": "salta"
-      },
       {
        "en": "buscan",
        "hace": "mira",
@@ -299,45 +586,36 @@
    "transicion": {
     "tipo": "hilo",
     "de": "b1",
-    "a": "l1"
+    "a": "l1",
+    "dura": 0.45
    }
   },
   {
-   "locucion": "Las que suben al primer puesto se lo llevan casi todo.",
+   "locucion": "Las que suben",
    "fondo": {
-    "tipo": "vivo",
+    "tipo": "particulas",
     "colores": [
      "#0a0b10",
-     "#3ee88a44",
-     "#7c5cff33"
-    ]
-   },
-   "hilo": {
-    "puntos": [
-     [
-      0.08,
-      0.62
-     ],
-     [
-      0.24,
-      0.42
-     ],
-     [
-      0.42,
-      0.3
-     ]
+     "#3ee88a40"
     ],
-    "en": "Las que suben",
-    "dura": 0.9
+    "velocidad": 2.2
+   },
+   "camara": {
+    "desde": {
+     "zoom": 1.0
+    },
+    "hasta": {
+     "zoom": 1.06
+    }
    },
    "elementos": [
     {
      "id": "l1",
      "tipo": "lista",
      "ancho": 0.46,
-     "x": 0.66,
+     "x": 0.5,
      "y": 0.52,
-     "tam": 40,
+     "tam": 42,
      "filas": [
       {
        "texto": "Ahorro Pro",
@@ -346,10 +624,6 @@
       {
        "texto": "Gastos Ya",
        "valor": "4,8"
-      },
-      {
-       "texto": "Cuentas Claras",
-       "valor": "4,7"
       },
       {
        "texto": "MiCaja",
@@ -363,100 +637,216 @@
      ],
      "entra": {
       "en": "Las que",
-      "como": "aparece",
-      "mas": -0.4
+      "como": "desliza",
+      "desde": "abajo",
+      "dura": 0.3,
+      "mas": -0.3
      },
      "acciones": [
       {
-       "en": "primer puesto",
+       "en": "suben",
        "hace": "reordena",
        "orden": [
-        4,
+        3,
         0,
         1,
-        2,
-        3
+        2
        ]
-      },
-      {
-       "en": "casi todo",
-       "hace": "pulso"
-      }
-     ]
-    },
-    {
-     "id": "chip",
-     "tipo": "chip",
-     "texto": "Top 1",
-     "tam": 56,
-     "x": 0.24,
-     "y": 0.52,
-     "entra": {
-      "en": "puesto",
-      "como": "escala",
-      "mas": 0.3
-     },
-     "acciones": [
-      {
-       "en": "casi todo",
-       "hace": "resalta"
       }
      ]
     }
    ],
    "transicion": {
     "tipo": "morph",
-    "de": "chip",
-    "a": "t5"
+    "de": "l1",
+    "a": "t9",
+    "dura": 0.45
    }
   },
   {
-   "locucion": "Hazla encontrable.",
+   "locucion": "al primer puesto",
    "fondo": {
-    "tipo": "vivo",
-    "colores": [
-     "#06070a",
-     "#3ee88a55"
-    ]
+    "tipo": "negro"
    },
-   "lectura": [
-    {
-     "en": "Hazla",
-     "segundos": 1.6
+   "camara": {
+    "desde": {
+     "zoom": 1.0
+    },
+    "hasta": {
+     "zoom": 1.08
     }
-   ],
+   },
    "elementos": [
     {
-     "id": "t5",
-     "tipo": "texto",
-     "texto": "Hazla encontrable.",
-     "destacar": [
-      "encontrable"
-     ],
-     "brillo": true,
-     "tam": 120,
-     "peso": 800,
-     "ancho": 0.7,
-     "x": 0.5,
-     "y": 0.47,
+     "id": "copa",
+     "tipo": "imagen",
+     "src": "recursos/recortes/gold-trophy-cup-2.png",
+     "ancho": 0.26,
+     "x": 0.33,
+     "y": 0.5,
+     "contorno": true,
      "entra": {
-      "en": "Hazla",
-      "como": "letra"
+      "en": "al primer",
+      "como": "rebote",
+      "dura": 0.3,
+      "mas": -0.3
      },
      "acciones": [
       {
-       "en": "encontrable",
-       "hace": "resalta",
-       "dura": 1.2
-      },
+       "en": "puesto",
+       "hace": "pulso"
+      }
+     ]
+    },
+    {
+     "id": "t9",
+     "tipo": "texto",
+     "texto": "primer puesto",
+     "tam": 64,
+     "peso": 700,
+     "x": 0.64,
+     "y": 0.5,
+     "alinear": "centro",
+     "destacar": [
+      "primer"
+     ],
+     "brillo": 1,
+     "entra": {
+      "en": "primer",
+      "como": "palabra"
+     },
+     "acciones": [
       {
-       "en": "encontrable",
-       "hace": "pulso",
-       "mas": 0.5
+       "en": "puesto",
+       "hace": "subraya",
+       "dura": 0.4
       }
      ]
     }
    ],
+   "transicion": {
+    "tipo": "color",
+    "motivo": "golpe de ganador: el acento llena la pantalla",
+    "dura": 0.1
+   }
+  },
+  {
+   "locucion": "se lo llevan",
+   "fondo": {
+    "tipo": "plano",
+    "colores": [
+     "#3ee88a"
+    ],
+    "claro": true
+   },
+   "camara": {
+    "desde": {
+     "zoom": 1.0,
+     "rot": -2.5
+    },
+    "hasta": {
+     "zoom": 1.12,
+     "rot": 0
+    }
+   },
+   "elementos": [
+    {
+     "id": "t10",
+     "tipo": "texto",
+     "texto": "se lo llevan",
+     "tam": 72,
+     "peso": 800,
+     "x": 0.5,
+     "y": 0.5,
+     "alinear": "centro",
+     "entra": {
+      "en": "se lo",
+      "como": "palabra",
+      "mas": -0.3
+     },
+     "color": "#0a0b10",
+     "acciones": [
+      {
+       "en": "llevan",
+       "hace": "escala",
+       "escala": 1.15
+      },
+      {
+       "en": "llevan",
+       "hace": "sacude",
+       "mas": 0.35
+      }
+     ]
+    }
+   ],
+   "transicion": {
+    "tipo": "barrido",
+    "direccion": "arriba",
+    "dura": 0.45
+   },
+   "hilo": {
+    "puntos": [
+     [
+      0.3,
+      0.35
+     ],
+     [
+      0.5,
+      0.3
+     ],
+     [
+      0.7,
+      0.35
+     ]
+    ],
+    "en": "llevan",
+    "dura": 0.45
+   }
+  },
+  {
+   "locucion": "casi todo.",
+   "fondo": {
+    "tipo": "blanco"
+   },
+   "camara": {
+    "desde": {
+     "zoom": 1.0
+    },
+    "hasta": {
+     "zoom": 1.18
+    }
+   },
+   "elementos": [
+    {
+     "id": "t11",
+     "tipo": "texto",
+     "texto": "casi todo.",
+     "tam": 128,
+     "peso": 800,
+     "x": 0.5,
+     "y": 0.5,
+     "alinear": "centro",
+     "entra": {
+      "en": "casi",
+      "como": "escala",
+      "dura": 0.3,
+      "mas": -0.3
+     }
+    }
+   ],
+   "transicion": {
+    "tipo": "forma",
+    "de": "t11",
+    "forma": "circulo",
+    "sentido": "cierra",
+    "dura": 0.45
+   }
+  },
+  {
+   "locucion": "Hazla",
+   "fondo": {
+    "tipo": "negro"
+   },
    "camara": {
     "desde": {
      "zoom": 1.0
@@ -464,6 +854,105 @@
     "hasta": {
      "zoom": 1.12
     }
+   },
+   "elementos": [
+    {
+     "id": "t12",
+     "tipo": "texto",
+     "texto": "hazla",
+     "tam": 72,
+     "peso": 700,
+     "x": 0.5,
+     "y": 0.5,
+     "alinear": "centro",
+     "entra": {
+      "en": "Hazla",
+      "como": "letra",
+      "mas": -0.3
+     },
+     "acciones": [
+      {
+       "en": "Hazla",
+       "hace": "escala",
+       "escala": 1.12,
+       "mas": 0.25
+      }
+     ]
+    }
+   ],
+   "transicion": {
+    "tipo": "zoom",
+    "de": "t12",
+    "dura": 0.45
+   }
+  },
+  {
+   "locucion": "encontrable.",
+   "fondo": {
+    "tipo": "rayos",
+    "colores": [
+     "#08090d",
+     "#3ee88a38"
+    ],
+    "centro": [
+     0.5,
+     0.5
+    ],
+    "velocidad": 2.2
+   },
+   "camara": {
+    "desde": {
+     "zoom": 1.16,
+     "y": 0.46
+    },
+    "hasta": {
+     "zoom": 1.0,
+     "y": 0.5
+    }
+   },
+   "elementos": [
+    {
+     "id": "t13",
+     "tipo": "texto",
+     "texto": "encontrable.",
+     "tam": 96,
+     "peso": 800,
+     "x": 0.5,
+     "y": 0.5,
+     "alinear": "centro",
+     "entra": {
+      "en": "encontrable",
+      "como": "letra",
+      "mas": -0.3
+     },
+     "color": "#3ee88a",
+     "brillo": 1,
+     "acciones": [
+      {
+       "en": "encontrable",
+       "hace": "pulso",
+       "mas": 0.6
+      }
+     ]
+    }
+   ],
+   "hilo": {
+    "puntos": [
+     [
+      0.3,
+      0.58
+     ],
+     [
+      0.5,
+      0.61
+     ],
+     [
+      0.7,
+      0.58
+     ]
+    ],
+    "en": "encontrable",
+    "dura": 0.6
    }
   }
  ]
