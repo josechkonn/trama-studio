@@ -389,7 +389,7 @@ interface StudioDirectorProps {
   onSteerMessage?: (text: string) => void;
   onStopGeneration?: () => void;
   onTriggerRender: () => void;
-  onStartPipeline?: (voice?: string) => void;
+  onStartPipeline?: (voice?: string, opts?: { resume?: boolean }) => void;
   onSynthesizeVoice?: (voice?: string, fromOptionClick?: boolean, styleInstructions?: string, speed?: number) => Promise<void> | void;
   isGenerating: boolean;
   liveTools?: ToolCall[];
@@ -629,30 +629,28 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
   const handleRetry = (failedMsg?: ChatMessage) => {
     if (isGenerating) return;
 
-    // 1. Si el fallo ocurrió en la etapa de voz o el mensaje es de voz:
-    if (
-      (failedMsg?.id && failedMsg.id.includes('voz')) ||
-      (failedMsg?.text && /voz|locuci[oó]n|sinteti/i.test(failedMsg.text)) ||
-      project.etapaActual === 'voz' ||
-      project.seccionActiva === 'voz'
-    ) {
-      if (onSynthesizeVoice) {
-        onSynthesizeVoice(project.vozSeleccionada, false, project.vozEstilo, project.vozVelocidad);
-        return;
-      }
+    const id = failedMsg?.id || '';
+    const etapa = project.etapaActual;
+    const seccion = project.seccionActiva;
+    // El mensaje que falló dice dónde estaba; si no lo dice, la etapa actual. Nunca se rehace el guion
+    // si ya hay voz o video: se retoma desde donde se quedó.
+    const idVoz = /voz/.test(id);
+    const idChat = /^msg_err_/.test(id);
+    const esVideo = /^(video_|t_video|pipeline)/.test(id) || (!idVoz && !idChat &&
+      (etapa === 'video' || etapa === 'entrega' || seccion === 'video' || seccion === 'entrega'));
+    const esVoz = !esVideo && !idChat && (idVoz || etapa === 'voz' || seccion === 'voz' ||
+      (!id && /voz|locuci[oó]n|sinteti/i.test(failedMsg?.text || '')));
+
+    // 1. Video / montaje / entrega: retoma desde el render si la composición ya quedó preparada.
+    if (esVideo && onStartPipeline) {
+      onStartPipeline(project.vozSeleccionada, { resume: true });
+      return;
     }
 
-    // 2. Si el fallo fue en video / montaje:
-    if (
-      (failedMsg?.id && failedMsg.id.includes('pipeline')) ||
-      (failedMsg?.text && /video|montaje|render/i.test(failedMsg.text)) ||
-      project.etapaActual === 'video' ||
-      project.seccionActiva === 'video'
-    ) {
-      if (onStartPipeline) {
-        onStartPipeline(project.vozSeleccionada);
-        return;
-      }
+    // 2. Voz:
+    if (esVoz && onSynthesizeVoice) {
+      onSynthesizeVoice(project.vozSeleccionada, false, project.vozEstilo, project.vozVelocidad);
+      return;
     }
 
     // 3. Fallo general de chat o IA, buscar el último prompt del usuario:
@@ -1784,11 +1782,11 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                     })()}
 
                     {/* Botón de reintentar si ocurrió un fallo o un corte inesperado */}
+                    {/* Si el turno trae turnEnd, manda él: un turno ok con avisos (⚠️ de auditoría) no es un fallo. */}
                     {msg.sender === 'agent' && (
-                      (msg.turnEnd && !msg.turnEnd.ok) ||
-                      msg.id.includes('err') ||
-                      msg.text.includes('⚠️') ||
-                      msg.text.includes('Error')
+                      msg.turnEnd
+                        ? !msg.turnEnd.ok
+                        : (msg.id.includes('err') || /^\s*(⚠️|❌)/.test(msg.text || ''))
                     ) && (
                       <div className="mt-2.5 p-2.5 rounded-xl bg-red-950/40 border border-red-500/30 flex items-center justify-between gap-2">
                         <div className="flex items-center space-x-2 text-xs text-red-200 font-medium min-w-0">

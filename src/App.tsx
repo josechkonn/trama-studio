@@ -437,6 +437,7 @@ export const App: React.FC = () => {
                 vozOrigen: 'ai-studio',
                 vozGenerada: true,
                 archivoVozPropio: ev.audioPath,
+                videoFase: undefined, // voz nueva: el próximo montaje se prepara de cero
                 audioLocucionUrl: ev.audioUrl,
                 vozDuracion: ev.duration,
                 duracionSegundos: Math.round(ev.duration || prev.duracionSegundos),
@@ -519,7 +520,7 @@ export const App: React.FC = () => {
         return;
       }
       if (activeProject.etapaActual === 'video' || activeProject.seccionActiva === 'video' || activeProject.etapaActual === 'entrega') {
-        await handleStartPipeline(activeProject.vozSeleccionada);
+        await handleStartPipeline(activeProject.vozSeleccionada, { resume: true });
         return;
       }
       const prevUserMsg = [...(activeProject.messages || [])].reverse().find(m => m.sender === 'user' && !/^🔄?\s*reintentar/i.test(m.text));
@@ -1034,7 +1035,7 @@ Puedes revisar el desglose en el panel central o elegir una opción rápida para
     }
   };
 
-  const handleStartPipeline = async (_voiceName?: string) => {
+  const handleStartPipeline = async (_voiceName?: string, opts?: { resume?: boolean; auto?: boolean }) => {
     const currentProjects = projectsRef.current;
     const project = currentProjects.find(p => p.id === activeProjectId) || activeProject;
     const targetProjectId = project.id;
@@ -1057,6 +1058,8 @@ Puedes revisar el desglose en el panel central o elegir una opción rápida para
     setIsGeneratingFor(targetProjectId, true);
     const work = beginProjectWork(targetProjectId, 'Preparación y render del video');
     let workOk = false;
+    let composicionLista = false;
+    let reintentoAuto = false;
     let accumulatedVideoTools: ToolCall[] = [];
     const toolStickersId = `t_stickers_${Date.now()}`;
     const toolAlignId = `t_align_${Date.now()}`;
@@ -1079,6 +1082,8 @@ Puedes revisar el desglose en el panel central o elegir una opción rápida para
     }));
     try {
       // 1. Preparar Composición 3D
+      const preparar = async () => {
+      update(p => ({ ...p, videoFase: 'preparando' }));
       const response = await fetch('http://localhost:4949/api/video/projects/prepare-stream', {
         method: 'POST', headers: {'Content-Type':'application/json'}, signal: controller.signal,
         body: JSON.stringify({
@@ -1196,6 +1201,7 @@ Puedes revisar el desglose en el panel central o elegir una opción rápida para
         ...p,
         videoProjectPath: result.projectDir,
         videoRevision: result.manifest.revision,
+        videoFase: 'preparado',
         messages: [
           ...p.messages,
           {
@@ -1212,14 +1218,40 @@ Puedes revisar el desglose en el panel central o elegir una opción rápida para
         ]
       }));
 
+      };
+
       // 2. Ejecutar inmediatamente el renderizado real
-      setLiveThinkingFor(targetProjectId, project.estilo === 'tutorial-web' ? 'Grabando la web en Chrome...' : project.estilo === 'motion-flujo' ? 'Renderizando el motion graphics y midiendo su movimiento cuadro a cuadro...' : 'Renderizando video 3D (GPU ANGLE + CPU multi-core)...');
-      const renderRes = await fetch(`http://localhost:4949/api/video/projects/${encodeURIComponent(project.id)}/render`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        signal: controller.signal,
-        body: JSON.stringify({})
-      });
+      const renderizar = () => {
+        setLiveThinkingFor(targetProjectId, project.estilo === 'tutorial-web' ? 'Grabando la web en Chrome...' : project.estilo === 'motion-flujo' ? 'Renderizando el motion graphics y midiendo su movimiento cuadro a cuadro...' : 'Renderizando video 3D (GPU ANGLE + CPU multi-core)...');
+        return fetch(`http://localhost:4949/api/video/projects/${encodeURIComponent(project.id)}/render`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          signal: controller.signal,
+          body: JSON.stringify({})
+        });
+      };
+
+      // Reintento: si la composición ya quedó preparada, se retoma desde el render (sin guion, voz ni autoría).
+      // Si el servidor dice que hay que preparar de nuevo (audio cambiado, composición incompleta), se prepara.
+      let renderRes: Response | null = null;
+      if (opts?.resume && project.videoFase === 'preparado' && project.videoProjectPath) {
+        accumulatedVideoTools = accumulatedVideoTools.filter(tool => tool.id !== toolAlignId);
+        setLiveToolsFor(targetProjectId, [...accumulatedVideoTools]);
+        update(p => ({ ...p, messages: [...p.messages, {
+          id: `video_rendering_${Date.now()}`, sender: 'agent', timestamp: new Date().toLocaleTimeString(),
+          text: '🔁 **Retomando desde el render.** La composición ya estaba preparada; no rehago guion, voz ni escenas.'
+        }]}));
+        renderRes = await renderizar();
+        if (renderRes.status === 409) {
+          const err = await renderRes.clone().json().catch(() => ({} as any));
+          if (!/en curso|ocupado|renderizando|grabando/i.test(String(err.error || ''))) renderRes = null;
+        }
+      }
+      if (!renderRes) {
+        await preparar();
+        renderRes = await renderizar();
+      }
+      composicionLista = true;
 
       if (!renderRes.ok) {
         const errData = await renderRes.json().catch(() => ({}));
@@ -1301,6 +1333,7 @@ Puedes revisar el desglose en el panel central o elegir una opción rápida para
           hojaPath: renderCompletedData.hojaPath,
           hojaUrl,
           videoGenerado: true,
+          videoFase: 'renderizado',
           duracionSegundos: renderCompletedData.duration,
           videoMetadata: { ...renderCompletedData, videoUrl, hojaUrl },
           etapaActual: 'entrega',
@@ -1349,6 +1382,14 @@ Puedes revisar el desglose en el panel central o elegir una opción rápida para
       }
     } catch(error) {
       if (controller.signal.aborted) return;
+      const mensaje = error instanceof Error ? error.message : String(error);
+      // Un corte de conexión durante el render no es un fallo del video: se retoma solo, una vez, desde el render.
+      if (!opts?.auto && composicionLista && /conexi[oó]n termin|failed to fetch|network|terminated|socket|ECONNRESET/i.test(mensaje)) {
+        reintentoAuto = true;
+        update(p => ({...p,messages:[...p.messages,{id:`video_rendering_${Date.now()}`,sender:'agent',timestamp:new Date().toLocaleTimeString(),
+          text:`🔁 Se cortó la conexión durante el render (${mensaje}). Lo retomo solo desde el render…`}]}));
+        return;
+      }
       update(p => ({...p,messages:[...p.messages,{id:`video_error_${Date.now()}`,sender:'agent',timestamp:new Date().toLocaleTimeString(),
         tools: accumulatedVideoTools.length > 0 ? [...accumulatedVideoTools] : undefined,
         turnEnd: { ok: false, error: error instanceof Error ? error.message : String(error), durationMs: Date.now() - work.startedAt },
@@ -1360,6 +1401,11 @@ Puedes revisar el desglose en el panel central o elegir una opción rápida para
         setLiveThinkingFor(targetProjectId, '');
         setLiveToolsFor(targetProjectId, []);
       }
+    }
+    if (reintentoAuto) {
+      // projectsRef se actualiza tras el render de React: se espera un ciclo para leer videoFase = 'preparado'.
+      await new Promise(r => setTimeout(r, 300));
+      if (!stoppedByUserRef.current) await handleStartPipeline(_voiceName, { resume: true, auto: true });
     }
   };
 
