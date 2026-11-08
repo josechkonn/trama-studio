@@ -3,11 +3,13 @@
 // cuenta de ChatGPT (PORTADA.md de video-base).
 const USO = `
 Uso:
-  node portada_sin_ia.mjs <video.mp4> <portada.png> --titulo "De dos a cinco palabras" [--t 12.5] [--fuente letra.ttf] [--color "#ffd84a"] [--horizontal]
+  node portada_sin_ia.mjs <video.mp4> <portada.png> --titulo "De dos a cinco palabras" [--destacado palabra] [--t 12.5] [--fuente letra.ttf] [--color "#ffd84a"] [--horizontal]
 
 --t           el segundo del cuadro de fondo (por defecto, el 40 % del vídeo): el de su mejor momento.
 --fuente      la letra del estilo (.ttf, .otf, .woff o .woff2); sin ella, Arial Black.
---color       el color del título (por defecto, blanco); el contorno es negro.
+--destacado   la palabra que va en un bloque de color, inclinada (por defecto, una cifra o la más larga; "" para ninguna).
+--color       el color del bloque destacado (por defecto, amarillo #FFE600). El título va en blanco, en mayúsculas,
+              con contorno negro grueso y sombra dura, como las miniaturas de YouTube que se pinchan.
 --horizontal  la miniatura de YouTube de un vídeo horizontal: 1280x720, el título en la mitad izquierda. Va al final.
 
 Deja un PNG de 1080x1920. Después, como siempre: node portada.mjs <video.mp4> <portada.png>.
@@ -42,19 +44,29 @@ try {
   ffmpeg(['-ss', String(t), '-i', video, '-frames:v', '1', '-vf', `scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H}`, '-q:v', '2', cuadro])
   const fuente = o.fuente && existsSync(resolve(o.fuente)) ? pathToFileURL(resolve(o.fuente)).href : null
   const escapar = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c])
+  const titulo = o.titulo.trim()
+  const palabras = titulo.split(/\s+/).map((p) => p.replace(/^[¿¡"«(]+|[?!,.:;"»)]+$/g, '')).filter(Boolean)
+  const marca = o.destacado === '' ? '' : String(typeof o.destacado === 'string' ? o.destacado : palabras.find((p) => /\d/.test(p)) || [...palabras].sort((a, b) => b.length - a.length)[0] || '')
+  const acento = typeof o.color === 'string' ? o.color : '#FFE600'
+  const hex = acento.replace('#', '').padEnd(6, '0'), lum = (0.299 * parseInt(hex.slice(0, 2), 16) + 0.587 * parseInt(hex.slice(2, 4), 16) + 0.114 * parseInt(hex.slice(4, 6), 16)) / 255
+  let marcado = escapar(titulo)
+  if (marca) marcado = marcado.replace(new RegExp(`(${escapar(marca).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})`, 'i'), '<b class="d">$1</b>')
   const html = `<!doctype html><meta charset="utf-8"><style>
 ${fuente ? `@font-face { font-family: Estilo; src: url("${fuente}"); }` : ''}
 html, body { margin: 0; width: ${W}px; height: ${H}px; overflow: hidden; background: #000; }
-body { background: url("data:image/jpeg;base64,${readFileSync(cuadro).toString('base64')}") center / cover; }
-.sombra { position: absolute; inset: 0; background: ${horizontal ? 'linear-gradient(90deg, rgba(0,0,0,.6), rgba(0,0,0,.1) 65%)' : 'radial-gradient(ellipse at 45% 42%, rgba(0,0,0,.15), rgba(0,0,0,.55))'}; }
+.fondo { position: absolute; inset: 0; background: url("data:image/jpeg;base64,${readFileSync(cuadro).toString('base64')}") center / cover; transform: scale(1.05); filter: saturate(1.35) contrast(1.12) brightness(1.04); }
+.sombra { position: absolute; inset: 0; background: ${horizontal ? 'linear-gradient(90deg, rgba(0,0,0,.82), rgba(0,0,0,.55) 40%, rgba(0,0,0,0) 65%), radial-gradient(ellipse at 60% 50%, transparent 50%, rgba(0,0,0,.55))' : 'linear-gradient(180deg, rgba(0,0,0,.2) 10%, rgba(0,0,0,.7) 26%, rgba(0,0,0,.5) 50%, rgba(0,0,0,0) 70%), radial-gradient(ellipse at 50% 55%, transparent 50%, rgba(0,0,0,.6))'}; }
 .titulo {
   position: absolute; left: ${ZONA.izquierda}px; width: ${ZONA.derecha - ZONA.izquierda}px; top: ${ZONA.arriba}px;
-  height: ${ZONA.abajo - ZONA.arriba}px; display: flex; align-items: center; justify-content: center; text-align: center;
-  font-family: ${fuente ? 'Estilo, ' : ''}'Arial Black', Impact, sans-serif; font-weight: 900; line-height: 1.02;
-  color: ${typeof o.color === 'string' ? o.color : '#fff'}; -webkit-text-stroke: 0.09em #000; paint-order: stroke fill;
-  text-shadow: 0 0.06em 0.12em rgba(0,0,0,.6); overflow-wrap: break-word;
+  height: ${ZONA.abajo - ZONA.arriba}px; display: flex; align-items: ${horizontal ? 'center' : 'flex-start'}; justify-content: ${horizontal ? 'flex-start' : 'center'};
+  text-align: ${horizontal ? 'left' : 'center'}; text-transform: uppercase; text-wrap: balance; letter-spacing: -.02em;
+  font-family: ${fuente ? 'Estilo, ' : ''}'Arial Black', Impact, sans-serif; font-weight: 900; line-height: .98;
+  color: #fff; -webkit-text-stroke: 0.11em #000; paint-order: stroke fill;
+  text-shadow: .05em .07em 0 #000, 0 .1em .35em rgba(0,0,0,.6); overflow-wrap: break-word;
 }
-</style><div class="sombra"></div><div class="titulo"><span id="t">${escapar(o.titulo.trim())}</span></div>`
+.d { display: inline-block; background: ${acento}; color: ${lum > 0.55 ? '#000' : '#fff'}; -webkit-text-stroke: 0; text-shadow: none;
+  padding: .06em .16em .02em; margin: .04em 0; border-radius: .08em; transform: rotate(-2.5deg); box-shadow: .06em .08em 0 #000, 0 0 0 .05em #000; }
+</style><div class="fondo"></div><div class="sombra"></div><div class="titulo"><span id="t">${marcado}</span></div>`
   writeFileSync(join(temporal, 'portada.html'), html)
 
   const chrome = await abrirChrome({ ancho: W, alto: H })
@@ -68,7 +80,7 @@ body { background: url("data:image/jpeg;base64,${readFileSync(cuadro).toString('
       const t = document.getElementById('t'), caja = t.parentElement
       for (let px = 210; px >= 60; px -= 4) {
         caja.style.fontSize = px + 'px'
-        if (t.offsetWidth <= caja.clientWidth && t.offsetHeight <= caja.clientHeight * 0.55) break
+        if (t.offsetWidth <= caja.clientWidth && t.offsetHeight <= caja.clientHeight * ${horizontal ? 0.8 : 0.55}) break
       }
     })()`)
     const { imagen } = await chrome.capturar('png')

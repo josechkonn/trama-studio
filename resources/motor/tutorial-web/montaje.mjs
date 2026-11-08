@@ -21,6 +21,7 @@ import { Navegador, LIENZOS, ACCIONES, cuadrosAVideo, limpiarCuadros, correr } f
 import { leerCredenciales, sanearCredenciales, tieneMarcador } from './credenciales.mjs'
 import { tokenize, normalizeWord, matchTokens, alignScenes, masterVideo, ffmpegBin } from '../medicion.mjs'
 import { mezclarSonido, resumirInforme } from '../sonido/motor.mjs'
+import { pintarMiniatura, tituloCorto } from '../miniatura.mjs'
 
 const exec = promisify(execFile)
 const FPS = 30
@@ -308,35 +309,6 @@ export function htmlCapitulo(numero, titulo, vertical) {
     <div style="min-width:${56 * s}px;height:${56 * s}px;border-radius:${14 * s}px;background:${ACENTO};color:#fff;font-weight:800;font-size:${28 * s}px;display:flex;align-items:center;justify-content:center">${numero}</div>
     <div style="color:#fff;font-weight:700;font-size:${34 * s}px;letter-spacing:-.01em;max-width:${vertical ? 820 : 1100}px;line-height:1.15">${escapar(limpio)}</div>
   </div></body></html>`
-}
-
-function htmlPortada({ titulo, destacado, dominio, imagen, vertical }) {
-  const palabras = String(titulo).trim()
-  const marcado = destacado && palabras.toLowerCase().includes(String(destacado).toLowerCase())
-    ? escapar(palabras).replace(new RegExp(`(${escapar(destacado).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})`, 'i'), `<span style="color:${ACENTO}">$1</span>`)
-    : escapar(palabras)
-  const ventana = `<div style="border-radius:18px;overflow:hidden;background:#fff;box-shadow:0 40px 90px rgba(0,0,0,.55),0 0 0 1px rgba(255,255,255,.08)">
-      <div style="height:42px;background:#EDEFF3;display:flex;align-items:center;gap:9px;padding:0 16px">
-        <i style="width:13px;height:13px;border-radius:50%;background:#FF5F57"></i><i style="width:13px;height:13px;border-radius:50%;background:#FEBC2E"></i><i style="width:13px;height:13px;border-radius:50%;background:#28C840"></i>
-        <div style="margin-left:14px;flex:1;height:26px;border-radius:13px;background:#fff;color:#5B6170;font:600 15px -apple-system,Arial;display:flex;align-items:center;padding:0 14px">${escapar(dominio)}</div>
-      </div>
-      <img src="${imagen}" style="display:block;width:100%">
-    </div>`
-  const cuerpo = vertical
-    ? `<div style="position:absolute;left:90px;right:90px;top:300px">
-         <div style="display:inline-block;background:${ACENTO};color:#fff;font:800 34px -apple-system,Arial;padding:10px 22px;border-radius:12px;letter-spacing:.06em">TUTORIAL</div>
-         <div style="margin-top:28px;color:#fff;font:900 112px/1.02 -apple-system,'SF Pro Display',Arial;letter-spacing:-.03em;text-shadow:0 6px 24px rgba(0,0,0,.5)">${marcado}</div>
-       </div>
-       <div style="position:absolute;left:90px;right:90px;top:860px;transform:perspective(1600px) rotateX(8deg) rotateZ(-2deg)">${ventana}</div>`
-    : `<div style="position:absolute;left:70px;top:0;bottom:0;width:560px;display:flex;flex-direction:column;justify-content:center">
-         <div style="align-self:flex-start;background:${ACENTO};color:#fff;font:800 24px -apple-system,Arial;padding:8px 18px;border-radius:10px;letter-spacing:.07em">TUTORIAL</div>
-         <div style="margin-top:22px;color:#fff;font:900 86px/1.0 -apple-system,'SF Pro Display',Arial;letter-spacing:-.035em;text-shadow:0 6px 24px rgba(0,0,0,.5)">${marcado}</div>
-         <div style="margin-top:22px;color:rgba(255,255,255,.72);font:600 26px -apple-system,Arial">${escapar(dominio)}</div>
-       </div>
-       <div style="position:absolute;left:615px;top:150px;width:610px;transform:perspective(1800px) rotateY(-12deg) rotateZ(1.5deg)">${ventana}</div>`
-  return `<html><body style="margin:0;width:${vertical ? 1080 : 1280}px;height:${vertical ? 1920 : 720}px;overflow:hidden;
-    background:radial-gradient(1200px 700px at ${vertical ? '50% 75%' : '78% 40%'},${ACENTO}55,transparent 60%),linear-gradient(135deg,#0B0F1A,#141A2B 60%,#0B0F1A)">
-    ${cuerpo}</body></html>`
 }
 
 const tc = (s) => { s = Math.max(0, Math.floor(s)); const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60; return h ? `${h}:${String(m).padStart(2, '0')}:${String(x).padStart(2, '0')}` : `${m}:${String(x).padStart(2, '0')}` }
@@ -661,9 +633,9 @@ export function crearTutorialWeb({ dirFor, transcribe, motorDir }) {
       const foto = join(trabajo, 'portada-fondo.jpg')
       await correr(ffmpegBin(), ['-nostdin', '-v', 'error', '-y', '-ss', tFoto.toFixed(2), '-i', primera.crudo, '-frames:v', '1', '-q:v', '3', foto])
       const dominio = (() => { try { return new URL(manifest.escenas.find((e) => e.url).url).hostname.replace(/^www\./, '') } catch { return '' } })()
-      const tituloPortada = manifest.portada?.titulo || manifest.title.split(/\s+/).slice(0, 5).join(' ')
+      const tituloPortada = tituloCorto(manifest.portada?.titulo || manifest.title)
       const portada = join(trabajo, 'portada.png')
-      await pintarHtml(htmlPortada({ titulo: tituloPortada, destacado: manifest.portada?.destacado, dominio, imagen: `data:image/jpeg;base64,${(await fs.readFile(foto)).toString('base64')}`, vertical }), portada, vertical ? { ancho: 1080, alto: 1920 } : { ancho: 1280, alto: 720 })
+      await pintarMiniatura({ salida: portada, vertical, tarjeta: true, titulo: tituloPortada, destacado: manifest.portada?.destacado, acento: ACENTO, etiqueta: 'Tutorial', dominio, imagen: `data:image/jpeg;base64,${(await fs.readFile(foto)).toString('base64')}` })
       if (vertical) await exec(process.execPath, [portadaScript, videoPath, portada], { env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } })
       terminada(send, 't_portada', vertical ? `Portada «${tituloPortada}» puesta como primer fotograma.` : `Miniatura «${tituloPortada}» lista para subirla a YouTube (no va dentro del video).`)
 

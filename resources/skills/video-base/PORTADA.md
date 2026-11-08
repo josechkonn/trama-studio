@@ -14,6 +14,10 @@ renderizado, y no se pregunta: va siempre. El vídeo horizontal no la lleva dent
   promesa o la pregunta del gancho, no la primera frase del guion), en español con sus acentos, con contraste fuerte
   (contorno o sombra). Un solo protagonista grande: la cara, el objeto o la escena que cuenta el vídeo. Nada de letra
   chica, logos sueltos ni marcos.
+- **Que se pinche, como en YouTube.** Colores saturados, el título en MAYÚSCULAS con letra negrísima, blanco con
+  contorno negro grueso y sombra dura, y una palabra clave (la cifra o la que más promete) en un bloque amarillo o del
+  acento del estilo, un poco inclinado. El protagonista con un resplandor o luz de borde que lo despegue del fondo.
+  Los motores de Sloth (Flujo, tutorial web y los de Remotion) la hacen así solos con `motor/miniatura.mjs`.
 - **Dentro de lo que se ve.** En 1080×1920, el texto y el protagonista van entre los 300 y los 1350 px de alto y los
   120 y los 860 de ancho: arriba y abajo la cuadrícula recorta a 3:4, abajo tapan el texto y la música, y a la derecha
   los botones. Fuera de esa caja, solo fondo.
@@ -27,7 +31,7 @@ Primero, `codex login status`: sale con 0 si hay una cuenta de ChatGPT conectada
 o `codex` no está), la imagen no se genera: la portada es un cuadro del propio vídeo con el título encima, y se le dice
 al usuario una vez, en llano, que con su cuenta de ChatGPT conectada (Opciones → Agentes) la portada sale mejor:
 
-    node <base>/scripts/portada_sin_ia.mjs out/<video>.mp4 portada.png --titulo "<EL TÍTULO>" --t <s> [--fuente <la letra del estilo>] [--color <el de su título>]
+    node <base>/scripts/portada_sin_ia.mjs out/<video>.mp4 portada.png --titulo "<EL TÍTULO>" --t <s> [--destacado <la palabra clave>] [--fuente <la letra del estilo>] [--color <el acento del estilo>]
 
 `--t`, el segundo de su mejor momento: el protagonista grande y a la vista, sin texto del vídeo encima del centro.
 Mírala (paso 4) y sigue en el paso 5. **Con ella:**
@@ -41,7 +45,7 @@ Mírala (paso 4) y sigue en el paso 5. **Con ella:**
    ```
    Use your built-in image_gen tool (do not draw with code). Generate one image with image_gen, then copy the PNG from $CODEX_HOME/generated_images/... into this working directory as portada.png. Reply only with the file name.
 
-   portada.png: a vertical 2:3 (1024x1536) cover image for a short video on TikTok and Instagram Reels. It must look like it belongs to the same video as the attached frames: same art style, colors, typography, characters and world. <LO QUE PIDE EL ESTILO, de su skill> <QUÉ SE VE: el protagonista y la escena, en una frase>. Big bold title text in Spanish, exactly: "<EL TÍTULO>" (keep every accent), huge, high contrast with a thick outline or shadow, readable at thumbnail size. Keep the title and the main subject inside the central area: between 20% and 66% of the height and between 20% and 75% of the width. The title in two or three lines, no wider than 55% of the image. The main subject complete (never cut by a straight edge), not too big: its bottom ends above 66% of the height. The edges are background only, no text near them. No other text, no logos, no watermarks, no borders, no UI.
+   portada.png: a vertical 2:3 (1024x1536) cover image for a short video on TikTok and Instagram Reels. It must look like it belongs to the same video as the attached frames: same art style, colors, typography, characters and world. <LO QUE PIDE EL ESTILO, de su skill> <QUÉ SE VE: el protagonista y la escena, en una frase>. Eye-catching, high-CTR YouTube thumbnail look: saturated colors, strong contrast, one dramatic focal subject big and close (an expressive reaction or the key object), separated from the background by a rim light or glow in the accent color. Big bold title text in Spanish, exactly: "<EL TÍTULO>" (keep every accent), in UPPERCASE, heavy black-weight sans serif, white with a thick black outline and a hard drop shadow, readable at thumbnail size; the word "<LA PALABRA CLAVE>" inside a slightly tilted bright yellow (or the style's accent color) box. Keep the title and the main subject inside the central area: between 20% and 66% of the height and between 20% and 75% of the width. The title in two or three lines, no wider than 55% of the image. The main subject complete (never cut by a straight edge), not too big: its bottom ends above 66% of the height. The edges are background only, no text near them. No other text, no logos, no watermarks, no borders, no UI.
    ```
 
 3. `codex exec --skip-git-repo-check -s workspace-write -C portada -i portada/ref-1.jpg -i portada/ref-2.jpg -i portada/ref-3.jpg - < portada/pedido.txt`
@@ -72,7 +76,7 @@ estilo no la pega. Sloth la ofrece al programar el vídeo en YouTube. Se hace co
   igual):
 
   ```
-  portada.png: a horizontal 3:2 (1536x1024) thumbnail for a YouTube video. It must look like it belongs to the same video as the attached frames: same art style, colors, typography, characters and world. <LO QUE PIDE EL ESTILO> <QUÉ SE VE>. Big bold title text in Spanish, exactly: "<EL TÍTULO>" (keep every accent), huge, high contrast with a thick outline or shadow, readable at thumbnail size. The title on one side, in two or three lines, no wider than 45% of the image; the main subject on the other side, complete (never cut by a straight edge). Keep the title and the main subject between 15% and 85% of the height (the top and bottom get cropped to 16:9) and away from the bottom-right corner (YouTube covers it with the video length). The edges are background only. No other text, no logos, no watermarks, no borders, no UI.
+  portada.png: a horizontal 3:2 (1536x1024) thumbnail for a YouTube video. It must look like it belongs to the same video as the attached frames: same art style, colors, typography, characters and world. <LO QUE PIDE EL ESTILO> <QUÉ SE VE>. Eye-catching, high-CTR YouTube thumbnail look: saturated colors, strong contrast, one dramatic focal subject big and close (an expressive reaction or the key object), separated from the background by a rim light or glow in the accent color. Big bold title text in Spanish, exactly: "<EL TÍTULO>" (keep every accent), in UPPERCASE, heavy black-weight sans serif, white with a thick black outline and a hard drop shadow, readable at thumbnail size; the word "<LA PALABRA CLAVE>" inside a slightly tilted bright yellow (or the style's accent color) box. The title on one side, in two or three lines, no wider than 45% of the image; the main subject on the other side, complete (never cut by a straight edge). Keep the title and the main subject between 15% and 85% of the height (the top and bottom get cropped to 16:9) and away from the bottom-right corner (YouTube covers it with the video length). The edges are background only. No other text, no logos, no watermarks, no borders, no UI.
   ```
 
   Y se recorta a 16:9: `ffmpeg -nostdin -v error -i <la generada>.png -vf "scale=1280:-2,crop=1280:720" portada.png`.
