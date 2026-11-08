@@ -426,6 +426,7 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
         vozOrigen: 'custom-upload',
         vozGenerada: true,
         archivoVozPropio: data.audioPath,
+        videoFase: undefined, // voz nueva: el próximo montaje se prepara de cero
         audioLocucionUrl: data.audioUrl,
         vozDuracion: data.duration,
         duracionSegundos: Math.round(data.duration || prev.duracionSegundos),

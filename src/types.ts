@@ -249,6 +249,8 @@ export interface VideoProject {
   hojaUrl?: string;
   videoProjectPath?: string;
   videoRevision?: number;
+  /** Hasta dónde llegó el último montaje: permite reintentar desde el render sin volver a preparar. */
+  videoFase?: 'preparando' | 'preparado' | 'renderizado';
   videoMetadata?: VideoMetadata;
   videoUrl?: string;
   videoGenerado?: boolean;
