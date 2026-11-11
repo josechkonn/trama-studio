@@ -3,7 +3,7 @@
 import React from 'react'
 import { Img, OffthreadVideo, staticFile } from 'remotion'
 import { evolvePath } from '@remotion/paths'
-import type { Elemento, Paleta } from '../tipos'
+import type { Elemento, Identidad, Paleta } from '../tipos'
 import { type Estado, estadoEn, ultima, valorContador } from './animar'
 import * as mov from './movimiento'
 import { Personaje } from './Personaje'
@@ -15,7 +15,7 @@ const { limitar, mezclar, salida, suave, tramo, campana, expo } = mov
 export type { Estado }
 const fuente = (src?: string) => (!src ? '' : /^(https?:|data:)/.test(src) ? src : staticFile(src))
 
-export interface Lienzo { ancho: number; alto: number; paleta: Paleta; fuente: string; amplitud: number }
+export interface Lienzo { ancho: number; alto: number; paleta: Paleta; fuente: string; fuenteTitulos?: string; amplitud: number; identidad?: Identidad; anidado?: boolean }
 
 /** Coloca la pieza: centro en (x, y) del lienzo, con su transformación 3D. */
 export function Pieza({ el, t, lz, estado, oculto }: { el: Elemento; t: number; lz: Lienzo; estado?: Estado; oculto?: boolean }) {
@@ -24,10 +24,14 @@ export function Pieza({ el, t, lz, estado, oculto }: { el: Elemento; t: number; 
   const w = el.ancho !== undefined ? el.ancho * lz.ancho : undefined
   const h = el.alto !== undefined ? el.alto * lz.alto : undefined
   const recorte = est.recorte > 0 ? `inset(${(est.recorte * 100).toFixed(2)}% 0 0 0)` : undefined
+  // La perspectiva solo cuando de verdad gira en 3D y nunca dentro de otra pieza: una capa 3D dentro de una tarjeta
+  // con overflow:hidden hace que Chrome la deje sin pintar en algunos cuadros al renderizar con varios hilos (parpadeo).
+  const en3d = !lz.anidado && (Math.abs(est.rotX) > 0.01 || Math.abs(est.rotY) > 0.01)
+  const giro3d = en3d ? ` perspective(1400px) rotateX(${est.rotX}deg) rotateY(${est.rotY}deg)` : ''
   return (
     <div style={{
       position: 'absolute', left: est.x * lz.ancho, top: est.y * lz.alto, width: w ?? (el.tipo === 'texto' || el.tipo === 'contador' || el.tipo === 'chip' ? 'max-content' : undefined), maxWidth: lz.ancho * 0.94, height: h,
-      transform: `translate(-50%, -50%) translate(${est.tx}px, ${est.ty}px) perspective(1400px) rotateX(${est.rotX}deg) rotateY(${est.rotY}deg) rotateZ(${est.rotZ}deg) scale(${est.escala})`,
+      transform: `translate(-50%, -50%) translate(${est.tx}px, ${est.ty}px)${giro3d} rotateZ(${est.rotZ}deg) scale(${est.escala})`,
       opacity: est.opacidad, filter: est.blur > 0.05 ? `blur(${est.blur.toFixed(2)}px)` : undefined, clipPath: recorte, zIndex: el.capa ?? 0,
       display: 'flex', alignItems: 'center', justifyContent: 'center'
     }}>
@@ -36,22 +40,35 @@ export function Pieza({ el, t, lz, estado, oculto }: { el: Elemento; t: number; 
   )
 }
 
+/** La sombra según la identidad del video: suave (flotante), dura (desplazada, de cartel), brillo o ninguna. */
 function sombra(el: Elemento, lz: Lienzo) {
   const s: string[] = []
-  if (el.sombra !== false) s.push('0 30px 80px rgba(0,0,0,0.35)', '0 8px 22px rgba(0,0,0,0.22)')
+  const tipo = lz.identidad?.sombra ?? 'suave'
+  const u = Math.min(lz.ancho, lz.alto) / 1080
+  if (el.sombra !== false) {
+    if (tipo === 'suave') s.push('0 30px 80px rgba(0,0,0,0.35)', '0 8px 22px rgba(0,0,0,0.22)')
+    else if (tipo === 'dura') s.push(`${Math.round(14 * u)}px ${Math.round(14 * u)}px 0 ${lz.paleta.texto}`)
+    else if (tipo === 'brillo') s.push(`0 0 ${Math.round(70 * u)}px ${lz.paleta.acento}77`)
+  }
   if (el.brillo) s.push(`0 0 60px ${lz.paleta.acento}66`)
   return s.join(', ') || undefined
+}
+
+/** El borde de tinta de la identidad (0 = sin borde). */
+function bordeTinta(lz: Lienzo) {
+  const b = lz.identidad?.borde ?? 0
+  return b > 0 ? `${b}px solid ${lz.paleta.texto}` : undefined
 }
 
 function Contenido({ el, est, t, lz }: { el: Elemento; est: Estado; t: number; lz: Lienzo }) {
   const { paleta } = lz
   const w = (el.ancho ?? 0.4) * lz.ancho
   const h = el.alto !== undefined ? el.alto * lz.alto : undefined
-  const r = el.redondeo ?? 28
+  const r = el.redondeo ?? lz.identidad?.esquinas ?? 28
   const resalteBorde = est.resalte > 0 ? `0 0 0 ${3 * est.resalte}px ${paleta.acento}, 0 0 ${50 * est.resalte}px ${paleta.acento}88` : ''
   switch (el.tipo) {
     case 'texto':
-      return <Texto el={el} est={est} paleta={paleta} fuente={lz.fuente} t={t} />
+      return <Texto el={el} est={est} paleta={paleta} fuente={lz.fuente} fuenteTitulos={lz.fuenteTitulos} identidad={lz.identidad} t={t} />
 
     case 'imagen': {
       // Una foto con su tratamiento (duotono, byn, tinte…). Un recorte (PNG con transparencia) va sin caja: con
@@ -63,7 +80,7 @@ function Contenido({ el, est, t, lz }: { el: Elemento; est: Estado; t: number; l
         el.sombra !== false ? `drop-shadow(0 ${w * 0.03}px ${w * 0.05}px rgba(0,0,0,0.4))` : ''
       ].filter(Boolean).join(' ')
       return (
-        <div style={{ filter: recorte ? silueta || undefined : undefined, boxShadow: recorte ? resalteBorde || undefined : [sombra(el, lz), resalteBorde].filter(Boolean).join(', '), borderRadius: recorte ? 0 : r }}>
+        <div style={{ filter: recorte ? silueta || undefined : undefined, boxShadow: recorte ? resalteBorde || undefined : [sombra(el, lz), resalteBorde].filter(Boolean).join(', '), borderRadius: recorte ? 0 : r, border: recorte ? undefined : bordeTinta(lz), overflow: 'hidden' }}>
           <ImagenTratada id={el.id} src={el.src} trato={el.trato as never} tonos={el.tonos} paleta={paleta} ajuste={recorte ? 'contiene' : el.ajuste}
             estilo={{ width: w, height: h, borderRadius: recorte ? 0 : r }} imagenEstilo={!h ? { height: 'auto' } : undefined} />
         </div>
@@ -96,14 +113,16 @@ function Contenido({ el, est, t, lz }: { el: Elemento; est: Estado; t: number; l
       const telefono = el.marco === 'telefono'
       const ventana = el.marco === 'ventana'
       const alto = h ?? (telefono ? w * 2.05 : w * 0.62)
-      const fondoTarjeta = el.relleno ?? (el.vidrio ? 'rgba(255,255,255,0.08)' : paleta.suave ?? '#ffffff')
+      const sup = lz.identidad?.superficie
+      const vidrio = el.vidrio ?? sup === 'vidrio'
+      const fondoTarjeta = el.relleno ?? (vidrio ? 'rgba(255,255,255,0.08)' : sup === 'tinta' ? paleta.acento : sup === 'oscura' ? '#14151a' : paleta.suave ?? '#ffffff')
       const oscura = /^#(0|1|2)/i.test(fondoTarjeta) || fondoTarjeta.startsWith('rgba')
       const colorTexto = el.color ?? (oscura ? '#f4f4f6' : '#111216')
       return (
         <div style={{
           width: w, height: alto, borderRadius: telefono ? w * 0.14 : r, background: fondoTarjeta, overflow: 'hidden', position: 'relative',
-          boxShadow: [sombra(el, lz), resalteBorde].filter(Boolean).join(', '), backdropFilter: el.vidrio ? 'blur(24px)' : undefined,
-          border: telefono ? `${w * 0.035}px solid #111` : el.vidrio ? '1px solid rgba(255,255,255,0.18)' : undefined, fontFamily: lz.fuente, color: colorTexto
+          boxShadow: [sombra(el, lz), resalteBorde].filter(Boolean).join(', '), backdropFilter: vidrio ? 'blur(24px)' : undefined,
+          border: telefono ? `${w * 0.035}px solid #111` : bordeTinta(lz) ?? (vidrio ? '1px solid rgba(255,255,255,0.18)' : undefined), fontFamily: lz.fuente, color: colorTexto
         }}>
           {telefono ? <div style={{ position: 'absolute', top: w * 0.03, left: '50%', width: w * 0.3, height: w * 0.075, borderRadius: 99, background: '#111', transform: 'translateX(-50%)', zIndex: 5 }} /> : null}
           {ventana ? (
@@ -114,14 +133,14 @@ function Contenido({ el, est, t, lz }: { el: Elemento; est: Estado; t: number; l
           {el.src ? <Img src={fuente(el.src)} style={{ position: 'absolute', inset: ventana ? '44px 0 0 0' : 0, width: '100%', height: ventana ? 'calc(100% - 44px)' : '100%', objectFit: 'cover', objectPosition: 'top' }} /> : null}
           {el.titulo || el.subtitulo || el.texto ? (
             <div style={{ position: 'absolute', left: w * 0.08, right: w * 0.08, top: (ventana ? 44 : 0) + w * 0.08 }}>
-              {el.titulo ? <div style={{ fontSize: el.tam ?? 44, fontWeight: 700, letterSpacing: '-0.02em' }}>{el.titulo}</div> : null}
+              {el.titulo ? <div style={{ fontSize: el.tam ?? 44, fontWeight: 700, letterSpacing: '-0.02em', fontFamily: lz.fuenteTitulos ?? lz.fuente, textTransform: lz.identidad?.mayusculas ? 'uppercase' : undefined }}>{el.titulo}</div> : null}
               {el.subtitulo ? <div style={{ fontSize: (el.tam ?? 44) * 0.55, opacity: 0.6, marginTop: 8 }}>{el.subtitulo}</div> : null}
               {el.texto ? <div style={{ fontSize: (el.tam ?? 44) * 0.62, opacity: 0.85, marginTop: 18, lineHeight: 1.3 }}>{el.texto}</div> : null}
             </div>
           ) : null}
           {el.hijos?.length ? (
             <div style={{ position: 'absolute', inset: 0 }}>
-              {el.hijos.map((hijo) => <Pieza key={hijo.id} el={hijo} t={t} lz={{ ...lz, ancho: w, alto }} />)}
+              {el.hijos.map((hijo) => <Pieza key={hijo.id} el={hijo} t={t} lz={{ ...lz, ancho: w, alto, anidado: true }} />)}
             </div>
           ) : null}
         </div>

@@ -59,7 +59,56 @@ export function medir({ fps, n, datos }) {
     }
     hPrev = h
   }
-  return { fps, n, dif, luz, corte }
+  return { fps, n, dif, luz, corte, datos }
+}
+
+/**
+ * Parpadeos locales: una zona (bloque de 8×8 en el cuadro de 96×96) que cambia mucho y en 2–3 cuadros vuelve a como
+ * estaba, varias veces seguidas. Es lo que se ve cuando una imagen se pinta en unos cuadros y en otros no (p. ej. una
+ * capa 3D que Chrome deja sin pintar al renderizar con varios hilos). Las sacudidas declaradas no cuentan.
+ */
+export function parpadeos({ fps, n, datos }, partitura = null) {
+  const B = 8, nb = LADO / B, px = LADO * LADO
+  const bloques = new Float32Array(n * nb * nb)
+  for (let f = 0; f < n; f++) {
+    for (let y = 0; y < LADO; y++) for (let x = 0; x < LADO; x++) bloques[f * nb * nb + ((y / B) | 0) * nb + ((x / B) | 0)] += datos[f * px + y * LADO + x]
+  }
+  for (let i = 0; i < bloques.length; i++) bloques[i] /= B * B
+  // Lo que la partitura declara y cambia rápido a propósito: sacudidas, pulsos, contadores que ruedan y transiciones.
+  const escenas = partitura?.escenas ?? []
+  const sacudidas = [
+    ...escenas.flatMap((e) => e.elementos ?? []).flatMap((el) => el.acciones ?? [])
+      .filter((a) => ['sacude', 'pulso', 'cuenta'].includes(a.hace)).map((a) => [a.t - 0.1, a.t + (a.dura ?? { sacude: 0.5, pulso: 0.35, cuenta: 1.4 }[a.hace]) + 0.1]),
+    ...escenas.flatMap((e) => e.elementos ?? []).filter((el) => el.tipo === 'contador' && el.entra)
+      .map((el) => [el.entra.t - 0.1, el.entra.t + Math.max(el.entra.dura ?? 0, 1.6) + 0.1]),
+    ...escenas.filter((e) => e.transicion).map((e) => [e.fin - e.transicion.dura / 2 - 0.15, e.fin + e.transicion.dura / 2 + 0.15])
+  ]
+  const eventos = []
+  const b = (f, k) => bloques[f * nb * nb + k]
+  for (let f = 1; f + 3 < n; f++) {
+    const t = f / fps
+    if (sacudidas.some(([a, z]) => t >= a && t <= z)) continue
+    let zonas = 0
+    for (let k = 0; k < nb * nb; k++) {
+      const salto = Math.abs(b(f, k) - b(f - 1, k))
+      if (salto < 14) continue
+      for (const vuelta of [1, 2, 3]) {
+        const medio = Math.abs(b(f + vuelta - 1, k) - b(f - 1, k))
+        if (medio > 14 && Math.abs(b(f + vuelta, k) - b(f - 1, k)) < salto * 0.3) { zonas++; break }
+      }
+    }
+    if (zonas >= 3) eventos.push(t)
+  }
+  // Un parpadeo es repetido: al menos 3 eventos en 2 s.
+  const tramos = []
+  for (let i = 0; i + 2 < eventos.length; i++) {
+    if (eventos[i + 2] - eventos[i] <= 2) {
+      const ultimo = tramos[tramos.length - 1]
+      if (ultimo && eventos[i] <= ultimo.hasta + 0.5) ultimo.hasta = eventos[i + 2]
+      else tramos.push({ desde: eventos[i], hasta: eventos[i + 2] })
+    }
+  }
+  return tramos
 }
 
 /** El informe: tramos quietos, cortes secos, negros, destellos y métricas. */
@@ -104,6 +153,9 @@ export function analizar(m, partitura = null, { quietoMax = 1.0, quietoAviso = 0
   }
   for (let i = 1; i + 2 < n; i++) {
     if (luz[i] - luz[i - 1] > 70 && luz[i] - luz[i + 2] > 70) { errores.push(`Destello en ${(i / fps).toFixed(2)} s (sube y baja el brillo en dos cuadros).`); break }
+  }
+  if (m.datos) {
+    for (const p of parpadeos(m, partitura)) errores.push(`Parpadeo entre ${p.desde.toFixed(2)} y ${p.hasta.toFixed(2)} s: algo aparece y desaparece cada pocos cuadros (una imagen que no se pinta en todos). Revisa esa escena cuadro a cuadro.`)
   }
   let suma = 0, quietos = 0
   for (const d of dif) { suma += d; if (d < UMBRAL_QUIETO) quietos++ }

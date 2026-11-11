@@ -186,3 +186,58 @@ test('todo neón y solo íconos se rechaza; papel, negro y fotos lo arreglan', (
   assert.doesNotMatch(mezcla, /luces de neón|imagen real/)
   assert.ok(normalizarPartitura({ escenas: [{ locucion: 'a', fondo: { tipo: 'textura', src: 't.jpg', trato: 'sepia' }, elementos: [] }] }).errores.some((e) => e.includes('trato «sepia»')))
 })
+
+test('la identidad propia se valida, cambia las entradas por defecto y el prompt prohíbe repetir looks', async () => {
+  const { normalizarPartitura } = await import('../resources/motor/flujo/partitura.mjs')
+  const { buildFlujoPrompt } = await import('../resources/motor/flujo/prompt.mjs')
+  const base = { paleta: { fondo: '#111111', texto: '#ffffff', acento: '#ff5500' }, escenas: [{ locucion: 'Hola mundo', elementos: [{ id: 'a', tipo: 'texto', texto: 'Hola', x: 0.5, y: 0.5, entra: { en: 'Hola' } }] }] }
+  const sin = normalizarPartitura(base)
+  assert.ok(sin.avisos.some((a) => a.includes('identidad')))
+  const con = normalizarPartitura({ ...base, tipografia: 'Futura', identidad: { nombre: 'Cartel suizo', sombra: 'dura', movimiento: 'seco', acabado: 'brillos', tipografiaTitulos: 'Comic Sans' } })
+  assert.equal(con.partitura.tipografia, 'Futura')
+  assert.equal(con.partitura.identidad.sombra, 'dura')
+  assert.equal(con.partitura.identidad.acabado, undefined)
+  assert.equal(con.partitura.identidad.tipografiaTitulos, undefined)
+  assert.equal(con.partitura.escenas[0].elementos[0].entra.como, 'mascara')
+  const prompt = buildFlujoPrompt({ instrucciones: '', direccionIA: '', skillPath: '/s/SKILL.md', topic: 'x', format: 'vertical', durationSeconds: 30, selectedVoice: 'v', identidadesPrevias: ['Video A: Inter, acento azul'] })
+  assert.match(prompt, /IDENTIDAD PROPIA/)
+  assert.match(prompt, /LOOKS DE LOS VIDEOS ANTERIORES[\s\S]*Video A/)
+})
+
+test('el hilo de luz no puede cruzar un texto ni volverse muletilla', () => {
+  const escena = (i, conHilo) => ({
+    locucion: `Frase número ${i} del video`, camara: { desde: { x: 0.5, y: 0.5, zoom: 1, rot: 0 }, hasta: { x: 0.5, y: 0.5, zoom: 1, rot: 0 } },
+    elementos: [{ id: `t${i}`, tipo: 'texto', texto: 'Frase', tam: 90, x: 0.47, y: 0.4, entra: { en: 'Frase' } }],
+    ...(conHilo ? { hilo: { puntos: [[0.15, 0.4], [0.5, 0.41], [0.85, 0.4]], dura: 0.8, en: 'número' } } : {}),
+    transicion: { tipo: 'barrido', dura: 0.4 }
+  })
+  const norm = normalizarPartitura({ paleta: { fondo: '#000000', texto: '#ffffff', acento: '#ff0000' }, escenas: [1, 2, 3, 4, 5, 6].map((i) => escena(i, i <= 3)) })
+  const part = anclarPartitura(norm.partitura, ...Object.values(vozEstimada(norm.partitura))).partitura
+  const r = auditarPartitura(part)
+  assert.ok(r.errores.some((e) => e.includes('cruza «Frase»')))
+  assert.ok(r.avisos.some((a) => a.includes('muletilla')))
+})
+
+test('estilos propios: se validan con calidad, se guardan, se usan en el prompt, aprenden y se eliminan sin borrar', async () => {
+  const { mkdtempSync } = await import('node:fs')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+  const m = await import('../resources/motor/estilos-propios.mjs')
+  const malo = m.validarEstilo({ nombre: 'Gris', paleta: { fondo: '#777777', texto: '#888888', acento: '#7a7a7a' }, identidad: { tipografia: 'Comic Sans' }, direccion: {} })
+  assert.ok(malo.problemas.some((p) => p.includes('no se lee')))
+  assert.ok(malo.problemas.some((p) => p.includes('Comic Sans')))
+  const bueno = m.validarEstilo({ nombre: 'Fanzine', descripcion: 'Papel y tinta', paleta: { fondo: '#f4efe4', texto: '#111111', acento: '#e10600' },
+    identidad: { tipografia: 'Futura', tipografiaTitulos: 'Impact', sombra: 'dura', acabado: 'papel' }, direccion: { referente: 'fanzine', composicion: 'asimétrica', evitar: ['neón'] } })
+  assert.deepEqual(bueno.problemas, [])
+  const raiz = mkdtempSync(join(tmpdir(), 'estilos-'))
+  const guardado = await m.guardarEstilo(raiz, bueno.estilo)
+  assert.equal((await m.listarEstilos(raiz)).length, 1)
+  const prompt = buildFlujoPrompt({ instrucciones: '', direccionIA: '', skillPath: '/s/SKILL.md', topic: 'x', format: 'vertical', durationSeconds: 30, selectedVoice: 'v', estiloPropio: guardado })
+  assert.match(prompt, /ESTILO PROPIO DEL CLIENTE: «Fanzine»/)
+  assert.doesNotMatch(prompt, /IDENTIDAD PROPIA \(lo primero/)
+  const aprendido = m.aprender(guardado, { notas: ['Titulares siempre torcidos'] })
+  assert.equal(aprendido.version, 2)
+  assert.ok(aprendido.direccion.notas.includes('Titulares siempre torcidos'))
+  assert.equal(await m.eliminarEstilo(raiz, guardado.id), true)
+  assert.equal((await m.listarEstilos(raiz)).length, 0)
+})

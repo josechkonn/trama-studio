@@ -155,10 +155,14 @@ export function FlujoVideo({ partitura }: { partitura: Partitura }) {
   const cuadro = useCurrentFrame()
   const { fps, width: W, height: H } = useVideoConfig()
   const t = cuadro / fps
+  const familia = (f?: string) => `${f ? `'${f.replace(/'/g, '')}', ` : ''}Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif`
+  const identidad = partitura.identidad
   const lz: Lienzo = {
     ancho: W, alto: H, paleta: partitura.paleta,
-    fuente: `${partitura.tipografia ?? 'Inter'}, Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif`,
-    amplitud: partitura.amplitud?.[cuadro] ?? 0
+    fuente: familia(partitura.tipografia ?? 'Inter'),
+    fuenteTitulos: identidad?.tipografiaTitulos ? familia(identidad.tipografiaTitulos) : undefined,
+    amplitud: partitura.amplitud?.[cuadro] ?? 0,
+    identidad
   }
   const esc = partitura.escenas
   const capas: React.ReactNode[] = []
@@ -195,6 +199,32 @@ export function FlujoVideo({ partitura }: { partitura: Partitura }) {
       {morph}
       {borde}
       <CapaHilo partitura={partitura} t={t} />
+      <Acabado tipo={identidad?.acabado} cuadro={cuadro} W={W} H={H} />
     </AbsoluteFill>
+  )
+}
+
+/**
+ * El acabado de la imagen que da la identidad: grano de película (cambia con el cuadro, determinista), líneas de
+ * escaneo, fibra de papel o viñeta. Va encima de todo y es tenue: se nota como textura, no tapa nada.
+ */
+function Acabado({ tipo, cuadro, W, H }: { tipo?: string; cuadro: number; W: number; H: number }) {
+  if (!tipo || tipo === 'ninguno') return null
+  const capa: React.CSSProperties = { position: 'absolute', inset: 0, zIndex: 60, pointerEvents: 'none' }
+  if (tipo === 'vineta') return <div style={{ ...capa, background: 'radial-gradient(ellipse at center, transparent 55%, rgba(0,0,0,0.38) 100%)' }} />
+  if (tipo === 'escaneo') {
+    return <div style={{ ...capa, background: 'repeating-linear-gradient(0deg, rgba(0,0,0,0.10) 0px, rgba(0,0,0,0.10) 2px, transparent 2px, transparent 5px)', mixBlendMode: 'multiply' }} />
+  }
+  // Grano y papel: ruido fractal de SVG; el grano cambia de semilla cada 2 cuadros, el papel queda fijo.
+  const papel = tipo === 'papel'
+  const semilla = papel ? 7 : Math.floor(cuadro / 2) % 97
+  return (
+    <svg width={W} height={H} style={{ ...capa, opacity: papel ? 0.22 : 0.16, mixBlendMode: papel ? 'multiply' : 'overlay' }}>
+      <filter id={`acabado-${semilla}`}>
+        <feTurbulence type="fractalNoise" baseFrequency={papel ? 0.035 : 0.9} numOctaves={papel ? 4 : 2} seed={semilla} stitchTiles="stitch" />
+        <feColorMatrix type="saturate" values="0" />
+      </filter>
+      <rect width="100%" height="100%" filter={`url(#acabado-${semilla})`} />
+    </svg>
   )
 }

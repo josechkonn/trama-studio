@@ -62,9 +62,16 @@ con el logo y su nombre.
 
 ## El oficio común
 
+De las referencias se toma el oficio (ritmo, curvas, continuidad, jerarquía), no su aspecto: la línea de R2, la
+tipografía sans o la paleta corta son decisiones de esos videos, no reglas. Cada video elige las suyas.
+
+
 - **Una paleta corta**: fondo (negro, blanco roto o un gradiente), texto, un acento con brillo.
 - **Tipografía sans geométrica**, pesos 600–800, poco espacio entre letras en los titulares.
 - **Profundidad**: sombras suaves, desenfoque de lo que está detrás, brillo del acento, grano fino, viñeta.
 - **Curvas**: arranque rápido y llegada suave (ease-out), resortes en lo que «aterriza», nada lineal.
 - **La cámara nunca se detiene**: empuje lento constante entre golpes.
 - **Música con golpes** y efectos de aire (whoosh) en cada transición.
+
+Para efectos concretos con su coreografía cuadro a cuadro (treinta, de maquetas 2,5D a tipografía), ver
+[RECETAS.md](RECETAS.md).

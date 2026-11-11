@@ -3,56 +3,53 @@
 Instrucciones para la IA que escribe la partitura. Vienen de medir los videos de referencia y de los errores que
 salieron en las pruebas. Léelas antes de escribir `flujo.json` y repásalas antes de entregar.
 
-## Lo que lo hace bueno
+## Las reglas son de oficio, no de contenido
 
-1. **Una cadena, no una lista de escenas.** Antes de escribir, cuenta el video como una sola frase encadenada: «el
-   logo cae y se estira en una barra de búsqueda → la búsqueda escribe "restaurante" → el teléfono entra girando con
-   el resultado → la tarjeta del resultado se acerca hasta ser un mapa → el mapa se recorta en un pin…». Si no puedes
-   encadenarlo, todavía no hay concepto.
-2. **Un elemento conductor.** Algo viaja por todo el video y lo cose: el hilo de luz, el logo, el personaje, una
-   forma de color. Aparece en la primera escena y vuelve en la última.
-3. **Cada escena nace de la anterior.** Elige la transición por lo que hay en pantalla:
-   - hay un número o una imagen que importa → `zoom` a través de él;
-   - el mismo objeto sigue en la siguiente (el logo, el personaje, un botón que se vuelve título) → `morph`;
-   - algo redondo (un anillo, un avatar, un botón) → `forma` que se abre desde él;
-   - dos ideas conectadas, un recorrido, un proceso → `hilo`;
-   - una tarjeta, un teléfono, una cara y su revés → `giro`;
-   - un cambio de tema con energía → `barrido`; una continuación (lo que sigue debajo) → `paneo`;
-   - un golpe en una palabra (el giro de la historia) → `color`, con su `motivo`.
-   Varía: nunca tres iguales seguidas; el `fundido` es el último recurso (≤ 1 de cada 3).
-4. **Ritmo de palabra.** Un evento visible cada 0,5–1,2 s, anclado a la palabra que lo nombra. Las referencias
-   cambian de escena cada 1,5–3 s y tienen 1–2 eventos por segundo. Escribe la palabra clave en pantalla, no la frase.
-5. **Jerarquía.** En cada momento, una cosa grande y brillante (lo que se dice), dos o tres de apoyo, y lo demás
-   apartado (`aparta`: se apaga y se desenfoca). El acento solo en lo que importa.
-6. **Profundidad.** Capas (fondo vivo, tarjetas con sombra, el elemento delante), desenfoque en lo que está detrás,
-   brillo en el acento, grano fino. Nada plano.
-7. **Entradas con carácter.** Desenfoque → nítido para el texto, resorte (`escala`) para lo que «llega», `gira3d`
-   para objetos (teléfonos, tarjetas), `letra`/`palabra` para el titular, `escribe` para búsquedas. Cada entrada
-   ~0,5 s; las de texto largo, más (`dura`).
-8. **Datos que se mueven.** Un número es un `contador` que rueda y frena; un ranking es una `lista` que se
-   `reordena`; un porcentaje es un `grafico` anillo; una comparación son barras que crecen escalonadas.
-9. **Variedad: cada escena es otro cuadro.** Moverse mucho no basta: si todas las escenas ponen el título arriba, el
-   subtítulo debajo y el personaje en el centro sobre el mismo fondo, el video se siente como una plantilla con otro
-   texto aunque todo lata. Por escena cambian **el encuadre** (el número enorme a un lado y el personaje al otro, el
-   objeto llenando la pantalla, el texto abajo, la cámara que entra a un detalle), **el fondo** (cambia con la idea:
-   `rayos` para el dato que deslumbra, `anillos` para energía o alcance, `lineas` para velocidad o urgencia,
-   `particulas` para lo técnico, `malla` para el giro, `rejilla` para datos, una foto oscurecida para un lugar real, un
-   color de base distinto para cambiar de mundo) y **el sitio del personaje** (a un lado, abajo, grande en primer
-   plano, asomado en una esquina; que salga y vuelva). Antes de escribir, dibuja cada escena en una línea: «número
-   enorme arriba a la izquierda, gato abajo a la derecha señalándolo, rayos detrás».
-10. **Algo que mirar en cada escena.** Un dato tiene su imagen: barras que crecen para comparar, un anillo que se
-    llena para un porcentaje, el mapa o la foto del lugar, el logo real, una captura, un ícono grande. Una tarjeta
-    con solo un título y una línea gris no se lee en un teléfono: llénala con `hijos` (un gráfico, un número, íconos)
-    o una captura. Si declaras `hilo`, que aparezca en una de cada tres o cuatro escenas y cosa el video.
-11. **Que no parezca hecho con IA.** Luces de neón sobre un fondo oscuro en todas las escenas es lo primero que sale
-    y lo que más delata un video genérico. Mezcla mundos: una escena de papel o blanco con texto oscuro, un golpe en
-    negro puro, la foto real del lugar en duotono, una textura de hormigón o metal, un recorte con borde de tijera.
-    El neón es un recurso más, no el estilo entero. Y los recursos, reales: la foto de la central, no el ícono de una
-    fábrica; la ciudad de noche, no un mapa de una tinta.
-12. **Cierre que reposa.** La última escena trae el remate (la marca, la frase de cierre) con una acción final (pulso,
-   resalta, el logo que se arma) y reposa como mucho 2 s.
+Estas instrucciones dicen **cómo** tiene que moverse, leerse y encadenarse un buen motion graphics. **Qué** se ve
+(qué objetos, qué metáforas, qué recursos, qué fondos, si hay o no una línea, un personaje o un logo que viaja) lo
+decides tú para ESTE video, a partir de su tema y de su identidad ([PARTITURA.md](PARTITURA.md#identidad-identidad)).
+Ningún elemento es obligatorio ni es la firma del estilo: ni el hilo de luz, ni los rayos, ni las tarjetas, ni el
+contador. Si dos videos seguidos se parecen, falló la dirección aunque las auditorías pasen.
+
+## El cómo (lo que no se negocia)
+
+1. **Una cadena, no una lista de escenas.** Antes de escribir, cuenta el video como una sola frase encadenada en la
+   que cada imagen sale de la anterior. Si no puedes encadenarlo, todavía no hay concepto. Qué se encadena es tuyo.
+2. **Cada escena nace de la anterior.** La transición sale de algo que está en pantalla (`de`/`a`), no se pega
+   encima. Elige la que pida lo que hay: algo que sigue → `morph`; algo que importa → `zoom` a través; una forma →
+   `forma` desde ella; un objeto con dos caras → `giro`; una continuación → `paneo`; energía → `barrido`; un golpe
+   que cuenta algo → `color` con `motivo`. Varía (nunca tres iguales seguidas; `fundido` ≤ 1 de cada 3). Si ninguna
+   cuenta lo que quieres, haz un componente propio.
+3. **Ritmo de palabra.** Un evento visible cada 0,5–1,2 s, anclado a la palabra que lo nombra. Escenas de 1,5–3 s,
+   1–2 eventos por segundo. En pantalla la palabra clave, no la frase.
+4. **Curvas con carácter.** Nada lineal ni robótico: lo que llega arranca rápido y frena, lo que se va acelera. El
+   carácter exacto (rebote, seco, flotante, mecánico) lo da la identidad y es el mismo en todo el video.
+5. **Jerarquía y foco.** En cada momento una cosa manda (lo que se dice), dos o tres apoyan y lo demás se aparta
+   (`aparta`). El acento solo en lo que importa.
+6. **Nada tapa lo que se lee.** Ningún objeto, personaje, línea o efecto pasa por encima de un texto mientras se lee
+   (las auditorías lo marcan). Lo que decora va por el aire de la escena.
+7. **Profundidad.** Capas, desenfoque en lo que está detrás, sombra o contorno según la identidad. Nada plano.
+8. **Los datos se mueven.** Una cifra que importa se ve crecer, compararse o llenarse; cómo (contador, barras, un
+   objeto que se apila, una forma propia) es tuyo.
+9. **Cada escena es otro cuadro.** Cambia el encuadre, el fondo o la cámara de una escena a la siguiente: si todas
+   ponen el título arriba y lo demás debajo, es una plantilla con otro texto aunque todo lata. Dibuja cada escena en
+   una línea antes de escribir.
+10. **Algo que mirar en cada escena.** Una imagen que cuente (la foto real, el logo, una captura, un gráfico, un
+    objeto propio), no una tarjeta con un título. Los recursos, reales: la foto de la central, no el ícono de una fábrica.
+11. **Que no parezca hecho con IA ni con plantilla.** Lo primero que sale (neón sobre negro, Inter, tarjetas blancas
+    redondeadas, una línea que lo recorre todo) es lo que delata un video genérico. Sal de ahí a propósito.
+12. **Cierre que reposa.** La última escena trae el remate con una acción final y reposa como mucho 2 s.
 13. **Sonido.** El motor pone whoosh en cada transición orgánica, pop en lo que llega con resorte y golpe en los
-    cortes: por eso las transiciones y las llegadas con `escala`/`rebote` tienen que caer en golpes del guion.
+    cortes: las transiciones y las llegadas tienen que caer en golpes del guion.
+
+## El qué (tuyo, distinto en cada video)
+
+Lo que hay en el kit es un repertorio para empezar, no un menú obligatorio: elementos (`texto`, `imagen`, `contador`,
+`grafico`, `lista`, `tarjeta`, `ui`, `forma`, `linea`, `personaje`…), fondos (`papel`, `textura`, `negro`, una foto
+tratada, `malla`, `rayos`, `anillos`…) y el `hilo` de luz. Usa lo que sirva a la idea y la identidad, y lo que falte
+invéntalo con un componente propio (`flujo/componentes/<Nombre>.tsx`): un ticket que se imprime, un mapa que se
+pliega, una terminal que escribe, una carta que se voltea. Un recurso que ya usó el video anterior tiene que ganarse
+su sitio otra vez.
 
 ## Lo que lo arruina (y el ✘/⚠ que lo detecta)
 
@@ -65,7 +62,8 @@ salieron en las pruebas. Léelas antes de escribir `flujo.json` y repásalas ant
 | Frases enteras en pantalla | `N palabras en pantalla` | La palabra clave o el número; la frase la dice la voz |
 | Texto que no se alcanza a leer | `no se alcanzan a leer` | Menos palabras o que se quede más (`sale` más tarde, `lectura`) |
 | Todo entra a la vez | `Cinco cosas entran en menos de 0,3 s` | Escalona con `mas` (0,08–0,15 s entre cada una) o ánclalas a palabras distintas |
-| Fundidos por todas partes | `el % de las transiciones son fundidos` | Ver el punto 3 |
+| Fundidos por todas partes | `el % de las transiciones son fundidos` | Ver el punto 2 |
+| Una línea que tapa el texto o sale en todo | `el hilo de luz cruza «…»` / `el hilo de luz aparece en N de M escenas` | Llévala por el aire o quítala; úsala solo donde cuenta un recorrido |
 | Personaje de adorno | `el personaje pasa X s con N acciones` | Que reaccione cada 2–3 s: `pose`, `salta`, `mira`, `señala` (pose), `habla` |
 | Mismo fondo en todo el video | `el mismo fondo … tres veces seguidas` / `Solo N tipo(s) de fondo` | Cambia el tipo o el color de base cuando cambia la idea (punto 9) |
 | Escenas que son la misma plantilla | `la misma composición … tres veces seguidas` | Recompón el encuadre o haz que la cámara viaje (`desde`/`hasta` distintos, `enfoca`) |
@@ -84,7 +82,9 @@ salieron en las pruebas. Léelas antes de escribir `flujo.json` y repásalas ant
 
 - [ ] `comprobar-partitura.mjs` sin ✘ (con la voz estimada; con la real se vuelve a comprobar en el montaje).
 - [ ] Ensayaste con `probar.mjs`, abriste `revision/escenas.png` y las siete preguntas de `REVISAR.md` salen sí.
-- [ ] La cadena de transiciones se puede contar en una frase y el elemento conductor está al principio y al final.
+- [ ] La cadena de transiciones se puede contar en una frase.
+- [ ] Nada (personaje, línea, objeto) pasa por encima de un texto mientras se lee.
+- [ ] El video no se parece a los anteriores: otra identidad, otros recursos, otra forma de encadenar.
 - [ ] Cada recurso existe, lo miraste y tiene su crédito.
 - [ ] Si hay personaje: hace algo cada 2–3 s, sus poses existen y no está en el mismo sitio en todas las escenas.
 - [ ] Ninguna escena es la anterior con otro texto: cambia el encuadre, el fondo o la cámara.

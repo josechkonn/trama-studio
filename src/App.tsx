@@ -170,7 +170,12 @@ export const App: React.FC = () => {
   }, []);
   React.useEffect(() => {
     if (!storageReady) return;
-    const persist = () => { void saveProjects(projects).then(() => setStorageError('')).catch(error => setStorageError(`No se pudo guardar el proyecto: ${error.message}`)); };
+    let saved = false;
+    const persist = () => {
+      if (saved) return;
+      saved = true;
+      void saveProjects(projects).then(() => setStorageError('')).catch(error => setStorageError(`No se pudo guardar el proyecto: ${error.message}`));
+    };
     const timer = window.setTimeout(persist, 400);
     window.addEventListener('pagehide', persist);
     return () => { window.clearTimeout(timer); window.removeEventListener('pagehide', persist); };
@@ -625,10 +630,16 @@ export const App: React.FC = () => {
       return;
     }
 
-    // 3. Si el usuario aprueba la voz o pide pasar al montaje y render de Video 3D:
-    //    Avanzar a la etapa de VIDEO y ejecutar el pipeline con el guion y voz actuales
+    const effectiveAudioPathForCheck = activeProject.archivoVozPropio ||
+      (activeProject.audioLocucionUrl?.includes('path=') ? decodeURIComponent(new URL(activeProject.audioLocucionUrl, 'http://localhost').searchParams.get('path') || '') : undefined);
+    const hasExistingVoz = Boolean(activeProject.vozGenerada || effectiveAudioPathForCheck);
+    const hasExistingVideo = Boolean(activeProject.videoGenerado || activeProject.renderPath);
+    const isVideoPrepared = Boolean(activeProject.videoProjectPath || activeProject.videoFase === 'preparado' || activeProject.videoFase === 'renderizado' || hasExistingVideo);
+
+    // 3. Si el usuario aprueba la voz o pide pasar al montaje y render de Video 3D (SOLO si ya existe Voz aprobada/generada):
     if (
       hasExistingGuion &&
+      hasExistingVoz &&
       attachmentsToSave.length === 0 &&
       /aprobar voz|pasar al montaje|montaje de video|montaje de escenas|continuar a video/i.test(cleanText)
     ) {
@@ -644,8 +655,13 @@ export const App: React.FC = () => {
       return;
     }
 
-    // 3.1 Si el usuario pide exportar o renderizar el video final y ya hay composición:
-    if (/exportar video|exportar el video|iniciar exportaci[oó]n|renderizar video/i.test(cleanText)) {
+    // 3.1 Si el usuario pide exportar o renderizar el video final y YA hay composición preparada:
+    if (
+      hasExistingGuion &&
+      hasExistingVoz &&
+      isVideoPrepared &&
+      /exportar video|exportar el video|iniciar exportaci[oó]n|renderizar video/i.test(cleanText)
+    ) {
       updateProjectById(targetProjectId, (prev) => ({
         ...prev,
         seccionActiva: 'video',
@@ -666,6 +682,43 @@ export const App: React.FC = () => {
       }, 300);
       return;
     }
+
+    // 3.2 Opciones rápidas de la etapa Entrega (ver video, abrir carpeta, descargar MP4):
+    if (hasExistingVideo && /^ver video final en el reproductor de entrega$/i.test(cleanText)) {
+      updateProjectById(targetProjectId, (prev) => ({
+        ...prev,
+        seccionActiva: 'entrega',
+        etapaActual: 'entrega'
+      }));
+      return;
+    }
+    if (/^abrir carpeta del proyecto en el finder$/i.test(cleanText)) {
+      const folder = activeProject.renderPath?.replace(/[\\/][^\\/]+$/, '') || activeProject.videoProjectPath || activeProject.researchPath;
+      if (folder && (window as any).tramaNative?.openPath) {
+        (window as any).tramaNative.openPath(folder).catch(() => {});
+      }
+      return;
+    }
+    if (hasExistingVideo && /^descargar video mp4$/i.test(cleanText)) {
+      updateProjectById(targetProjectId, (prev) => ({
+        ...prev,
+        seccionActiva: 'entrega',
+        etapaActual: 'entrega'
+      }));
+      return;
+    }
+
+    // Detectar si el usuario pide explícitamente modificar el GUION vs conversar / pedir acciones de otra etapa
+    const pideEditarVideo = /\b(?:cambia\w*|modifica\w*|ajusta\w*|rehace\w*|rehacer|arregla\w*|mejora\w*|corrige\w*|actualiza\w*|edita\w*|ponle|quita\w*)\b[\s\S]{0,45}\b(?:el\s+video|del\s+video|al\s+video|la\s+animaci[oó]n|las\s+animaciones|el\s+montaje|el\s+render|la\s+composici[oó]n|los\s+efectos\s+visuales|el\s+fondo\s+del\s+video|la\s+c[aá]mara\s+del\s+video)\b/i.test(cleanText);
+    const pideCambiarVoz = /\b(?:cambia\w*|modifica\w*|ajusta\w*|repite\w*|regenera\w*|pon|usa\w*)\b[\s\S]{0,40}\b(?:la\s+voz|otra\s+voz|el\s+tono\s+de\s+(?:la\s+)?voz|la\s+velocidad\s+de\s+(?:la\s+)?voz|locutor|narrador)\b/i.test(cleanText);
+    const pideCopyOPregunta = /\b(?:descripci[oó]n|descripciones|tiktok|reels?|shorts?|youtube|instagram|linkedin|twitter|x\.com|redes sociales|post|carrusel|copys?|caption|hashtags?|etiquetas|tags|t[ií]tulos? para|miniatura|thumbnail|resumen|explica|expl[ií]came|qu[eé] opinas|qu[eé] te parece|c[oó]mo subo|c[oó]mo publico|dame ideas de|me podr[ií]as dar|puedes darme|ay[uú]dame con|por\s*favor)\b/i.test(cleanText)
+      || /^[¿?]|(?:\?\s*$)/i.test(cleanText);
+    const pideModificarGuion = !pideCopyOPregunta && !pideEditarVideo && !pideCambiarVoz && (
+      /\b(?:rehacer|rehace|reescrib\w*|modifica\w*|cambia\w*|ajusta\w*|ampl[ií]a\w*|acorta\w*|agrega\w*|a[ñn]ade\w*|quita\w*|elimina\w*|corrige\w*|mejora\w*|edita\w*|actualiza\w*)\b[\s\S]{0,50}\b(?:el\s+guion|del\s+guion|en\s+el\s+guion|la\s+escena|las\s+escenas|el\s+gancho|el\s+hook|el\s+texto|lo\s+que\s+dice|la\s+frase|el\s+cierre|la\s+introducci[oó]n|la\s+premisa|la\s+partitura|la\s+paleta|el\s+ritmo|la\s+duraci[oó]n|el\s+personaje|la\s+historia|la\s+direcci[oó]n\s+visual|las\s+cifras|los\s+datos|desde\s+cero)\b/i.test(cleanText)
+      || /^(?:m[aá]s ritmo|cambiar la paleta|hacer el gancho|ampliar el guion|ajustar el ritmo|modificar la direcci[oó]n visual)/i.test(cleanText)
+      || /\b(?:haz(?:lo)?\s+m[aá]s\s+(?:corto|largo|directo|din[aá]mico)|que\s+dure\s+\d+\s*(?:segundos|s|minutos|min))\b/i.test(cleanText)
+    );
+    const isChatOnlyFollowUp = hasExistingGuion && !pideModificarGuion;
 
     // Si es el primer mensaje (o un nuevo tema/ajuste de guion), actualizar estado y llamar a /api/ai/generate-stream
     updateProjectById(targetProjectId, prev => {
@@ -688,7 +741,7 @@ export const App: React.FC = () => {
     setLiveThinkingFor(targetProjectId, '');
     setIsGeneratingFor(targetProjectId, true);
 
-    const work = beginProjectWork(targetProjectId, 'Generación de idea y guion');
+    const work = beginProjectWork(targetProjectId, isChatOnlyFollowUp ? 'Asistente Director en el chat' : (hasExistingGuion ? 'Actualización del guion' : 'Generación de idea y guion'));
     let workOk = false;
 
     try {
@@ -707,9 +760,24 @@ export const App: React.FC = () => {
           model: modelToUse,
           effort: effortToUse,
           style: activeProject.estilo,
+          estiloPropioId: activeProject.estilo === 'motion-flujo' ? activeProject.estiloPropioId : undefined,
           format: activeProject.formato,
           durationSeconds: activeProject.duracionObjetivo || activeProject.duracionSegundos,
           selectedVoice: activeProject.vozSeleccionada,
+          hasExistingGuion,
+          chatOnly: isChatOnlyFollowUp && pideCopyOPregunta,
+          projectContext: {
+            etapaActual: activeProject.etapaActual,
+            seccionActiva: activeProject.seccionActiva,
+            hasGuion: hasExistingGuion,
+            hasVoz: hasExistingVoz,
+            hasVideo: hasExistingVideo,
+            videoPreparado: isVideoPrepared,
+            vozSeleccionada: activeProject.vozSeleccionada,
+            titulo: activeProject.titulo,
+            ideaData: activeProject.ideaData,
+            guionData: activeProject.guionData
+          }
         })
       });
 
@@ -723,6 +791,8 @@ export const App: React.FC = () => {
       let accumulatedTools: ToolCall[] = [];
       let accumulatedThinking = '';
       let finalData: any = null;
+      let finalChatOnly = false;
+      let finalDirectorAction: any = null;
       let finalChatText: string | undefined;
       let finalOpciones: string[] | undefined;
       let finalTurnEnd: any = undefined;
@@ -805,6 +875,8 @@ export const App: React.FC = () => {
               setLiveToolsFor(targetProjectId, [...accumulatedTools]);
             } else if (ev.type === 'done') {
               finalData = ev.data;
+              if (ev.chatOnly) finalChatOnly = true;
+              if (ev.directorAction) finalDirectorAction = ev.directorAction;
               if (ev.chatText) finalChatText = ev.chatText;
               if (Array.isArray(ev.opciones)) finalOpciones = ev.opciones;
               if (ev.context) finalContext = ev.context;
@@ -843,6 +915,8 @@ export const App: React.FC = () => {
               streamError = ev.message || ev.error || 'El agente no pudo completar el guion';
             } else if (ev.type === 'done') {
               finalData = ev.data;
+              if (ev.chatOnly) finalChatOnly = true;
+              if (ev.directorAction) finalDirectorAction = ev.directorAction;
               if (ev.chatText) finalChatText = ev.chatText;
               if (Array.isArray(ev.opciones)) finalOpciones = ev.opciones;
               if (ev.context) finalContext = ev.context;
@@ -856,6 +930,65 @@ export const App: React.FC = () => {
       }
 
       if (streamError) throw new Error(streamError);
+
+      if (finalChatOnly || (!finalData && isChatOnlyFollowUp)) {
+        const chatReplyMsg: ChatMessage = {
+          id: `msg_${Date.now() + 1}`,
+          sender: 'agent',
+          timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
+          thinking: accumulatedThinking || undefined,
+          tools: accumulatedTools.length > 0 ? accumulatedTools : undefined,
+          opciones: Array.from(new Set<string>(
+            (finalOpciones || [])
+              .map((o: unknown) => String(o || '').replace(/^[-*•\d.)\s]+/, '').trim())
+              .filter((o: string) => Boolean(o) && !o.toLowerCase().includes('opciones') && !o.startsWith('<') && !o.endsWith('>'))
+          )).slice(0, 4),
+          turnEnd: { ...(finalTurnEnd || {}), ok: true, durationMs: Date.now() - work.startedAt },
+          text: finalChatText || 'Listo.'
+        };
+        updateProjectById(targetProjectId, prev => {
+          const navStage = finalDirectorAction?.type === 'navigate_stage' ? finalDirectorAction.targetStage : undefined;
+          const uploadVoice = finalDirectorAction?.type === 'upload_voice';
+          return {
+            ...prev,
+            ...(navStage ? { etapaActual: navStage, seccionActiva: navStage } : {}),
+            ...(uploadVoice ? { vozModo: 'custom-upload', vozOrigen: 'custom-upload', etapaActual: 'voz', seccionActiva: 'voz' } : {}),
+            drafts: {},
+            contextUsage: finalContext || prev.contextUsage,
+            messages: [...(prev.messages || []), chatReplyMsg]
+          };
+        });
+        workOk = true;
+        setLiveToolsFor(targetProjectId, []);
+        setLiveThinkingFor(targetProjectId, '');
+
+        // Ejecutar acción del Director si la secuencia y la intención lo solicitaron:
+        if (finalDirectorAction?.type === 'synthesize_voice') {
+          setTimeout(() => {
+            handleSynthesizeVoice(
+              finalDirectorAction.voice || activeProject.vozSeleccionada,
+              true,
+              finalDirectorAction.styleInstructions,
+              finalDirectorAction.speed,
+              false,
+              Boolean(finalDirectorAction.forceRegen)
+            );
+          }, 150);
+        } else if (finalDirectorAction?.type === 'prepare_video') {
+          setTimeout(() => {
+            handleStartPipeline(activeProject.vozSeleccionada, {
+              regenerate: Boolean(finalDirectorAction.regenerate),
+              visualNote: finalDirectorAction.visualNote
+            });
+          }, 150);
+        } else if (finalDirectorAction?.type === 'export_video') {
+          updateProjectById(targetProjectId, prev => ({ ...prev, etapaActual: 'video', seccionActiva: 'video' }));
+          setTimeout(() => {
+            window.dispatchEvent(new CustomEvent('trama_trigger_export'));
+          }, 250);
+        }
+        return;
+      }
 
       if (!finalData || !finalData.idea || !finalData.guion) {
         throw new Error('No se recibió la estructura completa del guion');
@@ -875,9 +1008,9 @@ export const App: React.FC = () => {
         opciones: Array.from(new Set<string>(
           (finalOpciones || finalData.opciones || [
             `Aprobar guion y generar locución con ${activeProject.vozSeleccionada}`,
+            'Subir mi propio archivo de audio en Voz',
             'Hacer el gancho de los primeros 3 segundos más directo',
-            'Ajustar el ritmo o añadir más métricas verificadas',
-            activeProject.estilo === 'tutorial-web' ? 'Pasar al montaje del video (grabar la web)' : activeProject.estilo === 'motion-flujo' ? 'Pasar al montaje del motion graphics' : activeProject.estilo === 'cartoon-3d' ? 'Pasar al montaje del corto cartoon 3D' : 'Pasar al montaje de escenas 3D en Remotion'
+            'Ajustar el ritmo o añadir más métricas verificadas'
           ])
             .map((o: unknown) => String(o || '').replace(/^[-*•\d.)\s]+/, '').trim())
             .filter((o: string) => Boolean(o) && !o.toLowerCase().includes('opciones') && !o.startsWith('<') && !o.endsWith('>'))
@@ -892,33 +1025,40 @@ export const App: React.FC = () => {
 - **Duración Estimada:** ${Math.floor(guion.duracionEstimada / 60)}m ${guion.duracionEstimada % 60}s (${activeProject.formato === 'horizontal' ? '16:9' : '9:16'}).
 - **Voz Calibrada:** ${activeProject.vozSeleccionada} (Gemini 3.8 Flash TTS a −16.0 LUFS).
 
-Puedes revisar el desglose en el panel central o elegir una opción rápida para continuar.`
+Puedes revisar el desglose en el panel central o elegir una opción rápida para avanzar en secuencia a la **Etapa 3 (Voz)**.`
       };
 
-      updateProjectById(targetProjectId, prev => ({
-        ...prev,
-        ideaData: idea,
-        guionData: guion,
-        researchPath: finalData.researchPath,
-        vozData: voz,
-        guionMd: guion.textoCompletoMd,
-        duracionSegundos: guion.duracionEstimada || prev.duracionSegundos,
-        palabras: guion.palabrasTotales || prev.palabras,
-        titulo: guion.titulo || prev.titulo,
-        etapaActual: 'guion',
-        seccionActiva: 'guion',
-        drafts: {},
-        contextUsage: finalContext || prev.contextUsage,
-        messages: [...(prev.messages || []), agentMsg]
-      }));
+      updateProjectById(targetProjectId, prev => {
+        // Como se ha creado o modificado explícitamente el guion (Etapa 2), la secuencia vuelve a situarse en 'guion'
+        // para que el usuario apruebe el nuevo texto y regenere la voz antes del montaje de video.
+        const hadDownstreamStages = Boolean(prev.vozGenerada || prev.videoGenerado);
+        return {
+          ...prev,
+          ideaData: idea,
+          guionData: guion,
+          researchPath: finalData.researchPath,
+          vozData: voz,
+          guionMd: guion.textoCompletoMd,
+          duracionSegundos: guion.duracionEstimada || prev.duracionSegundos,
+          palabras: guion.palabrasTotales || prev.palabras,
+          titulo: guion.titulo || prev.titulo,
+          vozGenerada: hadDownstreamStages ? false : prev.vozGenerada,
+          videoGenerado: hadDownstreamStages ? false : prev.videoGenerado,
+          videoFase: hadDownstreamStages ? undefined : prev.videoFase,
+          etapaActual: 'guion',
+          seccionActiva: 'guion',
+          drafts: {},
+          contextUsage: finalContext || prev.contextUsage,
+          messages: [...(prev.messages || []), agentMsg]
+        };
+      });
       workOk = true;
 
       setLiveToolsFor(targetProjectId, []);
       setLiveThinkingFor(targetProjectId, '');
 
-      // Detección de Intención de Renderizado Continuo (Estándar Sloth Sección 8.1):
-      // Si el prompt pide generar o renderizar el video completo, auto-encadenar voz y montaje 3D sin pausar
-      const isContinuousPipeline = /genera(?:r)? (?:el )?video|cr[eé]alo completo|render[ií]zalo|haz (?:el )?video|produc(?:ir|ci[oó]n) (?:el )?video/i.test(text);
+      // Detección de Intención de Renderizado Continuo (solo si el usuario pide explícitamente ejecutar todo de corrido sin pausar):
+      const isContinuousPipeline = /\b(?:de\s+corrido|sin\s+pausa\w*|autom[aá]ticamente\s+todo|guion\s+voz\s+y\s+video|hazlo\s+todo\s+completo)\b/i.test(text);
       if (isContinuousPipeline) {
         setTimeout(() => {
           handleSynthesizeVoice(activeProject.vozSeleccionada, false, undefined, undefined, true);
@@ -1035,7 +1175,7 @@ Puedes revisar el desglose en el panel central o elegir una opción rápida para
     }
   };
 
-  const handleStartPipeline = async (_voiceName?: string, opts?: { resume?: boolean; auto?: boolean }) => {
+  const handleStartPipeline = async (_voiceName?: string, opts?: { resume?: boolean; auto?: boolean; regenerate?: boolean; visualNote?: string }) => {
     const currentProjects = projectsRef.current;
     const project = currentProjects.find(p => p.id === activeProjectId) || activeProject;
     const targetProjectId = project.id;
@@ -1093,6 +1233,9 @@ Puedes revisar el desglose en el panel central o elegir una opción rápida para
           title: project.titulo,
           format: project.formato,
           style: project.estilo,
+          regenerate: Boolean(opts?.regenerate),
+          reauthorVisuals: Boolean(opts?.regenerate),
+          steeredNotes: opts?.visualNote ? [opts.visualNote] : undefined,
           character: project.guionData?.character || (project as any).character,
           characterQuery: (project as any).character?.name || project.guionData?.character?.name || undefined,
           ...(() => {

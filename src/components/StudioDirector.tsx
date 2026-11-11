@@ -2,6 +2,7 @@ import { useCodex, effortLabel, type CodexModel } from '../hooks/useCodex';
 import { useClaudeCode } from '../hooks/useClaudeCode';
 import { animateCanvas } from '../canvasAnimation';
 import React, { useState, useRef, useEffect } from 'react';
+import { EstiloPropioCreator, MuestraEstilo } from './EstiloPropioCreator';
 import { 
   Sparkles, 
   Tv, 
@@ -39,9 +40,11 @@ import {
   Activity,
   FileCode,
   Compass,
-  AlertCircle
+  AlertCircle,
+  Palette,
+  Plus
 } from 'lucide-react';
-import { ChatMessage, VideoProject, VideoStyleId, VoiceMode, AISpeed, TripoConfig, TripoTaskData, Model3DItem, StageFase, ToolCall } from '../types';
+import { ChatMessage, EstiloPropio, VideoProject, VideoStyleId, VoiceMode, AISpeed, TripoConfig, TripoTaskData, Model3DItem, StageFase, ToolCall } from '../types';
 import { CompositionMonitor } from './CompositionMonitor';
 import { PanelIdea } from './panels/PanelIdea';
 import { PanelGuion } from './panels/PanelGuion';
@@ -597,6 +600,19 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
       icon: Clapperboard
     }
   ];
+
+  // Estilos visuales propios del usuario (creados con la IA y guardados en el espacio de trabajo).
+  const [estilosPropios, setEstilosPropios] = useState<EstiloPropio[]>([]);
+  const [creadorEstilo, setCreadorEstilo] = useState<{ estilo: EstiloPropio | null } | null>(null);
+  useEffect(() => {
+    fetch('http://localhost:4949/api/estilos-propios').then((r) => r.json()).then((d) => { if (d.success) setEstilosPropios(d.estilos || []); }).catch(() => {});
+  }, []);
+  const actualizarEstiloPropio = (e: EstiloPropio) => setEstilosPropios((lista) => [e, ...lista.filter((x) => x.id !== e.id)]);
+  const usarEstiloPropio = (e: EstiloPropio) => setProject((prev) => {
+    const actual = prev.duracionObjetivo || prev.duracionSegundos;
+    const duracion = actual > 180 ? 45 : actual;
+    return { ...prev, estilo: 'motion-flujo', estiloPropioId: e.id, duracionObjetivo: duracion, duracionSegundos: duracion, palabras: Math.round(duracion * palabrasPorSegundo('motion-flujo')) };
+  });
 
   // Palabras por segundo de la locución: un tutorial va más pausado que un explicativo.
   const palabrasPorSegundo = (estilo: VideoStyleId) => estilo === 'tutorial-web' ? 2.35 : estilo === 'motion-flujo' ? 2.75 : estilo === 'cartoon-3d' ? 3.0 : 3.7;
@@ -1900,14 +1916,14 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                 </p>
               </div>
               <span className="flex-shrink-0 text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                {styles.length} estilos
+                {styles.length + estilosPropios.length} estilos
               </span>
             </div>
 
             {/* Las cards de estilo: compactas y en grilla automática, caben 8+ sin crecer hacia abajo */}
             <div className="grid gap-2.5 w-full [grid-template-columns:repeat(auto-fill,minmax(220px,1fr))]">
               {styles.map((s) => {
-                const isSelected = project.estilo === s.id;
+                const isSelected = project.estilo === s.id && !project.estiloPropioId;
                 const Icon = s.icon;
                 return (
                   <button
@@ -1920,7 +1936,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                       const actual = prev.duracionObjetivo || prev.duracionSegundos;
                       // Un motion graphics es corto: si venía de un video largo, arranca en 45 s.
                       const duracion = s.id === 'tutorial-web' && actual < 300 ? 480 : s.id === 'motion-flujo' && actual > 180 ? 45 : s.id === 'cartoon-3d' && actual > 180 ? 60 : actual;
-                      return { ...prev, estilo: s.id, duracionObjetivo: duracion, duracionSegundos: duracion, palabras: Math.round(duracion * palabrasPorSegundo(s.id)) };
+                      return { ...prev, estilo: s.id, estiloPropioId: undefined, duracionObjetivo: duracion, duracionSegundos: duracion, palabras: Math.round(duracion * palabrasPorSegundo(s.id)) };
                     })}
                     className={`group relative flex items-start gap-3 p-3.5 rounded-xl text-left border transition-all duration-200 ${
                       isSelected
@@ -1957,7 +1973,50 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                   </button>
                 );
               })}
+              {estilosPropios.map((e) => {
+                const isSelected = project.estiloPropioId === e.id;
+                return (
+                  <div key={e.id} role="button" tabIndex={0} title={e.descripcion} aria-pressed={isSelected}
+                    onClick={() => usarEstiloPropio(e)} onKeyDown={(ev) => { if (ev.key === 'Enter') usarEstiloPropio(e); }}
+                    className={`group relative flex items-start gap-3 p-3.5 rounded-xl text-left border cursor-pointer transition-all duration-200 ${
+                      isSelected ? 'bg-amber-500/10 border-amber-400/80 ring-1 ring-amber-400/40 shadow-lg shadow-amber-500/10'
+                        : darkMode ? 'bg-slate-900/50 border-slate-800 hover:border-slate-600 hover:bg-slate-800/50' : 'bg-white border-slate-200 hover:border-slate-300 hover:bg-slate-50'}`}>
+                    <MuestraEstilo estilo={e} alto={64} />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2">
+                        <h4 className="text-[13px] font-extrabold text-slate-100 leading-tight truncate">{e.nombre}</h4>
+                        {isSelected && <Check className="w-3.5 h-3.5 flex-shrink-0 ml-auto text-amber-400" />}
+                      </div>
+                      <span className="block text-[9.5px] font-bold text-amber-400/90 uppercase tracking-wider mt-0.5 truncate">
+                        Tu estilo · {e.estado === 'guardado' ? `v${e.version}` : 'borrador'}
+                      </span>
+                      <p className="text-[11px] text-slate-400 leading-snug mt-1.5 line-clamp-2">{e.descripcion}</p>
+                    </div>
+                    <button type="button" onClick={(ev) => { ev.stopPropagation(); setCreadorEstilo({ estilo: e }); }}
+                      className="absolute bottom-2 right-2 text-[10px] font-bold text-slate-400 hover:text-amber-300 opacity-0 group-hover:opacity-100 transition-opacity">
+                      Editar
+                    </button>
+                  </div>
+                );
+              })}
+              <button type="button" onClick={() => setCreadorEstilo({ estilo: null })}
+                title="Cuéntale a la IA cómo quieres tus videos y crea tu propio estilo visual; se guarda y lo puedes seguir afinando o eliminar."
+                className="group relative flex items-start gap-3 p-3.5 rounded-xl text-left border border-dashed border-amber-400/50 hover:border-amber-400 hover:bg-amber-500/5 transition-all duration-200">
+                <div className="flex-shrink-0 p-2 rounded-lg bg-slate-800/80 text-amber-400 border border-slate-700 group-hover:border-amber-400/60">
+                  <Palette className="w-4 h-4" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <h4 className="text-[13px] font-extrabold text-slate-100 leading-tight flex items-center gap-1.5">Crea tu propio estilo visual <Plus className="w-3.5 h-3.5 text-amber-400" /></h4>
+                  <span className="block text-[9.5px] font-bold text-amber-400/90 uppercase tracking-wider mt-0.5 truncate">Diseñado contigo y la IA</span>
+                  <p className="text-[11px] text-slate-400 leading-snug mt-1.5 line-clamp-2">Dile cómo quieres tus videos y la IA arma tu estilo; lo afinas pidiendo cambios y queda guardado.</p>
+                </div>
+              </button>
             </div>
+            {creadorEstilo ? (
+              <EstiloPropioCreator estilo={creadorEstilo.estilo} model={selectedModel}
+                onClose={() => setCreadorEstilo(null)} onChange={actualizarEstiloPropio} onUse={(e) => { usarEstiloPropio(e); setCreadorEstilo(null); }}
+                onDelete={(id) => { setEstilosPropios((l) => l.filter((x) => x.id !== id)); if (project.estiloPropioId === id) setProject((p) => ({ ...p, estiloPropioId: undefined })); }} />
+            ) : null}
           </div>
 
           {/* Sugerencias en Arrastre Horizontal */}

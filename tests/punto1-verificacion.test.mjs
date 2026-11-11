@@ -152,3 +152,101 @@ test('PUNTO 1.4: buildTramaPrompt aplica fielmente GUION.md y MUNDO.md para expl
   // 7. Protagonista 3D que evoluciona
   assert.match(prompt, /Protagonista 3D que evoluciona/i);
 });
+
+test('PUNTO 1.5: esConsultaPostProyecto distingue consultas conversacionales (ej. TikTok) de modificaciones de guion', async () => {
+  const { esConsultaPostProyecto, buildFollowUpChatPrompt } = await import('../server.mjs');
+
+  // Si no hay guion previo, nunca es consulta post-proyecto (es el tema inicial)
+  assert.equal(esConsultaPostProyecto('me podrias dar una descripcion para tiktok para este video? porfavor', false), false);
+
+  // Con guion previo, pedir descripción de TikTok, Reels, hashtags o hacer preguntas es consulta conversacional
+  assert.equal(esConsultaPostProyecto('me podrias dar una descripcion para tiktok para este video? porfavor', true), true);
+  assert.equal(esConsultaPostProyecto('dame hashtags y un título para YouTube Shorts', true), true);
+  assert.equal(esConsultaPostProyecto('¿qué opinas del gancho actual?', true), true);
+
+  // Con guion previo, pedir cambios al guion o pulsar opciones de edición de guion NO es solo consulta
+  assert.equal(esConsultaPostProyecto('Más ritmo: escenas más cortas', true), false);
+  assert.equal(esConsultaPostProyecto('Cambiar la paleta', true), false);
+  assert.equal(esConsultaPostProyecto('modifica el guion para agregar una escena más', true), false);
+
+  const followUp = buildFollowUpChatPrompt({
+    topic: 'me podrias dar una descripcion para tiktok para este video? porfavor',
+    style: 'motion-flujo',
+    format: 'vertical',
+    projectContext: {
+      titulo: 'El 25% de Google',
+      ideaData: { premisa: 'El 25% del código de Google lo genera IA.', hook: 'Uno de cada cuatro renglones en Google...' },
+      guionData: { escenas: [{ numero: 1, locucion: 'Uno de cada cuatro renglones en Google...' }] }
+    },
+    cwd: '/tmp/test'
+  });
+  assert.match(followUp, /NO modifiques, NO sobrescribas ni regeneres ningún archivo del proyecto/);
+  assert.match(followUp, /El 25% de Google/);
+});
+
+test('PUNTO 1.6: clasificarIntencionDirector respeta la secuencia de etapas (idea -> guion -> voz -> video -> entrega)', async () => {
+  const { clasificarIntencionDirector, buildContextualScriptEditSection } = await import('../server.mjs');
+
+  // 1. Etapa 1 (Idea, sin guion): pedir cambiar el video o la voz sin haber creado un guion bloquea por secuencia
+  const sinGuionVideo = clasificarIntencionDirector('cambia el video', { hasGuion: false, hasVoz: false, hasVideo: false, etapaActual: 'idea' });
+  assert.equal(sinGuionVideo.intent, 'bloqueo_secuencia');
+  assert.equal(sinGuionVideo.reason, 'sin_guion');
+
+  // Etapa 1 (Idea): dar un tema válido crea el guion
+  const crearIdea = clasificarIntencionDirector('El 25% del código de Google ya lo genera la IA', { hasGuion: false, hasVoz: false, hasVideo: false, etapaActual: 'idea' });
+  assert.equal(crearIdea.intent, 'crear_guion');
+
+  // 2. Etapa 2 (Guion creado, pero SIN Voz todavía): pedir cambiar el video, animaciones o exportar video bloquea por secuencia
+  const estadoSoloGuion = { hasGuion: true, hasVoz: false, hasVideo: false, etapaActual: 'guion', selectedVoice: 'Fola' };
+  const pedirCambiarVideoEnGuion = clasificarIntencionDirector('cambia el video porque no me gusta cómo se ve', estadoSoloGuion);
+  assert.equal(pedirCambiarVideoEnGuion.intent, 'bloqueo_secuencia');
+  assert.equal(pedirCambiarVideoEnGuion.reason, 'falta_voz_para_video');
+  assert.match(pedirCambiarVideoEnGuion.message, /Etapa 2 \(Guion\)/);
+
+  const pedirExportarEnGuion = clasificarIntencionDirector('exporta el video mp4', estadoSoloGuion);
+  assert.equal(pedirExportarEnGuion.intent, 'bloqueo_secuencia');
+  assert.equal(pedirExportarEnGuion.reason, 'falta_voz_para_video');
+
+  // En Etapa 2 (Guion), pedir modificar el guion o generar la voz SÍ está permitido
+  const editarGuionEnEtapa2 = clasificarIntencionDirector('cambia el gancho del guion en la escena 1', estadoSoloGuion);
+  assert.equal(editarGuionEnEtapa2.intent, 'editar_guion');
+  assert.equal(editarGuionEnEtapa2.allowed, true);
+
+  const generarVozEnEtapa2 = clasificarIntencionDirector('cambia la voz a Sulafat más rápida', estadoSoloGuion);
+  assert.equal(generarVozEnEtapa2.intent, 'generar_voz');
+  assert.equal(generarVozEnEtapa2.voice, 'Sulafat');
+  assert.equal(generarVozEnEtapa2.speed, 1.15);
+
+  // 3. Etapa 3/4 (Guion + Voz listos): ahora SÍ se permite montar o modificar el video sin tocar el guion
+  const estadoConVoz = { hasGuion: true, hasVoz: true, hasVideo: false, videoPreparado: true, etapaActual: 'video' };
+  const editarVideoConVoz = clasificarIntencionDirector('cambia el video en la segunda parte para que tenga más movimiento', estadoConVoz);
+  assert.equal(editarVideoConVoz.intent, 'editar_video');
+  assert.equal(editarVideoConVoz.directorAction?.type, 'prepare_video');
+  assert.equal(editarVideoConVoz.directorAction?.regenerate, true);
+
+  // Pero si en Etapa 3 (sin video renderizado aún) pide ir a Entrega, bloquea por secuencia
+  const irAEntregaSinVideo = clasificarIntencionDirector('ir a entrega', { hasGuion: true, hasVoz: true, hasVideo: false, etapaActual: 'voz' });
+  assert.equal(irAEntregaSinVideo.intent, 'bloqueo_secuencia');
+  assert.equal(irAEntregaSinVideo.reason, 'falta_video_para_entrega');
+
+  // 4. Etapa 5 (Entrega, proyecto completado): cualquier pregunta, comentario o solicitud de copy es 'chat'
+  const estadoEntrega = { hasGuion: true, hasVoz: true, hasVideo: true, videoPreparado: true, etapaActual: 'entrega' };
+  assert.equal(clasificarIntencionDirector('me podrias dar una descripcion para tiktok para este video? porfavor', estadoEntrega).intent, 'chat');
+  assert.equal(clasificarIntencionDirector('qué te pareció cómo quedó el cierre', estadoEntrega).intent, 'chat');
+
+  // Y si en Entrega pide explícitamente rehacer desde cero vs editar una escena del guion:
+  assert.equal(clasificarIntencionDirector('modifica la escena 2 del guion', estadoEntrega).intent, 'editar_guion');
+  assert.equal(clasificarIntencionDirector('rehace el guion desde cero sobre otro tema', estadoEntrega).intent, 'rehacer_guion');
+
+  // 5. buildContextualScriptEditSection incluye el guion actual para editar sin borrar de cero
+  const editSection = buildContextualScriptEditSection({
+    topic: 'cambia el gancho de la escena 1',
+    projectContext: {
+      titulo: 'El 25% de Google',
+      ideaData: { premisa: 'IA en Google', hook: 'Hook original' },
+      guionData: { escenas: [{ numero: 1, nombre: 'Apertura', locucion: 'Texto escena 1', direccionVisual: 'Visual 1' }] }
+    }
+  });
+  assert.match(editSection, /MODO EDICIÓN DE GUION EXISTENTE/);
+  assert.match(editSection, /Texto escena 1/);
+});

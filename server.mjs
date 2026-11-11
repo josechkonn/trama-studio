@@ -12,7 +12,8 @@ import { registrarProduccion } from './resources/motor/produccion.mjs';
 import { DIRECCION_IA } from './resources/motor/direccion-ia.mjs';
 import { searchRealNews } from './resources/motor/investigador.mjs';
 import { buildTutorialWebPrompt, mcpNavegador } from './resources/motor/tutorial-web/prompt.mjs';
-import { buildFlujoPrompt } from './resources/motor/flujo/prompt.mjs';
+import { buildFlujoPrompt, identidadesRecientes } from './resources/motor/flujo/prompt.mjs';
+import { aprender, eliminarEstilo, guardarEstilo, leerEstilo, listarEstilos, promptDisenoEstilo, validarEstilo } from './resources/motor/estilos-propios.mjs';
 import { buildCartoonPrompt } from './resources/motor/cartoon/prompt.mjs';
 import { crearCuentaEpidemic, mcpSonido, EPIDEMIC_CLAVES_URL } from './resources/motor/sonido/epidemic.mjs';
 import { PERFILES, perfilDe, instruccionesSonido } from './resources/motor/sonido/perfiles.mjs';
@@ -398,8 +399,16 @@ app.put('/api/workspace/proyectos', async (req, res) => {
   if (!volumenDe(root).montado) return res.status(503).json({ success: false, error: `El disco «${volumenDe(root).nombre}» no está conectado.` });
   try {
     const archivo = join(root, ARCHIVO_PROYECTOS);
+    let previos = [];
+    try { previos = JSON.parse(await fs.readFile(archivo, 'utf8')).proyectos || []; } catch {}
+    const mapaPrevios = new Map(previos.map(p => [p.id, p]));
+    const fusionados = proyectos.map(p => {
+      const prev = mapaPrevios.get(p.id);
+      if (prev?.guionData?.escenas?.length && !p?.guionData?.escenas?.length) return prev;
+      return p;
+    });
     const tmp = `${archivo}.tmp`;
-    await fs.writeFile(tmp, actualizarRaices(JSON.stringify({ guardado: new Date().toISOString(), proyectos })));
+    await fs.writeFile(tmp, actualizarRaices(JSON.stringify({ guardado: new Date().toISOString(), proyectos: fusionados })));
     await fs.rename(tmp, archivo);
     res.json({ success: true });
   } catch (err) {
@@ -2488,8 +2497,8 @@ app.get('/api/workspace/recursos-investigacion', async (req, res) => {
     const segsDiskPath = join(projectDir, 'guiones', 'segments.json');
     if (existsSync(segsDiskPath)) {
       try {
-        const segs = JSON.parse(await fs.readFile(segsDiskPath, 'utf8'));
-        const list = Array.isArray(segs) ? segs : (segs.escenas || []);
+        const segs = parseRelaxedJson(await fs.readFile(segsDiskPath, 'utf8'));
+        const list = Array.isArray(segs) ? segs : (segs?.escenas || []);
         list.forEach(s => {
           if (s.logo) marcasRelevantes.add(String(s.logo).toLowerCase().replace(/[^a-z0-9_-]/g, '').trim());
         });
@@ -2728,6 +2737,22 @@ function resolveAgyModel(model, effort) {
   return { baseModel, validEffort, resolvedModel: baseModel, displayName };
 }
 
+function parseRelaxedJson(text) {
+  if (typeof text !== 'string') return null;
+  try {
+    return JSON.parse(text);
+  } catch {
+    const fixed = text
+      .replace(/"(?:\\.|[^"\\])*"|([{,]\s*)([a-zA-Z_$][a-zA-Z0-9_$]*)\s*:/g, (m, prefix, key) =>
+        key ? `${prefix}"${key}":` : m
+      )
+      .replace(/"(?:\\.|[^"\\])*"|,(\s*[}\]])/g, (m, close) =>
+        close ? close : m
+      );
+    return JSON.parse(fixed);
+  }
+}
+
 function extractJsonFromText(text) {
   if (!text || typeof text !== 'string') return null;
   const trimmed = text.trim();
@@ -2735,7 +2760,7 @@ function extractJsonFromText(text) {
 
   // 1. Intento directo si es JSON puro
   try {
-    const direct = JSON.parse(trimmed);
+    const direct = parseRelaxedJson(trimmed);
     if (direct && typeof direct === 'object') return direct;
   } catch (_) {}
 
@@ -2745,14 +2770,14 @@ function extractJsonFromText(text) {
   while ((match = codeBlockRegex.exec(trimmed)) !== null) {
     const candidate = match[1].trim();
     try {
-      const parsed = JSON.parse(candidate);
+      const parsed = parseRelaxedJson(candidate);
       if (parsed && typeof parsed === 'object') return parsed;
     } catch (_) {
       const start = candidate.indexOf('{');
       const end = candidate.lastIndexOf('}');
       if (start !== -1 && end !== -1 && end > start) {
         try {
-          const subParsed = JSON.parse(candidate.substring(start, end + 1));
+          const subParsed = parseRelaxedJson(candidate.substring(start, end + 1));
           if (subParsed && typeof subParsed === 'object') return subParsed;
         } catch (_) {}
       }
@@ -2764,7 +2789,7 @@ function extractJsonFromText(text) {
   const end = trimmed.lastIndexOf('}');
   if (start !== -1 && end !== -1 && end > start) {
     try {
-      const parsed = JSON.parse(trimmed.substring(start, end + 1));
+      const parsed = parseRelaxedJson(trimmed.substring(start, end + 1));
       if (parsed && typeof parsed === 'object') return parsed;
     } catch (_) {}
   }
@@ -3339,6 +3364,346 @@ function depurarPersonaje(data, topic = '', workspace, researchDir) {
   } catch (error) { console.warn('[TRAMA] depurarPersonaje:', error.message); }
 }
 
+const VOCES_DIRECTOR_SET = new Set([
+  'zephyr', 'puck', 'charon', 'kore', 'fenrir', 'leda', 'orus', 'aoede',
+  'callirrhoe', 'autonoe', 'enceladus', 'iapetus', 'umbriel', 'algieba',
+  'despina', 'erinome', 'algenib', 'rasalgethi', 'laomedeia', 'achernar',
+  'alnilam', 'schedar', 'gacrux', 'pulcherrima', 'achird', 'zubenelgenubi',
+  'vindemiatrix', 'sadachbia', 'sadaltager', 'sulafat', 'fola'
+]);
+
+/**
+ * Analiza la intención del usuario en el Chat Director respetando la secuencia
+ * estricta de etapas de TRAMA Studio: 1. idea -> 2. guion -> 3. voz -> 4. video -> 5. entrega.
+ */
+function clasificarIntencionDirector(topic = '', state = {}) {
+  const t = String(topic || '').trim();
+  const hasGuion = Boolean(state.hasGuion);
+  const hasVoz = Boolean(state.hasVoz);
+  const hasVideo = Boolean(state.hasVideo);
+  const videoPreparado = Boolean(state.videoPreparado || hasVideo);
+  const selectedVoice = state.selectedVoice || 'Achird';
+  const etapaActual = state.etapaActual || (hasVideo ? 'entrega' : videoPreparado ? 'video' : hasVoz ? 'voz' : hasGuion ? 'guion' : 'idea');
+
+  if (!t) {
+    return { intent: hasGuion ? 'chat' : 'crear_guion', allowed: true, etapaActual };
+  }
+
+  // 1. Consultas conversacionales, preguntas, copy para redes (TikTok, YouTube, Reels, Shorts, títulos, hashtags, dudas, opiniones)
+  const pideCopyOPregunta = /\b(?:descripci[oó]n|descripciones|tiktok|reels?|shorts?|youtube|instagram|linkedin|twitter|x\.com|redes sociales|post|carrusel|copys?|caption|hashtags?|etiquetas|tags|t[ií]tulos? para|miniatura|thumbnail|resumen|explica|expl[ií]came|qu[eé] opinas|qu[eé] te parece|c[oó]mo subo|c[oó]mo publico|dame ideas de|me podr[ií]as dar|puedes darme|ay[uú]dame con|por\s*favor)\b/i.test(t)
+    || /^[¿?]|(?:\?\s*$)/i.test(t);
+
+  // 2. Intenciones explícitas sobre VOZ (Etapa 3)
+  const pideSubirVoz = /subir mi propio|subir otro archivo|usar mi propia voz|subir audio|grabar mi voz/i.test(t);
+  const pideGenerarOCambiarVoz = !pideSubirVoz && (
+    /aprobar guion|sintetizar voz|generar locuci[oó]n|generar la voz|regenerar locuci[oó]n|volver a generar la locuci[oó]n|ya inici[eé] sesi[oó]n en google/i.test(t)
+    || /\b(?:cambia\w*|modifica\w*|ajusta\w*|repite\w*|repetir|regenera\w*|haz|hacer|pon|poner|usa\w*|prueba\w*|probar)\b[\s\S]{0,40}\b(?:la\s+voz|otra\s+voz|el\s+tono\s+de\s+(?:la\s+)?voz|la\s+velocidad\s+de\s+(?:la\s+)?voz|el\s+audio\s+de\s+(?:la\s+)?voz|locutor|narrador)\b/i.test(t)
+    || /\b(?:voz\s+m[aá]s\s+(?:r[aá]pida|lenta|grave|aguda|seria|alegre|natural)|cambiar\s+a\s+la\s+voz|no\s+me\s+gusta\s+la\s+voz)\b/i.test(t)
+  );
+
+  // 3. Intenciones explícitas sobre VIDEO / MONTAJE / RENDER (Etapa 4)
+  const esMontajeExplicito = /aprobar voz|pasar al montaje|montaje de video|montaje de escenas|continuar a video|armar el video|construir el video/i.test(t);
+  const pideExportarVideo = /\b(?:exportar|exporta|iniciar\s+exportaci[oó]n|renderizar|renderiza|descargar|descarga)\b[\s\S]{0,30}\b(?:el\s+)?(?:video|mp4|render)\b/i.test(t);
+  const pideEditarVideo = !esMontajeExplicito && !pideExportarVideo && (
+    /\b(?:cambia\w*|modifica\w*|ajusta\w*|rehace\w*|rehacer|arregla\w*|mejora\w*|corrige\w*|actualiza\w*|edita\w*|ponle|quita\w*)\b[\s\S]{0,45}\b(?:el\s+video|del\s+video|al\s+video|la\s+animaci[oó]n|las\s+animaciones|el\s+montaje|el\s+render|la\s+composici[oó]n|los\s+efectos\s+visuales|el\s+fondo\s+del\s+video|la\s+c[aá]mara\s+del\s+video)\b/i.test(t)
+    || /\b(?:en\s+el\s+video\s+(?:cambia|modifica|ajusta|pon|quita)|el\s+video\s+se\s+ve\s+mal|no\s+me\s+gusta\s+c[oó]mo\s+(?:qued[oó]|se\s+ve)\s+el\s+video)\b/i.test(t)
+    || (etapaActual === 'video' && hasVoz && /\b(?:cambia\w*|modifica\w*|ajusta\w*|rehace\w*)\b[\s\S]{0,35}\b(?:el\s+fondo|la\s+c[aá]mara|la\s+animaci[oó]n|el\s+movimiento)\b/i.test(t))
+  );
+
+  // 4. Intenciones explícitas de NAVEGACIÓN / RETROCEDER DE ETAPA ("volver al guion", "retroceder a la voz", "ir a video", "ir a entrega")
+  const navMatch = !esMontajeExplicito && !pideEditarVideo && !pideGenerarOCambiarVoz
+    ? /\b(?:volver|vuelve|regresar|regresa|retroceder|retrocede|ir|ve|ll[eé]vame)\s+(?:a\s+)?(?:la\s+)?(?:etapa\s+(?:de\s+)?|secci[oó]n\s+(?:de\s+)?)?(idea|guion|voz|video|entrega)\b/i.exec(t)
+    : null;
+
+  // 5. Intenciones explícitas sobre GUION (Etapa 2): rehacer desde cero vs editar guion existente
+  const pideRehacerGuionDesdeCero = (
+    /\b(?:rehacer|rehace|empezar|empieza|comenzar|comienza|crear|crea|hacer|haz|generar|genera)\b[\s\S]{0,40}\b(?:todo\s+)?(?:el\s+guion\s+|el\s+proyecto\s+)?(?:desde\s+cero|de\s+cero|totalmente\s+nuevo|otro\s+tema)\b/i.test(t)
+    || /\b(?:olvida\s+todo|descarta\s+todo|borra\s+el\s+guion\s+y\s+haz)\b/i.test(t)
+  );
+
+  const pideModificarGuion = !pideEditarVideo && !pideGenerarOCambiarVoz && !pideSubirVoz && !esMontajeExplicito && !pideExportarVideo && (
+    pideRehacerGuionDesdeCero
+    || /\b(?:rehacer|rehace|reescrib\w*|modifica\w*|cambia\w*|ajusta\w*|ampl[ií]a\w*|acorta\w*|agrega\w*|a[ñn]ade\w*|quita\w*|elimina\w*|corrige\w*|mejora\w*|edita\w*|actualiza\w*|incluye\w*|mete\w*)\b[\s\S]{0,50}\b(?:el\s+guion|del\s+guion|en\s+el\s+guion|la\s+escena|las\s+escenas|el\s+gancho|el\s+hook|el\s+texto|la\s+locuci[oó]n\s+del\s+guion|lo\s+que\s+dice|la\s+frase|el\s+cierre|la\s+introducci[oó]n|la\s+premisa|la\s+partitura|la\s+paleta|el\s+ritmo|la\s+duraci[oó]n|el\s+personaje|la\s+historia|la\s+direcci[oó]n\s+visual|las\s+cifras|los\s+datos)\b/i.test(t)
+    || /^(?:m[aá]s ritmo|cambiar la paleta|hacer el gancho|ampliar el guion|ajustar el ritmo|modificar la direcci[oó]n visual)/i.test(t)
+    || /\b(?:haz(?:lo)?\s+m[aá]s\s+(?:corto|largo|directo|din[aá]mico)|que\s+dure\s+\d+\s*(?:segundos|s|minutos|min))\b/i.test(t)
+  );
+
+  // =========================================================================
+  // VALIDACIÓN SECUENCIAL DE ETAPAS (1. Idea -> 2. Guion -> 3. Voz -> 4. Video -> 5. Entrega)
+  // =========================================================================
+
+  // CASO A: El proyecto aún NO tiene guion (Etapa 1: Idea)
+  if (!hasGuion) {
+    // Si pide cambiar/exportar el video, cambiar la voz, modificar un guion inexistente o pide descripción de "este video" sin dar un tema:
+    if (pideEditarVideo || pideExportarVideo || esMontajeExplicito || pideGenerarOCambiarVoz || pideSubirVoz || navMatch) {
+      return {
+        intent: 'bloqueo_secuencia',
+        allowed: false,
+        reason: 'sin_guion',
+        etapaActual: 'idea',
+        requestedStage: pideEditarVideo || pideExportarVideo || esMontajeExplicito ? 'video' : (pideGenerarOCambiarVoz || pideSubirVoz ? 'voz' : navMatch?.[1]?.toLowerCase() || 'guion'),
+        message: `🧭 **Secuencia de producción · Estás en la Etapa 1 (Idea)**\n\nTodavía no hay un **Guion (Etapa 2)** creado en este proyecto, por lo que aún no podemos pasar a **Voz** ni modificar el **Video**.\n\nCuéntame primero **de qué trata el video que deseas crear** (puedes escribir el tema, pegar una noticia o adjuntar imágenes) para investigar y estructurar el guion.`,
+        opciones: []
+      };
+    }
+    return { intent: 'crear_guion', allowed: true, etapaActual: 'idea' };
+  }
+
+  // CASO B: El proyecto YA tiene guion (Etapas 2, 3, 4 o 5)
+
+  // B.1: El usuario pide una acción de VIDEO (cambiar el video, montar el video, exportar el video o ir a video/entrega)
+  if (pideEditarVideo || esMontajeExplicito || pideExportarVideo || (navMatch && ['video', 'entrega'].includes(navMatch[1].toLowerCase()))) {
+    const targetStage = navMatch ? navMatch[1].toLowerCase() : 'video';
+    // Guardián de secuencia: NO se puede modificar ni montar ni renderizar el video si estamos en Guion y aún NO hay Voz
+    if (!hasVoz) {
+      return {
+        intent: 'bloqueo_secuencia',
+        allowed: false,
+        reason: 'falta_voz_para_video',
+        etapaActual: 'guion',
+        requestedStage: targetStage,
+        message:
+          `🧭 **Secuencia de producción · Estás en la Etapa 2 (Guion)**\n\n` +
+          `Todavía no podemos modificar, montar ni renderizar el **Video (Etapa 4)** porque aún no se ha generado ni aprobado la **Voz (Etapa 3)**. En TRAMA Studio todas las escenas, cortes y animaciones del video se construyen sincronizados milisegundo a milisegundo sobre el audio de la locución.\n\n` +
+          `**¿Qué deseas hacer ahora?**\n` +
+          `- **Avanzar en secuencia:** Aprobar el guion actual y generar la **Voz** (o subir tu propio audio) para luego construir el video.\n` +
+          `- **Ajustar el guion primero:** Si lo que querías cambiar es el texto o la dirección visual planeada dentro de alguna escena del **guion**, indícamelo (ej. *«cambia la dirección visual de la escena 2 en el guion»*).`,
+        opciones: [
+          `Aprobar guion y generar locución con ${selectedVoice}`,
+          'Subir mi propio archivo de audio en Voz',
+          'Modificar la dirección visual de las escenas en el guion'
+        ]
+      };
+    }
+
+    // Si tiene voz pero pide ir a Entrega sin haber renderizado el video todavía:
+    if (targetStage === 'entrega' && !hasVideo) {
+      return {
+        intent: 'bloqueo_secuencia',
+        allowed: false,
+        reason: 'falta_video_para_entrega',
+        etapaActual: videoPreparado ? 'video' : 'voz',
+        requestedStage: 'entrega',
+        message:
+          `🧭 **Secuencia de producción · Falta completar la Etapa 4 (Video)**\n\n` +
+          `Ya tienes listos el **Guion** y la **Voz**, pero aún no se ha renderizado el **Video (Etapa 4)** para llegar a **Entrega (Etapa 5)**.\n\n` +
+          `Pulsa la opción de abajo para iniciar el montaje y renderizado del video.`,
+        opciones: [
+          'Aprobar voz y pasar al montaje del video'
+        ]
+      };
+    }
+
+    if (navMatch) {
+      return {
+        intent: 'ir_a_etapa',
+        allowed: true,
+        etapaActual,
+        targetStage,
+        directorAction: { type: 'navigate_stage', targetStage }
+      };
+    }
+
+    if (pideExportarVideo) {
+      return {
+        intent: 'exportar_video',
+        allowed: true,
+        etapaActual,
+        directorAction: { type: videoPreparado ? 'export_video' : 'prepare_video', regenerate: false }
+      };
+    }
+
+    return {
+      intent: pideEditarVideo ? 'editar_video' : 'montar_video',
+      allowed: true,
+      etapaActual,
+      visualNote: pideEditarVideo ? t : undefined,
+      directorAction: {
+        type: 'prepare_video',
+        regenerate: Boolean(pideEditarVideo || videoPreparado),
+        visualNote: pideEditarVideo ? t : undefined
+      }
+    };
+  }
+
+  // B.2: El usuario pide una acción de VOZ (generar, cambiar voz, velocidad, tono o subir audio)
+  if (pideSubirVoz) {
+    return {
+      intent: 'subir_voz',
+      allowed: true,
+      etapaActual,
+      directorAction: { type: 'upload_voice' }
+    };
+  }
+
+  if (pideGenerarOCambiarVoz) {
+    const words = t.split(/[^A-Za-zÁÉÍÓÚáéíóúñÑ]+/);
+    const matchedWord = words.find(w => VOCES_DIRECTOR_SET.has(w.toLowerCase()));
+    const voice = matchedWord ? matchedWord.charAt(0).toUpperCase() + matchedWord.slice(1).toLowerCase() : selectedVoice;
+    let speed = undefined;
+    if (/\bm[aá]s\s+r[aá]pid[ao]\b/i.test(t)) speed = 1.15;
+    else if (/\bm[aá]s\s+lent[ao]\b/i.test(t)) speed = 0.9;
+    const isRegen = Boolean(hasVoz || /cambia|otra\s+voz|regenera|repite|volver\s+a\s+generar|m[aá]s\s+r[aá]pid|m[aá]s\s+lent/i.test(t));
+    return {
+      intent: 'generar_voz',
+      allowed: true,
+      etapaActual,
+      voice,
+      speed,
+      forceRegen: isRegen,
+      directorAction: {
+        type: 'synthesize_voice',
+        voice,
+        speed,
+        forceRegen: isRegen
+      }
+    };
+  }
+
+  // B.3: El usuario pide navegar/retroceder a Idea, Guion o Voz
+  if (navMatch) {
+    const targetStage = navMatch[1].toLowerCase();
+    return {
+      intent: 'ir_a_etapa',
+      allowed: true,
+      etapaActual,
+      targetStage,
+      directorAction: { type: 'navigate_stage', targetStage }
+    };
+  }
+
+  // B.4: El usuario pide explícitamente modificar o rehacer el GUION
+  if (pideModificarGuion) {
+    return {
+      intent: pideRehacerGuionDesdeCero ? 'rehacer_guion' : 'editar_guion',
+      allowed: true,
+      etapaActual,
+      requiresStepBack: etapaActual !== 'guion'
+    };
+  }
+
+  // B.5: Por defecto, cuando ya existe guion y no se pidió mutar guion/voz/video, es conversación / consulta asistida por IA (chat)
+  return {
+    intent: 'chat',
+    allowed: true,
+    etapaActual,
+    strictReadOnly: Boolean(pideCopyOPregunta || hasVideo)
+  };
+}
+
+function esConsultaPostProyecto(topic = '', hasExistingGuion = false, state = {}) {
+  if (!hasExistingGuion) return false;
+  const res = clasificarIntencionDirector(topic, { ...state, hasGuion: true });
+  return res.intent === 'chat' || res.intent === 'bloqueo_secuencia';
+}
+
+function buildContextualScriptEditSection({ topic, projectContext = {}, cwd }) {
+  const ideaActual = projectContext.ideaData || null;
+  let guionActual = projectContext.guionData || null;
+  if (!guionActual?.escenas?.length && cwd) {
+    try {
+      const segPath = join(cwd, 'guiones', 'segments.json');
+      if (existsSync(segPath)) {
+        const raw = parseRelaxedJson(readFileSync(segPath, 'utf8'));
+        const escenas = Array.isArray(raw) ? raw : raw?.escenas || [];
+        if (escenas.length) guionActual = { ...(guionActual || {}), escenas };
+      }
+    } catch {}
+  }
+  if (!guionActual?.escenas?.length) return '';
+
+  const resumenEscenas = guionActual.escenas.map((e, idx) => (
+    `  - Escena ${e.numero || idx + 1} (${e.nombre || 'Escena'}): Locución: "${e.locucion || e.text || ''}" | Visual: "${e.direccionVisual || e.visual || ''}"`
+  )).join('\n');
+
+  return `\n====================================================================
+MODO EDICIÓN DE GUION EXISTENTE (NO DESCARTAR NI INVENTAR DESDE CERO)
+====================================================================
+El proyecto YA TIENE el siguiente planteamiento y guion creados en ${cwd}:
+- Título actual: "${projectContext.titulo || guionActual.titulo || ideaActual?.tema || ''}"
+${ideaActual?.premisa ? `- Premisa actual: "${ideaActual.premisa}"\n` : ''}${ideaActual?.hook ? `- Hook actual: "${ideaActual.hook}"\n` : ''}- Escenas actuales:
+${resumenEscenas}
+
+INSTRUCCIÓN DE AJUSTE PEDIDA EXPLÍCITAMENTE POR EL USUARIO SOBRE EL GUION:
+«${topic}»
+
+REGLA ESTRICTA DE EDICIÓN:
+1. NO inventes un tema distinto ni borres el trabajo previo desde cero.
+2. Conserva la investigación, las cifras y las escenas actuales que el usuario NO pidió cambiar.
+3. Aplica ÚNICAMENTE las modificaciones solicitadas por el usuario en «${topic}» sobre el guion (y sobre la partitura/archivos en guiones/ si corresponde al estilo), manteniendo la coherencia del resto del episodio.
+4. Devuelve al final el bloque \`\`\`json con el objeto { "idea": {...}, "guion": {...}, "opciones": [...] } actualizado.\n`;
+}
+
+function parseAccionDirector(text = '') {
+  const raw = String(text || '');
+  const match = /<accion_director>([\s\S]*?)<\/accion_director>/i.exec(raw);
+  if (!match) return { limpio: raw, directorAction: null };
+  let directorAction = null;
+  try {
+    directorAction = JSON.parse(match[1].trim());
+  } catch {}
+  const limpio = raw.replace(/<accion_director>[\s\S]*?<\/accion_director>/gi, '').trim();
+  return { limpio, directorAction };
+}
+
+function buildFollowUpChatPrompt({ topic, style, format, projectContext = {}, state = {}, cwd, strictReadOnly = false }) {
+  const titulo = projectContext.titulo || projectContext.guionData?.titulo || projectContext.ideaData?.tema || 'Proyecto actual';
+  const premisa = projectContext.ideaData?.premisa || '';
+  const hook = projectContext.ideaData?.hook || '';
+  let escenas = Array.isArray(projectContext.guionData?.escenas) ? projectContext.guionData.escenas : [];
+  if (!escenas.length && cwd) {
+    try {
+      const segPath = join(cwd, 'guiones', 'segments.json');
+      if (existsSync(segPath)) {
+        const raw = parseRelaxedJson(readFileSync(segPath, 'utf8'));
+        escenas = Array.isArray(raw) ? raw : raw?.escenas || [];
+      }
+    } catch {}
+  }
+  const locucionCompleta = escenas.map((e, i) => `Escena ${e.numero || i + 1}: ${e.locucion || e.text || ''}${e.direccionVisual ? ` [Visual: ${e.direccionVisual}]` : ''}`).join('\n');
+
+  const hasGuion = state.hasGuion ?? Boolean(escenas.length || projectContext.hasGuion);
+  const hasVoz = Boolean(state.hasVoz ?? projectContext.hasVoz ?? projectContext.vozGenerada);
+  const hasVideo = Boolean(state.hasVideo ?? projectContext.hasVideo ?? projectContext.videoGenerado);
+  const etapaActual = state.etapaActual || projectContext.etapaActual || (hasVideo ? 'entrega' : hasVoz ? 'voz' : 'guion');
+  const etiquetasEtapa = {
+    idea: 'Etapa 1 · Idea',
+    guion: 'Etapa 2 · Guion (voz y video aún pendientes)',
+    voz: 'Etapa 3 · Voz (guion listo, montaje de video pendiente)',
+    video: 'Etapa 4 · Video (guion y voz listos, en montaje/render)',
+    entrega: 'Etapa 5 · Entrega (proyecto completado: guion, voz y video finalizados)'
+  };
+
+  const instruccionesSecuencia = strictReadOnly ? '' : `
+- Si el usuario está pidiendo realizar una acción del flujo de producción, respeta estrictamente la secuencia de etapas:
+  1. Si el proyecto está en **Etapa 2 (Guion)** (\`hasVoz: false\`) y el usuario pide cambiar, montar o renderizar el **video**, NO ejecutes ninguna acción; explícale en español que primero debe generar o subir la **Voz (Etapa 3)** antes de pasar al **Video (Etapa 4)**.
+  2. Si el usuario pide cambiar o sintetizar la **voz** y ya hay guion (\`hasGuion: true\`), responde brevemente y añade al final \`<accion_director>{"type":"synthesize_voice","forceRegen":true}</accion_director>\`.
+  3. Si el usuario pide cambiar o volver a montar el **video** y YA hay voz (\`hasVoz: true\`), responde brevemente y añade al final \`<accion_director>{"type":"prepare_video","regenerate":true}</accion_director>\`.`;
+
+  return `<focal>
+${TRAMA_INSTRUCCIONES}
+</focal>
+
+Estás en el Chat Director de TRAMA Studio asistiendo al usuario sobre un proyecto de video que YA ESTÁ CREADO (${cwd}).
+SECUENCIA DE ETAPAS DE TRAMA STUDIO:
+1. Idea -> 2. Guion -> 3. Voz -> 4. Video -> 5. Entrega.
+Estado actual del proyecto: **${etiquetasEtapa[etapaActual] || etapaActual}** (Guion: ${hasGuion ? 'Sí' : 'No'}, Voz: ${hasVoz ? 'Sí' : 'No'}, Video final: ${hasVideo ? 'Sí' : 'No'}).
+
+IMPORTANTE:
+- NO modifiques, NO sobrescribas ni regeneres ningún archivo del proyecto (guiones/guion.md, guiones/segments.json, guiones/flujo.json, fuentes/investigacion.md, etc.).
+- NO devuelvas bloques JSON de guion ({ "idea": ..., "guion": ... }).
+- Responde directamente en el chat en español con formato Markdown claro, útil y completo a lo que pide el usuario, apoyándote en el contexto real de su video.${instruccionesSecuencia}
+
+CONTEXTO DEL PROYECTO ACTUAL:
+- Título: "${titulo}"
+- Estilo: ${style || 'motion-flujo'} (${format === 'horizontal' ? '16:9 Horizontal' : '9:16 Vertical'})
+${premisa ? `- Premisa: ${premisa}\n` : ''}${hook ? `- Hook (primeros 3s): "${hook}"\n` : ''}${locucionCompleta ? `- Guion / Locución del video:\n${locucionCompleta}\n` : ''}
+MENSAJE DEL USUARIO:
+"${topic}"
+
+Responde directamente al usuario en Markdown (y si tiene sentido ofrecer siguientes pasos acordes a la etapa "${etapaActual}", incluye al final un bloque <opciones>...</opciones> con 2 a 4 sugerencias útiles que no reinicien el proyecto):`;
+}
+
 async function generarConAcp(req,res,stream) {
   const body=req.body||{};
   if(!String(body.topic||'').trim()&&!body.attachments?.length)return res.status(400).json({success:false,error:'Se requiere un tema.'});
@@ -3356,6 +3721,131 @@ async function generarConAcp(req,res,stream) {
     const cwd = possibleCwd.find(d => existsSync(d)) || possibleCwd[0];
     body.customWorkspacePath = cwd;
     await fs.mkdir(cwd, { recursive: true });
+
+    const existingGuionFile = existsSync(join(cwd, 'guiones', 'segments.json')) || existsSync(join(cwd, 'guiones', 'guion.md')) || Boolean(body.hasExistingGuion);
+    const projectCtx = body.projectContext || getProjectState(body.projectId) || {};
+    const directorState = {
+      hasGuion: existingGuionFile || Boolean(projectCtx.hasGuion || projectCtx.guionData?.escenas?.length),
+      hasVoz: Boolean(projectCtx.hasVoz ?? projectCtx.vozGenerada ?? projectCtx.archivoVozPropio),
+      hasVideo: Boolean(projectCtx.hasVideo ?? projectCtx.videoGenerado ?? projectCtx.renderPath),
+      videoPreparado: Boolean(projectCtx.videoPreparado ?? projectCtx.videoProjectPath ?? (projectCtx.videoFase && ['preparado', 'renderizado'].includes(projectCtx.videoFase))),
+      etapaActual: projectCtx.etapaActual,
+      selectedVoice: body.selectedVoice || projectCtx.vozSeleccionada || 'Achird'
+    };
+
+    const routeDecision = clasificarIntencionDirector(body.topic, directorState);
+
+    // 1. Guardián de secuencia: si el usuario pide cambiar/renderizar el video estando en Guion (sin Voz), o ir a Entrega sin Video, o editar sin Guion:
+    if (routeDecision.intent === 'bloqueo_secuencia') {
+      const result = {
+        success: true,
+        chatOnly: true,
+        sequenceBlocked: true,
+        directorAction: {
+          type: 'sequence_guard',
+          reason: routeDecision.reason,
+          etapaActual: routeDecision.etapaActual,
+          requestedStage: routeDecision.requestedStage
+        },
+        source: 'trama-director-guard',
+        data: null,
+        chatText: routeDecision.message,
+        opciones: routeDecision.opciones || [],
+        durationSeconds: 0.01
+      };
+      if (stream) { send({ type: 'done', ...result }); res.end(); } else res.json(result);
+      return;
+    }
+
+    // 2. Si el usuario pide una acción válida de Voz, Video o Navegación de etapa desde el chat:
+    if (['generar_voz', 'subir_voz', 'montar_video', 'editar_video', 'exportar_video', 'ir_a_etapa'].includes(routeDecision.intent)) {
+      const etiquetasAccion = {
+        generar_voz: `🎙️ **Etapa 3 (Voz):** Iniciando síntesis de locución con **${routeDecision.voice || directorState.selectedVoice}**…`,
+        subir_voz: `🎙️ **Etapa 3 (Voz):** He abierto la sección **Voz** para que subas tu archivo de audio.`,
+        montar_video: `🎬 **Etapa 4 (Video):** Pasando al montaje de escenas sincronizado con la voz aprobada…`,
+        editar_video: `🎬 **Etapa 4 (Video):** Aplicando tus ajustes visuales sobre el montaje del video conservando intactos el guion y la voz…`,
+        exportar_video: `🚀 **Etapa 4 (Video):** Iniciando la exportación del video MP4…`,
+        ir_a_etapa: `🧭 **Etapa activa:** Has pasado a la sección **${(routeDecision.targetStage || '').toUpperCase()}**.`
+      };
+      const result = {
+        success: true,
+        chatOnly: true,
+        directorAction: routeDecision.directorAction,
+        source: 'trama-director-router',
+        data: null,
+        chatText: etiquetasAccion[routeDecision.intent] || 'Ejecutando acción solicitada…',
+        opciones: [],
+        durationSeconds: 0.01
+      };
+      if (stream) { send({ type: 'done', ...result }); res.end(); } else res.json(result);
+      return;
+    }
+
+    // 3. Si es una conversación, pregunta o solicitud de copy (TikTok, YouTube, Reels, dudas, opiniones):
+    const isConversationalQuery = body.chatOnly === true || routeDecision.intent === 'chat';
+
+    if (isConversationalQuery) {
+      const started = Date.now();
+      const { baseModel, validEffort } = resolveAgyModel(body.model, body.effort);
+      const chatPrompt = buildFollowUpChatPrompt({
+        topic: body.topic,
+        style: body.style,
+        format: body.format,
+        projectContext: projectCtx,
+        state: directorState,
+        cwd,
+        strictReadOnly: Boolean(routeDecision.strictReadOnly)
+      });
+      let output = null;
+      let usedDirectGemini = false;
+      try {
+        output = await ejecutarAcp(
+          { ...body, model: baseModel, effort: validEffort, text: chatPrompt, images: [] },
+          stream ? send : () => {},
+          res,
+          null
+        );
+      } catch (acpErr) {
+        const apiKey = obtenerGeminiApiKey();
+        if (apiKey && !isCodexModel(body.model) && !isClaudeCodeModel(body.model)) {
+          const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`;
+          const r = await fetch(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ contents: [{ parts: [{ text: chatPrompt }] }] })
+          });
+          if (r.ok) {
+            const j = await r.json();
+            const txt = j.candidates?.[0]?.content?.parts?.[0]?.text || '';
+            output = { chatText: txt };
+            usedDirectGemini = true;
+          } else {
+            throw acpErr;
+          }
+        } else {
+          throw acpErr;
+        }
+      }
+      const { limpio: sinAccion, directorAction: rawAction } = parseAccionDirector(output?.chatText || '');
+      let validatedAction = rawAction;
+      if (validatedAction?.type === 'prepare_video' && !directorState.hasVoz) {
+        validatedAction = null;
+      }
+      const { limpio, opciones } = parseTramaOpciones(sinAccion);
+      const result = {
+        success: true,
+        chatOnly: true,
+        directorAction: validatedAction || undefined,
+        source: isClaudeCodeModel(body.model) ? 'claude-code' : isCodexModel(body.model) ? 'codex-chatgpt' : usedDirectGemini ? 'gemini-api-direct' : 'antigravity-acp',
+        data: null,
+        chatText: limpio || sinAccion || 'Aquí tienes la respuesta.',
+        opciones,
+        tokens: output?.tokens,
+        durationSeconds: (Date.now() - started) / 1000
+      };
+      if (stream) { send({ type: 'done', ...result }); res.end(); } else res.json(result);
+      return;
+    }
     const scripts = resolveExternalPath('scripts');
     if (existsSync(scripts) && !existsSync(join(cwd, 'scripts'))) await fs.symlink(scripts, join(cwd, 'scripts'), 'dir');
     if (existsSync(join(workspace, 'marca.json'))) await fs.copyFile(join(workspace, 'marca.json'), join(cwd, 'marca.json'));
@@ -3427,7 +3917,9 @@ async function generarConAcp(req,res,stream) {
       steeredNotes: body.steeredNotes || [],
       marca: marcaWorkspace,
       characterInfo: body.characterInfo || null,
-      temasPrevios: seccionTemasPrevios(previousTopics, body.topic)
+      temasPrevios: seccionTemasPrevios(previousTopics, body.topic),
+      identidadesPrevias: identidadesRecientes(workspace),
+      estiloPropio: body.estiloPropioId ? await leerEstilo(workspace, body.estiloPropioId) : null
     }) : esTutorialWeb ? buildTutorialWebPrompt({
       instrucciones: TRAMA_INSTRUCCIONES,
       direccionIA: DIRECCION_IA,
@@ -3449,6 +3941,10 @@ async function generarConAcp(req,res,stream) {
       realNews,
       previousTopics
     });
+    const seccionEdicionGuion = (directorState.hasGuion && routeDecision.intent === 'editar_guion')
+      ? buildContextualScriptEditSection({ topic: body.topic, projectContext: projectCtx, cwd })
+      : '';
+    const promptConContexto = prompt + seccionEdicionGuion;
     const started=Date.now();
 
     let output = null;
@@ -3463,7 +3959,7 @@ async function generarConAcp(req,res,stream) {
         return Boolean(mdParsed?.guion && mdParsed?.idea);
       };
       output = await ejecutarAcp(
-        { ...body, model: baseModel, effort: validEffort, text: prompt + seccionSonido, images },
+        { ...body, model: baseModel, effort: validEffort, text: promptConContexto + seccionSonido, images },
         stream ? send : () => {},
         res,
         validateGuion
@@ -3483,7 +3979,7 @@ async function generarConAcp(req,res,stream) {
       const apiKey = obtenerGeminiApiKey();
       if (apiKey) {
         console.log(`[TRAMA Studio] ${isQuota ? 'Cuota de Antigravity agotada' : 'Error en ACP (' + acpErr.message + ')'}. Conmutando a Gemini API directa con API Key...`);
-        const geminiRes = await generarGuionConGeminiApiDirecta({ prompt, images, apiKey, send: stream ? send : () => {} });
+        const geminiRes = await generarGuionConGeminiApiDirecta({ prompt: promptConContexto, images, apiKey, send: stream ? send : () => {} });
         data = geminiRes.data;
         output = { chatText: geminiRes.chatText, tokens: geminiRes.tokens };
         usedDirectGemini = true;
@@ -3523,7 +4019,7 @@ async function generarConAcp(req,res,stream) {
       const apiKey = obtenerGeminiApiKey();
       if (apiKey && !usedDirectGemini && !esTutorialWeb && !isCodexModel(body.model) && !isClaudeCodeModel(body.model)) {
         console.log('[TRAMA Studio] ACP no devolvió un guion estructurado. Conmutando a Gemini API directa de respaldo...');
-        const geminiRes = await generarGuionConGeminiApiDirecta({ prompt, images, apiKey, send: stream ? send : () => {} });
+        const geminiRes = await generarGuionConGeminiApiDirecta({ prompt: promptConContexto, images, apiKey, send: stream ? send : () => {} });
         data = geminiRes.data;
         output = { chatText: geminiRes.chatText, tokens: geminiRes.tokens };
         usedDirectGemini = true;
@@ -3551,6 +4047,14 @@ async function generarConAcp(req,res,stream) {
       }
     }
     await saveGeneratedArtifacts(cwd,data);
+    // Estilo propio: lo que el cliente pidió cambiar del estilo en este chat queda guardado para los próximos videos.
+    if (body.estiloPropioId && data?.estiloAprendido) {
+      try {
+        const actual = await leerEstilo(workspace, body.estiloPropioId);
+        const nuevo = actual && aprender(actual, data.estiloAprendido);
+        if (nuevo) { await guardarEstilo(workspace, nuevo); send({ type: 'estilo_propio', estilo: nuevo }); }
+      } catch (e) { console.warn('No se pudo actualizar el estilo propio:', e.message); }
+    }
     if (esTutorialWeb && leerCredenciales(cwd)) {
       const credenciales = leerCredenciales(cwd);
       for (const sub of ['guiones', 'fuentes']) {
@@ -3606,6 +4110,49 @@ async function generarConAcp(req,res,stream) {
     else if(!res.destroyed)res.status(e.status||500).json({success:false,error:e.message});
   }
 }
+// ───── Estilos visuales propios: la IA (directora de arte) los crea y ajusta conversando; el usuario los guarda o elimina.
+const raizEstilos = (req) => req.body?.customWorkspacePath || req.query?.workspace || workspaceConfig.rootPath;
+app.get('/api/estilos-propios', async (req, res) => {
+  try { res.json({ success: true, estilos: await listarEstilos(raizEstilos(req)) }); }
+  catch (e) { res.status(500).json({ success: false, error: e.message }); }
+});
+app.post('/api/estilos-propios/disenar', async (req, res) => {
+  const body = req.body || {};
+  const mensaje = String(body.mensaje || '').trim();
+  if (!mensaje) return res.status(400).json({ success: false, error: 'Cuéntale a la IA cómo quieres tu estilo.' });
+  const raiz = raizEstilos(req);
+  try {
+    const previo = body.id ? await leerEstilo(raiz, body.id) : null;
+    let problemas = [], propuesta = null, respuesta = '';
+    // Hasta dos vueltas: si la propuesta no pasa la revisión de calidad, la IA la corrige con los problemas a la vista.
+    for (let vuelta = 0; vuelta < 2; vuelta++) {
+      const r = await ejecutarAcp({ projectId: `estilo-${body.id || 'nuevo'}-${Date.now()}`, model: body.model, effort: body.effort || 'medium',
+        text: promptDisenoEstilo({ estilo: previo, mensaje, problemas }), customWorkspacePath: join(raiz, 'estilos-propios'), promptTimeoutMs: 5 * 60 * 1000 });
+      const json = extractJsonFromText(r?.chatText);
+      if (!json) { problemas = ['La respuesta no traía el JSON del estilo.']; continue; }
+      respuesta = String(json.respuesta || '').trim();
+      const v = validarEstilo({ ...json, id: previo?.id, creado: previo?.creado, version: (previo?.version || 0) + 1, estado: previo?.estado });
+      propuesta = v.estilo; problemas = v.problemas;
+      if (!problemas.length) break;
+    }
+    if (!propuesta || problemas.length) return res.status(422).json({ success: false, error: `La IA no logró un estilo de calidad: ${problemas.join(' ')}` });
+    propuesta.pedidos = [...(previo?.pedidos || []), mensaje].slice(-60);
+    const guardado = await guardarEstilo(raiz, propuesta);
+    res.json({ success: true, estilo: guardado, respuesta });
+  } catch (e) { if (!res.headersSent) res.status(e.status || 500).json({ success: false, error: e.message }); }
+});
+app.put('/api/estilos-propios/:id', async (req, res) => {
+  const raiz = raizEstilos(req);
+  const actual = await leerEstilo(raiz, req.params.id);
+  if (!actual) return res.status(404).json({ success: false, error: 'Ese estilo ya no existe.' });
+  const estado = req.body?.estado === 'guardado' ? 'guardado' : req.body?.estado === 'borrador' ? 'borrador' : actual.estado;
+  res.json({ success: true, estilo: await guardarEstilo(raiz, { ...actual, estado }) });
+});
+app.delete('/api/estilos-propios/:id', async (req, res) => {
+  const ok = await eliminarEstilo(raizEstilos(req), req.params.id).catch(() => false);
+  res.status(ok ? 200 : 404).json({ success: ok, error: ok ? undefined : 'Ese estilo ya no existe.' });
+});
+
 app.post('/api/ai/generate-stream',(req,res)=>generarConAcp(req,res,true));
 app.post('/api/ai/generate',(req,res)=>generarConAcp(req,res,false));
 
@@ -3625,13 +4172,17 @@ async function saveGeneratedArtifacts(targetWorkspace, data) {
     // structured answer. A short chat summary is not the original research dossier.
     const previousSegments=join(guionesDir,'segments.json');
     if(existsSync(previousSegments)) {
-      const saved=JSON.parse(await fs.readFile(previousSegments,'utf8'));
-      const previous=Array.isArray(saved)?saved:saved.escenas||[];
+      let saved=null;
+      try {
+        saved=parseRelaxedJson(await fs.readFile(previousSegments,'utf8'));
+      } catch {}
+      const previous=Array.isArray(saved)?saved:saved?.escenas||[];
       const normalized=text=>String(text||'').replace(/\s+/g,' ').trim();
       for(const scene of data.guion.escenas||[]) {
         const original=previous.find(item=>normalized(item.locucion||item.text)===normalized(scene.locucion));
         if(original)for(const key of ['media','model3d','camera','pose','poseChanges','characterSpeaking','speakingStyle','protectedAreas','captionStyle','captionHighlights','logo','elemento3D','fondo'])if(scene[key]===undefined&&original[key]!==undefined)scene[key]=original[key];
       }
+      if(!data.guion.character&&saved?.character)data.guion.character=saved.character;
       const archive=join(guionesDir,'autor',String(Date.now()));
       await fs.mkdir(archive,{recursive:true});
       for(const file of ['guion.md','segments.json','subtitulos.txt','terminos.txt'])if(existsSync(join(guionesDir,file)))await fs.copyFile(join(guionesDir,file),join(archive,file));
@@ -3787,4 +4338,4 @@ const server = process.env.TRAMA_NO_LISTEN === '1' ? null : app.listen(PORT, () 
   }
 });
 
-export { buildTramaPrompt, resolveTramaSkillForStyle, app, server };
+export { buildTramaPrompt, resolveTramaSkillForStyle, clasificarIntencionDirector, esConsultaPostProyecto, buildFollowUpChatPrompt, buildContextualScriptEditSection, app, server };

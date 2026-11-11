@@ -6,11 +6,7 @@
   "acento": "#3ee88a",
   "suave": "#16181f"
  },
- "hilo": {
-  "color": "#3ee88a",
-  "grosor": 6,
-  "brillo": 1
- },
+ "hilo": null,
  "cola": 1.2,
  "portada": {
   "titulo": "Hazla encontrable",
@@ -111,24 +107,6 @@
     "de": "c1",
     "forma": "circulo",
     "dura": 0.45
-   },
-   "hilo": {
-    "puntos": [
-     [
-      0.2,
-      0.6
-     ],
-     [
-      0.5,
-      0.64
-     ],
-     [
-      0.8,
-      0.6
-     ]
-    ],
-    "en": "cien mil",
-    "dura": 0.5
    }
   },
   {
@@ -268,24 +246,6 @@
     "tipo": "forma",
     "de": "t4",
     "forma": "circulo",
-    "dura": 0.45
-   },
-   "hilo": {
-    "puntos": [
-     [
-      0.25,
-      0.57
-     ],
-     [
-      0.5,
-      0.59
-     ],
-     [
-      0.75,
-      0.57
-     ]
-    ],
-    "en": "diez",
     "dura": 0.45
    }
   },
@@ -783,24 +743,6 @@
     "tipo": "barrido",
     "direccion": "arriba",
     "dura": 0.45
-   },
-   "hilo": {
-    "puntos": [
-     [
-      0.15,
-      0.35
-     ],
-     [
-      0.5,
-      0.3
-     ],
-     [
-      0.85,
-      0.35
-     ]
-    ],
-    "en": "llevan",
-    "dura": 0.45
    }
   },
   {
@@ -935,25 +877,7 @@
       }
      ]
     }
-   ],
-   "hilo": {
-    "puntos": [
-     [
-      0.18,
-      0.58
-     ],
-     [
-      0.5,
-      0.61
-     ],
-     [
-      0.82,
-      0.58
-     ]
-    ],
-    "en": "encontrable",
-    "dura": 0.6
-   }
+   ]
   }
  ]
 }
