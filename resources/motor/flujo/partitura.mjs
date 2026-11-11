@@ -2,7 +2,7 @@
 // hace y cómo pasa a la siguiente escena. La escribe la IA en <investigación>/guiones/flujo.json; aquí se valida, se
 // completa, se ancla a la voz (o a una voz estimada) y se audita: que nada se quede quieto, que las transiciones sean
 // orgánicas, que el texto se lea y quede dentro de las zonas seguras.
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { isAbsolute, join } from 'node:path'
 import { alignScenes, matchTokens, normalizeWord, tokenize } from '../medicion.mjs'
 
@@ -361,6 +361,37 @@ export function ventanasDeMovimiento(part) {
 }
 
 /**
+ * Lee el código de cada escena de autor y avisa de lo que en el render se ve pobre: titulares pequeños y escenas que
+ * son solo paneles con texto (sin objeto, ilustración, foto, 3D ni tipografía grande). Es lo que hacía que los lienzos
+ * salieran como un panel de control oscuro con avisos pequeños.
+ */
+function auditarLienzos(escenas, base, errores, avisos) {
+  const flojas = []
+  const lienzos = escenas.filter((e) => e.lienzo)
+  for (const e of lienzos) {
+    const ruta = [join(base, 'flujo', 'componentes', `${e.lienzo.nombre}.tsx`), join(base, '..', 'src', 'propios', `${e.lienzo.nombre}.tsx`)].find((r) => existsSync(r))
+    if (!ruta) continue
+    let src = ''
+    try { src = readFileSync(ruta, 'utf8') } catch { continue }
+    // El tamaño de letra más grande (en px de un cuadro de 1080 de ancho): fontSize: 120 * u, fontSize={120}, (l.tam ?? 170) * u, props tam.
+    const tams = [...src.matchAll(/fontSize\s*[:=]\s*\{?\s*\(?\s*(?:[\w.]+\s*\?\?\s*)?(\d{2,3})/g)].map((m) => Number(m[1]))
+    const props = JSON.stringify(e.lienzo.props ?? {})
+    for (const m of props.matchAll(/"tam\w*"\s*:\s*(\d{2,3})/g)) tams.push(Number(m[1]))
+    const maxTam = tams.length ? Math.max(...tams) : 0
+    // Piezas visuales de peso: 3D, foto o clip, Lottie, isometría, partículas, stickers, trazos que se dibujan o se
+    // transforman, ruido orgánico, ilustración SVG trabajada. Un par de círculos o un ícono no son una idea visual.
+    const pesoVisual = /ThreeCanvas|<Img|Texto3D|Lottie|BloqueIso|Sticker|Particulas|evolvePath|interpolatePath|OffthreadVideo|<polygon|noise2D|noise3D|DefsLiquido|DefsHervor/.test(src)
+      || (src.match(/<(path|ellipse|circle|rect|line)\b/g) || []).length >= 12
+    const n = e.numero ?? escenas.indexOf(e) + 1
+    const pobre = []
+    if (maxTam && maxTam < 110 && !pesoVisual) pobre.push(`su texto más grande mide ${maxTam} px y no tiene una pieza visual de peso (3D, foto, ilustración, isometría, partículas, Lottie): es un panel con avisos pequeños. El protagonista va a 140–260 px o es un objeto que llena la pantalla`)
+    else if (!maxTam && !pesoVisual) pobre.push('no tiene ni tipografía grande ni una pieza visual de peso')
+    if (pobre.length) { flojas.push(n); avisos.push(`Escena ${n} (lienzo ${e.lienzo.nombre}): ${pobre.join('; ')}. Mira ejemplos/autor/ y TECNICAS.md: una técnica con un objeto o una tipografía que llene la pantalla.`) }
+  }
+  if (lienzos.length >= 2 && flojas.length / lienzos.length > 0.5) errores.push(`${flojas.length} de ${lienzos.length} escenas de autor se ven como paneles con texto pequeño (escenas ${flojas.join(', ')}): ese es el look genérico. Rehaz sus lienzos con una técnica de TECNICAS.md al nivel de ejemplos/autor/.`)
+}
+
+/**
  * Variedad: que el video no sea la misma escena con otro texto. Moverse mucho no basta (cada cosa puede latir y la
  * pantalla seguir igual): cambian el fondo, la composición, el sitio del personaje y lo que se ve.
  */
@@ -655,6 +686,7 @@ export function auditarPartitura(part, { base = null, quietoMax = 1.0, quietoAvi
   entradas.sort((a, b) => a - b)
   for (let i = 0; i + 4 < entradas.length; i++) if (entradas[i + 4] - entradas[i] < 0.3) { avisos.push(`Cinco cosas entran en menos de 0,3 s (en ${entradas[i].toFixed(1)} s): escalónalas, una tras otra.`); break }
   for (const f of part.fuentes ?? []) recursos.add(f.src)
+  if (base) auditarLienzos(escenas, base, errores, avisos)
   if (base) for (const e of escenas) {
     const nombres = [e.lienzo?.nombre, ...e.elementos.filter((el) => el.tipo === 'componente').map((el) => el.nombre)].filter(Boolean)
     for (const nombre of nombres) if (!existsSync(join(base, 'flujo', 'componentes', `${nombre}.tsx`)) && !existsSync(join(base, '..', 'src', 'propios', `${nombre}.tsx`))) errores.push(`Escena ${e.numero ?? '?'}: falta el componente flujo/componentes/${nombre}.tsx.`)

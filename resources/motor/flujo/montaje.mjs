@@ -383,7 +383,9 @@ export async function renderizarFlujo({ dir, manifest, runtime, motorDir, send =
     try { revision = revisar({ video: finalVideo, partitura, salida }) } catch (e) { revision.avisos.push(`No se pudo hacer la revisión visual: ${e.message}`) }
     terminada(send, 't_revision', [revision.metricas ? `Diferencia entre escenas seguidas: media ${revision.metricas.distanciaMedia}, mínima ${revision.metricas.distanciaMinima}; vacías ${revision.metricas.vacias}.` : '', ...revision.errores.map((e) => `✘ ${e}`), ...revision.avisos.map((a) => `⚠ ${a}`)].filter(Boolean).join('\n'))
     // Estilo medido contra las referencias (MEDIDAS.md): movimiento, ritmo de escena, color, composición, tipografía, pulso.
-    herramienta(send, 't_estilo', 'Estilo', 'comprobar-estilo.py: el video medido como las referencias')
+    // Solo informativo: compara con los cuatro anuncios oscuros del estilo original. No es una meta (empujaba a hacer
+    // todo pequeño, vacío y oscuro); no entra en los avisos ni se marca con ✘/⚠.
+    herramienta(send, 't_estilo', 'Estilo (informativo)', 'comprobar-estilo.py: comparación con los anuncios de referencia del estilo original')
     let estilo = { errores: [], avisos: [] }
     try {
       const py = await pythonParaPulso(['cv2'])
@@ -394,7 +396,7 @@ export async function renderizarFlujo({ dir, manifest, runtime, motorDir, send =
         estilo = { errores: lineas.filter((l) => l.startsWith('✘')).map((l) => l.slice(2)), avisos: lineas.filter((l) => l.startsWith('⚠')).map((l) => l.slice(2)) }
       }
     } catch (e) { estilo.avisos.push(`No se pudo medir el estilo: ${e.message}`) }
-    terminada(send, 't_estilo', [...estilo.errores.map((e) => `✘ ${e}`), ...estilo.avisos.map((a) => `⚠ ${a}`)].join('\n') || '✔ Dentro del rango de las referencias.')
+    terminada(send, 't_estilo', ['Solo como referencia, no como meta: el video no tiene que parecerse a los anuncios originales.', ...[...estilo.errores, ...estilo.avisos].map((x) => `· ${x.replace(/^Estilo · /, '')}`)].join('\n'))
     await fs.writeFile(join(salida, 'auditoria.json'), JSON.stringify({ partitura: manifest.auditoria, movimiento: { errores: movimiento.errores, avisos: movimiento.avisos, metricas: movimiento.metricas }, revision: { errores: revision.errores, avisos: revision.avisos, metricas: revision.metricas }, estilo, pulso }, null, 2))
     await fs.rm(trabajo, { recursive: true, force: true }).catch(() => {})
     return {
@@ -403,7 +405,7 @@ export async function renderizarFlujo({ dir, manifest, runtime, motorDir, send =
       duration: await duracion(finalVideo), engine: 'flujo', fps: composition.fps, width: composition.width, height: composition.height,
       sizeBytes: statSync(finalVideo).size, revision: manifest.revision, exportedAt: new Date().toISOString(), loudness: sonoridad,
       movimiento: movimiento.metricas, revisionVisual: revision.metricas, revisionPath: revision.hoja,
-      avisos: [...movimiento.errores, ...revision.errores, ...estilo.errores, ...movimiento.avisos, ...revision.avisos, ...estilo.avisos], pulso, audioPath: manifest.audio?.path ?? null, previewOnly: false
+      avisos: [...movimiento.errores, ...revision.errores, ...movimiento.avisos, ...revision.avisos], pulso, audioPath: manifest.audio?.path ?? null, previewOnly: false
     }
   } finally {
     await navegador.close({ silent: true }).catch(() => {})
