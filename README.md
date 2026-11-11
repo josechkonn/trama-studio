@@ -1,117 +1,122 @@
-# 🎥 TRAMA Studio
-> **Next-Gen Autonomous Audiovisual Directing Studio for macOS**  
-> *Crafted under the Apple Design Awards & CleanMyMac 5 aesthetic standards.*
+# TRAMA Studio
 
-[![macOS](https://img.shields.io/badge/macOS-Apple%20Silicon-blue?logo=apple&style=flat-square)](https://github.com/josechkonn/trama-studio)
-[![React 19](https://img.shields.io/badge/React-19.2-61DAFB?logo=react&style=flat-square)](https://react.dev)
-[![TypeScript](https://img.shields.io/badge/TypeScript-5.9-3178C6?logo=typescript&style=flat-square)](https://www.typescriptlang.org)
-[![TailwindCSS](https://img.shields.io/badge/TailwindCSS-3.4-38B2AC?logo=tailwind-css&style=flat-square)](https://tailwindcss.com)
-[![License: MIT](https://img.shields.io/badge/License-MIT-amber?style=flat-square)](LICENSE)
+**Le das una idea. Te devuelve un video.**
 
----
+TRAMA Studio es un director de video autónomo para macOS. Un equipo de agentes de IA investiga el tema, escribe el guion, genera la voz, los subtítulos, las escenas 3D y la portada, renderiza, masteriza el audio y revisa el resultado antes de entregarlo.
 
-## 🌟 What is TRAMA Studio?
+![macOS](https://img.shields.io/badge/macOS-Apple%20Silicon-black?style=flat-square&logo=apple)
+![Electron](https://img.shields.io/badge/Electron-45-47848F?style=flat-square&logo=electron)
+![React](https://img.shields.io/badge/React-19-61DAFB?style=flat-square&logo=react)
+![Remotion](https://img.shields.io/badge/Remotion-Three.js-0B84F3?style=flat-square)
 
-**TRAMA Studio** is a professional desktop environment built for directors, creators, and AI engineers. Inspired by deep forensic reverse-engineering of modern autonomous video agents (including *Sloth* and *HyperFrames*), TRAMA provides an integrated workspace where an AI director orchestrates the entire audiovisual pipeline:
+## Estilos de video
 
-1. **Extended Thinking & Director Chat**: Real-time reasoning loop showing chain-of-thought, anti-cliché script validation, and multi-tool orchestration.
-2. **Three-Core Engine Integration**:
-   - **Antigravity ACP Bridge**: Seamless communication with local ACP instances spoofing `zed 0.0.0` client architecture.
-   - **Google AI Studio CDP Bridge**: High-fidelity 24kHz mono voice synthesis via Gemini 3.8 Flash Speech directly through dedicated Chrome DevTools protocol pipelines.
-   - **Remotion GPU Pipeline**: Accelerated WebCodecs canvas rendering, zero-reencode thumbnail injection, and EBU R128 (-16 LUFS / -1.5 dBTP) audio mastering.
-3. **CleanMyMac 5 Glassmorphism UI**:
-   - 240px Frosted Acrylic Rail Navigation (`bg-[#07090E]/80 backdrop-blur-2xl`).
-   - Deep obsidian dark canvas with Coral (`#FF5C64`) master highlights.
-   - Dynamic Hero Visual Center with real-time waveform and playback status.
-   - Floating Master Action Capsule Button.
+Cada estilo es una *card* con su propio guion, mundo visual y sonido:
 
----
+| Estilo | Qué hace |
+|---|---|
+| **El Diff** | Noticiero para TikTok o YouTube, con tu nombre, tu sello y tu despedida |
+| **Video explicativo** | Explica un tema en un solo mundo 3D que la cámara recorre sin cortes |
+| **Reel de comedia** | Sketch donde un experto muy serio resuelve una situación con pasos absurdos |
+| **Documental** | Convierte tu grabación a cámara en un montaje documental con material real |
+| **Tutorial web** | La IA maneja Chrome, explora la página y graba un tutorial de 1 a 15 minutos |
+| **Flujo** | *Motion graphics* donde las escenas se transforman unas en otras, sin cortes |
+| **Cartoon 3D** | Historia con personajes 2D entintados en un mundo 3D pintado |
+| **Nuevo estilo** | Le cuentas o le muestras el video que quieres y arma un estilo propio |
 
-## 🚀 Key Modules
+## Cómo trabaja
 
-- **🎬 Director Chat (`StudioDirector`)**: Conversational interface with extended thinking cards, reasoning trace, and real-time execution tool logs.
-- **📡 Pipeline Monitor (`LiveMonitor`)**: Live status indicators for the 5 generation stages:
-  - 📝 *Guion Técnico & Anti-Cliché*
-  - 🎙️ *Síntesis Vocal & Masterización Broadcast*
-  - ⏱️ *Alineación & Whisper Subtítulos*
-  - 🖼️ *Render GPU Remotion / Three.js*
-  - 🏷️ *Inyección de Portada Atómica*
-- **🎙️ Voice Studio (`VoiceStudio`)**: Curated Gemini TTS voice profiles (Fola, Kore, Orus, Zephyr, Puck, Fenrir) with tone, pace, and pitch fine-tuning.
-- **🛰️ News Radar (`NewsRadar`)**: Multi-source content intelligence tracker aggregating GitHub Trending, X AI News, Hacker News, and arXiv Papers with virality scoring.
-- **⚙️ Core Engine Settings (`CoreSettings`)**: ACP port mapping, Google AI Studio CDP listener configuration, Remotion hardware acceleration toggles, and API keys.
-
----
-
-## 🛠️ Architecture & Tech Stack
+La producción sigue 11 pasos en dos fases. El detalle está en [PIPELINE.md](PIPELINE.md).
 
 ```mermaid
 flowchart LR
-    A[macOS Native Shell\nElectron + Frosted Acrylic] --> B[Vite 6 + React 19 Frontend\nTailwind Glassmorphism]
-    B --> C[Local Express Gateway\nlocalhost:4949]
-    C --> D[Antigravity ACP\nClient Spoof: zed 0.0.0]
-    C --> E[Google AI Studio CDP\nPort 9336 Audio Synthesizer]
-    C --> F[Remotion GPU Engine\nWebCodecs + ffmpeg EBU R128]
+    A[Idea] --> B[Investigación<br/>y dossier]
+    B --> C[Guion, escaleta<br/>y subtítulos]
+    C --> D[Voz TTS<br/>-16 LUFS]
+    D --> E[Personaje, logos<br/>y modelos 3D]
+    E --> F[Alineación<br/>con Whisper]
+    F --> G[Render Remotion<br/>+ Three.js]
+    G --> H[Masterización<br/>y portada]
+    H --> I[Revisión visual<br/>hoja de contactos]
 ```
 
-- **Runtime**: Electron 45 + Node.js 22
-- **Frontend**: React 19, TypeScript 5.9, Tailwind CSS 3.4, Lucide Icons
-- **Backend**: Express 5, CORS, Child Process Manager
-- **Packaging**: `electron-builder` targeted for Apple Silicon (`arm64`)
+- **Motores de IA intercambiables.** Funciona con Claude Code (Agent SDK), Codex, Antigravity (ACP) o Cursor. Cada uno usa su propia sesión oficial: TRAMA no lee ni reenvía tokens.
+- **Voz** con Gemini TTS desde Google AI Studio, con perfiles de voz ajustables en tono, ritmo y altura.
+- **Audio masterizado a estándar de emisión:** EBU R128, -16 LUFS y -1.5 dBTP.
+- **Revisión automática.** Antes de entregar, comprueba que haya movimiento, que el encuadre y los fondos estén bien, y arma una hoja de contactos con fotogramas clave.
 
----
+## Módulos de la app
 
-## 💻 Installation & Development
+- **Director:** chat con el agente, con su razonamiento y las herramientas que va usando.
+- **Monitor:** estado en vivo de cada etapa y de la composición de escena.
+- **Galería:** proyectos terminados y en curso.
+- **Modelos 3D:** biblioteca de modelos reutilizables entre videos.
+- **Estudio de voz:** perfiles y pruebas de locución.
+- **Radar de noticias:** temas en tendencia de GitHub, Hacker News, arXiv y X.
+- **Ajustes:** motor de IA, cuentas, modelos y carpeta de trabajo.
 
-### Clone Repository
+## Requisitos
+
+- macOS con Apple Silicon
+- Node.js 22
+- FFmpeg y FFprobe en el `PATH`
+- Python 3, para los scripts de guion, subtítulos y recortes
+- Google Chrome, para la voz y el tutorial web
+- Al menos un motor de IA con sesión iniciada (Claude Code, Codex, Antigravity o Cursor)
+
+## Desarrollo
+
 ```bash
 git clone https://github.com/josechkonn/trama-studio.git
 cd trama-studio
 npm install
+npm run video:setup   # instala Remotion y Three.js en resources/video-runtime
+
+npm run server        # pasarela local en http://localhost:4949
+npm run dev           # interfaz con Vite, en otra terminal
 ```
 
-### Run in Development
+### Pruebas
+
 ```bash
-# Start backend server + Vite frontend
-npm run server &
-npm run dev
+node --test tests/
 ```
 
-### Build Desktop App for macOS
+### App para macOS
+
 ```bash
-npm run package:mac
-# The standalone TRAMA Studio.app will be generated in:
-# release/mac-arm64/TRAMA Studio.app
+npm run package:mac   # genera release/mac-arm64/TRAMA Studio.app
 ```
 
----
+La app empaquetada arranca la pasarela por su cuenta y guarda sus datos en `~/Library/Application Support/TRAMA Studio`.
 
-## 📁 Repository Structure
+## Estructura
 
 ```
-trama-studio/
-├── build/                 # macOS app icon (.icns and .png)
-├── electron/              # Electron main & preload scripts
-│   ├── main.js
-│   └── preload.cjs
-├── public/                # Static public assets
-├── src/
-│   ├── components/        # UI modules (CleanMyMac 5 aesthetic)
-│   │   ├── CoreSettings.tsx
-│   │   ├── LiveMonitor.tsx
-│   │   ├── NavigationRail.tsx
-│   │   ├── NewsRadar.tsx
-│   │   ├── StudioDirector.tsx
-│   │   ├── TitleBar.tsx
-│   │   └── VoiceStudio.tsx
-│   ├── App.tsx            # Main shell & tab orchestrator
-│   ├── main.tsx           # React DOM root
-│   └── index.css          # Tailwind & custom scrollbar directives
-├── server.mjs             # Express Gateway (ports 4949 / ACP / AI Studio)
-├── package.json
-└── vite.config.ts
+src/                 # Interfaz React: componentes, paneles y hooks de cada motor
+electron/            # Proceso principal, preload y navegador para la voz
+server.mjs           # Pasarela Express (puerto 4949): proyectos, motores y producción
+resources/
+├── motor/           # Motor de producción: dirección IA, cinematografía, escenas,
+│                    # fondos, sonido, subtítulos, portada, auditorías y los motores de IA
+├── skills/          # Instrucciones de cada estilo de video
+├── video-runtime/   # Remotion + Three.js para el render
+└── voz/             # Servidor MCP de voz
+scripts/             # Utilidades de guion, voz, recortes, logos, render y verificación
+tests/               # Pruebas con node:test
+docs/                # Identidad, motor cinematográfico y verificación de render
+PIPELINE.md          # Los 11 pasos de producción
 ```
 
----
+## Identidad
 
-## 📄 License
-MIT License © 2026 Jose Chacon.
+| Color | Hex | Uso |
+|---|---|---|
+| Carbón | `#101012` | Fondo |
+| Grafito | `#19191C` | Paneles |
+| Coral | `#FF5C64` | Acciones y selección |
+| Papel | `#F5F2EE` | Marca y contenido |
+
+## Autor
+
+Jose Chacón · [GitHub](https://github.com/josechkonn) · [Portafolio](https://chkon.vercel.app)
