@@ -168,7 +168,19 @@ Para cada escena, contesta sí o no y arregla la partitura en lo que salga mal:
 7. **¿El primer cuadro engancha y el último cierra?** El gancho se ve en el primer segundo; el cierre reposa con la
    idea final.
 
-Anota en fuentes/revision.md lo que encontraste y lo que cambiaste. Vuelve a ensayar hasta que las siete salgan sí.
+8. **¿Está al nivel de los ejemplos?** Abre a la vez esta hoja y la de los ejemplos de la skill
+   (video-flujo/ejemplos/autor/escenas.png). Contesta con honestidad, escena por escena:
+   - ¿El protagonista (el objeto, el número, la palabra clave) ocupa al menos un tercio de la pantalla?
+   - ¿El titular más grande mide al menos ~120 px de alto en el cuadro de 1080 de ancho?
+   - ¿Hay una IDEA VISUAL (un objeto en 3D, una ilustración, una foto real tratada, un collage, una escena isométrica,
+     tipografía que llena la pantalla) y no solo paneles, tarjetas o chips con texto?
+   - ¿La mitad de la pantalla está vacía o solo tiene el fondo? Si sí, falla.
+   - ¿Se parece a un anuncio profesional o a un panel de control con avisos?
+   Si una escena falla aquí, rehaz su lienzo (no la retoques): otra técnica de TECNICAS.md, el objeto más grande,
+   la tipografía más grande, una foto o un 3D. Es la pregunta que más pesa.
+
+Anota en fuentes/revision.md lo que encontraste y lo que cambiaste. Vuelve a ensayar hasta que las ocho salgan sí.
+Contestar «sí» sin haberlo mirado es peor que contestar «no».
 `
 
 function main() {

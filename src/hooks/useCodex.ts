@@ -13,9 +13,14 @@ export interface CodexStatus {
   login?: { authUrl: string; loginId: string };
 }
 export const effortLabel = (value: string) => ({ none: 'Sin razonamiento', minimal: 'Mínimo', low: 'Bajo', medium: 'Medio', high: 'Alto', xhigh: 'Muy alto', max: 'Máximo', ultra: 'Ultra' }[value] || value);
+// La última respuesta, para que al volver a abrir el panel se vea la cuenta al instante mientras se actualiza.
+let ultimo: CodexStatus | null = null;
+
 export function useCodex(enabled = true) {
-  const [status, setStatus] = useState<CodexStatus | null>(null);
+  const [status, setStatus] = useState<CodexStatus | null>(() => ultimo);
   const [error, setError] = useState('');
+  // Si ya llegó alguna respuesta (con éxito o con error): antes de eso, el panel muestra el skeleton.
+  const [listo, setListo] = useState(() => ultimo !== null);
   const [loading, setLoading] = useState(false);
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -23,9 +28,9 @@ export function useCodex(enabled = true) {
       const response = await fetch('http://localhost:4949/api/codex/status');
       const data = await response.json();
       if (!response.ok || !data.success) throw new Error(data.error || 'No se pudo conectar con Codex.');
-      setStatus(data); setError(''); return data as CodexStatus;
+      ultimo = data; setStatus(data); setError(''); return data as CodexStatus;
     } catch (error) { setStatus(null); setError(error instanceof Error ? error.message : 'No se pudo conectar con Codex.'); }
-    finally { setLoading(false); }
+    finally { setLoading(false); setListo(true); }
   }, []);
   useEffect(() => {
     if (!enabled) return;
@@ -34,5 +39,5 @@ export function useCodex(enabled = true) {
     window.addEventListener('trama-codex-updated', listener);
     return () => window.removeEventListener('trama-codex-updated', listener);
   }, [enabled, refresh]);
-  return { status, error, loading, refresh };
+  return { status, error, loading, refresh, listo };
 }

@@ -14,9 +14,14 @@ export interface ClaudeCodeStatus {
 }
 export const CLAUDE_CODE_EVENT = 'trama-claude-code-updated';
 
+// La última respuesta, para que al volver a abrir el panel se vea la cuenta al instante mientras se actualiza.
+let ultimo: ClaudeCodeStatus | null = null;
+
 export function useClaudeCode(enabled = true) {
-  const [status, setStatus] = useState<ClaudeCodeStatus | null>(null);
+  const [status, setStatus] = useState<ClaudeCodeStatus | null>(() => ultimo);
   const [error, setError] = useState('');
+  // Si ya llegó alguna respuesta (con éxito o con error): antes de eso, el panel muestra el skeleton.
+  const [listo, setListo] = useState(() => ultimo !== null);
   const [loading, setLoading] = useState(false);
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -24,9 +29,9 @@ export function useClaudeCode(enabled = true) {
       const response = await fetch('http://localhost:4949/api/claude-code/status');
       const data = await response.json();
       if (!response.ok || !data.success) throw new Error(data.error || 'No se pudo conectar con Claude Code.');
-      setStatus(data); setError(''); return data as ClaudeCodeStatus;
+      ultimo = data; setStatus(data); setError(''); return data as ClaudeCodeStatus;
     } catch (error) { setStatus(null); setError(error instanceof Error ? error.message : 'No se pudo conectar con Claude Code.'); }
-    finally { setLoading(false); }
+    finally { setLoading(false); setListo(true); }
   }, []);
   useEffect(() => {
     if (!enabled) return;
@@ -35,5 +40,5 @@ export function useClaudeCode(enabled = true) {
     window.addEventListener(CLAUDE_CODE_EVENT, listener);
     return () => window.removeEventListener(CLAUDE_CODE_EVENT, listener);
   }, [enabled, refresh]);
-  return { status, error, loading, refresh };
+  return { status, error, loading, refresh, listo };
 }

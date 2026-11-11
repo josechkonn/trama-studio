@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { useCodex, effortLabel } from '../hooks/useCodex';
+import { SkeletonCuenta } from './SkeletonCuenta';
 
 export function CodexSettings({ selectedModel, setSelectedModel }: { selectedModel: string; setSelectedModel: (model: string) => void }) {
-  const { status, error, loading, refresh } = useCodex();
+  const { status, error, loading, refresh, listo } = useCodex();
   const [loginUrl, setLoginUrl] = useState('');
   const [actionError, setActionError] = useState('');
   const [connecting, setConnecting] = useState(false);
@@ -30,6 +31,10 @@ export function CodexSettings({ selectedModel, setSelectedModel }: { selectedMod
   };
   const buckets = status?.limits?.rateLimitsByLimitId;
   const limits = buckets && Object.keys(buckets).length ? Object.values(buckets) : status?.limits?.rateLimits ? [status.limits.rateLimits] : [];
+  if (!listo) return <section className="space-y-5">
+    <p className="text-[13px] text-slate-400">Usa tu plan de ChatGPT con los modelos que Codex ofrece a tu cuenta.</p>
+    <SkeletonCuenta etiqueta="Consultando tu cuenta de ChatGPT…" />
+  </section>;
   return <section className="space-y-5">
     <p className="text-[13px] text-slate-400">Usa tu plan de ChatGPT con los modelos que Codex ofrece a tu cuenta.</p>
     <div className="rounded-xl border border-slate-600/40 p-4 space-y-3">

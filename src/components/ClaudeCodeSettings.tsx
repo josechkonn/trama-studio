@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { effortLabel } from '../hooks/useCodex';
 import { useClaudeCode, CLAUDE_CODE_EVENT, type ClaudeLimitRow } from '../hooks/useClaudeCode';
+import { SkeletonCuenta } from './SkeletonCuenta';
 
 const API = 'http://localhost:4949';
 const PLAN_NAMES: Record<string, string> = { pro: 'Pro', max: 'Max', team: 'Team', enterprise: 'Enterprise' };
@@ -23,7 +24,7 @@ function LimitBar({ row }: { row: ClaudeLimitRow }) {
 }
 
 export function ClaudeCodeSettings({ selectedModel, setSelectedModel }: { selectedModel: string; setSelectedModel: (model: string) => void }) {
-  const { status, error, loading, refresh } = useClaudeCode();
+  const { status, error, loading, refresh, listo } = useClaudeCode();
   const [code, setCode] = useState('');
   const [actionError, setActionError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -45,6 +46,10 @@ export function ClaudeCodeSettings({ selectedModel, setSelectedModel }: { select
   const plan = status?.account?.subscriptionType;
   const usage = status?.usage;
   const live = status?.live || [];
+  if (!listo) return <section className="space-y-5">
+    <p className="text-[13px] text-slate-400">Usa tu suscripción de Claude con los modelos que Claude Code ofrece a tu cuenta.</p>
+    <SkeletonCuenta etiqueta="Consultando tu cuenta de Claude…" />
+  </section>;
   return <section className="space-y-5">
     <p className="text-[13px] text-slate-400">Usa tu suscripción de Claude con los modelos que Claude Code ofrece a tu cuenta.</p>
     <div className="rounded-xl border border-slate-600/40 p-4 space-y-3">
