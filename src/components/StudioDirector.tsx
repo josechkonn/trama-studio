@@ -430,6 +430,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
   const [aiSpeed, setAiSpeed] = useState<AISpeed>('fast');
   const [activeAiMenu, setActiveAiMenu] = useState<'input' | 'chat-header' | 'stage-header' | null>(null);
   const [hoveredModelId, setHoveredModelId] = useState<string | null>(null);
+  const [gruposAbiertos, setGruposAbiertos] = useState<Record<string, boolean>>({});
   const [aiCapacity, setAiCapacity] = useState<string>('medium');
   const aiDropdownRef = useRef<HTMLDivElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -1009,6 +1010,31 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
   ];
 
   aiModelsDetailed.push(...codexModels);
+  // Selector agrupado por proveedor. De cada familia (Opus, Sonnet, GPT-6 Sol…) se enseña la versión más nueva; las
+  // anteriores quedan tras «Más versiones».
+  const familiaYVersion = (nombre: string) => {
+    const limpio = nombre.toLowerCase().replace(/^(claude|gemini)\s+/, '');
+    const version = parseFloat((limpio.match(/\d+(?:\.\d+)?/) || ['0'])[0]);
+    const familia = limpio.replace(/\d+(?:\.\d+)?/g, '').replace(/[\s\-_.]+/g, ' ').trim();
+    return { familia, version };
+  };
+  const principalesDe = (modelos: { id: string; name: string }[]) => {
+    const mejor = new Map<string, { id: string; version: number }>();
+    for (const m of modelos) {
+      const { familia, version } = familiaYVersion(m.name);
+      const actual = mejor.get(familia);
+      if (!actual || version > actual.version) mejor.set(familia, { id: m.id, version });
+    }
+    return new Set([...mejor.values()].map((x) => x.id));
+  };
+  const deClaude = aiModelsDetailed.filter((m) => m.id.startsWith('claude-code:'));
+  const deCodex = aiModelsDetailed.filter((m) => m.id.startsWith('codex:'));
+  const deAntigravity = aiModelsDetailed.filter((m) => !m.id.startsWith('claude-code:') && !m.id.startsWith('codex:'));
+  const gruposModelos = [
+    { id: 'claude', titulo: 'Claude', sub: 'tu suscripción', modelos: deClaude, principales: principalesDe(deClaude) },
+    { id: 'codex', titulo: 'ChatGPT · Codex', sub: 'tu plan', modelos: deCodex, principales: principalesDe(deCodex) },
+    { id: 'antigravity', titulo: 'Antigravity', sub: 'Gemini y otros', modelos: deAntigravity, principales: new Set(deAntigravity.map((m) => m.id)) }
+  ];
   const currentModelObj = aiModelsDetailed.find(m => m.id === selectedModel) || { shortName: selectedModel.replace(/^(codex|claude-code):/, ''), capacities: [] };
 
   const minimalistRecommendations = [
@@ -1074,7 +1100,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
         {isOpen && (
           <div
             onMouseLeave={() => setHoveredModelId(null)}
-            className={`absolute ${menuPositionClass} w-60 rounded-2xl bg-[#0D121F] border border-slate-600/90 shadow-[0_25px_60px_-15px_rgba(0,0,0,0.95)] ring-1 ring-white/10 p-2 z-50 animate-fadeIn space-y-1.5 select-none`}
+            className={`absolute ${menuPositionClass} w-72 rounded-2xl bg-[#0D121F] border border-slate-600/90 shadow-[0_25px_60px_-15px_rgba(0,0,0,0.95)] ring-1 ring-white/10 p-2 z-50 animate-fadeIn space-y-1.5 select-none`}
           >
             <div className="flex items-center justify-between pb-1.5 border-b border-slate-700/80 px-2 pt-1">
               <span className="text-[10px] font-bold text-slate-300 uppercase tracking-wider flex items-center space-x-1.5">
@@ -1084,68 +1110,65 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
               <span className="text-[9px] text-amber-400 font-mono font-bold">Antigravity · Codex · Claude</span>
             </div>
 
-            <div className="space-y-1">
-              {aiModelsDetailed.map((m) => {
-                const isSelected = selectedModel === m.id;
-                const isHovered = hoveredModelId === m.id;
+            <div className="max-h-[min(60vh,440px)] overflow-y-auto pr-0.5 space-y-2.5 [scrollbar-width:thin]">
+              {gruposModelos.map((g) => {
+                const abierto = !!gruposAbiertos[g.id];
+                const visibles = abierto ? g.modelos : g.modelos.filter((m) => g.principales.has(m.id) || m.id === selectedModel);
+                const ocultos = g.modelos.length - g.modelos.filter((m) => g.principales.has(m.id) || m.id === selectedModel).length;
+                if (!g.modelos.length) return null;
                 return (
-                  <div
-                    key={m.id}
-                    onMouseEnter={() => setHoveredModelId(m.id)}
-                    onClick={() => {
-                      if (setSelectedModel) setSelectedModel(m.id);
-                      if (!m.capacities.some(c => c.id === aiCapacity)) {
-                        setAiCapacity(m.capacities[0].id as any);
-                      }
-                    }}
-                    className={`relative flex items-center justify-between px-2.5 py-1.5 rounded-xl border cursor-pointer transition-all ${
-                      isSelected
-                        ? 'bg-amber-500/20 border-amber-400 text-amber-300 font-semibold'
-                        : isHovered
-                          ? 'bg-[#1A2236] border-slate-600 text-white'
-                          : 'bg-[#111726] border-slate-800 text-slate-200'
-                    }`}
-                  >
-                    <div className="flex items-center space-x-2">
-                      <span className="w-2 h-2 rounded-full bg-amber-400" />
-                      <span className="text-xs font-bold text-slate-100">{m.name}</span>
+                  <div key={g.id} className="space-y-1">
+                    <div className="flex items-baseline justify-between px-2 pt-0.5">
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">{g.titulo}</span>
+                      <span className="text-[9px] text-slate-500">{g.sub}</span>
                     </div>
-                    <div className="flex items-center space-x-1">
-                      {isSelected && <Check className="w-3.5 h-3.5 text-amber-400 mr-1" />}
-                      <ChevronRight className="w-3 h-3 text-slate-500" />
-                    </div>
-
-                    {/* Submenú de Capacidad al Hover */}
-                    {isHovered && (
-                      <div className={`absolute ${subMenuPositionClass} w-32 rounded-2xl bg-[#0D121F] border border-slate-600/90 shadow-[0_25px_60px_-15px_rgba(0,0,0,0.95)] p-1.5 z-50 space-y-1 animate-fadeIn select-none`}>
-                        <div className="px-2 py-1 text-[9px] font-bold text-slate-400 uppercase tracking-wider border-b border-slate-800">
-                          Razonamiento
+                    {visibles.map((m) => {
+                      const isSelected = selectedModel === m.id;
+                      return (
+                        <div key={m.id} className={`rounded-xl border transition-all ${isSelected ? 'bg-amber-500/15 border-amber-400/80' : 'bg-[#111726] border-slate-800 hover:bg-[#1A2236] hover:border-slate-600'}`}>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (setSelectedModel) setSelectedModel(m.id);
+                              if (!m.capacities.some(c => c.id === aiCapacity)) setAiCapacity(m.capacities[0]?.id as any);
+                            }}
+                            className="w-full flex items-center justify-between px-2.5 py-1.5 text-left"
+                          >
+                            <span className={`text-xs font-bold ${isSelected ? 'text-amber-200' : 'text-slate-100'}`}>{m.name}</span>
+                            {isSelected && <Check className="w-3.5 h-3.5 text-amber-400 flex-shrink-0" />}
+                          </button>
+                          {/* La capacidad, en la misma fila del modelo elegido: sin submenús que se corten al hacer scroll */}
+                          {isSelected && m.capacities.length > 1 && (
+                            <div className="flex gap-1 px-2 pb-2" role="group" aria-label={`Razonamiento de ${m.name}`}>
+                              {m.capacities.map((cap) => {
+                                const activa = aiCapacity === cap.id;
+                                return (
+                                  <button
+                                    key={cap.id}
+                                    type="button"
+                                    title={cap.desc || cap.label}
+                                    aria-pressed={activa}
+                                    onClick={() => { setAiCapacity(cap.id as any); setActiveAiMenu(null); }}
+                                    className={`flex-1 px-1.5 py-1 rounded-lg text-[10px] font-semibold border transition-colors ${activa ? 'bg-amber-500 text-slate-950 border-amber-400' : 'bg-[#0D121F] border-slate-700 text-slate-300 hover:text-white hover:border-slate-500'}`}
+                                  >
+                                    {cap.label}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          )}
                         </div>
-                        {m.capacities.map((cap) => {
-                          const isCapActive = isSelected && aiCapacity === cap.id;
-                          return (
-                            <button
-                              key={cap.id}
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                if (setSelectedModel) setSelectedModel(m.id);
-                                setAiCapacity(cap.id as any);
-                                setActiveAiMenu(null);
-                                setHoveredModelId(null);
-                              }}
-                              className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-xl text-xs font-semibold transition-all border ${
-                                isCapActive
-                                  ? 'bg-amber-500 text-slate-950 font-bold border-amber-400'
-                                  : 'bg-[#111726] border-slate-800 text-slate-200 hover:bg-[#1A2236] hover:text-white'
-                              }`}
-                            >
-                              <span>{cap.label}</span>
-                              {isCapActive && <Check className="w-3.5 h-3.5 flex-shrink-0" />}
-                            </button>
-                          );
-                        })}
-                      </div>
+                      );
+                    })}
+                    {ocultos > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setGruposAbiertos((prev) => ({ ...prev, [g.id]: !abierto }))}
+                        className="w-full flex items-center justify-center gap-1 px-2 py-1 rounded-lg text-[10px] font-semibold text-slate-400 hover:text-slate-200"
+                      >
+                        <ChevronDown className={`w-3 h-3 transition-transform ${abierto ? 'rotate-180' : ''}`} />
+                        {abierto ? 'Menos versiones' : `Más versiones (${ocultos})`}
+                      </button>
                     )}
                   </div>
                 );
