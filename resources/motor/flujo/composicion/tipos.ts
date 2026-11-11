@@ -157,6 +157,26 @@ export interface Escena {
   lectura: { desde: number; hasta: number }[]
 }
 
+/**
+ * La identidad visual propia de ESTE video, la decide la IA a partir del tema (no se copia de los ejemplos ni de
+ * videos anteriores). El kit la aplica a todo: tipografía, esquinas, sombras, bordes, texto y acabado de la imagen.
+ */
+export interface Identidad {
+  nombre?: string
+  porque?: string
+  tipografiaTitulos?: string
+  esquinas?: number
+  sombra?: 'suave' | 'dura' | 'ninguna' | 'brillo'
+  borde?: number
+  mayusculas?: boolean
+  espaciado?: number
+  peso?: number
+  alinear?: 'izquierda' | 'centro' | 'derecha'
+  movimiento?: 'elastico' | 'seco' | 'flotante' | 'mecanico'
+  acabado?: 'grano' | 'escaneo' | 'papel' | 'vineta' | 'ninguno'
+  superficie?: 'blanca' | 'vidrio' | 'tinta' | 'oscura'
+}
+
 export interface Partitura {
   titulo: string
   formato: Formato
@@ -166,6 +186,7 @@ export interface Partitura {
   duracion: number
   paleta: Paleta
   tipografia?: string
+  identidad?: Identidad
   hilo?: { color: string; grosor: number; brillo: number } | null
   audio?: string | null
   amplitud?: number[]

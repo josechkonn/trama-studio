@@ -1,7 +1,7 @@
 // Texto cinético: entra letra a letra o palabra a palabra desde el desenfoque (como «Purity of Motion» o «bring in
 // more customers»), se escribe con cursor (el buscador) y la palabra clave lleva el acento, con brillo si se pide.
 import React from 'react'
-import type { Elemento, Paleta } from '../tipos'
+import type { Elemento, Identidad, Paleta } from '../tipos'
 import type { Estado } from './animar'
 import { limitar } from './movimiento'
 
@@ -9,9 +9,14 @@ const vuelo = (p: number) => 1 - Math.pow(1 - p, 3)
 
 const normal = (s: string) => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9ñ%]/g, '')
 
-export function Texto({ el, est, paleta, fuente, t }: { el: Elemento; est: Estado; paleta: Paleta; fuente: string; t: number }) {
+export function Texto({ el, est, paleta, fuente, fuenteTitulos, identidad, t }: { el: Elemento; est: Estado; paleta: Paleta; fuente: string; fuenteTitulos?: string; identidad?: Identidad; t: number }) {
   const texto = el.texto ?? ''
   const tam = el.tam ?? 104
+  // Los textos grandes son titulares: llevan la tipografía de títulos y el tratamiento de la identidad del video.
+  const titular = tam >= 60 || (el.peso ?? 0) >= 750
+  const familia = titular && fuenteTitulos ? fuenteTitulos : fuente
+  const espaciado = identidad?.espaciado !== undefined ? `${identidad.espaciado}em` : tam > 70 ? '-0.02em' : '-0.01em'
+  const alineacion = el.alinear ?? identidad?.alinear
   const color = est.color && est.mezclaColor > 0 ? est.color : el.color ?? paleta.texto
   const destacar = new Set((el.destacar ?? []).map(normal))
   const como = el.entra.como
@@ -65,8 +70,9 @@ export function Texto({ el, est, paleta, fuente, t }: { el: Elemento; est: Estad
   const subrayado = est.resalte > 0 && (el.acciones.some((a) => a.hace === 'subraya'))
   return (
     <div style={{
-      fontFamily: fuente, fontSize: tam, fontWeight: el.peso ?? 650, color, lineHeight: 1.08, letterSpacing: tam > 70 ? '-0.02em' : '-0.01em',
-      textAlign: el.alinear === 'izquierda' ? 'left' : el.alinear === 'derecha' ? 'right' : 'center', position: 'relative', whiteSpace: 'pre-wrap'
+      fontFamily: familia, fontSize: tam, fontWeight: el.peso ?? identidad?.peso ?? 650, color, lineHeight: 1.08, letterSpacing: espaciado,
+      textTransform: titular && identidad?.mayusculas ? 'uppercase' : undefined,
+      textAlign: alineacion === 'izquierda' ? 'left' : alineacion === 'derecha' ? 'right' : 'center', position: 'relative', whiteSpace: 'pre-wrap'
     }}>
       {contenido}
       {subrayado ? (

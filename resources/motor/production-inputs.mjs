@@ -5,13 +5,23 @@ import {createHash} from 'node:crypto';
 
 const narration = scenes => scenes.map(s=>s.locucion||s.text||'').join(' ').normalize('NFKC').replace(/\s+/g,' ').trim();
 
+function parseRelaxedJson(text) {
+ try { return JSON.parse(text); } catch {
+  return JSON.parse(
+   text
+    .replace(/"(?:\\.|[^"\\])*"|([{,]\s*)([a-zA-Z_$][a-zA-Z0-9_$]*)\s*:/g,(m,p,k)=>k?`${p}"${k}":`:m)
+    .replace(/"(?:\\.|[^"\\])*"|,(\s*[}\]])/g,(m,c)=>c?c:m)
+  );
+ }
+}
+
 // Only the matching episode may contribute resources. Never choose the first directory
 // or the globally "active" script: those can belong to another open project.
 export async function collectProductionInputs({dir,body,root,input}) {
  let source = body.researchPath ? resolve(body.researchPath) : root;
  const segments = join(source,'guiones','segments.json');
  if(existsSync(segments)) {
-  const saved=JSON.parse(await fs.readFile(segments,'utf8'));
+  const saved=parseRelaxedJson(await fs.readFile(segments,'utf8'));
   if(narration(Array.isArray(saved)?saved:saved.escenas||[])!==narration(input)) {
    if(body.researchPath)throw new Error('Los recursos pertenecen a otro guion. Actualiza la investigación del proyecto antes de producir.');
    source=null; // A shared legacy workspace is not evidence of project ownership.

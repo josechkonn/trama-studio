@@ -18,6 +18,25 @@ export const ORGANICAS = ['morph', 'hilo', 'zoom', 'forma', 'giro', 'barrido', '
 export const FONDOS = ['vivo', 'plano', 'malla', 'imagen', 'video', 'rejilla', 'degradado', 'rayos', 'anillos', 'particulas', 'lineas', 'papel', 'blanco', 'negro', 'textura']
 export const TRATOS = ['duotono', 'byn', 'tinte', 'contraste', 'desenfoque', 'claro', 'oscuro']
 
+/** Tipografías que el render tiene seguro (Inter va con el motor; el resto son del sistema macOS donde se renderiza). */
+export const TIPOGRAFIAS = ['Inter', 'Avenir Next', 'Avenir Next Condensed', 'Futura', 'Helvetica Neue', 'Gill Sans', 'Optima', 'Trebuchet MS', 'Verdana',
+  'DIN Alternate', 'DIN Condensed', 'Impact', 'Rockwell', 'Didot', 'Bodoni 72', 'Baskerville', 'Georgia', 'Palatino', 'Charter', 'New York',
+  'American Typewriter', 'Courier New', 'Menlo', 'Copperplate', 'Marker Felt', 'Chalkboard SE', 'Phosphate', 'Silom']
+export const IDENTIDAD = {
+  sombra: ['suave', 'dura', 'ninguna', 'brillo'],
+  movimiento: ['elastico', 'seco', 'flotante', 'mecanico'],
+  acabado: ['grano', 'escaneo', 'papel', 'vineta', 'ninguno'],
+  superficie: ['blanca', 'vidrio', 'tinta', 'oscura'],
+  alinear: ['izquierda', 'centro', 'derecha']
+}
+/** Cómo entra lo que no dice cómo entra, según el carácter del movimiento de la identidad (y cuánto tarda). */
+const MOVIMIENTO = {
+  elastico: { como: 'rebote', factor: 1 },
+  seco: { como: 'mascara', factor: 0.7 },
+  flotante: { como: 'desenfoque', factor: 1.35 },
+  mecanico: { como: 'desliza', factor: 0.85 }
+}
+
 /** Cuánto dura lo que hace cada cosa (s): con esto se mide si hay movimiento en cada instante. */
 // MEDIDAS.md: en las referencias un texto vive ~0,4 s y siempre hay algo llegando (algo se mueve rápido el 60 % del
 // tiempo). La tipografía cinética dura según el texto: ~0,25 s por palabra, ~0,045 s por letra; no un tiempo fijo.
@@ -89,14 +108,59 @@ export function normalizarPartitura(entrada, { formato = 'vertical' } = {}) {
     const lectura = (Array.isArray(e.lectura) ? e.lectura : []).map((l) => ({ ...l, segundos: Math.min(4, num(l.segundos, 1.5)) }))
     return { id, numero: n, locucion: String(e.locucion || ''), fondo, camara, elementos, transicion, hilo, lectura }
   })
+  const identidad = normalizarIdentidad(p, errores, avisos)
+  aplicarMovimiento(salida, identidad.movimiento)
   const hilo = p.hilo === null ? null : p.hilo ? { color: esColor(p.hilo.color) ? p.hilo.color : paleta.acento, grosor: num(p.hilo.grosor, 6), brillo: num(p.hilo.brillo, 1) } : null
   return {
     partitura: {
-      titulo: String(p.titulo || 'Flujo'), formato: fmt, fps: FPS, ...LIENZOS[fmt], paleta, tipografia: p.tipografia || 'Inter', hilo,
+      titulo: String(p.titulo || 'Flujo'), formato: fmt, fps: FPS, ...LIENZOS[fmt], paleta, tipografia: identidad.tipografia, identidad, hilo,
       portada: p.portada || null, cola: Math.min(2.5, Math.max(0.4, num(p.cola, 1.2))), escenas: salida
     },
     errores, avisos
   }
+}
+
+/**
+ * La identidad visual propia del video (ver PARTITURA.md, «identidad»): lo que hace que no se parezca al anterior.
+ * Valores desconocidos se avisan y se quitan; sin identidad el video sale con el look de serie (y se avisa).
+ */
+export function normalizarIdentidad(p, errores, avisos) {
+  const id = p.identidad && typeof p.identidad === 'object' ? { ...p.identidad } : null
+  if (!id) avisos.push('La partitura no trae «identidad»: el video saldrá con el look de serie (Inter, tarjetas blancas redondeadas, sombra suave). Inventa una identidad propia para este tema.')
+  const r = id ?? {}
+  const fuera = (campo) => {
+    if (r[campo] === undefined) return
+    if (!IDENTIDAD[campo].includes(r[campo])) { avisos.push(`identidad.${campo} «${r[campo]}» desconocido (usa ${IDENTIDAD[campo].join(', ')}).`); delete r[campo] }
+  }
+  for (const campo of Object.keys(IDENTIDAD)) fuera(campo)
+  const fuente = (f) => (TIPOGRAFIAS.includes(f) ? f : (avisos.push(`Tipografía «${f}» no disponible en el render (usa ${TIPOGRAFIAS.join(', ')}).`), undefined))
+  const tipografia = r.tipografia ?? p.tipografia
+  return {
+    ...r,
+    tipografia: tipografia ? fuente(tipografia) ?? 'Inter' : 'Inter',
+    tipografiaTitulos: r.tipografiaTitulos ? fuente(r.tipografiaTitulos) : undefined,
+    esquinas: r.esquinas !== undefined ? Math.max(0, Math.min(80, num(r.esquinas, 28))) : undefined,
+    borde: r.borde !== undefined ? Math.max(0, Math.min(10, num(r.borde, 0))) : undefined,
+    espaciado: r.espaciado !== undefined ? Math.max(-0.08, Math.min(0.3, num(r.espaciado, 0))) : undefined,
+    peso: r.peso !== undefined ? Math.max(300, Math.min(900, num(r.peso, 650))) : undefined,
+    mayusculas: r.mayusculas === undefined ? undefined : Boolean(r.mayusculas)
+  }
+}
+
+/** Lo que no dice cómo entra toma la entrada del carácter de movimiento del video (los textos cinéticos no se tocan). */
+function aplicarMovimiento(escenas, movimiento) {
+  const m = MOVIMIENTO[movimiento]
+  if (!m) return
+  const recorrer = (els) => {
+    for (const el of els) {
+      if (el.tipo !== 'personaje' && !el.entra.como) {
+        el.entra.como = m.como
+        if (el.entra.dura === undefined) el.entra.dura = redondear((DURA_ENTRADA[m.como] ?? 0.55) * m.factor)
+      }
+      if (Array.isArray(el.hijos)) recorrer(el.hijos)
+    }
+  }
+  for (const e of escenas) recorrer(e.elementos)
 }
 
 function normalizarFondo(f, paleta, n, errores) {
@@ -372,11 +436,39 @@ export function auditarVariedad(part, errores, avisos) {
       avisos.push(`Escena ${i + 1}, «${el.id}»: la tarjeta solo tiene título${el.subtitulo ? ' y subtítulo' : ''}; en un teléfono se ve vacía. Llénala (hijos: un gráfico, un número, íconos; o una captura en src) o usa otra cosa.`)
   })
 
-  // El hilo conductor declarado tiene que aparecer.
-  if (part.hilo && n >= 5) {
-    const hilos = escenas.filter((e) => e.hilo).length + escenas.filter((e) => e.transicion?.tipo === 'hilo').length
-    if (hilos < Math.ceil(n / 4)) avisos.push(`La partitura declara un hilo de luz pero solo aparece ${hilos} vez/veces en ${n} escenas: el elemento conductor tiene que coser el video (subrayar, conectar, llevar a la siguiente). Ponle «hilo» a más escenas o quítalo.`)
-  }
+  // El hilo de luz es un recurso entre muchos, no una firma: si está en casi todas las escenas, el video se vuelve el
+  // de siempre. Y como va encima de todo, nunca puede cruzar un texto mientras se lee.
+  const conHilo = escenas.filter((e) => e.hilo).length + escenas.filter((e) => e.transicion?.tipo === 'hilo').length
+  if (n >= 4 && conHilo > Math.ceil(n / 3)) avisos.push(`El hilo de luz aparece en ${conHilo} de ${n} escenas: se vuelve muletilla. Úsalo solo donde cuenta algo (un recorrido, una conexión) y deja que el resto se mueva a su manera.`)
+  escenas.forEach((e, i) => {
+    if (!e.hilo?.puntos?.length) return
+    const muestras = []
+    for (let k = 0; k + 1 < e.hilo.puntos.length; k++) {
+      const [a, b] = [e.hilo.puntos[k], e.hilo.puntos[k + 1]]
+      for (let q = 0; q <= 1; q += 0.05) muestras.push([(a[0] + (b[0] - a[0]) * q) * part.ancho, (a[1] + (b[1] - a[1]) * q) * part.alto])
+    }
+    const finHilo = e.hilo.t + (e.hilo.dura ?? 1) + 0.9
+    // El hilo va en coordenadas de pantalla y el texto en las de la escena: el texto pasa por la cámara (su deriva).
+    const camara = (t) => {
+      const q = Math.min(1, Math.max(0, (t - e.inicio) / Math.max(0.1, e.fin - e.inicio)))
+      const k = q < 0.5 ? 8 * q ** 4 : 1 - Math.pow(-2 * q + 2, 4) / 2
+      const [a, b] = [e.camara?.desde ?? {}, e.camara?.hasta ?? {}]
+      const m = (u, v, d) => (u ?? d) + ((v ?? u ?? d) - (u ?? d)) * k
+      return { x: m(a.x, b.x, 0.5), y: m(a.y, b.y, 0.5), zoom: m(a.zoom, b.zoom, 1) }
+    }
+    for (const el of e.elementos) {
+      if (el.tipo !== 'texto' && el.tipo !== 'contador') continue
+      const c = el.tipo === 'texto' ? cajaTexto(el, part.ancho) : { ancho: String(el.hasta ?? '').length * (el.tam ?? 160) * 0.72, alto: (el.tam ?? 160) * 1.1 }
+      let dentro = false
+      for (let t = Math.max(e.hilo.t, el.entra.t); t <= finHilo && !dentro; t += 0.1) {
+        if (el.sale && t > el.sale.t) break
+        const cam = camara(t)
+        const [cx, cy] = [((el.x - cam.x) * cam.zoom + 0.5) * part.ancho, ((el.y - cam.y) * cam.zoom + 0.5) * part.alto]
+        dentro = muestras.some(([x, y]) => Math.abs(x - cx) < c.ancho * cam.zoom * 0.45 && Math.abs(y - cy) < c.alto * cam.zoom * 0.5)
+      }
+      if (dentro) errores.push(`Escena ${i + 1}: el hilo de luz cruza «${String(el.texto ?? el.id).slice(0, 30)}» mientras se lee. Llévalo por el aire de la escena (o quítalo).`)
+    }
+  })
   // Solapes: el personaje (o una imagen) encima de un texto que hay que leer.
   const W = part.ancho, H = part.alto
   const caja = (el) => {

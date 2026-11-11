@@ -7,7 +7,8 @@ transición a la siguiente. Los ejemplos completos están en `ejemplos/`.
 {
   "titulo": "Hazla encontrable",
   "paleta": { "fondo": "#0a0b10", "texto": "#f5f6f8", "acento": "#3ee88a", "secundario": "#7c5cff", "suave": "#16181f" },
-  "tipografia": "Inter",
+  "tipografia": "Avenir Next",
+  "identidad": { "nombre": "Manual técnico de los 80", "porque": "…", "tipografiaTitulos": "DIN Condensed", "mayusculas": true, "espaciado": 0.04, "esquinas": 0, "sombra": "dura", "borde": 3, "superficie": "blanca", "movimiento": "mecanico", "acabado": "escaneo" },
   "hilo": { "color": "#3ee88a", "grosor": 6, "brillo": 1 },
   "cola": 1.2,
   "portada": { "titulo": "Hazla encontrable", "destacado": "encontrable", "t": 17.5 },
@@ -17,9 +18,32 @@ transición a la siguiente. Los ejemplos completos están en `ejemplos/`.
 
 - `paleta`: un fondo, un texto, **un** acento (lo que importa), un secundario (opcional) y `suave` (fondo de
   tarjetas). Un color, un significado en todo el video.
+- `identidad`: **la forma propia de este video**, inventada para su tema (ver abajo). Sin ella sale el look de
+  serie y `comprobar-partitura` lo avisa.
+- `tipografia`: la del texto corrido (de la lista de abajo).
 - `hilo`: el color y grosor del hilo de luz si el video lo usa (o `null`).
 - `cola`: segundos de reposo después de la última palabra (0,4–2,5; por defecto 1,2).
 - `portada.t`: el segundo del cuadro de portada (si no, el de la primera escena ya entrada).
+
+## Identidad (`identidad`)
+
+Cada video tiene su carácter, sacado de un referente que pegue con el tema (un manual técnico, un cartel suizo, una
+libreta, un letrero de neón, un fanzine…). El kit la aplica a todo, así que con pocos campos cambia el video entero:
+
+| Campo | Qué cambia | Valores |
+|---|---|---|
+| `nombre`, `porque` | Nombre del look y por qué encaja (lo leen los videos siguientes para no repetirlo) | texto |
+| `tipografiaTitulos` | Titulares (texto ≥ 60 px o peso ≥ 750) y títulos de tarjeta; `tipografia` (arriba) es la del resto | Inter, Avenir Next, Avenir Next Condensed, Futura, Helvetica Neue, Gill Sans, Optima, Trebuchet MS, Verdana, DIN Alternate, DIN Condensed, Impact, Rockwell, Didot, Bodoni 72, Baskerville, Georgia, Palatino, Charter, New York, American Typewriter, Courier New, Menlo, Copperplate, Marker Felt, Chalkboard SE, Phosphate, Silom |
+| `mayusculas`, `espaciado`, `peso`, `alinear` | Tratamiento de los titulares y alineación por defecto | bool · −0,04…0,2 em · 300…900 · izquierda/centro/derecha |
+| `esquinas` | Redondeo por defecto de tarjetas, fotos y videos | 0 (recto) … 80 px |
+| `sombra` | Sombra de tarjetas y fotos | `suave` (flota), `dura` (desplazada, de cartel), `brillo` (halo del acento), `ninguna` |
+| `borde` | Contorno de tinta (color del texto) en tarjetas y fotos | 0…10 px |
+| `superficie` | Relleno de las tarjetas | `blanca`, `vidrio`, `tinta` (el acento), `oscura` |
+| `movimiento` | Cómo llega lo que no dice `entra.como` | `elastico` (rebote), `seco` (máscara rápida), `flotante` (desenfoque lento), `mecanico` (desliza) |
+| `acabado` | Textura sobre toda la imagen | `grano`, `escaneo`, `papel`, `vineta`, `ninguno` |
+
+La identidad también decide lo que no está en la tabla: la paleta, qué fondos se usan, el trato de las fotos y las
+transiciones preferidas. Los ejemplos de `ejemplos/` enseñan el formato, no un look.
 
 ## Tiempo: `en`, `mas` y `t`
 

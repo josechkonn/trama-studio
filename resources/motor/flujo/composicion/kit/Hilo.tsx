@@ -1,5 +1,5 @@
 // El hilo conductor: una línea de luz que viaja y une las escenas (subraya, rodea, se vuelve camino y lleva a la
-// siguiente). Va encima de todo, en coordenadas de pantalla.
+// siguiente). Va encima de todo, en coordenadas de pantalla, y no se queda: pasa y se va.
 import React from 'react'
 import { getLength, getPointAtLength } from '@remotion/paths'
 import type { Partitura } from '../tipos'
@@ -45,9 +45,10 @@ export function CapaHilo({ partitura, t }: { partitura: Partitura; t: number }) 
     if (esc.hilo && esc.hilo.puntos.length >= 2 && t >= esc.hilo.t && t <= finVis) {
       const d = caminoSuave(esc.hilo.puntos.map(px))
       const cabeza = salida(tramo(t, esc.hilo.t, esc.hilo.dura))
-      // Al salir la escena, la cola persigue a la cabeza y el hilo se va.
-      const ini = tr ? esc.fin - tr.dura / 2 : esc.fin - 0.4
-      const cola = entrada(tramo(t, ini, finVis - ini))
+      // La luz pasa y se va: poco después de dibujarse, la cola persigue a la cabeza (no se queda encima del texto
+      // toda la escena). Si la escena acaba antes, se va con ella.
+      const ini = Math.min(tr ? esc.fin - tr.dura / 2 : esc.fin - 0.4, esc.hilo.t + esc.hilo.dura + 0.35)
+      const cola = entrada(tramo(t, ini, Math.max(0.3, Math.min(0.6, finVis - ini))))
       trazos.push({ d, desde: cola, hasta: cabeza, color, clave: `h${esc.id}` })
     }
     // Conector entre escenas: la transición «hilo» lleva la luz de una a la otra.

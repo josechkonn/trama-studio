@@ -17,10 +17,13 @@ sostienen tres leyes, sacadas de medir cuadro a cuadro los cuatro videos de refe
    tramo quieto de más de 1 s (las referencias: 0,72 s como mucho), salvo lo que hay que leer (`lectura`) y el
    reposo final (≤ 2 s). Un evento visible cada 0,5–1,2 s.
 2. **Continuidad orgánica.** Las escenas no se cortan: se transforman. La siguiente nace de un elemento de la
-   anterior (morph, zoom a través, forma que se abre desde él, el hilo de luz que lleva a la cámara, un giro, un
-   barrido, un paneo). Un cambio seco (`corte`, `color`) solo si el golpe cuenta algo, con su `motivo`.
+   anterior (morph, zoom a través, forma que se abre desde él, un giro, un barrido, un paneo, o la que inventes). Un cambio seco (`corte`, `color`) solo si el golpe cuenta algo, con su `motivo`.
 3. **La palabra manda.** Lo que la voz dice es lo que se mueve. Cada entrada y cada acción va anclada a sus palabras
    (`"en": "cien mil"`); la pantalla no repite la frase: escribe la palabra clave, el número, el nombre.
+
+**Las reglas son del cómo, no del qué.** Las tres leyes dicen cómo se mueve el video; qué se ve lo decides tú en cada
+video, con su propia identidad. Ningún recurso es la firma del estilo (ni el hilo de luz, ni las tarjetas, ni los
+rayos): si el video se parece al anterior, falló la dirección ([CALIDAD.md](CALIDAD.md)).
 
 **Abierto a lo que proponga el usuario.** El estilo no es un tema ni una plantilla: es una forma de moverse. Si el
 usuario trae un personaje, se anima como motion graphics ([PERSONAJES.md](PERSONAJES.md)); si trae su marca, sus
@@ -41,6 +44,7 @@ ocurra en la palabra exacta y que nada se quede quieto.
 | [PARTITURA.md](PARTITURA.md) | El formato completo: elementos, entradas, acciones, transiciones, fondos, cámara, hilo, componentes propios |
 | [CALIDAD.md](CALIDAD.md) | Las instrucciones de calidad: lo que hace bueno a un motion graphics, lo que lo arruina y cómo arreglar cada aviso |
 | [REFERENCIAS.md](REFERENCIAS.md) | Lo medido en los cuatro videos de referencia: ritmo, transiciones, recursos |
+| [RECETAS.md](RECETAS.md) | Treinta efectos con su coreografía (maqueta con ruta, despiece, globo con arcos, ticket, iceberg, retícula suiza, tablero de salidas, antes y después, palabra de polvo…) y cómo hacerlos en Flujo |
 | [MEDIDAS.md](MEDIDAS.md) | Las referencias medidas con NÚMEROS (movimiento, escena, tipografía, color, composición, pulso) y las reglas que salen de ellas; `comprobar-estilo.py` las mide en cada render |
 | [RECURSOS.md](RECURSOS.md) | Buscar íconos, logos, fotos y capturas en internet, con licencia y crédito |
 | [PERSONAJES.md](PERSONAJES.md) | El personaje del usuario hecho motion graphics: poses, boca, rig por partes |
@@ -80,12 +84,15 @@ palabras por minuto, frases de 3–9 palabras, cifras escritas en letras.
 2. **Investigar.** Los datos reales del tema (cifras con fuente primaria) en `fuentes/investigacion.md`. En motion
    graphics cada cifra se vuelve un contador o un gráfico: busca números que impresionen. *Listo cuando* cada cifra
    del guion tiene su fuente.
-3. **El concepto visual.** Antes del guion, decide en `fuentes/concepto.md` (corto): la paleta (fondo, texto, un
-   acento, un secundario), la tipografía, el **elemento conductor** (lo que viaja por todo el video: el hilo de luz,
-   el logo, el personaje, una forma) y la cadena de transiciones (qué elemento de cada escena se vuelve la siguiente).
+3. **La identidad y el concepto visual.** Antes del guion, inventa la **identidad propia** de este video (su
+   referente, su tipografía, sus superficies, su carácter de movimiento y su acabado: [PARTITURA.md](PARTITURA.md#identidad-identidad))
+   distinta de los videos anteriores que te lista el mensaje. Después decide en `fuentes/concepto.md` (corto): la paleta (fondo, texto, un
+   acento, un secundario), la tipografía, si quieres un elemento que viaje por el video (lo que pida
+   este tema, no uno de serie) y la cadena de transiciones (qué elemento de cada escena se vuelve la siguiente).
    Escribe también una línea por escena con su encuadre, su fondo y el sitio del personaje: ninguna escena es la
    anterior con otro texto ([CALIDAD.md](CALIDAD.md), variedad).
-   Mira [CALIDAD.md](CALIDAD.md) y los ejemplos. *Listo cuando* puedes contar el video como una sola cadena: «el
+   Mira [CALIDAD.md](CALIDAD.md), los ejemplos y [RECETAS.md](RECETAS.md) (efectos con su coreografía para tomar
+   ideas: ninguno es plantilla). *Listo cuando* puedes contar el video como una sola cadena: «el
    número se acerca hasta llenar la pantalla → de su color sale la frase → la palabra clave se vuelve botón → …».
 4. **El guion.** `guiones/guion.md`: gancho en los primeros 2 s (el dato o la imagen que para el dedo), frases
    cortas, una idea por escena, cierre con la frase de la marca si la tiene. Escenas de 1,5–4 s (las referencias

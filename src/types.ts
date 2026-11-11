@@ -218,10 +218,31 @@ export interface VideoMetadata {
   exportedAt?: string;
 }
 
+/** Un estilo visual creado por el usuario con la IA (se guarda en <espacio de trabajo>/estilos-propios/). */
+export interface EstiloPropio {
+  id: string;
+  nombre: string;
+  descripcion: string;
+  paleta: { fondo: string; texto: string; acento: string; secundario?: string; suave?: string };
+  identidad: {
+    tipografia?: string; tipografiaTitulos?: string; mayusculas?: boolean; espaciado?: number; peso?: number;
+    alinear?: 'izquierda' | 'centro' | 'derecha'; esquinas?: number; sombra?: 'suave' | 'dura' | 'ninguna' | 'brillo'; borde?: number;
+    superficie?: 'blanca' | 'vidrio' | 'tinta' | 'oscura'; movimiento?: string; acabado?: string; porque?: string;
+  };
+  direccion: { referente: string; composicion: string; recursos: string[]; fondos: string[]; transiciones: string[]; evitar: string[]; notas: string[] };
+  pedidos: string[];
+  estado: 'borrador' | 'guardado';
+  version: number;
+  creado?: string;
+  actualizado?: string;
+}
+
 export interface VideoProject {
   id: string;
   titulo: string;
   estilo: VideoStyleId;
+  /** Estilo visual propio del usuario (solo con el motor Flujo): el video usa su look fijo. */
+  estiloPropioId?: string;
   formato: 'horizontal' | 'vertical'; // 16:9 vs 9:16
   duracionSegundos: number;
   /** La duración que eligió el usuario. duracionSegundos cambia con la estimación del guion, la voz y el render. */
