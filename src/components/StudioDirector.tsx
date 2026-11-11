@@ -874,10 +874,13 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
     if (!files || files.length === 0) return;
 
     Array.from(files).forEach((file) => {
-      if (file.type.startsWith('image/')) {
+      const esAudio = file.type.startsWith('audio/') || /\.(mp3|wav|m4a|aac|ogg|opus|flac|aiff?|webm|amr)$/i.test(file.name);
+      if (file.type.startsWith('image/') || esAudio) {
         const reader = new FileReader();
         reader.onload = (uploadEvent) => {
-          const res = uploadEvent.target?.result as string;
+          let res = uploadEvent.target?.result as string;
+          // Algunos audios llegan sin tipo (p. ej. .m4a de WhatsApp): se marca como audio para que el servidor lo escuche.
+          if (res && esAudio && !res.startsWith('data:audio/')) res = res.replace(/^data:[^;,]*/, `data:audio/${file.name.split('.').pop()?.toLowerCase() || 'mpeg'}`);
           if (res) {
             setProject(prev => ({
               ...prev,
@@ -1168,6 +1171,10 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
             <div key={idx} className="relative h-9 rounded-xl overflow-hidden border border-slate-700/80 flex-shrink-0 group shadow-md flex items-center bg-[#0D121F] px-2.5 space-x-2">
               {item.startsWith('data:image') ? (
                 <img src={item} alt="Adjunto" className="w-5 h-5 object-cover rounded flex-shrink-0" />
+              ) : item.startsWith('data:audio') ? (
+                <div className="w-5 h-5 rounded bg-slate-800 text-amber-400 flex items-center justify-center flex-shrink-0">
+                  <Mic className="w-3.5 h-3.5" />
+                </div>
               ) : item.startsWith('video:') ? (
                 <div className="w-5 h-5 rounded bg-slate-800 text-slate-300 flex items-center justify-center flex-shrink-0">
                   <Film className="w-3.5 h-3.5" />
@@ -1178,7 +1185,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                 </div>
               )}
               <span className="text-[11px] text-slate-200 max-w-[120px] truncate font-medium">
-                {item.startsWith('video:') ? item.replace('video:', '') : item.startsWith('doc:') ? item.replace('doc:', '') : (item.startsWith('data:') ? `Imagen ${idx + 1}` : item)}
+                {item.startsWith('video:') ? item.replace('video:', '') : item.startsWith('doc:') ? item.replace('doc:', '') : (item.startsWith('data:audio') ? `Audio ${idx + 1}` : item.startsWith('data:') ? `Imagen ${idx + 1}` : item)}
               </span>
               <button
                 type="button"
@@ -1198,7 +1205,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
           type="file"
           ref={fileInputRef}
           onChange={handleFileUpload}
-          accept="image/*,video/*,.pdf,.txt,.md,.json,.doc,.docx"
+          accept="image/*,audio/*,video/*,.mp3,.wav,.m4a,.ogg,.opus,.flac,.pdf,.txt,.md,.json,.doc,.docx"
           multiple
           className="hidden"
         />
@@ -1208,7 +1215,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
           type="button"
           onClick={() => fileInputRef.current?.click()}
           className="p-2 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800/80 transition-colors flex-shrink-0 relative"
-          title="Añadir imagen, video o documento"
+          title="Añadir imagen, audio, video o documento"
         >
           <Paperclip className="w-4 h-4" />
           {project.imagenesAdjuntas && project.imagenesAdjuntas.length > 0 && (
@@ -1671,7 +1678,17 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                         {msg.attachments.map((att, attIdx) => {
                           const isVid = att.startsWith('video:');
                           const isDoc = att.startsWith('doc:');
-                          const isImg = !isVid && !isDoc;
+                          const isAudio = att.startsWith('data:audio');
+                          const isImg = !isVid && !isDoc && !isAudio;
+
+                          if (isAudio) {
+                            return (
+                              <div key={attIdx} className="flex items-center space-x-2 px-2 py-1.5 rounded-xl bg-slate-900/90 border border-slate-700">
+                                <Mic className="w-3.5 h-3.5 text-amber-400 flex-shrink-0" />
+                                <audio controls src={att} className="h-8 max-w-[260px]" />
+                              </div>
+                            );
+                          }
 
                           if (isImg) {
                             return (

@@ -25,6 +25,57 @@ transición a la siguiente. Los ejemplos completos están en `ejemplos/`.
 - `cola`: segundos de reposo después de la última palabra (0,4–2,5; por defecto 1,2).
 - `portada.t`: el segundo del cuadro de portada (si no, el de la primera escena ya entrada).
 
+## Escenas de autor (`lienzo`)
+
+**La forma principal de hacer una escena de calidad.** En vez de armarla con piezas del kit, la diseñas entera como un
+componente tuyo a pantalla completa (`flujo/componentes/<Nombre>.tsx`), con la técnica que pida la idea
+([TECNICAS.md](TECNICAS.md)): 3D, collage, isometría, tipografía cinética, stop motion, UI… El motor la ancla a la voz,
+la encadena con las transiciones y la audita igual que el resto. Los `elementos` del kit son opcionales y van encima.
+
+```json
+{
+  "locucion": "Le pasé mi idea a la inteligencia artificial y abrió el estudio.",
+  "lienzo": { "nombre": "CieloPortatil", "momentos": { "abre": "abrió el estudio" }, "props": { "pedido": "Hazme un video cinematográfico" } },
+  "elementos": [ { "id": "c1", "tipo": "chip", "texto": "Le pasé mi idea", "x": 0.27, "y": 0.2, "entra": { "en": "Le pasé" } } ],
+  "transicion": { "tipo": "foco" }
+}
+```
+
+- `nombre`: el componente (PascalCase). `props`: lo que le pasas (textos, rutas de recursos, colores).
+- `momentos`: nombres → palabras de su locución; el componente los recibe **ya en segundos absolutos** (`momentos.abre`).
+- `camara: true` lo pone dentro de la cámara de la escena (empuje, enfoca); por defecto va fijo a pantalla completa.
+  `delante: true` lo pinta encima de los elementos.
+- El `fondo` se ignora en la práctica (el lienzo cubre la pantalla): ponlo del color base por si el lienzo tarda.
+
+El componente recibe:
+
+```tsx
+// t: segundo del video · local: segundo dentro de la escena · inicio, fin, dura · cuadro
+// momentos: {nombre: segundo} · palabras: [{p, t}] cada palabra dicha con su segundo · en('palabras', mas?) → segundo
+// ancho, alto (px del cuadro) · paleta · fuente, fuenteTitulos (familias CSS) · amplitud (de la voz, 0–1) · kit (curvas)
+import { tramo, outExpo, Particulas, Texto3D, Cursor, Sticker, Grano, iso, BloqueIso, DefsLiquido, DefsHervor, aPasos, azar } from '../kit/autor'
+export default function MiEscena({ t, inicio, momentos, en, ancho, alto, paleta, fuenteTitulos }: any) {
+  const llega = outExpo(tramo(t, en('la palabra'), 0.5))
+  return <div style={{ position: 'absolute', inset: 0, background: '#f4f1ea' }}>…</div>
+}
+```
+
+Ejemplos completos y renderizados en `ejemplos/autor/` (partitura + componentes): úsalos para ver **cómo se construye**
+un lienzo de calidad, no como look.
+
+## Tipografías propias (`fuentes`)
+
+Cualquier tipografía de Google Fonts o Fontshare: `node <skill>/scripts/buscar-recursos.mjs fuente "Clash Display"
+--pesos 600,700` la baja a `recursos/fuentes/` y te da el bloque para la partitura:
+
+```json
+"fuentes": [ { "familia": "Clash Display", "src": "recursos/fuentes/clash-display-700.woff2", "peso": "700" } ],
+"tipografia": "Inter Tight", "identidad": { "tipografiaTitulos": "Clash Display" }
+```
+
+Se cargan antes del primer cuadro y valen en los elementos del kit y en tus lienzos (`fuenteTitulos`, o
+`fontFamily: "'Clash Display'"`). Para texto 3D, la misma con `--ttf`.
+
 ## Identidad (`identidad`)
 
 Cada video tiene su carácter, sacado de un referente que pegue con el tema (un manual técnico, un cartel suizo, una
@@ -75,7 +126,8 @@ cuadro. `tam`: tamaño de letra en px (lienzo de lado corto 1080). `capa`: orden
 | `forma` | Círculo, píldora, rectángulo, anillo, mancha | `forma`, `relleno`, `trazo`, `brillo` |
 | `linea` | Trazo que se dibuja (flecha, camino, conexión) | `puntos` [[x,y],…] en fracciones del cuadro, `trazo`, `tam` (grosor) |
 | `grafico` | Barras, línea, anillo | `grafico`, `datos`, `etiquetas` |
-| `video` | Un clip (sin sonido) | `src` |
+| `video` | Un clip (sin sonido) | `src` (los de `buscar-recursos.mjs clip`) |
+| `lottie` | Animación de LottieFiles (ícono o personaje animado), arranca en su `entra` | `src` (`recursos/lottie/*.json`), `ancho`, `alto`, `bucle` (true), `velocidad` (1), `retraso` (s), `filtro` (CSS, p. ej. `hue-rotate(40deg)`) |
 | `personaje` | El personaje del usuario ([PERSONAJES.md](PERSONAJES.md)) | `src` o `poses`, `pose`, `boca`, `partes`, `habla`, `mira` |
 | `componente` | Lo que no está aquí: lo programas tú | `nombre`, `props` (ver abajo) |
 
@@ -190,5 +242,5 @@ export default function Mapa({ t, el, est, ancho, paleta, kit, ciudades = [] }: 
 }
 ```
 
-Todo depende de `t` (sin estado ni `useEffect`), solo React, SVG y CSS (sin librerías nuevas). Los recursos, con
+Todo depende de `t` (sin relojes, sin aleatorio sin semilla: `azar('semilla')` del kit de autor). Además de React, SVG y CSS puedes importar el kit de autor (`../kit/autor`) y las librerías del runtime: `gsap`, `@remotion/lottie`, `@remotion/noise`, `@remotion/shapes`, `@remotion/paths`, `@remotion/motion-blur`, `@remotion/layout-utils`, `three` y `@remotion/three` (recetas en [DIRECCION-MOTION.md](DIRECCION-MOTION.md#8-lottie-librerías-y-componentes-propios)). Los recursos, con
 `staticFile('recursos/...')` de `remotion`. Pruébalo con `probar.mjs` antes de entregar la fase.

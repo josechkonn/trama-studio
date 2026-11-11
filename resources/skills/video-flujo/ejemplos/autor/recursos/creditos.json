@@ -1,0 +1,67 @@
+[
+  {
+    "archivo": "recursos/fuentes/instrument-serif-400.woff2",
+    "tipo": "fuente",
+    "fuente": "https://fonts.google.com/specimen/Instrument+Serif",
+    "licencia": "SIL Open Font License (Google Fonts)",
+    "titulo": "Instrument Serif",
+    "bajado": "2026-11-11T13:46:38.927Z"
+  },
+  {
+    "archivo": "recursos/fuentes/clash-display-600.woff2",
+    "tipo": "fuente",
+    "fuente": "https://www.fontshare.com/fonts/clash-display",
+    "licencia": "ITF Free Font License (Fontshare: uso comercial libre)",
+    "titulo": "Clash Display",
+    "bajado": "2026-11-11T13:46:50.429Z"
+  },
+  {
+    "archivo": "recursos/fuentes/clash-display-700.woff2",
+    "tipo": "fuente",
+    "fuente": "https://www.fontshare.com/fonts/clash-display",
+    "licencia": "ITF Free Font License (Fontshare: uso comercial libre)",
+    "titulo": "Clash Display",
+    "bajado": "2026-11-11T13:46:50.564Z"
+  },
+  {
+    "archivo": "recursos/fotos/blue-sky-cumulus-clouds-1.jpg",
+    "tipo": "foto",
+    "fuente": "https://commons.wikimedia.org/wiki/File:Clouds_in_the_sky_in_August_2014.JPG",
+    "licencia": "CC BY-SA 4.0",
+    "autor": "Jakec",
+    "consulta": "blue sky cumulus clouds",
+    "bajado": "2026-11-11T13:47:28.683Z"
+  },
+  {
+    "archivo": "recursos/fuentes/inter-tight-500.woff2",
+    "tipo": "fuente",
+    "fuente": "https://fonts.google.com/specimen/Inter+Tight",
+    "licencia": "SIL Open Font License (Google Fonts)",
+    "titulo": "Inter Tight",
+    "bajado": "2026-11-11T13:47:30.254Z"
+  },
+  {
+    "archivo": "recursos/fuentes/inter-tight-800.woff2",
+    "tipo": "fuente",
+    "fuente": "https://fonts.google.com/specimen/Inter+Tight",
+    "licencia": "SIL Open Font License (Google Fonts)",
+    "titulo": "Inter Tight",
+    "bajado": "2026-11-11T13:47:30.627Z"
+  },
+  {
+    "archivo": "recursos/fuentes/anton-400.ttf",
+    "tipo": "fuente",
+    "fuente": "https://fonts.google.com/specimen/Anton",
+    "licencia": "SIL Open Font License (Google Fonts)",
+    "titulo": "Anton",
+    "bajado": "2026-11-11T13:54:30.896Z"
+  },
+  {
+    "archivo": "recursos/fuentes/anton-400.woff2",
+    "tipo": "fuente",
+    "fuente": "https://fonts.google.com/specimen/Anton",
+    "licencia": "SIL Open Font License (Google Fonts)",
+    "titulo": "Anton",
+    "bajado": "2026-11-11T13:56:16.991Z"
+  }
+]

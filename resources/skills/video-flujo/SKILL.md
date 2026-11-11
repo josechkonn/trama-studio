@@ -33,9 +33,11 @@ estilo no lo permite»: busca cómo hacerlo fluir.
 
 ## Cómo funciona
 
-La IA (tú) escribe una **partitura** (`guiones/flujo.json`): las escenas, qué elementos tienen, cuándo entra cada uno,
-qué hacen y cómo pasa cada escena a la siguiente. El motor de TRAMA (`<motor>`) la ancla a la voz real, la pinta con
-Remotion (2D: CSS y SVG, sin WebGL, rápido), le pone el sonido (whoosh en cada transición, pop en cada llegada,
+La IA (tú) escribe una **partitura** (`guiones/flujo.json`): las escenas, cuándo pasa cada cosa y cómo pasa cada escena
+a la siguiente. **Cada escena importante es una escena de autor** (`lienzo`): un componente tuyo a pantalla completa con
+la técnica que pida la idea ([TECNICAS.md](TECNICAS.md)): 3D, collage, isometría, tipografía cinética, stop motion,
+UI… Los elementos del kit (texto, chip, tarjeta, contador…) son atajos para lo sencillo y van encima. El motor de TRAMA (`<motor>`) la ancla a la voz real, la pinta con
+Remotion (CSS, SVG y, en tus lienzos, WebGL con three.js), le pone el sonido (whoosh en cada transición, pop en cada llegada,
 golpe en los cortes), masteriza y la audita. Tú decides **qué** se ve y **cómo se mueve**; el motor garantiza que
 ocurra en la palabra exacta y que nada se quede quieto.
 
@@ -46,10 +48,12 @@ ocurra en la palabra exacta y que nada se quede quieto.
 | [REFERENCIAS.md](REFERENCIAS.md) | Lo medido en los cuatro videos de referencia: ritmo, transiciones, recursos |
 | [RECETAS.md](RECETAS.md) | Treinta efectos con su coreografía (maqueta con ruta, despiece, globo con arcos, ticket, iceberg, retícula suiza, tablero de salidas, antes y después, palabra de polvo…) y cómo hacerlos en Flujo |
 | [MEDIDAS.md](MEDIDAS.md) | Las referencias medidas con NÚMEROS (movimiento, escena, tipografía, color, composición, pulso) y las reglas que salen de ellas; `comprobar-estilo.py` las mide en cada render |
-| [RECURSOS.md](RECURSOS.md) | Buscar íconos, logos, fotos y capturas en internet, con licencia y crédito |
+| [TECNICAS.md](TECNICAS.md) | **Todas las técnicas de motion graphics** (2D vectorial, 3D CGI, tipografía cinética, texto 3D, stop motion, cut-out, rotoscopia, whiteboard, isometría, compositing, cel, morphing, collage, procedural, UI/HUD, liquid, mockups, cursor, stickers, partículas, Lottie): cuándo encaja cada una y cómo se hace con escenas de autor y el kit de autor |
+| [DIRECCION-MOTION.md](DIRECCION-MOTION.md) | **La dirección de motion graphics** (skill motion-video-director traducida a Flujo): intensidad por tipo de video, estructura, principios de animación, color 60-30-10, tipografía cinética, diseño sonoro, 3D en los picos, Lottie y librerías para componentes, recetas A–D y el control de calidad de director |
+| [RECURSOS.md](RECURSOS.md) | Buscar íconos, logos, fotos, clips, Lottie, efectos y páginas en internet, con licencia y crédito |
 | [PERSONAJES.md](PERSONAJES.md) | El personaje del usuario hecho motion graphics: poses, boca, rig por partes |
-| `ejemplos/` | Dos partituras completas (vertical y horizontal) que pasan las dos auditorías |
-| `scripts/buscar-recursos.mjs` | Íconos (Iconify), logos (Simple Icons, Wikimedia), fotos (Openverse, Commons), capturas (Chrome) |
+| `ejemplos/` | `autor/`: seis escenas de autor renderizadas (3D, editorial, contador de puntos, lupa, texto 3D, isometría) con su partitura; `apps/`: dos partituras hechas solo con el kit (formato del JSON) |
+| `scripts/buscar-recursos.mjs` | Íconos (Iconify), logos (Simple Icons, Wikimedia), fotos (Pexels, Unsplash, Pixabay, Openverse, Commons), clips (Pexels, Pixabay), Lottie (LottieFiles), efectos (Freesound, ElevenLabs), páginas (Firecrawl), capturas (Chrome) |
 | `<motor>/comprobar-partitura.mjs` | Audita la partitura antes de producir (con la voz estimada o la real) |
 | `<motor>/comprobar-movimiento.mjs` | Mide el video renderizado cuadro a cuadro: tramos quietos, cortes no declarados, destellos |
 | `<motor>/revisar.mjs` | La revisión visual: hoja con tres cuadros por escena, escenas que se ven iguales, pantallas vacías y la lista de lo que hay que mirar |

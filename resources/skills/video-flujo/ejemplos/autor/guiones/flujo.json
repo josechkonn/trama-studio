@@ -1,0 +1,194 @@
+{
+ "titulo": "La IA que dirige motion graphics",
+ "paleta": {
+  "fondo": "#eef0fb",
+  "texto": "#1d2233",
+  "acento": "#3b6cf6",
+  "secundario": "#e0563b",
+  "suave": "#ffffff"
+ },
+ "fuentes": [
+  {
+   "familia": "Instrument Serif",
+   "src": "recursos/fuentes/instrument-serif-400.woff2",
+   "peso": "400"
+  },
+  {
+   "familia": "Clash Display",
+   "src": "recursos/fuentes/clash-display-600.woff2",
+   "peso": "600"
+  },
+  {
+   "familia": "Clash Display",
+   "src": "recursos/fuentes/clash-display-700.woff2",
+   "peso": "700"
+  },
+  {
+   "familia": "Inter Tight",
+   "src": "recursos/fuentes/inter-tight-500.woff2",
+   "peso": "500"
+  },
+  {
+   "familia": "Inter Tight",
+   "src": "recursos/fuentes/inter-tight-800.woff2",
+   "peso": "800"
+  },
+  {
+   "familia": "Anton",
+   "src": "recursos/fuentes/anton-400.woff2",
+   "peso": "400"
+  }
+ ],
+ "tipografia": "Inter Tight",
+ "identidad": {
+  "nombre": "Estudio de cielo y papel",
+  "porque": "una herramienta creativa: cielo limpio de producto y portada editorial",
+  "tipografiaTitulos": "Clash Display",
+  "esquinas": 34,
+  "sombra": "suave",
+  "superficie": "vidrio",
+  "movimiento": "flotante",
+  "acabado": "ninguno"
+ },
+ "cola": 1.4,
+ "escenas": [
+  {
+   "locucion": "Le pasé mi idea a la inteligencia artificial y abrió el estudio.",
+   "lienzo": {
+    "nombre": "CieloPortatil",
+    "momentos": {
+     "abre": "abrió el estudio",
+     "escribe": "abrió"
+    },
+    "props": {
+     "pedido": "Hazme un video cinematográfico"
+    }
+   },
+   "elementos": [
+    {
+     "id": "c1",
+     "tipo": "chip",
+     "texto": "Le pasé mi idea",
+     "tam": 46,
+     "x": 0.27,
+     "y": 0.2,
+     "entra": {
+      "en": "Le pasé",
+      "como": "desenfoque"
+     }
+    },
+    {
+     "id": "c2",
+     "tipo": "chip",
+     "texto": "a la IA",
+     "tam": 46,
+     "x": 0.72,
+     "y": 0.26,
+     "entra": {
+      "en": "inteligencia artificial",
+      "como": "desenfoque"
+     }
+    }
+   ],
+   "transicion": {
+    "tipo": "foco",
+    "dura": 0.5
+   }
+  },
+  {
+   "locucion": "Y la IA creó motion graphics de verdad.",
+   "lienzo": {
+    "nombre": "PortadaEditorial",
+    "props": {
+     "lineas": [
+      {
+       "texto": "La IA",
+       "en": "Y la IA",
+       "tam": 200
+      },
+      {
+       "texto": "crea",
+       "en": "creó",
+       "tam": 170
+      },
+      {
+       "texto": "Motion",
+       "en": "motion",
+       "tam": 230
+      },
+      {
+       "texto": "Graphics",
+       "en": "graphics",
+       "tam": 220
+      }
+     ],
+     "familia": "Instrument Serif"
+    }
+   },
+   "transicion": {
+    "tipo": "barrido",
+    "direccion": "izquierda",
+    "dura": 0.45
+   }
+  },
+  {
+   "locucion": "Solo los primeros doscientos lo consiguen gratis.",
+   "lienzo": {
+    "nombre": "ContadorPuntos",
+    "momentos": {
+     "cuenta": "doscientos",
+     "despues": "lo consiguen"
+    },
+    "props": {
+     "hasta": 200,
+     "despues": "lo consiguen gratis"
+    }
+   },
+   "transicion": {
+    "tipo": "paneo",
+    "direccion": "arriba",
+    "dura": 0.5
+   }
+  },
+  {
+   "locucion": "Después de eso, pasa a ser de pago.",
+   "lienzo": {
+    "nombre": "LupaCambia",
+    "momentos": {
+     "lupa": "Después de eso"
+    }
+   },
+   "transicion": {
+    "tipo": "color",
+    "motivo": "golpe: de la tarjeta clara al 3D oscuro, el giro de la historia",
+    "dura": 0.3
+   }
+  },
+  {
+   "locucion": "Escribe la idea y la IA la convierte en imagen.",
+   "lienzo": {
+    "nombre": "Texto3DChispas",
+    "momentos": {
+     "golpe": "la convierte"
+    },
+    "props": {
+     "palabra": "CREA"
+    }
+   },
+   "transicion": {
+    "tipo": "barrido",
+    "direccion": "derecha",
+    "dura": 0.45
+   }
+  },
+  {
+   "locucion": "Haz clic y mira cómo se construye tu idea.",
+   "lienzo": {
+    "nombre": "CiudadIso",
+    "momentos": {
+     "clic": "Haz clic"
+    }
+   }
+  }
+ ]
+}

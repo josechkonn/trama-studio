@@ -13,8 +13,12 @@ const PESOS: [string, number][] = [['Inter-600.woff2', 600], ['Inter-700.woff2',
 function ConFuentes({ partitura: p }: { partitura: Partitura }) {
   const [espera] = useState(() => delayRender('Cargando tipografías'))
   useEffect(() => {
-    Promise.all(PESOS.map(([archivo, peso]) => new FontFace('Inter', `url(${staticFile(`fuentes/${archivo}`)}) format('woff2')`, { weight: String(peso) }).load()
-      .then((f) => { (document.fonts as unknown as { add: (f: FontFace) => void }).add(f) }).catch(() => {})))
+    const caras = [
+      ...PESOS.map(([archivo, peso]) => new FontFace('Inter', `url(${staticFile(`fuentes/${archivo}`)})`, { weight: String(peso) })),
+      // Las tipografías propias del video (bajadas por la IA a recursos/fuentes/).
+      ...(p.fuentes ?? []).map((f) => new FontFace(f.familia, `url(${staticFile(f.src)})`, { weight: f.peso, style: f.estilo }))
+    ]
+    Promise.all(caras.map((cara) => cara.load().then((f) => { (document.fonts as unknown as { add: (f: FontFace) => void }).add(f) }).catch(() => {})))
       .then(() => continueRender(espera))
   }, [espera])
   return <FlujoVideo partitura={p} />

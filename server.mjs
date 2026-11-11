@@ -11,6 +11,8 @@ import { registrarMotor } from './resources/motor/servidor.mjs';
 import { registrarProduccion } from './resources/motor/produccion.mjs';
 import { DIRECCION_IA } from './resources/motor/direccion-ia.mjs';
 import { searchRealNews } from './resources/motor/investigador.mjs';
+import { escucharAudio, leerAudioAdjunto } from './resources/motor/oido.mjs';
+import { APIS as APIS_RECURSOS, guardarApis, probarApi, resumenApis } from './resources/motor/apis-recursos.mjs';
 import { buildTutorialWebPrompt, mcpNavegador } from './resources/motor/tutorial-web/prompt.mjs';
 import { buildFlujoPrompt, identidadesRecientes } from './resources/motor/flujo/prompt.mjs';
 import { aprender, eliminarEstilo, guardarEstilo, leerEstilo, listarEstilos, promptDisenoEstilo, validarEstilo } from './resources/motor/estilos-propios.mjs';
@@ -3733,7 +3735,40 @@ async function generarConAcp(req,res,stream) {
       selectedVoice: body.selectedVoice || projectCtx.vozSeleccionada || 'Achird'
     };
 
-    const routeDecision = clasificarIntencionDirector(body.topic, directorState);
+    // Adjuntos: las imágenes van a la IA como archivos; los audios se escuchan aquí (transcripción con tiempos,
+    // sonoridad, silencios) y lo oído se suma al mensaje, así cualquier modelo "oye" el audio.
+    const images = [];
+    const audiosOidos = [];
+    const seenAttachmentHashes = new Set();
+    const carpetaAdjuntos = join(cwd, 'fuentes', 'adjuntos');
+    for (const attachment of (body.attachments || [])) {
+      if (typeof attachment !== 'string' || /^(video|doc):/.test(attachment)) continue;
+      const audio = leerAudioAdjunto(attachment);
+      const match = !audio && attachment.match(/^data:image\/(png|jpeg|webp);base64,(.+)$/s);
+      if (!audio && !match) throw new Error('El adjunto debe ser una imagen (PNG, JPEG o WebP) o un audio.');
+      const buf = audio ? audio.buf : Buffer.from(match[2], 'base64');
+      const hash = createHash('sha256').update(buf).digest('hex').slice(0, 16);
+      if (seenAttachmentHashes.has(hash)) continue;
+      seenAttachmentHashes.add(hash);
+      await fs.mkdir(carpetaAdjuntos, { recursive: true });
+      const path = join(carpetaAdjuntos, `adjunto-${hash}.${audio ? audio.ext : match[1]}`);
+      if (!existsSync(path)) await fs.writeFile(path, buf);
+      if (!audio) { images.push(path); continue; }
+      if (stream) send({ type: 'thinking_delta', delta: `\n🎧 Escuchando el audio adjunto (${(buf.length / 1048576).toFixed(1)} MB)…\n` });
+      const oido = await escucharAudio(path, { procesosDir: resolveExternalPath('resources', 'python', 'procesos'), nombre: basename(path) });
+      audiosOidos.push(oido.texto);
+      if (stream) send({ type: 'thinking_delta', delta: `\n${oido.texto}\n` });
+    }
+    const textoUsuario = String(body.topic || '').trim();
+    if (audiosOidos.length) {
+      body.topic = `${textoUsuario || 'Escucha el audio que te adjunto y dime qué contiene.'}\n\n` +
+        `(El usuario adjuntó audio. TRAMA ya lo escuchó por ti; esto es lo que se oye. Trátalo como si lo hubieras escuchado tú.)\n\n${audiosOidos.join('\n\n')}`;
+    }
+
+    // Se clasifica con lo que escribió el usuario, no con lo que dice el audio (si no, "genera la voz" dicho en el audio sería una orden).
+    const routeDecision = (audiosOidos.length && !textoUsuario)
+      ? { intent: 'chat', allowed: true }
+      : clasificarIntencionDirector(textoUsuario || body.topic, directorState);
 
     // 1. Guardián de secuencia: si el usuario pide cambiar/renderizar el video estando en Guion (sin Voz), o ir a Entrega sin Video, o editar sin Guion:
     if (routeDecision.intent === 'bloqueo_secuencia') {
@@ -3800,7 +3835,7 @@ async function generarConAcp(req,res,stream) {
       let usedDirectGemini = false;
       try {
         output = await ejecutarAcp(
-          { ...body, model: baseModel, effort: validEffort, text: chatPrompt, images: [] },
+          { ...body, model: baseModel, effort: validEffort, text: chatPrompt, images },
           stream ? send : () => {},
           res,
           null
@@ -3812,7 +3847,7 @@ async function generarConAcp(req,res,stream) {
           const r = await fetch(url, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ contents: [{ parts: [{ text: chatPrompt }] }] })
+            body: JSON.stringify({ contents: [{ parts: [{ text: chatPrompt }, ...(await Promise.all(images.map(async (img) => ({ inline_data: { mime_type: img.endsWith('.png') ? 'image/png' : img.endsWith('.webp') ? 'image/webp' : 'image/jpeg', data: (await fs.readFile(img)).toString('base64') } }))))] }] })
           });
           if (r.ok) {
             const j = await r.json();
@@ -3849,23 +3884,6 @@ async function generarConAcp(req,res,stream) {
     const scripts = resolveExternalPath('scripts');
     if (existsSync(scripts) && !existsSync(join(cwd, 'scripts'))) await fs.symlink(scripts, join(cwd, 'scripts'), 'dir');
     if (existsSync(join(workspace, 'marca.json'))) await fs.copyFile(join(workspace, 'marca.json'), join(cwd, 'marca.json'));
-    const images = [];
-    const seenAttachmentHashes = new Set();
-    for (const [index, attachment] of (body.attachments || []).entries()) {
-      const match = typeof attachment === 'string' && attachment.match(/^data:image\/(png|jpeg|webp);base64,(.+)$/s);
-      if (!match) throw new Error('El adjunto debe ser una imagen PNG, JPEG o WebP en base64.');
-      const buf = Buffer.from(match[2], 'base64');
-      const hash = createHash('sha256').update(buf).digest('hex').slice(0, 16);
-      if (seenAttachmentHashes.has(hash)) continue;
-      seenAttachmentHashes.add(hash);
-      const folder = join(cwd, 'fuentes', 'adjuntos');
-      await fs.mkdir(folder, { recursive: true });
-      const path = join(folder, `adjunto-${hash}.${match[1]}`);
-      if (!existsSync(path)) {
-        await fs.writeFile(path, buf);
-      }
-      images.push(path);
-    }
     let realNews = Array.isArray(body.realNews) && body.realNews.length > 0 ? body.realNews : [];
     const esTutorialWeb = body.style === 'tutorial-web';
     const esFlujo = body.style === 'motion-flujo';
@@ -4154,6 +4172,23 @@ app.delete('/api/estilos-propios/:id', async (req, res) => {
 });
 
 app.post('/api/ai/generate-stream',(req,res)=>generarConAcp(req,res,true));
+
+// APIs de recursos de la dirección de motion graphics (Configuración → APIs de recursos). Las claves no salen enteras.
+app.get('/api/apis-recursos', (req, res) => res.json({ success: true, apis: resumenApis() }));
+app.post('/api/apis-recursos/:id', async (req, res) => {
+  const id = req.params.id;
+  if (!APIS_RECURSOS.some((a) => a.id === id)) return res.status(404).json({ success: false, error: 'API desconocida.', apis: resumenApis() });
+  const clave = String(req.body?.clave || '').trim();
+  if (!clave) return res.status(400).json({ success: false, error: 'Pega la clave.', apis: resumenApis() });
+  const prueba = await probarApi(id, clave);
+  if (!prueba.ok) return res.json({ success: false, error: prueba.error, apis: resumenApis() });
+  res.json({ success: true, apis: guardarApis({ [id]: clave }) });
+});
+app.post('/api/apis-recursos/:id/probar', async (req, res) => {
+  const prueba = await probarApi(req.params.id);
+  res.json({ success: prueba.ok, error: prueba.error, apis: resumenApis() });
+});
+app.delete('/api/apis-recursos/:id', (req, res) => res.json({ success: true, apis: guardarApis({ [req.params.id]: '' }) }));
 app.post('/api/ai/generate',(req,res)=>generarConAcp(req,res,false));
 
 async function saveGeneratedArtifacts(targetWorkspace, data) {

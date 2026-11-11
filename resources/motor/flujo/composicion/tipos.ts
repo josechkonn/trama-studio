@@ -43,7 +43,7 @@ export interface Elemento {
   id: string
   tipo:
     | 'texto' | 'imagen' | 'logo' | 'icono' | 'tarjeta' | 'contador' | 'lista' | 'forma'
-    | 'personaje' | 'ui' | 'grafico' | 'linea' | 'video' | 'componente' | 'chip' | 'buscador'
+    | 'personaje' | 'ui' | 'grafico' | 'linea' | 'video' | 'componente' | 'chip' | 'buscador' | 'lottie'
   x: number
   y: number
   ancho?: number
@@ -155,6 +155,17 @@ export interface Escena {
   transicion?: Transicion
   hilo?: Hilo
   lectura: { desde: number; hasta: number }[]
+  /** Escena de autor: un componente propio a pantalla completa que diseña la IA (flujo/componentes/<nombre>.tsx). */
+  lienzo?: {
+    nombre: string
+    props: Record<string, unknown>
+    /** Momentos con nombre, ya en segundos absolutos (de «momentos»: {"golpe": "cien mil"}). */
+    momentos: Record<string, number>
+    /** Cada palabra de la locución (normalizada) con el segundo absoluto en que se dice. */
+    palabras: { p: string; t: number }[]
+    camara?: boolean
+    delante?: boolean
+  }
 }
 
 /**
@@ -191,4 +202,6 @@ export interface Partitura {
   audio?: string | null
   amplitud?: number[]
   escenas: Escena[]
+  /** Tipografías propias (recursos/fuentes/…): se cargan antes del primer cuadro. */
+  fuentes?: { familia: string; src: string; peso: string; estilo: 'normal' | 'italic' }[]
 }

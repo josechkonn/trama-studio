@@ -39,7 +39,7 @@ export function findModelsDir() {
   return null;
 }
 
-function runProcess(bin, args, input, {cwd, timeout = 15 * 60 * 1000, onProgress, signal} = {}) {
+export function runProcess(bin, args, input, {cwd, timeout = 15 * 60 * 1000, onProgress, signal} = {}) {
   return new Promise((resolvePromise, reject) => {
     const child = spawn(bin, args, {cwd, stdio: ['pipe', 'pipe', 'pipe']});
     let out = '', err = '';

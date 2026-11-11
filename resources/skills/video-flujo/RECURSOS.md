@@ -13,7 +13,19 @@ node <skill>/scripts/buscar-recursos.mjs textura concrete --n 3              # r
 node <skill>/scripts/buscar-recursos.mjs recorte recursos/fotos/x.jpg         # recorta una foto ya bajada (Vision de macOS)
 node <skill>/scripts/buscar-recursos.mjs captura https://ejemplo.com --movil    # recursos/capturas/*.png (Chrome)
 node <skill>/scripts/buscar-recursos.mjs creditos                      # lo bajado, con su licencia
+node <skill>/scripts/buscar-recursos.mjs apis                          # qué APIs de Configuración están conectadas
+# Con APIs conectadas (Configuración → APIs de recursos); si falta la clave, el script lo dice y sigues sin ella:
+node <skill>/scripts/buscar-recursos.mjs clip "city traffic night" --vertical --n 3   # recursos/videos/*.mp4 (Pexels, Pixabay) + fotograma .jpg
+node <skill>/scripts/buscar-recursos.mjs lottie "checkmark" --n 4      # recursos/lottie/*.json (LottieFiles, sin clave) + vista .png
+node <skill>/scripts/buscar-recursos.mjs sfx "whoosh" --n 3            # sonido/efectos/*.mp3 (Freesound, CC0 primero); --musica → sonido/musica/
+node <skill>/scripts/buscar-recursos.mjs sfx --generar "deep cinematic boom" --segundos 2   # ElevenLabs (gasta créditos)
+node <skill>/scripts/buscar-recursos.mjs web "global coffee consumption 2025" --n 4         # fuentes/web/*.md (Firecrawl)
+node <skill>/scripts/buscar-recursos.mjs leer https://ejemplo.com/informe                   # fuentes/web/<página>.md (Firecrawl)
 ```
+
+`foto` usa primero **Pexels, Unsplash y Pixabay** cuando están conectadas (fotografía profesional, uso comercial
+libre) y completa con Openverse y Wikimedia; `--fuente openverse` las salta. Unsplash pide crédito al fotógrafo: va
+solo en `creditos.json`.
 
 - **Lo primero son las fotos, no los íconos.** Un video hecho solo de íconos y texto sobre fondos de luz se ve
   simple y genérico. Por cada cosa que nombra la voz, busca su foto real: el lugar (la central, la ciudad, la
