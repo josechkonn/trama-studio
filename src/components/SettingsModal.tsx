@@ -22,7 +22,8 @@ import {
   ArrowRight,
   Bot,
   Loader2,
-  Music
+  Music,
+  Layers
 } from 'lucide-react';
 import { TripoConfig, AIStudioStatus } from '../types';
 
@@ -65,7 +66,7 @@ interface WorkspaceState {
   error?: string;
 }
 
-type Section = 'almacenamiento' | 'codex' | 'claude' | 'antigravity' | 'voz' | 'sonido' | 'tripo3d';
+type Section = 'almacenamiento' | 'codex' | 'claude' | 'antigravity' | 'voz' | 'sonido' | 'apis' | 'tripo3d';
 
 const DEFAULT_TRIPO: TripoConfig = {
   enabled: false,
@@ -267,6 +268,80 @@ const SonidoSettings = ({ t, btnPrimary, btnGhost, inputCls, onEstado }: { t: Th
   );
 };
 
+interface ApiRecurso { id: string; nombre: string; para: string; donde: string; campo: string; configurada: boolean; muestra: string }
+
+const ApisRecursosSettings = ({ t, btnPrimary, btnGhost, inputCls, onEstado }: { t: Theme; btnPrimary: string; btnGhost: string; inputCls: string; onEstado: (n: number) => void }) => {
+  const [apis, setApis] = useState<ApiRecurso[]>([]);
+  const [valores, setValores] = useState<Record<string, string>>({});
+  const [ver, setVer] = useState<Record<string, boolean>>({});
+  const [ocupado, setOcupado] = useState('');
+  const [estado, setEstado] = useState<Record<string, { ok: boolean; texto: string }>>({});
+  const aplicar = (d: any) => { if (d?.apis) { setApis(d.apis); onEstado(d.apis.filter((a: ApiRecurso) => a.configurada).length); } };
+  useEffect(() => { fetch(`${API}/api/apis-recursos`).then(r => r.json()).then(aplicar).catch(() => {}); }, []);
+
+  const pedir = async (id: string, accion: string, url: string, init: RequestInit) => {
+    setOcupado(`${accion}:${id}`);
+    try {
+      const r = await fetch(`${API}${url}`, { headers: { 'Content-Type': 'application/json' }, ...init });
+      const d = await r.json();
+      aplicar(d);
+      setEstado(e => ({ ...e, [id]: d.success ? { ok: true, texto: accion === 'borrar' ? 'Clave borrada.' : 'Funciona.' } : { ok: false, texto: d.error || 'No se pudo.' } }));
+      return Boolean(d.success);
+    } catch (e) {
+      setEstado(s => ({ ...s, [id]: { ok: false, texto: 'El servidor de TRAMA no respondió.' } }));
+      return false;
+    } finally { setOcupado(''); }
+  };
+
+  return (
+    <>
+      <p className={`text-[13px] ${t.muted}`}>
+        La dirección de motion graphics del estilo Flujo (skill <span className="font-mono">motion-video-director</span>) busca sola fotos y clips profesionales, efectos de sonido y fuentes para investigar. Ninguna clave es obligatoria: sin ellas usa LottieFiles, Iconify, Openverse y Wikimedia. Con ellas, el material sube de nivel.
+      </p>
+      <Group t={t} title="APIs" footer="Las claves se guardan solo en este Mac, fuera de los proyectos, y la IA nunca las ve: el buscador de recursos las usa por ella. TRAMA prueba cada clave antes de guardarla.">
+        {apis.map(a => (
+          <div key={a.id} className="px-4 py-3 space-y-2">
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <div className="text-[13px] font-medium inline-flex items-center gap-2">{a.nombre} <Status t={t} ok={a.configurada}>{a.configurada ? 'Conectada' : 'Sin conectar'}</Status></div>
+                <div className={`text-xs mt-0.5 ${t.muted}`}>{a.para}</div>
+                {a.configurada && <div className={`text-xs mt-0.5 font-mono ${t.faint}`}>{a.muestra}</div>}
+              </div>
+              <div className="flex items-center gap-2 flex-shrink-0">
+                <a href={a.donde} target="_blank" rel="noreferrer" className="text-xs text-amber-500 underline inline-flex items-center gap-0.5">Sacar clave<ExternalLink className="w-3 h-3" /></a>
+                {a.configurada && (
+                  <>
+                    <button type="button" className={btnGhost} disabled={!!ocupado} onClick={() => pedir(a.id, 'probar', `/api/apis-recursos/${a.id}/probar`, { method: 'POST' })}>
+                      {ocupado === `probar:${a.id}` ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}Probar
+                    </button>
+                    <button type="button" className={btnGhost} disabled={!!ocupado} aria-label={`Borrar la clave de ${a.nombre}`} onClick={() => { if (window.confirm(`¿Borrar la clave de ${a.nombre} de este Mac?`)) pedir(a.id, 'borrar', `/api/apis-recursos/${a.id}`, { method: 'DELETE' }); }}>
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </>
+                )}
+              </div>
+            </div>
+            <div className="flex gap-2">
+              <div className="relative flex-1">
+                <input type={ver[a.id] ? 'text' : 'password'} value={valores[a.id] || ''} onChange={e => setValores(v => ({ ...v, [a.id]: e.target.value }))} placeholder={a.configurada ? `Cambiar ${a.campo}` : a.campo} className={`${inputCls} pr-8`} autoComplete="off" spellCheck={false} aria-label={`${a.campo} de ${a.nombre}`} />
+                <button type="button" onClick={() => setVer(v => ({ ...v, [a.id]: !v[a.id] }))} aria-label={ver[a.id] ? 'Ocultar clave' : 'Mostrar clave'} className={`absolute right-2 top-1/2 -translate-y-1/2 ${t.faint}`}>{ver[a.id] ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}</button>
+              </div>
+              <button type="button" className={btnPrimary} disabled={!(valores[a.id] || '').trim() || !!ocupado} onClick={async () => { if (await pedir(a.id, 'guardar', `/api/apis-recursos/${a.id}`, { method: 'POST', body: JSON.stringify({ clave: valores[a.id].trim() }) })) setValores(v => ({ ...v, [a.id]: '' })); }}>
+                {ocupado === `guardar:${a.id}` ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Key className="w-3.5 h-3.5" />}Probar y guardar
+              </button>
+            </div>
+            {estado[a.id] && <p role="status" className={`text-xs ${estado[a.id].ok ? 'text-emerald-500' : 'text-amber-500'}`}>{estado[a.id].texto}</p>}
+          </div>
+        ))}
+      </Group>
+      <Group t={t} title="Siempre disponibles, sin clave">
+        <Row t={t} title="LottieFiles" hint="Animaciones Lottie (íconos y personajes animados) para el elemento «lottie» de Flujo." />
+        <Row t={t} title="Iconify · Simple Icons · Openverse · Wikimedia" hint="Íconos, logos de marca, fotos y texturas con licencia." />
+      </Group>
+    </>
+  );
+};
+
 export const SettingsModal: React.FC<SettingsModalProps> = ({
   isOpen,
   onClose,
@@ -275,6 +350,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   setSelectedModel
 }) => {
   const [section, setSection] = useState<Section>('almacenamiento');
+  const [apisConectadas, setApisConectadas] = useState(0);
+  useEffect(() => { fetch(`${API}/api/apis-recursos`).then(r => r.json()).then(d => setApisConectadas((d.apis || []).filter((a: { configurada: boolean }) => a.configurada).length)).catch(() => {}); }, []);
   const [epidemicConectada, setEpidemicConectada] = useState(false);
 
   const t = palette(darkMode);
@@ -573,6 +650,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     { id: 'antigravity', label: 'Antigravity', icon: Cpu },
     { id: 'voz', label: 'Voz', icon: Mic },
     { id: 'sonido', label: 'Sonido · Epidemic', icon: Music },
+    { id: 'apis', label: 'APIs de recursos', icon: Layers },
     { id: 'tripo3d', label: 'Modelos 3D', icon: Box }
   ];
 
@@ -607,6 +685,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 {badge && <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />}
                 {id === 'tripo3d' && tripoConfig.enabled && <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />}
                 {id === 'sonido' && epidemicConectada && <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />}
+                {id === 'apis' && apisConectadas > 0 && <span className={`text-[10px] ${t.faint}`}>{apisConectadas}</span>}
               </button>
             ))}
           </nav>
@@ -760,6 +839,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             )}
 
             {/* ============ CODEX ============ */}
+            {section === 'apis' && <ApisRecursosSettings t={t} btnPrimary={btnPrimary} btnGhost={btnGhost} inputCls={inputCls} onEstado={setApisConectadas} />}
             {section === 'sonido' && <SonidoSettings t={t} btnPrimary={btnPrimary} btnGhost={btnGhost} inputCls={inputCls} onEstado={setEpidemicConectada} />}
 
             {section === 'codex' && <CodexSettings selectedModel={selectedModel} setSelectedModel={setSelectedModel} />}

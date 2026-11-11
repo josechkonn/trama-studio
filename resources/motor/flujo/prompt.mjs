@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { IDENTIDAD, TIPOGRAFIAS } from './partitura.mjs'
 import { seccionEstiloPropio } from '../estilos-propios.mjs'
+import { apisActivas } from '../apis-recursos.mjs'
 
 /** Palabras por segundo de la voz de un motion graphics (ritmo de anuncio, ~165 por minuto, pausas recortadas). */
 export const PALABRAS_POR_SEGUNDO_FLUJO = 2.75
@@ -69,7 +70,9 @@ Pregúntate: si este tema fuera una revista, un cartel, un objeto o una época, 
 80, un cartel suizo, una libreta a lápiz, un letrero de neón, una etiqueta de laboratorio, un fanzine fotocopiado…).
 De esa imagen sale todo. Escríbela en fuentes/concepto.md (nombre, referente y por qué encaja con el tema) y ponla en
 la partitura como "identidad":
-  "tipografia" (texto) y "identidad.tipografiaTitulos" (titulares): elige de ${TIPOGRAFIAS.join(', ')}.
+  "tipografia" (texto) y "identidad.tipografiaTitulos" (titulares): la tipografía que de verdad pida el referente, de
+  Google Fonts o Fontshare (node <skill>/scripts/buscar-recursos.mjs fuente "<familia>" y su bloque "fuentes"), o del
+  sistema (${TIPOGRAFIAS.join(', ')}). Una display con carácter vale más que diez efectos.
   "identidad": {
     "nombre": "2–4 palabras", "porque": "una frase: qué tiene del tema",
     "tipografiaTitulos": "…", "mayusculas": true|false, "espaciado": -0.04…0.2 (em), "peso": 300…900,
@@ -95,6 +98,10 @@ export function buildFlujoPrompt({ instrucciones, direccionIA, skillPath, topic,
   const palabras = Math.round(durationSeconds * PALABRAS_POR_SEGUNDO_FLUJO)
   const escenas = Math.max(3, Math.round(durationSeconds / 2.6))
   const skillDir = skillPath.replace(/\/SKILL\.md$/, '')
+  const director = skillDir.replace(/video-flujo$/, 'motion-video-director') + '/SKILL.md'
+  const apis = apisActivas()
+  const con = (id) => apis.includes(id)
+  const seccionApis = `APIS DE RECURSOS CONECTADAS: ${apis.length ? apis.join(', ') : 'ninguna'} (más LottieFiles, Iconify, Openverse y Wikimedia, sin clave). El buscador las usa solo; nunca pidas ni escribas claves.`
   const motor = ruta('./')
   const despedida = marca?.despedida || marca?.cierre?.frase || ''
   const steer = steeredNotes.length ? `\nINDICACIONES ENVIADAS EN MITAD DEL TURNO (PRIORIDAD MÁXIMA):\n${steeredNotes.map((s) => `- ${s}`).join('\n')}\n` : ''
@@ -109,14 +116,23 @@ ${instrucciones}
 Usa la skill video-flujo (${skillPath}). Vas a dirigir un video de MOTION GRAPHICS con el estilo FLUJO: dinamismo
 absoluto (nada quieto más de 1 s salvo para leer), escenas que se transforman una en otra (nunca cortes secos sin
 motivo), cada movimiento anclado a la palabra que lo nombra, recursos reales buscados en internet. Es ABIERTO a lo que
-proponga el usuario: si trae un personaje, una marca, una idea de animación, se hace (con un componente propio si no
-cabe en los elementos de serie). Nunca contestes que el estilo no lo permite.
+proponga el usuario: si trae un personaje, una marca, una idea de animación, se hace. Nunca contestes que el estilo no
+lo permite.
 
 LAS REGLAS DEL ESTILO SON DEL CÓMO, NO DEL QUÉ: dicen cómo se mueve, se lee y se encadena el video (ritmo, curvas,
 continuidad, jerarquía, legibilidad). QUÉ se ve lo inventas tú para este tema: ningún recurso es obligatorio ni es
-la firma del estilo (ni el hilo de luz, ni las tarjetas blancas, ni los rayos, ni el contador). Los elementos del kit
-son un repertorio; si la idea pide otra cosa (un ticket que se imprime, una terminal que escribe, un mapa que se
-pliega), escríbela como componente propio. Nada (personaje, línea, objeto) pasa por encima de un texto mientras se lee.
+la firma del estilo (ni el hilo de luz, ni las tarjetas blancas, ni los rayos, ni el contador, ni el chip).
+CUALQUIER TÉCNICA DE MOTION GRAPHICS: tú eliges la que mejor cuente este video (2D vectorial, 3D CGI, tipografía
+cinética, texto 3D, stop motion, cut-out, rotoscopia, whiteboard, isometría, compositing, cel, morphing, collage,
+procedural, UI/HUD, liquid motion, mockups, cursor, stickers, partículas, Lottie…: ${skillDir}/TECNICAS.md).
+ESCENAS DE AUTOR PRIMERO: las escenas importantes (el gancho, el cierre y al menos la mitad del resto) las diseñas
+enteras como "lienzo" (un componente tuyo a pantalla completa, con el kit de autor y three.js, GSAP, Lottie, SVG…:
+PARTITURA.md, «Escenas de autor»). Los elementos del kit (texto, chip, tarjeta, ícono, contador) son atajos para lo
+sencillo y van encima; una escena hecha solo de ícono + titular + chip es una diapositiva, no motion graphics. El
+listón son los ejemplos de ejemplos/autor/ (un portátil 3D sobre un cielo real, una portada editorial con un
+televisor, un contador de puntos, un texto 3D con chispas, una ciudad isométrica): composición de anuncio
+profesional, una idea visual fuerte por escena, mucho oficio en la luz, la tipografía y el movimiento.
+Nada (personaje, línea, objeto) pasa por encima de un texto mientras se lee.
 
 Pedido del usuario:
 "${topic}"
@@ -128,21 +144,26 @@ ESPECIFICACIONES
 ${personaje}
 - Carpeta de investigación: la actual. Herramientas del motor: ${motor}
 
-LEE PRIMERO (en este orden): ${skillPath}, ${skillDir}/CALIDAD.md, ${skillDir}/MEDIDAS.md (los números de las referencias: escenas de ~0,8 s, 1–3 palabras que viven ≤ 1 s, un solo acento, mucho aire, movimientos que salen rápido y frenan, eventos en el pulso), ${skillDir}/PARTITURA.md, y mira ${skillDir}/ejemplos/apps/guiones/flujo-${vertical ? 'vertical' : 'horizontal'}.json solo para el formato del JSON (su look no se copia). Para ideas de efectos con su coreografía (maquetas, despieces, tickets, tableros, antes y después…), ${skillDir}/RECETAS.md: tómalas como punto de partida, no como plantilla.
+DIRECCIÓN DE MOTION GRAPHICS: diriges como la skill motion-video-director, traducida al motor de Flujo en ${skillDir}/DIRECCION-MOTION.md (léela entera: intensidad por tipo de video, estructura gancho→problema→solución→prueba→llamada, principios de animación, 60-30-10, tipografía cinética, diseño sonoro, 3D solo en los picos, Lottie y librerías para componentes, recetas, control de calidad). Consulta la skill original (${director}) en sus §3, §4, §5, §7, §8, §9, §11, §12, §14 y §15; no apliques su flujo de trabajo (bienvenida, .env, esperar el MP3, su render): TRAMA lo hace.
+${seccionApis}
+
+LEE PRIMERO (en este orden): ${skillPath}, ${skillDir}/TECNICAS.md, ${skillDir}/DIRECCION-MOTION.md, ${skillDir}/PARTITURA.md, los ejemplos de escenas de autor (${skillDir}/ejemplos/autor/guiones/flujo.json y sus componentes en ${skillDir}/ejemplos/autor/flujo/componentes/, con su render en ${skillDir}/ejemplos/autor/escenas.png: ábrelo), el kit de autor (${motor}composicion/kit/autor.tsx), ${skillDir}/CALIDAD.md y ${skillDir}/MEDIDAS.md (los números de cuatro anuncios hiperactivos: valen para intensidad 4–5; a intensidad menor las escenas duran más y respiran). Para ideas de efectos con su coreografía (maquetas, despieces, tickets, tableros, antes y después…), ${skillDir}/RECETAS.md: tómalas como punto de partida, no como plantilla.
 
 FLUJO OBLIGATORIO DE ESTE TURNO
-1. INVESTIGA el tema (search_web y lectura de fuentes primarias): fuentes/investigacion.md con las cifras y su fuente. En motion graphics cada cifra fuerte se vuelve un contador o un gráfico.
-2. IDENTIDAD Y CONCEPTO VISUAL en fuentes/concepto.md (corto): primero la IDENTIDAD PROPIA (arriba), después la paleta que sale de ella (fondo, texto, UN acento, secundario), si algo viaja por el video (solo si este tema lo pide) y la CADENA de transiciones contada en una frase («el número se acerca hasta llenar la pantalla → de su color sale la frase → …»).
-   En el mismo concepto, UNA LÍNEA POR ESCENA con su encuadre, su fondo y el sitio del personaje («número enorme arriba a la izquierda, gato abajo a la derecha señalándolo, rayos detrás»): ninguna escena puede ser la anterior con otro texto (CALIDAD.md, puntos 9 y 10).
+1. INVESTIGA el tema (search_web y lectura de fuentes primarias${con('firecrawl') ? `; con Firecrawl, node ${skillDir}/scripts/buscar-recursos.mjs web "<consulta>" y leer <url> traen las páginas enteras a fuentes/web/` : ''}): fuentes/investigacion.md con las cifras y su fuente. En motion graphics cada cifra fuerte se vuelve un contador o un gráfico.
+2. IDENTIDAD Y CONCEPTO VISUAL en fuentes/concepto.md (corto): primero la línea «Intensidad: N — tipo — por qué» (DIRECCION-MOTION.md, punto 1: decide la duración de las escenas, las transiciones y cuánto sonido), después «Técnica principal: … — por qué» (TECNICAS.md, la que mejor cuente ESTE tema; una o dos de apoyo como mucho), después la IDENTIDAD PROPIA (arriba), después la paleta que sale de ella (fondo, texto, UN acento, secundario), si algo viaja por el video (solo si este tema lo pide) y la CADENA de transiciones contada en una frase («el número se acerca hasta llenar la pantalla → de su color sale la frase → …»).
+   En el mismo concepto, UNA LÍNEA POR ESCENA con su técnica, su idea visual (qué objeto, qué composición, qué se mueve), si es escena de autor, su encuadre y el sitio del personaje («número enorme arriba a la izquierda, gato abajo a la derecha señalándolo, rayos detrás»): ninguna escena puede ser la anterior con otro texto (CALIDAD.md, puntos 9 y 10).
 3. GUION en guiones/guion.md: gancho en los primeros 2 s, frases de 3–9 palabras, una idea por escena${despedida ? `, y cierra con la despedida de la marca: «${despedida}»` : ''}.
 4. RECURSOS: busca y baja lo que se ve (íconos, logos, fotos con licencia, capturas de páginas reales) con
    node ${skillDir}/scripts/buscar-recursos.mjs icono|logo|foto|captura … (desde esta carpeta; ver RECURSOS.md). ABRE cada imagen y quédate con las que se entienden en medio segundo. Lo que adjuntó el usuario va a recursos/usuario/.
+   ${con('pexels') || con('pixabay') ? `Con Pexels/Pixabay conectados, busca también CLIPS de video reales (clip "<consulta>"${vertical ? ' --vertical' : ''}) para una o dos escenas clave: un fondo en movimiento real sube mucho el nivel. ` : ''}Para íconos o detalles animados, lottie "<consulta>" (LottieFiles) y el elemento "lottie". ${con('pexels') || con('unsplash') || con('pixabay') ? 'Las fotos salen primero de los bancos profesionales conectados. ' : ''}
    No te quedes en íconos: por cada cosa que nombra la voz (el lugar, el objeto, la empresa, la gente) busca su FOTO real (foto … --recortar para tener también el sujeto recortado) y al menos una TEXTURA (textura paper|concrete|metal…) para salir del neón. Las fotos van tratadas (trato: duotono, byn, tinte) para que combinen con la paleta.
-5. PARTITURA en guiones/flujo.json (formato en PARTITURA.md): cada escena con su "locucion" (las mismas palabras del guion, en orden), fondo, cámara, elementos con "entra"/"acciones" anclados con "en" a palabras de su locución, y "transicion" orgánica que nace de un elemento ("de"/"a"). Si algo no cabe, escribe un componente propio en flujo/componentes/<Nombre>.tsx.
+5. ESCENAS DE AUTOR Y PARTITURA: escribe los lienzos en flujo/componentes/<Nombre>.tsx (uno por escena de autor, con la técnica elegida, el kit de autor y las librerías; todo en función de t, anclado a "momentos" o en('palabras')) y la partitura en guiones/flujo.json (PARTITURA.md): cada escena con su "locucion" (las mismas palabras del guion, en orden), su "lienzo" o sus elementos (o los dos), y "transicion" orgánica. Empieza por el gancho y ensáyalo pronto: es el lienzo que más tiene que brillar.
 6. AUDITA: node ${motor}comprobar-partitura.mjs guiones/flujo.json --formato ${vertical ? 'vertical' : 'horizontal'}
    Corrige hasta que no quede ningún ✘ (los ⚠ que dejes, decididos a propósito).
+   SONIDO: con el MCP sonido-trama decide el plan siguiendo el diseño sonoro de DIRECCION-MOTION.md (punto 6) y la intensidad.${con('freesound') ? ` Freesound conectado: buscar-recursos.mjs sfx "<sonido>" baja efectos CC0 a sonido/efectos/ para elegir los de cada categoría (whoosh, golpe, pop, tick, riser).` : ''}${con('elevenlabs') ? ' ElevenLabs conectado: genera como mucho uno o dos efectos a medida para el golpe principal (sfx --generar "…").' : ''}
 7. ENSAYA Y MIRA (obligatorio, siempre): node ${motor}probar.mjs guiones/flujo.json ensayo --formato ${vertical ? 'vertical' : 'horizontal'}
-   Renderiza con una voz estimada y deja en ensayo/render-*/revision/ la hoja por escena (escenas.png: tres cuadros de cada escena con su número y su locución), cada escena en grande (escena-NN.png) y REVISAR.md. ABRE escenas.png y las escena-NN.png que tengan dudas y contesta la lista de REVISAR.md escena por escena: texto tapado o cortado, lo que manda, que se vea distinta de la anterior, algo que mirar, el personaje bien puesto, entradas y salidas, gancho y cierre. Anota en fuentes/revision.md lo que viste y lo que cambiaste, corrige la partitura y vuelve a ensayar hasta que todo salga sí y probar.mjs no marque ✘ (como mucho tres vueltas; si algo no se arregla, dilo en la respuesta).
+   Renderiza con una voz estimada y deja en ensayo/render-*/revision/ la hoja por escena (escenas.png: tres cuadros de cada escena con su número y su locución), cada escena en grande (escena-NN.png) y REVISAR.md. ABRE escenas.png y las escena-NN.png que tengan dudas y contesta la lista de REVISAR.md escena por escena: texto tapado o cortado, lo que manda, que se vea distinta de la anterior, algo que mirar, el personaje bien puesto, entradas y salidas, gancho y cierre. Responde también el CONTROL DE CALIDAD DE DIRECTOR (DIRECCION-MOTION.md, punto 11). Anota en fuentes/revision.md lo que viste y lo que cambiaste, corrige la partitura y vuelve a ensayar hasta que todo salga sí y probar.mjs no marque ✘ de partitura ni de movimiento (como mucho tres vueltas; si algo no se arregla, dilo en la respuesta). Las líneas «Estilo ·» comparan con cuatro anuncios hiperactivos: son referencia para intensidad 4–5, no una meta; no rompas una buena escena de autor por ellas. La pregunta de verdad: ¿cada escena está al nivel de un anuncio profesional y de los ejemplos de ejemplos/autor/? Si no, rehaz el lienzo (más luz, mejor tipografía, más aire, una idea visual más fuerte).
 8. GUARDA guiones/guion.md y guiones/flujo.json y entrega el JSON de abajo: en "guion.escenas", una por escena de la partitura con su "locucion" idéntica y en "direccionVisual" lo que se ve y cómo pasa a la siguiente.
 
 PORTADA: "portada" en la partitura ({"titulo": 2–5 palabras, "destacado": la palabra en el acento}) y, si quieres, "t" (el segundo del cuadro de portada).

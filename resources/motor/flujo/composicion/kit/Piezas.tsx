@@ -1,7 +1,8 @@
 // Cada tipo de elemento de la partitura, ya colocado: el envoltorio pone posición, profundidad, desenfoque y máscara
 // (lo que calcula animar.ts); cada pieza pinta lo suyo.
-import React from 'react'
-import { Img, OffthreadVideo, staticFile } from 'remotion'
+import React, { useEffect, useState } from 'react'
+import { Freeze, Img, OffthreadVideo, cancelRender, continueRender, delayRender, staticFile, useVideoConfig } from 'remotion'
+import { Lottie } from '@remotion/lottie'
 import { evolvePath } from '@remotion/paths'
 import type { Elemento, Identidad, Paleta } from '../tipos'
 import { type Estado, estadoEn, ultima, valorContador } from './animar'
@@ -311,6 +312,9 @@ function Contenido({ el, est, t, lz }: { el: Elemento; est: Estado; t: number; l
     case 'video':
       return <OffthreadVideo src={fuente(el.src)} muted style={{ width: w, height: h, objectFit: 'cover', borderRadius: r, boxShadow: sombra(el, lz) }} />
 
+    case 'lottie':
+      return <PiezaLottie el={el} t={t} w={w ?? lz.ancho * 0.4} h={h} />
+
     case 'personaje':
       return <Personaje el={el} est={est} t={t} amplitud={lz.amplitud} ancho={lz.ancho} />
 
@@ -324,6 +328,30 @@ function Contenido({ el, est, t, lz }: { el: Elemento; est: Estado; t: number; l
 }
 
 const resorteSuave = (p: number) => mov.resorte(p, 0.2)
+
+// Animaciones Lottie (LottieFiles): el JSON se carga una vez y cada cuadro se fija con Freeze al segundo que lleva
+// desde su entrada, así el render es determinista (igual en el ensayo y en el final) y arranca en la palabra.
+const cacheLottie = new Map<string, unknown>()
+function PiezaLottie({ el, t, w, h }: { el: Elemento; t: number; w: number; h?: number }) {
+  const src = fuente(el.src)
+  const { fps } = useVideoConfig()
+  const [datos, setDatos] = useState<unknown>(() => cacheLottie.get(src) ?? null)
+  const [espera] = useState(() => (cacheLottie.has(src) ? null : delayRender(`Lottie ${el.src}`)))
+  useEffect(() => {
+    if (datos) { if (espera !== null) continueRender(espera); return }
+    fetch(src).then((r) => r.json()).then((j) => { cacheLottie.set(src, j); setDatos(j); if (espera !== null) continueRender(espera) }).catch((e) => cancelRender(e))
+  }, [])
+  if (!datos) return null
+  const desde = (el.entra?.t ?? 0) + ((el as any).retraso ?? 0)
+  const cuadro = Math.max(0, Math.round((t - desde) * fps))
+  return (
+    <div style={{ width: w, height: h ?? w, filter: (el as any).filtro }}>
+      <Freeze frame={cuadro}>
+        <Lottie animationData={datos as any} loop={(el as any).bucle !== false} playbackRate={(el as any).velocidad ?? 1} style={{ width: '100%', height: '100%' }} />
+      </Freeze>
+    </div>
+  )
+}
 
 /** Camino suave (Catmull-Rom → Bézier) por los puntos dados, en px. */
 export function caminoSuave(pts: [number, number][]) {

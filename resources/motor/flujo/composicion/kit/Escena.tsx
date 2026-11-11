@@ -7,6 +7,8 @@ import { luminancia } from './Trato'
 import { type Lienzo, Pieza } from './Piezas'
 import { duraAccion } from './animar'
 import { mezclar, ruido, suave, tramo } from './movimiento'
+import * as mov from './movimiento'
+import propios from '../propios'
 
 export function camaraEn(esc: EscenaT, t: number): Camara {
   const p = suave(tramo(t, esc.inicio, Math.max(0.1, esc.fin - esc.inicio)))
@@ -87,9 +89,37 @@ export function Escena({ esc, t, cuadro, lz: lzVideo, ocultar }: { esc: EscenaT;
       <div style={{ position: 'absolute', inset: 0, transform: fondoT }}>
         <Fondo fondo={esc.fondo} t={t} cuadro={cuadro} ancho={W} alto={H} id={esc.id} paleta={paleta} />
       </div>
+      {esc.lienzo && !esc.lienzo.camara && !esc.lienzo.delante && <LienzoAutor esc={esc} t={t} cuadro={cuadro} lz={lz} />}
       <div style={{ position: 'absolute', left: 0, top: 0, width: W, height: H, transformOrigin: '0 0', transform: `translate(${W / 2}px, ${H / 2}px) rotate(${cam.rot}deg) scale(${cam.zoom}) translate(${-cam.x * W}px, ${-cam.y * H}px)` }}>
+        {esc.lienzo?.camara && <LienzoAutor esc={esc} t={t} cuadro={cuadro} lz={lz} />}
         {elementos.map((el) => <Pieza key={el.id} el={el} t={t} lz={lz} oculto={el.id === ocultar} />)}
       </div>
+      {esc.lienzo?.delante && <LienzoAutor esc={esc} t={t} cuadro={cuadro} lz={lz} />}
+    </div>
+  )
+}
+
+const normal = (x: string) => x.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9ñ]/g, '')
+
+/**
+ * La escena de autor: el componente de la IA a pantalla completa. Recibe el tiempo del video y el de la escena, sus
+ * momentos y palabras ya anclados a la voz, el lienzo en px, la paleta, las tipografías y el kit de curvas.
+ */
+function LienzoAutor({ esc, t, cuadro, lz }: { esc: EscenaT; t: number; cuadro: number; lz: Lienzo }) {
+  const l = esc.lienzo!
+  const C = (propios as Record<string, React.ComponentType<any>>)[l.nombre]
+  if (!C) return <div style={{ position: 'absolute', inset: 0, color: 'red', fontSize: 48, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>Falta el lienzo «{l.nombre}» en src/propios</div>
+  /** El segundo absoluto en que se dicen unas palabras de esta escena (o el inicio si no están). */
+  const en = (frase: string, mas = 0) => {
+    const ancla = String(frase).split(/\s+/).map(normal).filter(Boolean)
+    for (let i = 0; i < l.palabras.length; i++) if (ancla.every((w, q) => l.palabras[i + q]?.p === w)) return l.palabras[i].t + mas
+    return esc.inicio + mas
+  }
+  return (
+    <div style={{ position: 'absolute', left: 0, top: 0, width: lz.ancho, height: lz.alto, overflow: 'hidden' }}>
+      <C t={t} local={t - esc.inicio} inicio={esc.inicio} fin={esc.fin} dura={esc.fin - esc.inicio} cuadro={cuadro}
+        momentos={l.momentos} palabras={l.palabras} en={en} ancho={lz.ancho} alto={lz.alto} paleta={lz.paleta}
+        fuente={lz.fuente} fuenteTitulos={lz.fuenteTitulos ?? lz.fuente} amplitud={lz.amplitud} kit={mov} {...l.props} />
     </div>
   )
 }
