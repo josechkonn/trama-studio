@@ -1136,12 +1136,15 @@ export function crearMotorVozAIStudio(appSupportDir) {
         try { await generarPorApiKey(t); } catch (e) { t.estado = 'error'; t.error = mensajeError(e); }
       }
       if (t.estado === 'lista') { anotarUso(c, t.segundos); return; }
-      if (t.cancelado || !(esCuota(t) || t.sinSesion)) return;
+      // Google rechazó la cuenta (403/401) o falló su servidor (5xx): no es la cuota, pero esa cuenta no sirve ahora;
+      // se aparta un rato y se sigue con la siguiente (p. ej. la API key) en vez de dejar el video sin voz.
+      const rechazada = !esCuota(t) && !t.sinSesion && (/^(401|403|5\d\d)$/.test(String(t.codigo || '')) || /\b(401|403|50[0-4])\b/.test(t.error || ''));
+      if (t.cancelado || !(esCuota(t) || t.sinSesion || rechazada)) return;
       // Agotada (o sin sesión): se marca y se sigue con la siguiente.
-      c.agotadaHasta = t.sinSesion ? Date.now() + 10 * 60_000 : hastaCuandoAgotada(t.error);
-      c.motivo = t.sinSesion ? 'Sin sesión iniciada' : 'Límite de Google alcanzado (429)';
+      c.agotadaHasta = t.sinSesion || rechazada ? Date.now() + 10 * 60_000 : hastaCuandoAgotada(t.error);
+      c.motivo = t.sinSesion ? 'Sin sesión iniciada' : rechazada ? `Google rechazó la petición (${t.codigo || 'error'})` : 'Límite de Google alcanzado (429)';
       guardarGrupo();
-      t.avisos = [...(t.avisos || []), `La cuenta ${t.cuenta} ${t.sinSesion ? 'no tiene la sesión iniciada' : 'llegó a su límite'}: sigo con la siguiente.`];
+      t.avisos = [...(t.avisos || []), `La cuenta ${t.cuenta} ${t.sinSesion ? 'no tiene la sesión iniciada' : rechazada ? `fue rechazada por Google (${t.codigo || 'error'})` : 'llegó a su límite'}: sigo con la siguiente.`];
     }
   }
 

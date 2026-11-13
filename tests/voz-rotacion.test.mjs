@@ -64,3 +64,26 @@ test('con todas las cuentas agotadas dice cuándo se libera la primera', async (
     assert.match(t.error, /Todas tus cuentas .* límite; la primera se libera hacia las/)
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
+
+test('una cuenta rechazada por Google (403) no deja el video sin voz: sigue con la siguiente', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'trama-voz-'))
+  mkdirSync(join(dir, 'data', 'voz'), { recursive: true })
+  writeFileSync(join(dir, 'data', 'voz', 'cuentas.json'), JSON.stringify({ activa: 'k1', cuentas: [{ id: 'k1', tipo: 'apikey', apiKey: 'clave-uno-AAAA' }, { id: 'k2', tipo: 'apikey', apiKey: 'clave-dos-BBBB' }] }))
+  const original = globalThis.fetch
+  globalThis.fetch = async (url, opciones) => {
+    if (opciones?.headers?.['x-goog-api-key'] === 'clave-uno-AAAA') return new Response(JSON.stringify({ error: { message: 'Http response at 400 or 500 level, http status code: 403' } }), { status: 403 })
+    return new Response(JSON.stringify({ steps: [{ type: 'model_output', content: [{ type: 'audio', data: wav().toString('base64') }] }] }), { status: 200 })
+  }
+  try {
+    const motor = crearMotorVozAIStudio(dir)
+    let t = motor.pedirVoz({ texto: 'Hola, esto es una prueba.', voz: 'Achird', salida: join(dir, 'salida.wav') })
+    for (let i = 0; i < 20 && (t.estado === 'en-fila' || t.estado === 'generando'); i++) t = await motor.esperarTrabajo(t.id, 3)
+    assert.equal(t.estado, 'lista', t.error)
+    assert.match(t.avisos.join(' '), /AAAA fue rechazada por Google \(403\)/)
+    const [uno] = motor.estadoPublico().cuentas
+    assert.ok(uno.agotadaHasta <= Date.now() + 11 * 60_000, 'solo se aparta un rato, no hasta medianoche')
+  } finally {
+    globalThis.fetch = original
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
