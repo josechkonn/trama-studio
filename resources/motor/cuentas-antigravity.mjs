@@ -443,7 +443,7 @@ export class GestorCuentasAntigravity {
 
           if (error) {
             res.writeHead(400, { 'Content-Type': 'text/html; charset=utf-8' });
-            res.end(`<html><body style="background:#07090e;color:#fff;font-family:sans-serif;text-align:center;padding:40px;"><h2>Error al autorizar: ${error}</h2><p>Puedes cerrar esta ventana.</p></body></html>`);
+            res.end(`<html><body style="background:#07090e;color:#fff;font-family:sans-serif;text-align:center;padding:40px;"><h2>Error al autorizar: ${error.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`)}</h2><p>Puedes cerrar esta ventana.</p></body></html>`);
             try { server.close(); } catch {}
             return;
           }

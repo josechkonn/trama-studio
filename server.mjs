@@ -21,13 +21,13 @@ import { crearCuentaEpidemic, mcpSonido, EPIDEMIC_CLAVES_URL } from './resources
 import { PERFILES, perfilDe, instruccionesSonido } from './resources/motor/sonido/perfiles.mjs';
 import { leerCredenciales, sanearCredenciales } from './resources/motor/tutorial-web/credenciales.mjs';
 import cors from 'cors';
-import { existsSync, createReadStream, statSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, createReadStream, statSync, readFileSync, readdirSync, writeFileSync, realpathSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import { exec, execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { dirname, join, extname, basename, resolve } from 'node:path';
+import { dirname, join, extname, basename, resolve, sep } from 'node:path';
 import { crearMotorVozAIStudio, textoParaVoz } from './voz-aistudio.mjs';
 import { crearMotorTripoWeb } from './tripo-web-engine.mjs';
 import { catalogoParaIA } from './resources/motor/fondos-catalogo.mjs';
@@ -169,13 +169,20 @@ const ondaCache = new Map();
 const app = express();
 const PORT = process.env.PORT || 4949;
 
-app.use(cors());
+// Solo la propia app local: rechaza otros orígenes (webs visitadas) y Host ajenos (DNS rebinding).
+const esLocal = (url) => { try { return ['localhost', '127.0.0.1', '[::1]'].includes(new URL(url).hostname); } catch { return false; } };
+app.use((req, res, next) => {
+  const origin = req.headers.origin;
+  if (!esLocal(`http://${req.headers.host || ''}`) || (origin && !esLocal(origin))) return res.status(403).json({ success: false, error: 'Origen no permitido' });
+  next();
+});
+app.use(cors({ origin: (origin, cb) => cb(null, !origin || esLocal(origin)) }));
 app.use(express.json({ limit: '100mb' }));
 const codexConnection = registerCodexRoutes(app);
 process.once('exit', () => codexConnection.close());
 const claudeCode = registerClaudeCodeRoutes(app);
 process.once('exit', () => claudeCode.close());
-registrarMotor(app, TRAMA_MOTOR_DIR);
+registrarMotor(app, TRAMA_MOTOR_DIR, () => workspaceConfig.rootPath);
 const produccion = registrarProduccion(app, {
   workspaceRoot: () => workspaceConfig.rootPath || getDefaultWorkspace(),
   runtimeRoot: () => resolveVideoRuntime(),
@@ -269,7 +276,7 @@ app.post('/api/antigravity/iniciar-oauth', async (req, res) => {
   try {
     const { authUrl, port } = await gestorCuentas.iniciarLoginOAuth();
     try {
-      exec(`open "${authUrl}"`);
+      execFile('open', [String(authUrl)], () => {});
     } catch {}
     res.json({ success: true, authUrl, port });
   } catch (err) {
@@ -635,9 +642,9 @@ app.post('/api/workspace/open', async (req, res) => {
     const cleanId = String(projectId).replace(/[^a-zA-Z0-9_-]/g, '_');
     folder = join(workspaceConfig.rootPath, 'research-projects', cleanId, 'fuentes');
   }
-  folder = folder || workspaceConfig.rootPath;
+  folder = resolve(String(folder || workspaceConfig.rootPath)); // absoluta: nunca empieza por "-" (opción de open)
   await fs.mkdir(folder, { recursive: true }).catch(() => {});
-  exec(`open "${folder}"`, (err) => {
+  execFile('open', [folder], (err) => {
     if (err) return res.status(500).json({ error: err.message });
     res.json({ success: true, opened: folder });
   });
@@ -675,10 +682,16 @@ app.get('/api/workspace/file', async (req, res) => {
   if (!targetFile.startsWith('/')) {
     targetFile = join(workspaceConfig.rootPath, rawPath);
   }
-  targetFile = rutaActual(targetFile);
+  targetFile = rutaActual(resolve(targetFile));
 
   if (!existsSync(targetFile)) {
-    return res.status(404).send(`Archivo no encontrado: ${targetFile}`);
+    return res.status(404).send('Archivo no encontrado');
+  }
+  // Solo se sirven archivos dentro de la carpeta de trabajo (realpath: sin escapes por symlink ni "..").
+  let raiz = null;
+  try { raiz = realpathSync(workspaceConfig.rootPath); targetFile = realpathSync(targetFile); } catch {}
+  if (!raiz || (targetFile !== raiz && !targetFile.startsWith(raiz + sep))) {
+    return res.status(403).send('Ruta fuera de la carpeta de trabajo');
   }
 
   try {
@@ -1552,21 +1565,23 @@ async function subirImagenATripo({ imageBuffer, apiKey }) {
 }
 
 // Endpoints de Tripo 3D
+// La clave nunca sale del backend; la UI la conserva en su propio localStorage.
+const tripoConfigPublica = () => ({ ...tripoConfig, apiKey: '', hasApiKey: !!tripoConfig.apiKey });
 app.get('/api/tripo/config', (req, res) => {
-  res.json({ success: true, config: tripoConfig });
+  res.json({ success: true, config: tripoConfigPublica() });
 });
 
 app.post('/api/tripo/config', (req, res) => {
   const { enabled, apiKey, modelVersion, format, pbr, textureResolution, faceLimit, useNanoBanana } = req.body;
   if (typeof enabled === 'boolean') tripoConfig.enabled = enabled;
-  if (apiKey !== undefined) tripoConfig.apiKey = apiKey;
+  if (typeof apiKey === 'string' && apiKey) tripoConfig.apiKey = apiKey; // '' (clave enmascarada) no borra la del servidor
   if (modelVersion) tripoConfig.modelVersion = modelVersion;
   if (format) tripoConfig.format = format;
   if (typeof pbr === 'boolean') tripoConfig.pbr = pbr;
   if (textureResolution) tripoConfig.textureResolution = textureResolution;
   if (faceLimit !== undefined) tripoConfig.faceLimit = faceLimit;
   if (typeof useNanoBanana === 'boolean') tripoConfig.useNanoBanana = useNanoBanana;
-  res.json({ success: true, config: tripoConfig });
+  res.json({ success: true, config: tripoConfigPublica() });
 });
 
 app.post('/api/tripo/test', async (req, res) => {
@@ -4358,7 +4373,7 @@ if (existsSync(distPath)) {
   });
 }
 
-const server = process.env.TRAMA_NO_LISTEN === '1' ? null : app.listen(PORT, () => {
+const server = process.env.TRAMA_NO_LISTEN === '1' ? null : app.listen(PORT, process.env.TRAMA_HOST || '127.0.0.1', () => {
   console.log(`\n======================================================`);
   console.log(`🎬 TRAMA Studio Backend activo en http://localhost:${PORT}`);
   console.log(`   · Antigravity ACP: ${TRAMA_ACP_BIN}`);

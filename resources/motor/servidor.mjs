@@ -1,11 +1,11 @@
-import { existsSync, readFileSync, watch } from 'node:fs';
+import { existsSync, readFileSync, realpathSync, watch } from 'node:fs';
 import { resolve, join, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { randomUUID } from 'node:crypto';
 import { compilarConAutoCorreccion, sanearSintaxisProyecto } from './saneador-sintaxis.mjs';
 
 // The preview compiles the selected project's actual Composition and dependencies.
-export function registrarMotor(app, motorDir) {
+export function registrarMotor(app, motorDir, workspaceRoot) {
   const sessions = new Map();
   const discard = id => {
     for (const watcher of sessions.get(id)?.watchers || []) watcher.close();
@@ -15,6 +15,10 @@ export function registrarMotor(app, motorDir) {
     try {
       const folder = resolve(String(req.body.folder || ''));
       if (!req.body.folder || !req.body.projectId) return res.status(400).json({ error: 'Selecciona la carpeta de composición de este proyecto.' });
+      // Se importa código (esbuild) de la carpeta: solo proyectos dentro de la carpeta de trabajo.
+      let real = '', raiz = '';
+      try { real = realpathSync(folder); raiz = realpathSync(workspaceRoot()); } catch {}
+      if (!raiz || !real.startsWith(raiz + sep)) return res.status(403).json({ error: 'La carpeta debe estar dentro de la carpeta de trabajo.' });
       const entry = ['src/index.ts', 'src/index.tsx', 'src/index.js', 'src/index.jsx'].map(p => join(folder, p)).find(existsSync);
       if (!entry) return res.status(422).json({ error: 'La carpeta no contiene una entrada Remotion src/index.ts(x) o src/index.js(x).' });
       const esbuildPath = join(folder, 'node_modules/esbuild/lib/main.js');

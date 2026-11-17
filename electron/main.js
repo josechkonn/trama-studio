@@ -89,8 +89,8 @@ function createWindow() {
   if (isDev && process.env.VITE_DEV_SERVER_URL) {
     mainWindow.loadURL(process.env.VITE_DEV_SERVER_URL);
   } else {
-    const indexPath = join(__dirname, '..', 'dist', 'index.html');
-    mainWindow.loadFile(indexPath);
+    // Servido por el backend (mismo origen localhost) para pasar su filtro de orígenes; file:// sería Origin null.
+    mainWindow.loadURL(`http://localhost:${PORT}/`);
   }
 
   mainWindow.once('ready-to-show', () => {
