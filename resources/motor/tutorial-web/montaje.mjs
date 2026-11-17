@@ -427,6 +427,8 @@ export function crearTutorialWeb({ dirFor, transcribe, motorDir }) {
       // Compatibilidad con el monitor de composición: lo mínimo de una escena.
       manifest.scenes = manifest.escenas.map((e) => ({ id: e.id, title: e.titulo, text: e.locucion, duration: e.duracion }))
       if (prior?.render) manifest.render = prior.render
+      // Reintento con el mismo guion y la misma voz: misma revisión, así la grabación sigue donde se quedó.
+      if (prior && prior.audio?.sha256 === manifest.audio.sha256 && prior.format === manifest.format && JSON.stringify(prior.escenas) === JSON.stringify(manifest.escenas)) manifest.revision = prior.revision
       await atomico(join(dir, 'manifest.json'), manifest)
       return { success: true, manifest, projectDir: dir }
     } finally { ocupados.delete(dir) }
@@ -564,6 +566,18 @@ export function crearTutorialWeb({ dirFor, transcribe, motorDir }) {
         if (cancelado()) throw new Error('Grabación cancelada.')
         const id = `t_grabar_${escena.id}`
         herramienta(send, id, 'Grabar escena', `${escena.numero}. ${escena.titulo} (${escena.duracion.toFixed(1)} s, ${escena.pasos.length} acciones)`, { url: escena.url })
+        // Reintento: las escenas que ya quedaron grabadas en esta revisión no se vuelven a grabar.
+        const hecha = { final: join(trabajo, `${escena.id}.mp4`), crudo: join(trabajo, `${escena.id}-crudo.mp4`), reg: join(trabajo, `${escena.id}-registro.json`) }
+        if (existsSync(hecha.final) && existsSync(hecha.crudo) && existsSync(hecha.reg)) {
+          try {
+            const { registro, fallos = [] } = JSON.parse(await fs.readFile(hecha.reg, 'utf8'))
+            escenasListas.push({ ...escena, archivo: hecha.final, crudo: hecha.crudo, frames: Math.round(escena.duracion * FPS), registro })
+            if (fallos.length) todosFallos.push(...fallos.map((f) => `Escena ${escena.numero}: ${f}`))
+            terminada(send, id, 'Ya estaba grabada en el intento anterior: la reaprovecho.')
+            send({ type: 'progress', stage: 'grabar', progress: 0.05 + 0.65 * ((i + 1) / manifest.escenas.length) })
+            continue
+          } catch { /* registro roto: se graba otra vez */ }
+        }
         const carpeta = join(trabajo, `${escena.id}-cuadros`)
         // Autorreparación: si la escena falla (sesión perdida, la página no cargó a tiempo), se recupera el estado
         // (iniciando sesión si hace falta) y se graba otra vez, hasta dos veces.

@@ -31,6 +31,7 @@ import { dirname, join, extname, basename, resolve, sep } from 'node:path';
 import { crearMotorVozAIStudio, textoParaVoz } from './voz-aistudio.mjs';
 import { crearMotorTripoWeb } from './tripo-web-engine.mjs';
 import { catalogoParaIA } from './resources/motor/fondos-catalogo.mjs';
+import { leerGuionDeDisco } from './resources/motor/guion-en-disco.mjs';
 import { cambiarRaiz, leerPreferencias, guardarPreferencias, volumenDe, espacio, validarDestino, moverContenido, reescribirRutas, rutaVigente, ARCHIVO_PROYECTOS } from './resources/motor/almacenamiento.mjs';
 
 const execFileAsync = promisify(execFile);
@@ -229,11 +230,11 @@ motorTripoWeb.registrarRutasExpress(app);
 
 // Gestor Multi-Cuenta de Antigravity (Selector de cuentas y medidor de límites)
 const gestorCuentas = new GestorCuentasAntigravity(APP_SUPPORT);
-if(process.env.TRAMA_NO_LISTEN !== '1')void gestorCuentas.sincronizarCuentasLocales().catch(error=>console.warn('No se pudieron sincronizar las cuentas:',error.message));
+if(process.env.TRAMA_NO_LISTEN !== '1')void gestorCuentas.listarCuentas().catch(error=>console.warn('No se pudieron sincronizar las cuentas:',error.message));
 
 app.get('/api/antigravity/cuentas', async (req, res) => {
   try {
-    const listado = await gestorCuentas.listarCuentas();
+    const listado = await gestorCuentas.listarCuentas({ refrescar: req.query.refresh === '1' });
     res.json({ success: true, ...listado });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
@@ -265,7 +266,7 @@ app.post('/api/antigravity/comprobar-cuota', async (req, res) => {
 app.post('/api/antigravity/vincular-ide', async (req, res) => {
   try {
     await gestorCuentas.sincronizarCuentasLocales();
-    const listado = await gestorCuentas.listarCuentas();
+    const listado = await gestorCuentas.listarCuentas({ refrescar: true });
     res.json({ success: true, ...listado });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
@@ -804,7 +805,9 @@ app.post('/api/voice/synthesize', async (req, res) => {
     const { voice, text, styleInstructions = '', speed = 1.0, projectId } = req.body || {};
     const project = getProjectState(projectId);
     const voiceName = (voice || project.vozSeleccionada || 'Achird').trim();
-    const rawText = text || project.guionData?.escenas?.map((e) => e.locucion).join(' ') || 'TRAMA Studio locución en español.';
+    const rawText = text || project.guionData?.escenas?.map((e) => e.locucion).join(' ')
+      || leerGuionDeDisco(carpetaInvestigacion(projectId))?.voz.textoFonetico;
+    if (!String(rawText || '').trim()) return res.status(409).json({ success: false, error: 'Este proyecto todavía no tiene guion: no hay nada que locutar.' });
     const textToSpeak = textoParaVoz(rawText) || rawText;
 
     if (!motorVoz.estaConectado()) {
@@ -985,6 +988,19 @@ app.post('/api/voice/synthesize-stream', async (req, res) => {
       return res.end();
     }
 
+    const rawNarration = (Array.isArray(escenas) && escenas.length > 0
+      ? escenas.map((e) => e.locucion).join('\n\n')
+      : project.guionData?.escenas?.map((e) => e.locucion).join('\n\n'))
+      || guionMd
+      || project.guionData?.textoCompletoMd
+      || leerGuionDeDisco(carpetaInvestigacion(projectId))?.voz.textoFonetico
+      || '';
+    // Sin guion no hay locución: nunca se genera (ni se reutiliza) una voz con texto de relleno.
+    if (!String(rawNarration).trim()) {
+      sendEvent({ type: 'error', message: 'Este proyecto todavía no tiene guion: no hay nada que locutar. Genera o recupera el guion primero.' });
+      return res.end();
+    }
+
     const workspaceRoot = workspaceConfig.rootPath;
     const audioDir = join(workspaceRoot, 'audio', 'locuciones');
     const fuentesDir = join(workspaceRoot, 'fuentes');
@@ -1033,12 +1049,6 @@ app.post('/api/voice/synthesize-stream', async (req, res) => {
       ? TRAMA_PYTHON_BIN
       : (existsSync('~/.venv/bin/python3') ? '~/.venv/bin/python3' : 'python3');
 
-    const rawNarration = (Array.isArray(escenas) && escenas.length > 0
-      ? escenas.map((e) => e.locucion).join('\n\n')
-      : project.guionData?.escenas?.map((e) => e.locucion).join('\n\n'))
-      || guionMd
-      || project.guionData?.textoCompletoMd
-      || 'TRAMA Studio. Locución generada con inteligencia artificial.';
 
     const estadoVozActual = motorVoz.estadoPublico();
     const origenCuenta = estadoVozActual.cuenta || 'API Key Gemini 3.8 TTS';
@@ -2725,33 +2735,9 @@ app.post('/api/ai/stop', async (req, res) => {
 
 function resolveAgyModel(model, effort) {
   if (isCodexModel(model) || isClaudeCodeModel(model)) return { baseModel: model, validEffort: effort };
-  const validEffort = (effort === 'low' || effort === 'high') ? effort : 'medium';
-  let baseModel = (model || 'gemini-3.8-flash').replace(/-(low|medium|high)$/, '');
-
-  const allowed = ['gemini-3.8-flash', 'gemini-4-argon', 'claude-opus-5-5', 'claude-sonnet-5-5', 'gpt-oss-120b'];
-  if (!allowed.includes(baseModel)) {
-    if (baseModel.includes('argon') || baseModel.includes('pro')) baseModel = 'gemini-4-argon';
-    else if (baseModel.includes('opus')) baseModel = 'claude-opus-5-5';
-    else if (baseModel.includes('sonnet')) baseModel = 'claude-sonnet-5-5';
-    else if (baseModel.includes('gpt')) baseModel = 'gpt-oss-120b';
-    else baseModel = 'gemini-3.8-flash';
-  }
-
-  const modelLabels = {
-    'gemini-3.8-flash': 'Flash 3.8',
-    'gemini-4-argon': 'Argon 4',
-    'claude-opus-5-5': 'Opus 5.5',
-    'claude-sonnet-5-5': 'Sonnet 5.5',
-    'gpt-oss-120b': 'GPT-OSS 120B'
-  };
-  const effortLabels = {
-    low: 'Baja',
-    medium: 'Media',
-    high: 'Alta'
-  };
-
-  const displayName = `${modelLabels[baseModel] || baseModel} (${effortLabels[validEffort] || validEffort})`;
-  return { baseModel, validEffort, resolvedModel: baseModel, displayName };
+  const validEffort = ['low', 'medium', 'high', 'xhigh'].includes(effort) ? effort : 'medium';
+  const baseModel = String(model || 'gemini-3.8-flash').trim().replace(/-(low|medium|high|xhigh)$/, '') || 'gemini-3.8-flash';
+  return { baseModel, validEffort, resolvedModel: baseModel, displayName: `${baseModel} (${validEffort})` };
 }
 
 function parseRelaxedJson(text) {
@@ -3721,6 +3707,28 @@ MENSAJE DEL USUARIO:
 Responde directamente al usuario en Markdown (y si tiene sentido ofrecer siguientes pasos acordes a la etapa "${etapaActual}", incluye al final un bloque <opciones>...</opciones> con 2 a 4 sugerencias útiles que no reinicien el proyecto):`;
 }
 
+// Carpeta donde la IA investiga y escribe el guion de cada proyecto (research-projects/<id>).
+function carpetaInvestigacion(projectId, workspace = workspaceConfig.rootPath) {
+  const cleanId = String(projectId).replace(/[^a-zA-Z0-9_-]/g, '_');
+  const hashId = createHash('sha256').update(String(projectId)).digest('hex').slice(0, 20);
+  const posibles = [join(workspace, 'research-projects', cleanId), join(workspace, 'research-projects', hashId)];
+  return posibles.find(d => existsSync(d)) || posibles[0];
+}
+
+// Guion escrito en disco por la IA: la app lo pide cuando el proyecto no tiene guion cargado
+// (p. ej. el turno se cortó después de escribirlo) para que nunca quede en disco y fuera de la app.
+app.get('/api/ai/guion-en-disco', (req, res) => {
+  const projectId = String(req.query.projectId || '');
+  if (!projectId) return res.status(400).json({ success: false, error: 'Falta projectId.' });
+  const cwd = carpetaInvestigacion(projectId);
+  const data = leerGuionDeDisco(cwd, { selectedVoice: String(req.query.voz || 'Achird') });
+  if (!data) return res.json({ success: false });
+  data.researchPath = cwd;
+  const projectData = getProjectState(projectId);
+  if (!projectData.guionData?.escenas?.length) { projectData.guionData = data.guion; projectData.ideaData = data.idea; }
+  res.json({ success: true, data });
+});
+
 async function generarConAcp(req,res,stream) {
   const body=req.body||{};
   if(!String(body.topic||'').trim()&&!body.attachments?.length)return res.status(400).json({success:false,error:'Se requiere un tema.'});
@@ -3729,13 +3737,7 @@ async function generarConAcp(req,res,stream) {
   try {
     const workspace = body.customWorkspacePath || workspaceConfig.rootPath;
     if (!body.projectId) throw new Error('Se requiere projectId para aislar la investigación.');
-    const cleanId = String(body.projectId).replace(/[^a-zA-Z0-9_-]/g, '_');
-    const hashId = createHash('sha256').update(String(body.projectId)).digest('hex').slice(0, 20);
-    const possibleCwd = [
-      join(workspace, 'research-projects', cleanId),
-      join(workspace, 'research-projects', hashId)
-    ];
-    const cwd = possibleCwd.find(d => existsSync(d)) || possibleCwd[0];
+    const cwd = carpetaInvestigacion(body.projectId, workspace);
     body.customWorkspacePath = cwd;
     await fs.mkdir(cwd, { recursive: true });
 
@@ -4006,6 +4008,13 @@ async function generarConAcp(req,res,stream) {
         });
       }
     } catch (acpErr) {
+      // El turno se cortó (red, tiempo, cuota): si la IA ya dejó el guion escrito en este turno, se usa ese.
+      const enDisco = leerGuionDeDisco(cwd, { desde: started - 5000, selectedVoice: body.selectedVoice, topic: body.topic });
+      if (enDisco) {
+        console.warn(`[TRAMA Studio] El turno falló (${acpErr.message}), pero el guion ya estaba escrito en disco: se recupera.`);
+        data = enDisco;
+        output = { chatText: enDisco.respuestaChat };
+      } else {
       if (isCodexModel(body.model) || isClaudeCodeModel(body.model) || esTutorialWeb) throw acpErr;
       const errStr = (acpErr?.message || '') + ' ' + (output?.chatText || '');
       const isQuota = /quota|limit reached|resource_exhausted|429/i.test(errStr);
@@ -4023,6 +4032,12 @@ async function generarConAcp(req,res,stream) {
       } else {
         throw acpErr;
       }
+      }
+    }
+
+    if (!data?.guion || !data?.idea) {
+      const enDisco = leerGuionDeDisco(cwd, { desde: started - 5000, selectedVoice: body.selectedVoice, topic: body.topic });
+      if (enDisco) data = enDisco;
     }
 
     if (!data?.guion || !data?.idea) {

@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { anclarPartitura, auditarPartitura, normalizarPartitura, tramosQuietos, vozEstimada } from '../resources/motor/flujo/partitura.mjs'
-import { analizar, UMBRAL_QUIETO } from '../resources/motor/flujo/comprobar-movimiento.mjs'
+import { analizar, cuadrosRotos, UMBRAL_QUIETO } from '../resources/motor/flujo/comprobar-movimiento.mjs'
 import { planEfectos } from '../resources/motor/flujo/montaje.mjs'
 import { buildFlujoPrompt, PALABRAS_POR_SEGUNDO_FLUJO } from '../resources/motor/flujo/prompt.mjs'
 import { contenido, diferencia, momentos } from '../resources/motor/flujo/revisar.mjs'
@@ -240,4 +240,19 @@ test('estilos propios: se validan con calidad, se guardan, se usan en el prompt,
   assert.ok(aprendido.direccion.notas.includes('Titulares siempre torcidos'))
   assert.equal(await m.eliminarEstilo(raiz, guardado.id), true)
   assert.equal((await m.listarEstilos(raiz)).length, 0)
+})
+
+test('un cuadro roto (mosaico de la GPU) se detecta; un barrido rápido real no', () => {
+  const px = 96 * 96
+  // Un barrido: una franja clara que cruza la pantalla 6 px por cuadro, y en el cuadro 10 un mosaico que no encaja.
+  const n = 20
+  const datos = new Uint8Array(n * px)
+  for (let f = 0; f < n; f++) for (let y = 0; y < 96; y++) for (let x = 0; x < 96; x++) datos[f * px + y * 96 + x] = Math.abs(x - f * 6) < 12 ? 220 : 30
+  const sano = cuadrosRotos({ fps: 30, n, datos })
+  assert.deepEqual(sano, [])
+  for (let i = 0; i < px; i++) datos[10 * px + i] = ((i % 96) % 24 < 3 || ((i / 96) | 0) % 24 < 3) ? 120 : 200
+  const rotos = cuadrosRotos({ fps: 30, n, datos })
+  assert.equal(rotos.length, 1)
+  assert.equal(rotos[0].desde, 10)
+  assert.equal(rotos[0].hasta, 10)
 })

@@ -1,5 +1,6 @@
 import { CodexSettings } from './CodexSettings';
 import { ClaudeCodeSettings } from './ClaudeCodeSettings';
+import { effortLabel, type CodexModel } from '../hooks/useCodex';
 import React, { useState, useEffect, useRef } from 'react';
 import {
   X,
@@ -83,6 +84,7 @@ const ANTIGRAVITY_MODELS = [
   { id: 'claude-sonnet-5-5', name: 'Claude Sonnet 5.5', description: 'Guiones y ediciones rápidas.' },
   { id: 'gemini-3.8-flash', name: 'Gemini 3.8 Flash', description: 'Respuestas rápidas y multimodales.' },
   { id: 'gemini-4-argon', name: 'Gemini 4 Argon', description: 'Investigación y documentación extensa.' },
+  { id: 'gemini-4-hydrogen', name: 'Gemini 4 Hydrogen', description: 'Razonamiento avanzado del plan activo.' },
   { id: 'gpt-oss-120b', name: 'GPT-OSS 120B', description: 'Código Three.js y escenas 3D.' }
 ];
 
@@ -425,6 +427,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   // ---------- Antigravity ----------
   const [agyCuentas, setAgyCuentas] = useState<AntigravityCuenta[]>([]);
   const [agyCuentaActiva, setAgyCuentaActiva] = useState<string>('');
+  const [agyModels, setAgyModels] = useState<CodexModel[]>([]);
+  const [agyTier, setAgyTier] = useState<{ id: string; name: string } | null>(null);
   const [cargandoAgyCuentas, setCargandoAgyCuentas] = useState(false);
   const [comprobandoEmail, setComprobandoEmail] = useState<string | null>(null);
   const [configOAuth, setConfigOAuth] = useState<{ clientId: string; tieneClientSecret: boolean }>({ clientId: '', tieneClientSecret: false });
@@ -445,6 +449,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       if (data.success) {
         setAgyCuentas(data.cuentas || []);
         setAgyCuentaActiva(data.activa || '');
+        if (Array.isArray(data.models)) setAgyModels(data.models);
+        if (data.tier !== undefined) setAgyTier(data.tier);
         if (data.configOAuth) {
           setConfigOAuth(data.configOAuth);
           setCustomClientId(data.configOAuth.clientId || '');
@@ -465,6 +471,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     if (data?.success) {
       setAgyCuentaActiva(email);
       setAgyCuentas(prev => prev.map(c => ({ ...c, esActiva: c.email.toLowerCase() === email.toLowerCase() })));
+      if (Array.isArray(data.models)) setAgyModels(data.models);
+      if (data.tier !== undefined) setAgyTier(data.tier);
+      window.dispatchEvent(new Event('trama-antigravity-updated'));
       flash(`Ahora se usa ${email}.`);
     }
   };
@@ -490,6 +499,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       if (data.success) {
         setAgyCuentas(data.cuentas || []);
         setAgyCuentaActiva(data.activa || '');
+        if (Array.isArray(data.models)) setAgyModels(data.models);
+        if (data.tier !== undefined) setAgyTier(data.tier);
+        window.dispatchEvent(new Event('trama-antigravity-updated'));
         flash('Sesión del IDE de Antigravity vinculada.');
       }
     } catch (e) {
@@ -928,8 +940,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   </Group>
                 )}
 
-                <Group t={t} title="Modelo">
-                  {ANTIGRAVITY_MODELS.map(m => (
+                <Group t={t} title={agyTier?.name ? `Modelo · ${agyTier.name}` : 'Modelo'}>
+                  {(agyModels.length ? agyModels.map(m => ({
+                    id: m.id,
+                    name: m.name,
+                    description: ANTIGRAVITY_MODELS.find(f => f.id === m.id)?.description || (m.efforts?.length ? `Razonamiento: ${m.efforts.map(e => effortLabel(e.id)).join(' · ')}` : m.description)
+                  })) : ANTIGRAVITY_MODELS).map(m => (
                     <label key={m.id} className={`flex items-center gap-3 px-4 py-2.5 cursor-pointer ${darkMode ? 'hover:bg-white/[0.03]' : 'hover:bg-zinc-50'}`}>
                       <input type="radio" name="agyModel" className="accent-amber-500" checked={selectedModel === m.id} onChange={() => setSelectedModel(m.id)} />
                       <span className="text-[13px] font-medium w-40">{m.name}</span>
