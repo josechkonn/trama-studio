@@ -41,3 +41,31 @@ export function useCodex(enabled = true) {
   }, [enabled, refresh]);
   return { status, error, loading, refresh, listo };
 }
+
+export interface AntigravityStatus {
+  activa: string | null;
+  models: CodexModel[];
+  tier: { id: string; name: string; upgradeUri?: string } | null;
+}
+let ultimoAgy: AntigravityStatus | null = null;
+export function useAntigravity(enabled = true) {
+  const [status, setStatus] = useState<AntigravityStatus | null>(() => ultimoAgy);
+  const refresh = useCallback(async (force = false) => {
+    try {
+      const response = await fetch(`http://localhost:4949/api/antigravity/cuentas${force ? '?refresh=1' : ''}`);
+      const data = await response.json();
+      if (response.ok && data.success) {
+        ultimoAgy = { activa: data.activa || null, models: data.models || [], tier: data.tier || null };
+        setStatus(ultimoAgy);
+      }
+    } catch {}
+  }, []);
+  useEffect(() => {
+    if (!enabled) return;
+    void refresh();
+    const listener = () => { void refresh(); };
+    window.addEventListener('trama-antigravity-updated', listener);
+    return () => window.removeEventListener('trama-antigravity-updated', listener);
+  }, [enabled, refresh]);
+  return { status, refresh };
+}

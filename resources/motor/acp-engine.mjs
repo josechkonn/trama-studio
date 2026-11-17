@@ -187,6 +187,62 @@ const IMAGE_TYPES = {
   '.gif': 'image/gif'
 };
 
+const ORDEN_ESFUERZO = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'];
+
+/** Convierte la respuesta de `session/new` de Antigravity ACP en el catálogo dinámico del plan activo. */
+export function catalogoAntigravity(sessionRes = {}) {
+  const modelOpt = (sessionRes.configOptions || []).find(c => c.id === 'model' || c.category === 'model');
+  const disponibles = sessionRes.models?.availableModels || [];
+  const opciones = modelOpt?.options?.length
+    ? modelOpt.options
+    : disponibles.map(m => ({ value: m.modelId.replace(/-(low|medium|high|xhigh)$/, ''), name: m.name }));
+  const vistos = new Set();
+  const models = [];
+  for (const opt of opciones) {
+    const rawId = opt.value;
+    if (!rawId) continue;
+    const id = rawId.replace(/-(low|medium|high|xhigh)$/, '');
+    if (vistos.has(id)) continue;
+    vistos.add(id);
+    const variantes = disponibles.filter(m => m.modelId === rawId || m.modelId === id || m.modelId.startsWith(`${id}-`));
+    const extraidos = variantes
+      .map(m => m.modelId.startsWith(`${id}-`) ? m.modelId.slice(id.length + 1) : (rawId.match(/-(low|medium|high|xhigh)$/)?.[1] || 'medium'))
+      .filter(Boolean);
+    const esfuerzos = [...new Set(extraidos)].sort((a, b) => ORDEN_ESFUERZO.indexOf(a) - ORDEN_ESFUERZO.indexOf(b));
+    const defaultEffort = extraidos[0] || esfuerzos[0] || 'medium';
+    const name = (opt.name || id).replace(/\s*\((Low|Medium|High|XHigh|Extra)\)\s*$/i, '');
+    models.push({
+      id,
+      model: rawId,
+      name,
+      description: opt.description && opt.description !== rawId ? opt.description : '',
+      isDefault: rawId === modelOpt?.currentValue || id === modelOpt?.currentValue,
+      defaultEffort,
+      efforts: (esfuerzos.length ? esfuerzos : ['medium']).map(e => ({ id: e, description: '' }))
+    });
+  }
+  const tier = sessionRes._meta?.antigravity?.tier || null;
+  return { models, tier };
+}
+
+/** Abre una sesión de control sin enviar prompt (0 tokens) para leer los modelos del plan actual en Antigravity. */
+export async function listarModelosAntigravity({ baseAppSupport, binary } = {}) {
+  const { command, args, env } = lanzarAgyAcp(baseAppSupport, binary);
+  const rpc = new RpcLineas('ACP-Models', command, args, { env });
+  try {
+    await rpc.request('initialize', {
+      protocolVersion: 1,
+      clientCapabilities: { fs: { readTextFile: true, writeTextFile: false }, terminal: false },
+      clientInfo: { name: 'zed', version: '0.0.0' }
+    }, 30000);
+    await rpc.request('authenticate', { methodId: 'oauth-personal' }, 30000);
+    const s = await rpc.request('session/new', { cwd: tmpdir(), mcpServers: [] }, 30000);
+    return catalogoAntigravity(s);
+  } finally {
+    try { rpc.close(false); } catch {}
+  }
+}
+
 function normalizarHerramienta(t) {
   const r = (t.rawInput && typeof t.rawInput === 'object') ? t.rawInput : {};
   const ruta = t.locations?.[0]?.path ?? r.path ?? r.file_path ?? r.filePath ?? r.AbsolutePath ?? r.TargetFile;
@@ -539,18 +595,21 @@ export async function runAcpSession({
         }});
 
         // 4. set model & config options
-        const configs = sessionRes.configOptions ?? [];
+        let configs = sessionRes.configOptions ?? [];
         const setConfig = async (cat, val) => {
           const opt = configs.find(c => c.category === cat || c.id === cat);
-          if (opt && val) {
-            try {
-              await rpc.request('session/set_config_option', { sessionId, configId: opt.id, value: val });
-              return true;
-            } catch (error) {
-              throw new Error(`ACP rechazó ${cat}=${val}: ${error.message}`);
-            }
+          if (!opt || !val) return false;
+          const match = opt.options?.length
+            ? opt.options.find(o => o.value === val || o.value.replace(/-(low|medium|high|xhigh)$/, '') === val)?.value
+            : val;
+          if (!match) return false;
+          try {
+            const r = await rpc.request('session/set_config_option', { sessionId, configId: opt.id, value: match });
+            if (Array.isArray(r?.configOptions)) configs = r.configOptions;
+            return true;
+          } catch (error) {
+            throw new Error(`ACP rechazó ${cat}=${val}: ${error.message}`);
           }
-          return false;
         };
 
         if(!await setConfig('mode','yolo') && sessionRes.modes?.availableModes?.some(mode=>mode.id==='yolo')) {
@@ -558,7 +617,6 @@ export async function runAcpSession({
         }
         await setConfig('model', model);
         await setConfig('thinking_level', effort);
-        await setConfig('thought_level', effort);
 
         // 5. Build prompt with skill instructions and user text
         const fullPromptText = instructions

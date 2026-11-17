@@ -111,6 +111,49 @@ export function parpadeos({ fps, n, datos }, partitura = null) {
   return tramos
 }
 
+/** Diferencia media por píxel entre dos cuadros grises de 96×96 (vistas de `datos` o buffers sueltos). */
+export function difCuadros(a, b) {
+  let s = 0
+  for (let i = 0; i < a.length; i++) s += Math.abs(a[i] - b[i])
+  return s / a.length
+}
+
+/** El cuadro `f` (gris, 96×96) de lo que devuelve `leerCuadros`. */
+export const cuadro = ({ datos }, f) => datos.subarray(f * LADO * LADO, (f + 1) * LADO * LADO)
+
+/** Una imagen suelta (p. ej. el PNG de un cuadro vuelto a renderizar) en gris a 96×96, igual que `leerCuadros`. */
+export function grisDeImagen(ruta) {
+  const r = spawnSync(ffmpeg(), ['-v', 'error', '-nostdin', '-i', ruta, '-vf', `scale=${LADO}:${LADO},format=gray`, '-frames:v', '1', '-f', 'rawvideo', '-'], { maxBuffer: 64 * 1024 * 1024 })
+  if (r.status !== 0 || r.stdout.length < LADO * LADO) throw new Error(`FFmpeg no pudo leer ${ruta}: ${String(r.stderr).slice(-300)}`)
+  return r.stdout.subarray(0, LADO * LADO)
+}
+
+/**
+ * Cuadros rotos: uno o dos cuadros seguidos que no se parecen a sus vecinos mientras los vecinos sí se parecen entre
+ * sí. Es lo que deja Chrome cuando captura un cuadro con la GPU a medio pintar (un mosaico de la escena en pequeño,
+ * una capa con desenfoque a medias), sobre todo en las transiciones: no está en la composición y al volver a
+ * renderizar ese cuadro sale bien. Ningún movimiento real hace esto: incluso un barrido rápido pasa por el cuadro de
+ * en medio. Devuelve los tramos `{ desde, hasta }` (cuadros, ambos incluidos) con sus vecinos sanos `antes` y `despues`.
+ */
+export function cuadrosRotos(m) {
+  const { n } = m
+  const d = (a, b) => difCuadros(cuadro(m, a), cuadro(m, b))
+  const tramos = []
+  for (let f = 1; f + 1 < n; f++) {
+    for (const largo of [1, 2]) {
+      const z = f + largo
+      if (z >= n) break
+      const entra = d(f - 1, f), sale = d(z - 1, z), puente = d(f - 1, z)
+      if (Math.min(entra, sale) >= 6 && Math.min(entra, sale) > 1.6 * (puente + 1)) {
+        tramos.push({ desde: f, hasta: z - 1, antes: f - 1, despues: z, puente })
+        f = z - 1
+        break
+      }
+    }
+  }
+  return tramos
+}
+
 /** El informe: tramos quietos, cortes secos, negros, destellos y métricas. */
 export function analizar(m, partitura = null, { quietoMax = 1.0, quietoAviso = 0.75 } = {}) {
   const { fps, n, dif, luz, corte } = m
@@ -155,6 +198,7 @@ export function analizar(m, partitura = null, { quietoMax = 1.0, quietoAviso = 0
     if (luz[i] - luz[i - 1] > 70 && luz[i] - luz[i + 2] > 70) { errores.push(`Destello en ${(i / fps).toFixed(2)} s (sube y baja el brillo en dos cuadros).`); break }
   }
   if (m.datos) {
+    for (const r of cuadrosRotos(m)) errores.push(`Cuadro roto en ${(r.desde / fps).toFixed(2)} s${r.hasta > r.desde ? ` (${r.hasta - r.desde + 1} cuadros)` : ''}: no se parece ni al anterior ni al siguiente (un destello de la GPU al renderizar). Vuelve a renderizar ese cuadro.`)
     for (const p of parpadeos(m, partitura)) errores.push(`Parpadeo entre ${p.desde.toFixed(2)} y ${p.hasta.toFixed(2)} s: algo aparece y desaparece cada pocos cuadros (una imagen que no se pinta en todos). Revisa esa escena cuadro a cuadro.`)
   }
   let suma = 0, quietos = 0

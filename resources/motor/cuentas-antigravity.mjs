@@ -2,7 +2,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import { RpcLineas, lanzarAgyAcp } from './acp-engine.mjs';
+import { RpcLineas, lanzarAgyAcp, listarModelosAntigravity } from './acp-engine.mjs';
 
 const SCOPES_DEFAULT = [
   'https://www.googleapis.com/auth/cloud-platform',
@@ -29,7 +29,34 @@ export class GestorCuentasAntigravity {
     this.tokenFile = path.join(this.tokenDir, 'acp_token.json');
     this.cuentasFile = path.join(this.datosAgyDir, 'cuentas.json');
     this.servidorOAuth = null;
+    this.catalogoMem = null;
+    this.promesaCatalogo = null;
     fs.mkdirSync(this.tokenDir, { recursive: true });
+  }
+
+  async obtenerCatalogo(email, forzar = false) {
+    const cuenta = String(email || '').toLowerCase();
+    if (!forzar && this.catalogoMem && this.catalogoMem.email === cuenta && this.catalogoMem.models?.length) {
+      return this.catalogoMem;
+    }
+    if (!this.promesaCatalogo) {
+      this.promesaCatalogo = listarModelosAntigravity({ baseAppSupport: this.appSupportDir })
+        .then(cat => {
+          if (cat?.models?.length) {
+            this.catalogoMem = { email: cuenta, models: cat.models, tier: cat.tier || null };
+            const d = this.cargarCuentasData();
+            d.catalogo = this.catalogoMem;
+            this.guardarCuentasData(d);
+          }
+          return this.catalogoMem;
+        })
+        .catch(err => {
+          console.warn('No se pudo leer el catálogo dinámico de Antigravity:', err.message);
+          return this.cargarCuentasData().catalogo || { email: cuenta, models: [], tier: null };
+        })
+        .finally(() => { this.promesaCatalogo = null; });
+    }
+    return (await this.promesaCatalogo) || { email: cuenta, models: [], tier: null };
   }
 
   cargarCuentasData() {
@@ -259,11 +286,14 @@ export class GestorCuentasAntigravity {
     return data;
   }
 
-  async listarCuentas() {
+  async listarCuentas({ refrescar = false } = {}) {
     const data = await this.sincronizarCuentasLocales();
     const { clientId, clientSecret } = this.resolverCredenciales();
+    const cat = await this.obtenerCatalogo(data.activa, refrescar);
     return {
       activa: data.activa,
+      models: cat.models || [],
+      tier: cat.tier || null,
       configOAuth: {
         clientId: clientId || '',
         tieneClientSecret: Boolean(clientSecret)
@@ -290,12 +320,15 @@ export class GestorCuentasAntigravity {
     data.activa = elegida.email;
     fs.writeFileSync(this.tokenFile, JSON.stringify(elegida.token, null, 2), 'utf8');
     this.guardarCuentasData(data);
+    const cat = await this.obtenerCatalogo(elegida.email, true);
 
     console.log(`[TRAMA Studio] Cuenta activa de Antigravity cambiada a: ${elegida.email}`);
     return {
       success: true,
       activa: elegida.email,
-      cuenta: elegida
+      cuenta: elegida,
+      models: cat.models || [],
+      tier: cat.tier || null
     };
   }
 

@@ -1,4 +1,4 @@
-import { useCodex, effortLabel, type CodexModel } from '../hooks/useCodex';
+import { useCodex, useAntigravity, effortLabel, type CodexModel } from '../hooks/useCodex';
 import { useClaudeCode } from '../hooks/useClaudeCode';
 import { animateCanvas } from '../canvasAnimation';
 import React, { useState, useRef, useEffect } from 'react';
@@ -948,17 +948,20 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
 
   const { status: codexStatus } = useCodex();
   const { status: claudeStatus } = useClaudeCode();
-  const accountModels: CodexModel[] = [...(codexStatus?.models || []), ...(claudeStatus?.models || [])];
-  const codexModels = accountModels.map(model => ({
+  const { status: agyStatus } = useAntigravity();
+  const agyDynamicModels = agyStatus?.models || [];
+  const accountModels: CodexModel[] = [...(codexStatus?.models || []), ...(claudeStatus?.models || []), ...agyDynamicModels];
+  const toDetailedModel = (model: CodexModel) => ({
     id: model.id, name: model.name, shortName: model.name,
     capacities: model.efforts.length ? model.efforts.map(option => ({ id: option.id, label: effortLabel(option.id), desc: option.description })) : [{ id: model.defaultEffort || '', label: 'Predeterminado', desc: '' }]
-  }));
+  });
+  const codexModels = [...(codexStatus?.models || []), ...(claudeStatus?.models || [])].map(toDetailedModel);
   useEffect(() => {
     const model = accountModels.find(entry => entry.id === selectedModel);
     if (model && !model.efforts.some(option => option.id === aiCapacity)) setAiCapacity(model.defaultEffort || (model.efforts.some(option => option.id === 'high') ? 'high' : model.efforts[0]?.id) || '');
-  }, [codexStatus, claudeStatus, selectedModel, aiCapacity]);
+  }, [codexStatus, claudeStatus, agyStatus, selectedModel, aiCapacity]);
 
-  const aiModelsDetailed = [
+  const fallbackAgyModels = [
     { 
       id: 'gemini-3.8-flash', 
       name: 'Gemini 3.8 Flash', 
@@ -977,6 +980,17 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
         { id: 'low', label: 'Baja', desc: 'Alta velocidad' },
         { id: 'medium', label: 'Media', desc: 'Análisis detallado' },
         { id: 'high', label: 'Alta', desc: 'Razonamiento profundo' }
+      ]
+    },
+    { 
+      id: 'gemini-4-hydrogen', 
+      name: 'Gemini 4 Hydrogen', 
+      shortName: 'Hydrogen 4',
+      capacities: [
+        { id: 'low', label: 'Baja', desc: 'Alta velocidad' },
+        { id: 'medium', label: 'Media', desc: 'Análisis detallado' },
+        { id: 'high', label: 'Alta', desc: 'Razonamiento profundo' },
+        { id: 'xhigh', label: 'Muy alto', desc: 'Máximo razonamiento' }
       ]
     },
     { 
@@ -1009,7 +1023,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
     }
   ];
 
-  aiModelsDetailed.push(...codexModels);
+  const aiModelsDetailed = [...(agyDynamicModels.length ? agyDynamicModels.map(toDetailedModel) : fallbackAgyModels), ...codexModels];
   // Selector agrupado por proveedor. De cada familia (Opus, Sonnet, GPT-6 Sol…) se enseña la versión más nueva; las
   // anteriores quedan tras «Más versiones».
   const familiaYVersion = (nombre: string) => {
@@ -1033,7 +1047,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
   const gruposModelos = [
     { id: 'claude', titulo: 'Claude', sub: 'tu suscripción', modelos: deClaude, principales: principalesDe(deClaude) },
     { id: 'codex', titulo: 'ChatGPT · Codex', sub: 'tu plan', modelos: deCodex, principales: principalesDe(deCodex) },
-    { id: 'antigravity', titulo: 'Antigravity', sub: 'Gemini y otros', modelos: deAntigravity, principales: new Set(deAntigravity.map((m) => m.id)) }
+    { id: 'antigravity', titulo: 'Antigravity', sub: agyStatus?.tier?.name || 'Gemini y otros', modelos: deAntigravity, principales: new Set(deAntigravity.map((m) => m.id)) }
   ];
   const currentModelObj = aiModelsDetailed.find(m => m.id === selectedModel) || { shortName: selectedModel.replace(/^(codex|claude-code):/, ''), capacities: [] };
 

@@ -184,6 +184,50 @@ export const App: React.FC = () => {
     localStorage.setItem('trama_active_project', activeProjectId);
   }, [activeProjectId]);
 
+  // Si la IA dejó el guion escrito en la carpeta del proyecto pero la app no lo tiene (el turno se cortó
+  // por red, tiempo o cuota), se carga desde disco al abrir el proyecto o al terminar cada turno.
+  const generandoActivo = Boolean(generatingProjectIds[activeProjectId]);
+  React.useEffect(() => {
+    if (!storageReady || generandoActivo) return;
+    const proyecto = projectsRef.current.find(p => p.id === activeProjectId);
+    if (!proyecto || proyecto.guionData?.escenas?.length) return;
+    let cancelled = false;
+    fetch(`http://localhost:4949/api/ai/guion-en-disco?projectId=${encodeURIComponent(activeProjectId)}&voz=${encodeURIComponent(proyecto.vozSeleccionada || 'Achird')}`)
+      .then(r => r.json())
+      .then(({ success, data }) => {
+        if (cancelled || !success || !data?.guion?.escenas?.length) return;
+        updateProjectById(activeProjectId, prev => {
+          if (prev.guionData?.escenas?.length) return prev;
+          // Una voz hecha sin guion no locuta el guion: se descarta para generarla de nuevo.
+          const vozSinGuion = Boolean(prev.vozGenerada);
+          return {
+            ...prev,
+            ideaData: data.idea,
+            guionData: data.guion,
+            researchPath: data.researchPath,
+            guionMd: data.guion.textoCompletoMd,
+            duracionSegundos: data.guion.duracionEstimada || prev.duracionSegundos,
+            palabras: data.guion.palabrasTotales || prev.palabras,
+            titulo: data.guion.titulo || prev.titulo,
+            ...(vozSinGuion ? { vozGenerada: false, archivoVozPropio: undefined, audioLocucionUrl: undefined, vozDuracion: undefined, vozData: data.voz } : {}),
+            etapaActual: vozSinGuion || ['idea', 'guion'].includes(prev.etapaActual) ? 'guion' : prev.etapaActual,
+            seccionActiva: vozSinGuion || ['idea', 'guion'].includes(prev.etapaActual) ? 'guion' : prev.seccionActiva,
+            etapas: prev.etapas.map(e => (e.fase === 'idea' || e.fase === 'guion') ? { ...e, completada: true } : vozSinGuion ? { ...e, completada: false } : e),
+            messages: [...(prev.messages || []), {
+              id: `msg_guion_disco_${Date.now()}`,
+              sender: 'agent',
+              timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
+              opciones: [`Aprobar guion y generar locución con ${prev.vozSeleccionada || 'Achird'}`],
+              text: `📥 **Guion cargado desde la carpeta del proyecto.** La IA lo había escrito pero el turno se cortó antes de pasarlo a la app.\n\n**${data.guion.titulo}** · ${data.guion.escenas.length} escenas (~${data.guion.duracionEstimada} s).` +
+                (vozSinGuion ? `\n\n⚠️ La locución anterior se hizo sin guion y no lo decía: genera la voz de nuevo.` : '')
+            }]
+          };
+        });
+      })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [storageReady, activeProjectId, generandoActivo]);
+
   const galleryVideos: RenderedVideo[] = projects.filter(p => p.videoGenerado && p.videoMetadata && p.videoUrl).map(p => {
     const m = p.videoMetadata!;
     return {id:`${p.id}_${m.revision}`,projectId:p.id,videoUrl:p.videoUrl,renderPath:p.renderPath,titulo:p.titulo,

@@ -307,12 +307,23 @@ export class Navegador {
 
   // ───────────── Sesión ─────────────
 
-  /** ¿La página muestra un formulario de inicio de sesión (un campo de contraseña visible)? */
+  /**
+   * ¿La página muestra un formulario de inicio de sesión? Un campo de contraseña solo no basta: los formularios de
+   * «Nuevo usuario» o «Cambiar contraseña» también lo tienen. Un login tiene una sola contraseña, como mucho dos
+   * campos de texto, ningún desplegable y no está dentro de un modal.
+   */
   async pideLogin() {
-    return this.enPaginaQuieta(() => this.page.evaluate(() => [...document.querySelectorAll('input[type=password]')].some((el) => {
-      const r = el.getBoundingClientRect(); const st = getComputedStyle(el)
-      return r.width > 4 && r.height > 4 && st.visibility !== 'hidden' && st.display !== 'none'
-    }))).catch(() => false)
+    return this.enPaginaQuieta(() => this.page.evaluate(() => {
+      const visible = (el) => { const r = el.getBoundingClientRect(); const st = getComputedStyle(el); return r.width > 4 && r.height > 4 && st.visibility !== 'hidden' && st.display !== 'none' }
+      return [...document.querySelectorAll('input[type=password]')].filter(visible).some((clave) => {
+        if (clave.closest('dialog, [role=dialog], [role=alertdialog], [aria-modal=true]')) return false
+        const ambito = clave.form || clave.closest('section, article, main, [class*=card], [class*=Card]') || document.body
+        const claves = [...ambito.querySelectorAll('input[type=password]')].filter(visible)
+        const textos = [...ambito.querySelectorAll('input')].filter((el) => visible(el) && /^(text|email|tel|)$/i.test(el.type || ''))
+        const desplegables = [...ambito.querySelectorAll('select, [role=combobox]')].filter(visible)
+        return claves.length === 1 && textos.length <= 2 && !desplegables.length
+      })
+    })).catch(() => false)
   }
 
   /**

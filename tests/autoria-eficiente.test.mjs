@@ -3,7 +3,7 @@ import {test} from 'node:test';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import {join} from 'node:path';
-import {runAcpSession} from '../resources/motor/acp-engine.mjs';
+import {runAcpSession, catalogoAntigravity} from '../resources/motor/acp-engine.mjs';
 import {firmaRender, leerCache, guardarCache} from '../resources/motor/dinamismo.mjs';
 import {crearRunAutoria, PEDIR_INSTRUCCIONES} from '../resources/motor/sesion-autoria.mjs';
 
@@ -117,4 +117,38 @@ test('if the reloaded agent lost the cut instruction it gets it in full', async 
     assert.deepEqual(continuado, {userPrompt: 'EVALUA', images: ['a.png']});
     assert.equal(r.chatText, 'VISUAL_QA: RETRY');
   } finally { await fs.rm(dir, {recursive: true, force: true}); }
+});
+
+test('catalogoAntigravity extracts plan models and efforts dynamically (including Hydrogen and xhigh)', () => {
+  const cat = catalogoAntigravity({
+    configOptions: [{
+      id: 'model', category: 'model', currentValue: 'gemini-3.8-flash',
+      options: [
+        { value: 'gemini-4-argon', name: 'Gemini 4 Argon' },
+        { value: 'gemini-4-hydrogen', name: 'Gemini 4 Hydrogen' },
+        { value: 'gpt-oss-120b-medium', name: 'GPT-OSS 120B (Medium)' }
+      ]
+    }],
+    models: {
+      availableModels: [
+        { modelId: 'gemini-4-argon-medium', name: 'Gemini 4 Argon (Medium)' },
+        { modelId: 'gemini-4-argon-high', name: 'Gemini 4 Argon (High)' },
+        { modelId: 'gemini-4-argon-low', name: 'Gemini 4 Argon (Low)' },
+        { modelId: 'gemini-4-hydrogen-high', name: 'Gemini 4 Hydrogen (High)' },
+        { modelId: 'gemini-4-hydrogen-xhigh', name: 'Gemini 4 Hydrogen (XHigh)' },
+        { modelId: 'gemini-4-hydrogen-medium', name: 'Gemini 4 Hydrogen (Medium)' },
+        { modelId: 'gemini-4-hydrogen-low', name: 'Gemini 4 Hydrogen (Low)' },
+        { modelId: 'gpt-oss-120b-medium', name: 'GPT-OSS 120B (Medium)' }
+      ]
+    },
+    _meta: { antigravity: { tier: { id: 'g1-pro-tier', name: 'Google AI Pro' } } }
+  });
+  assert.equal(cat.tier.name, 'Google AI Pro');
+  const hydrogen = cat.models.find(m => m.id === 'gemini-4-hydrogen');
+  assert.ok(hydrogen);
+  assert.equal(hydrogen.defaultEffort, 'high');
+  assert.deepEqual(hydrogen.efforts.map(e => e.id), ['low', 'medium', 'high', 'xhigh']);
+  const oss = cat.models.find(m => m.id === 'gpt-oss-120b');
+  assert.equal(oss.name, 'GPT-OSS 120B');
+  assert.deepEqual(oss.efforts.map(e => e.id), ['medium']);
 });

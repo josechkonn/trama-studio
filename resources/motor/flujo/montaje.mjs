@@ -24,6 +24,7 @@ import { recortarSilencios } from '../tutorial-web/montaje.mjs'
 import { FPS, anclarPartitura, auditarPartitura, normalizarPartitura } from './partitura.mjs'
 import { analizar, leerCuadros, medir } from './comprobar-movimiento.mjs'
 import { revisar } from './revisar.mjs'
+import { repararCuadrosRotos } from './reparar-cuadros.mjs'
 import { colocar, leerPlan, mezclarSonido, resumirInforme, sonidosKit } from '../sonido/motor.mjs'
 
 const exec = promisify(execFile)
@@ -289,6 +290,18 @@ export async function renderizarFlujo({ dir, manifest, runtime, motorDir, send =
       onProgress: ({ progress }) => { if (Date.now() - ultimo > 250) { ultimo = Date.now(); send({ type: 'progress', stage: 'render', progress }) } if (cancelado()) throw new Error('Render cancelado.') }
     })
     terminada(send, 't_render', `${composition.durationInFrames} cuadros renderizados.`)
+
+    // Cuadros rotos: Chrome a veces captura uno con la GPU a medio pintar (un mosaico, un destello). Se rehacen solos.
+    herramienta(send, 't_rotos', 'Cuadros rotos', 'busca destellos de un cuadro y los vuelve a renderizar')
+    const rotos = await repararCuadrosRotos({
+      video: soloVideo, trabajo,
+      renderCuadro: (frame, output) => renderStill({ serveUrl, composition, browserExecutable, chromiumOptions, puppeteerInstance: navegador, output, frame, imageFormat: 'png', overwrite: true })
+    })
+    terminada(send, 't_rotos', [
+      rotos.reparados.length ? `${rotos.reparados.length} cuadro(s) roto(s) rehecho(s): ${rotos.reparados.map((f) => `${(f / composition.fps).toFixed(2)} s`).join(', ')}.` : 'Ningún cuadro roto.',
+      ...(rotos.sinArreglo.length ? [`⚠ No se pudieron rehacer: ${rotos.sinArreglo.map((f) => `${(f / composition.fps).toFixed(2)} s`).join(', ')}.`] : [])
+    ].join('\n'))
+    if (cancelado()) throw new Error('Render cancelado.')
 
     // Portada: el cuadro donde la primera escena ya terminó de entrar (o el que pida la partitura).
     const vertical = manifest.format === 'vertical'

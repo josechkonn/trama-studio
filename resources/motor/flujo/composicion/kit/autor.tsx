@@ -5,6 +5,7 @@ import React, { useEffect, useMemo, useState } from 'react'
 import { Img, continueRender, delayRender, random, staticFile, useCurrentFrame } from 'remotion'
 import * as THREE from 'three'
 import * as opentype from 'opentype.js'
+import { useThree } from '@react-three/fiber'
 
 // ───────────── Curvas y tiempo ─────────────
 export const limitar = (x: number, a = 0, b = 1) => Math.min(b, Math.max(a, x))
@@ -154,14 +155,19 @@ export function Particulas({ t, ancho, alto, n = 120, semilla = 'p', desde = 0, 
 const fuentes3D = new Map<string, opentype.Font>()
 /** Carga una .ttf/.otf de recursos/fuentes (bájala con buscar-recursos.mjs fuente "<familia>" --ttf). */
 export function useFuente3D(src: string) {
+  return useCargaFuente3D(src).fuente
+}
+
+function useCargaFuente3D(src: string) {
   const [fuente, setFuente] = useState<opentype.Font | null>(() => fuentes3D.get(src) ?? null)
+  const [fallo, setFallo] = useState(false)
   const [espera] = useState(() => (fuentes3D.has(src) ? null : delayRender(`Fuente 3D ${src}`)))
   useEffect(() => {
     if (fuente) return
     fetch(staticFile(src)).then((r) => r.arrayBuffer()).then((buf) => { const f = opentype.parse(buf); fuentes3D.set(src, f); setFuente(f); if (espera !== null) continueRender(espera) })
-      .catch((e) => { console.error(e); if (espera !== null) continueRender(espera) })
+      .catch((e) => { console.error(e); setFallo(true); if (espera !== null) continueRender(espera) })
   }, [])
-  return fuente
+  return { fuente, fallo }
 }
 
 /** Geometría extruida de un texto con una fuente de opentype: centrada, en unidades de three (tam = alto de letra). */
@@ -186,8 +192,18 @@ export function geometriaTexto(fuente: opentype.Font, texto: string, { tam = 1, 
 
 /** Texto 3D listo para un <ThreeCanvas>: <Texto3D src="recursos/fuentes/anton-400.ttf" texto="CREA" color="#fff" />. */
 export function Texto3D({ src, texto, tam = 1, fondo = 0.3, bisel = 0.03, color = '#ffffff', metal = 0.2, rugoso = 0.35, lados, ...resto }: any) {
-  const fuente = useFuente3D(src)
+  const { fuente, fallo } = useCargaFuente3D(src)
   const geo = useMemo(() => (fuente ? geometriaTexto(fuente, texto, { tam, fondo, bisel }) : null), [fuente, texto, tam, fondo, bisel])
+  // <ThreeCanvas> solo dibuja cuando cambia el cuadro: si la fuente llega a mitad de un cuadro, la malla entra en la
+  // escena pero no se pinta y Chrome captura el cuadro sin ella (el texto 3D parpadea en el primer cuadro de cada hilo).
+  // Se espera a que la malla esté montada, se dibuja una vez y solo entonces se suelta el cuadro.
+  const { advance } = useThree()
+  const [dibujo] = useState(() => (fuentes3D.has(src) ? null : delayRender(`Texto 3D «${texto}»`)))
+  useEffect(() => {
+    if (dibujo === null || (!geo && !fallo)) return
+    if (geo) advance(performance.now())
+    continueRender(dibujo)
+  }, [geo, fallo])
   if (!geo) return null
   const frente = <meshStandardMaterial color={color} metalness={metal} roughness={rugoso} />
   return (
