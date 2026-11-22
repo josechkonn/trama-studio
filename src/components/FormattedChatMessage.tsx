@@ -112,6 +112,20 @@ export const FormattedChatMessage: React.FC<FormattedChatMessageProps> = ({ text
       continue;
     }
 
+    // Imagen Markdown local segura: ![alt](url)
+    const imgMatch = trimmed.match(/^!\[([^\]]*)\]\(((?:https?:\/\/localhost:4949)?\/api\/workspace\/file[^)\s]+)\)$/);
+    if (imgMatch) {
+      const altTxt = imgMatch[1] || 'Imagen del proyecto';
+      const srcUrl = imgMatch[2].startsWith('/') ? `http://localhost:4949${imgMatch[2]}` : imgMatch[2];
+      elements.push(
+        <div key={`img_${i}`} className="my-2 rounded-xl overflow-hidden border border-slate-700/80 bg-black/40 max-w-md">
+          <img src={srcUrl} alt={altTxt} className="w-full max-h-80 object-contain block" />
+          {altTxt && <div className="px-2.5 py-1 text-[10px] font-mono text-slate-400 border-t border-slate-800/80 truncate">{altTxt}</div>}
+        </div>
+      );
+      continue;
+    }
+
     // Encabezado (# o ## o ###)
     if (trimmed.startsWith('#')) {
       const headerContent = trimmed.replace(/^#+\s*/, '');

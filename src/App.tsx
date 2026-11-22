@@ -5,8 +5,9 @@ import { NavigationRail, TabId } from './components/NavigationRail';
 import { StudioDirector } from './components/StudioDirector';
 import { GalleryView } from './components/GalleryView';
 import { Models3DView } from './components/Models3DView';
-import { SettingsModal } from './components/SettingsModal';
-import { VideoProject, ChatMessage, Stage, RenderedVideo, GalleryImage, Model3DItem, ToolCall, WorkTimeEntry } from './types';
+import { MemoriaUniverse } from './components/memoria/MemoriaUniverse';
+import { SettingsModal, type SettingsSection } from './components/SettingsModal';
+import { VideoProject, ChatMessage, Stage, RenderedVideo, GalleryImage, Model3DItem, ToolCall, WorkTimeEntry, CreadorRecomendacion } from './types';
 
 
 /** Voces de Google AI Studio (clásicas y del panel extendido). */
@@ -41,6 +42,41 @@ export const App: React.FC = () => {
     setGeneratingProjectIds(prev => ({ ...prev, [projId]: gen }));
   };
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [settingsInitialSection, setSettingsInitialSection] = useState<SettingsSection | undefined>(undefined);
+  const [creadorPorDefecto, setCreadorPorDefecto] = useState(false);
+  const [memoriaCount, setMemoriaCount] = useState<number>(0);
+
+  const syncMemoriaCount = useCallback(() => {
+    fetch('http://localhost:4949/api/memoria/vault')
+      .then(r => r.json())
+      .then(d => { if (d?.success && typeof d.totalNotas === 'number') setMemoriaCount(d.totalNotas); })
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    syncMemoriaCount();
+  }, [syncMemoriaCount]);
+
+  useEffect(() => {
+    const syncCreadorDefault = () => {
+      fetch('http://localhost:4949/api/creador/config')
+        .then(r => r.json())
+        .then(d => { if (d?.success) setCreadorPorDefecto(Boolean(d.activoPorDefecto)); })
+        .catch(() => {});
+    };
+    syncCreadorDefault();
+    const onUpdated = (e: any) => {
+      if (e?.detail && typeof e.detail.activoPorDefecto === 'boolean') setCreadorPorDefecto(e.detail.activoPorDefecto);
+      else syncCreadorDefault();
+    };
+    window.addEventListener('trama_creador_updated', onUpdated);
+    return () => window.removeEventListener('trama_creador_updated', onUpdated);
+  }, []);
+
+  const openSettingsAt = (sec?: SettingsSection) => {
+    setSettingsInitialSection(sec);
+    setIsSettingsOpen(true);
+  };
   const abortControllerRef = React.useRef<AbortController | null>(null);
   const stoppedByUserRef = React.useRef<boolean>(false);
   const [selectedModel, setSelectedModel] = useState(() => {
@@ -255,7 +291,8 @@ export const App: React.FC = () => {
       vozVelocidad: 1.0,
       imagenesAdjuntas: [],
       messages: [], // Chat limpio
-      etapas: createInitialStages()
+      etapas: createInitialStages(),
+      modoCreador: creadorPorDefecto
     };
 
     setProjects(prev => [newProj, ...prev]);
@@ -306,17 +343,42 @@ export const App: React.FC = () => {
   const activeWork = activeWorkByProject[activeProject.id];
   const totalWorkMs = (activeProject.workTimeEntries || []).reduce((sum, item) => sum + item.durationMs, 0);
 
-  // Sintetizar la voz del guion actual en Google AI Studio y mostrar el reproductor en la sección Voz (Etapa 3)
+  // Sintetizar la voz del guion actual (Google AI Studio o ElevenLabs) y mostrar el reproductor en la sección Voz (Etapa 3)
   const handleSynthesizeVoice = async (
     voiceName?: string,
     skipUserNotice: boolean = false,
     styleInstructions?: string,
     speed?: number,
     autoChainToVideo: boolean = false,
-    forceRegen: boolean = false
-  ) => {
+    forceRegen: boolean = false,
+    voiceOpts?: {
+      provider?: 'ai-studio' | 'elevenlabs' | 'voicestudio';
+      voiceId?: string;
+      modelId?: string;
+      autoEmociones?: boolean;
+      customText?: string;
+      stability?: number;
+      similarityBoost?: number;
+      style?: number;
+    }
+  ): Promise<{ ok: boolean; error?: string }> => {
     const targetProjectId = activeProject.id;
+    const effectiveProvider: 'ai-studio' | 'elevenlabs' | 'voicestudio' =
+      voiceOpts?.provider ||
+      (activeProject.vozModo === 'voicestudio' || activeProject.vozOrigen === 'voicestudio'
+        ? 'voicestudio'
+        : activeProject.vozModo === 'elevenlabs' || activeProject.vozOrigen === 'elevenlabs'
+          ? 'elevenlabs'
+          : 'ai-studio');
+    const isElevenLabs = effectiveProvider === 'elevenlabs';
+    const isVoiceStudio = effectiveProvider === 'voicestudio';
     const voice = voiceName || activeProject.vozSeleccionada || 'Achird';
+    const effectiveVoiceId = isElevenLabs
+      ? (voiceOpts?.voiceId || activeProject.elevenLabsVoiceId || '')
+      : isVoiceStudio
+        ? (voiceOpts?.voiceId || activeProject.voiceStudioVoiceId || '')
+        : '';
+    const effectiveModelId = isElevenLabs ? (voiceOpts?.modelId || activeProject.elevenLabsModel || 'eleven_v4') : undefined;
     const effectiveStyle =
       styleInstructions ??
       activeProject.vozEstilo ??
@@ -331,7 +393,10 @@ export const App: React.FC = () => {
     setLiveToolsFor(targetProjectId, []);
     setLiveThinkingFor(targetProjectId, '');
     setIsGeneratingFor(targetProjectId, true);
-    const work = beginProjectWork(targetProjectId, 'Generación de locución');
+    const work = beginProjectWork(
+      targetProjectId,
+      isVoiceStudio ? 'Locución VoiceStudio' : isElevenLabs ? 'Locución ElevenLabs' : 'Generación de locución'
+    );
     let workOk = false;
 
     updateProjectById(targetProjectId, (prev) => ({
@@ -339,8 +404,10 @@ export const App: React.FC = () => {
       vozSeleccionada: voice,
       vozEstilo: effectiveStyle,
       vozVelocidad: effectiveSpeed,
-      vozModo: 'ai-studio',
-      vozOrigen: 'ai-studio',
+      vozModo: effectiveProvider,
+      vozOrigen: effectiveProvider,
+      ...(isElevenLabs ? { elevenLabsVoiceId: effectiveVoiceId || prev.elevenLabsVoiceId, elevenLabsModel: effectiveModelId || prev.elevenLabsModel } : {}),
+      ...(isVoiceStudio ? { voiceStudioVoiceId: effectiveVoiceId || prev.voiceStudioVoiceId } : {}),
       etapaActual: 'voz',
       seccionActiva: 'voz',
       etapas: prev.etapas.map((e) =>
@@ -356,7 +423,11 @@ export const App: React.FC = () => {
               id: `msg_req_voz_${Date.now()}`,
               sender: 'user',
               timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
-              text: `Generar locución real en Google AI Studio con la voz ${voice} (${effectiveSpeed}x)`
+              text: isVoiceStudio
+                ? `Generar locución local en VoiceStudio con la voz ${voice} (${effectiveSpeed}x)`
+                : isElevenLabs
+                  ? `Generar locución en ElevenLabs con la voz ${voice} (${effectiveSpeed}x)`
+                  : `Generar locución real en Google AI Studio con la voz ${voice} (${effectiveSpeed}x)`
             }
           ]
     }));
@@ -368,7 +439,15 @@ export const App: React.FC = () => {
         signal: controller.signal,
         body: JSON.stringify({
           projectId: targetProjectId,
+          provider: effectiveProvider,
           voice,
+          voiceId: effectiveVoiceId || undefined,
+          modelId: effectiveModelId,
+          autoEmociones: voiceOpts?.autoEmociones,
+          customText: voiceOpts?.customText,
+          stability: voiceOpts?.stability,
+          similarityBoost: voiceOpts?.similarityBoost,
+          style: voiceOpts?.style,
           styleInstructions: effectiveStyle,
           speed: effectiveSpeed,
           title: activeProject.guionData?.titulo || activeProject.titulo,
@@ -403,125 +482,156 @@ export const App: React.FC = () => {
           const jsonStr = trimmed.slice(5).trim();
           if (!jsonStr) continue;
 
+          let ev: any;
           try {
-            const ev = JSON.parse(jsonStr);
-            if (ev.type === 'stopped') {
-              stoppedByUserRef.current = true;
-              break;
-            } else if (ev.type === 'thinking_delta' && ev.delta) {
-              accumulatedThinking += ev.delta;
-              setLiveThinkingFor(targetProjectId, accumulatedThinking);
-            } else if (ev.type === 'sloth_event' && ev.event) {
-              const se = ev.event;
-              if (se.t === 'context') {
-                updateProjectById(targetProjectId, (prev) => ({
-                  ...prev,
-                  contextUsage: { used: se.used, max: se.max }
-                }));
-              } else if (se.t === 'turn_end') {
-                finalTurnEnd = {
-                  ok: se.ok,
-                  error: se.error,
-                  costUsd: se.costUsd,
-                  tokens: se.tokens,
-                  durationMs: se.durationMs
-                };
-              }
-            } else if (ev.type === 'tool_start') {
-              const newTool: ToolCall = {
-                id: ev.tool.id,
-                name: ev.tool.name,
-                operation: ev.tool.operation,
-                target: ev.tool.target,
-                status: 'running',
-                input: ev.tool.input || {}
-              };
-              accumulatedTools = [...accumulatedTools.filter((t) => t.id !== newTool.id), newTool];
-              setLiveToolsFor(targetProjectId, [...accumulatedTools]);
-            } else if (ev.type === 'tool_complete') {
-              accumulatedTools = accumulatedTools.map((t) =>
-                t.id === ev.toolId ? { ...t, status: 'completed' as const, output: ev.output } : t
-              );
-              setLiveToolsFor(targetProjectId, [...accumulatedTools]);
-            } else if (ev.type === 'needs_google_auth') {
-              const authMsg: ChatMessage = {
-                id: `msg_voz_auth_${Date.now()}`,
-                sender: 'agent',
-                timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
-                opciones: ev.opciones || [
-                  'Conectar mi cuenta de Google con AI Studio',
-                  'Subir mi propio archivo de audio en Voz'
-                ],
-                text: ev.chatText
-              };
+            ev = JSON.parse(jsonStr);
+          } catch {
+            continue;
+          }
+
+          if (ev.type === 'stopped') {
+            stoppedByUserRef.current = true;
+            break;
+          } else if (ev.type === 'thinking_delta' && ev.delta) {
+            accumulatedThinking += ev.delta;
+            setLiveThinkingFor(targetProjectId, accumulatedThinking);
+          } else if (ev.type === 'sloth_event' && ev.event) {
+            const se = ev.event;
+            if (se.t === 'context') {
               updateProjectById(targetProjectId, (prev) => ({
                 ...prev,
-                etapaActual: 'voz',
-                seccionActiva: 'voz',
-                messages: [...(prev.messages || []), authMsg]
+                contextUsage: { used: se.used, max: se.max }
               }));
-            } else if (ev.type === 'error') {
-              throw new Error(ev.message || 'Error en Google AI Studio');
-            } else if (ev.type === 'done') {
-              const finalVoice = ev.voice || voice;
-              const vozReadyMsg: ChatMessage = {
-                id: `msg_voz_ready_${Date.now()}`,
-                sender: 'agent',
-                timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
-                thinking: accumulatedThinking || undefined,
-                tools: accumulatedTools,
-                opciones: ev.opciones || [
-                  'Aprobar voz y pasar al montaje del video',
-                  'Subir mi propio archivo de audio en Voz',
-                  'Regenerar locución con otra voz de AI Studio'
-                ],
-                turnEnd: { ...(finalTurnEnd || {}), ok: true, durationMs: Date.now() - work.startedAt },
-                text: ev.chatText || `🎙️ **Locución generada con éxito en Google AI Studio (${finalVoice}).** Escúchala en el reproductor de la sección **Voz**.`
+            } else if (se.t === 'turn_end') {
+              finalTurnEnd = {
+                ok: se.ok,
+                error: se.error,
+                costUsd: se.costUsd,
+                tokens: se.tokens,
+                durationMs: se.durationMs
               };
-
-              updateProjectById(targetProjectId, (prev) => ({
-                ...prev,
-                vozSeleccionada: finalVoice,
-                vozModo: 'ai-studio',
-                vozOrigen: 'ai-studio',
-                vozGenerada: true,
-                archivoVozPropio: ev.audioPath,
-                videoFase: undefined, // voz nueva: el próximo montaje se prepara de cero
-                audioLocucionUrl: ev.audioUrl,
-                vozDuracion: ev.duration,
-                duracionSegundos: Math.round(ev.duration || prev.duracionSegundos),
-                etapaActual: 'voz',
-                seccionActiva: 'voz',
-                contextUsage: ev.context || prev.contextUsage,
-                vozData: {
-                  textoFonetico: ev.phoneticText || prev.vozData?.textoFonetico || '',
-                  vozRecomendada: finalVoice,
-                  lufsObjetivo: -16.0,
-                  ppm: 224,
-                  estilo: effectiveStyle,
-                  velocidad: effectiveSpeed
-                },
-                etapas: prev.etapas.map((e) =>
-                  e.id === 's1' || e.id === 's2' || e.id === 's3' || e.fase === 'idea' || e.fase === 'guion' || e.fase === 'voz'
-                    ? { ...e, completada: true }
-                    : e
-                ),
-                messages: [...(prev.messages || []), vozReadyMsg]
-              }));
-              workOk = true;
-
-              if (autoChainToVideo && ev.audioPath) {
-                setTimeout(() => {
-                  handleStartPipeline(finalVoice);
-                }, 500);
-              }
             }
-          } catch {}
+          } else if (ev.type === 'tool_start') {
+            const newTool: ToolCall = {
+              id: ev.tool.id,
+              name: ev.tool.name,
+              operation: ev.tool.operation,
+              target: ev.tool.target,
+              status: 'running',
+              input: ev.tool.input || {}
+            };
+            accumulatedTools = [...accumulatedTools.filter((t) => t.id !== newTool.id), newTool];
+            setLiveToolsFor(targetProjectId, [...accumulatedTools]);
+          } else if (ev.type === 'tool_progress') {
+            accumulatedTools = accumulatedTools.map((t) =>
+              t.id === ev.toolId ? { ...t, progressText: ev.message } : t
+            );
+            setLiveToolsFor(targetProjectId, [...accumulatedTools]);
+          } else if (ev.type === 'tool_complete') {
+            accumulatedTools = accumulatedTools.map((t) =>
+              t.id === ev.toolId ? { ...t, status: 'completed' as const, output: ev.output } : t
+            );
+            setLiveToolsFor(targetProjectId, [...accumulatedTools]);
+          } else if (ev.type === 'needs_google_auth' || ev.type === 'needs_elevenlabs_auth') {
+            const authMsg: ChatMessage = {
+              id: `msg_voz_auth_${Date.now()}`,
+              sender: 'agent',
+              timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
+              opciones: ev.opciones || [
+                'Conectar mi cuenta de Google con AI Studio',
+                'Subir mi propio archivo de audio en Voz'
+              ],
+              text: ev.chatText
+            };
+            updateProjectById(targetProjectId, (prev) => ({
+              ...prev,
+              etapaActual: 'voz',
+              seccionActiva: 'voz',
+              messages: [...(prev.messages || []), authMsg]
+            }));
+            return { ok: false, error: ev.type === 'needs_elevenlabs_auth' ? 'Conecta ElevenLabs en Opciones → Voz.' : 'Conecta tu cuenta de Google AI Studio.' };
+          } else if (ev.type === 'error') {
+            throw new Error(ev.message || (isVoiceStudio ? 'Error en VoiceStudio' : isElevenLabs ? 'Error en ElevenLabs' : 'Error en Google AI Studio'));
+          } else if (ev.type === 'done') {
+            const finalVoice = ev.voice || voice;
+            const finalOrigin: 'ai-studio' | 'elevenlabs' | 'voicestudio' =
+              ev.origen === 'voicestudio'
+                ? 'voicestudio'
+                : ev.origen === 'elevenlabs'
+                  ? 'elevenlabs'
+                  : 'ai-studio';
+            const vozReadyMsg: ChatMessage = {
+              id: `msg_voz_ready_${Date.now()}`,
+              sender: 'agent',
+              timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
+              thinking: accumulatedThinking || undefined,
+              tools: accumulatedTools,
+              opciones: ev.opciones || [
+                'Aprobar voz y pasar al montaje del video',
+                'Subir mi propio archivo de audio en Voz',
+                finalOrigin === 'voicestudio'
+                  ? 'Regenerar locución en VoiceStudio'
+                  : finalOrigin === 'elevenlabs'
+                    ? 'Regenerar locución en ElevenLabs'
+                    : 'Regenerar locución con otra voz de AI Studio'
+              ],
+              turnEnd: { ...(finalTurnEnd || {}), ok: true, durationMs: Date.now() - work.startedAt },
+              text: ev.chatText || `🎙️ **Locución generada con éxito (${finalVoice}).** Escúchala en el reproductor de la sección **Voz**.`
+            };
+
+            updateProjectById(targetProjectId, (prev) => ({
+              ...prev,
+              vozSeleccionada: finalVoice,
+              vozModo: finalOrigin,
+              vozOrigen: finalOrigin,
+              ...(finalOrigin === 'elevenlabs'
+                ? { elevenLabsVoiceId: ev.voiceId || effectiveVoiceId || prev.elevenLabsVoiceId, elevenLabsModel: ev.modelId || effectiveModelId || prev.elevenLabsModel }
+                : finalOrigin === 'voicestudio'
+                  ? { voiceStudioVoiceId: ev.voiceId || effectiveVoiceId || prev.voiceStudioVoiceId }
+                  : {}),
+              vozGenerada: true,
+              archivoVozPropio: ev.audioPath,
+              videoFase: undefined, // voz nueva: el próximo montaje se prepara de cero
+              audioLocucionUrl: ev.audioUrl,
+              vozDuracion: ev.duration,
+              duracionSegundos: Math.round(ev.duration || prev.duracionSegundos),
+              etapaActual: 'voz',
+              seccionActiva: 'voz',
+              contextUsage: ev.context || prev.contextUsage,
+              vozData: {
+                textoFonetico: ev.phoneticText || prev.vozData?.textoFonetico || '',
+                vozRecomendada: finalVoice,
+                lufsObjetivo: -16.0,
+                ppm: 224,
+                estilo: effectiveStyle,
+                velocidad: effectiveSpeed
+              },
+              etapas: prev.etapas.map((e) =>
+                e.id === 's1' || e.id === 's2' || e.id === 's3' || e.fase === 'idea' || e.fase === 'guion' || e.fase === 'voz'
+                  ? { ...e, completada: true }
+                  : e
+              ),
+              messages: [...(prev.messages || []), vozReadyMsg]
+            }));
+            workOk = true;
+            if (finalOrigin === 'elevenlabs') {
+              window.dispatchEvent(new CustomEvent('trama_elevenlabs_updated'));
+            } else {
+              window.dispatchEvent(new CustomEvent('trama_voz_updated'));
+            }
+
+            if (autoChainToVideo && ev.audioPath) {
+              setTimeout(() => {
+                handleStartPipeline(finalVoice);
+              }, 500);
+            }
+          }
         }
       }
+      return { ok: workOk };
     } catch (err: any) {
       if (err?.name === 'AbortError' || stoppedByUserRef.current) {
-        return;
+        return { ok: false, error: 'Síntesis cancelada.' };
       }
       console.error('Error en síntesis de voz:', err);
       const errMsg: ChatMessage = {
@@ -534,16 +644,29 @@ export const App: React.FC = () => {
           error: err.message || 'Error en síntesis de voz',
           durationMs: Date.now() - work.startedAt
         },
-        opciones: [
-          `🔄 Reintentar locución con ${voice}`,
-          'Conectar mi cuenta de Google con AI Studio',
-          'Subir mi propio archivo de audio en Voz'
-        ]
+        opciones: isElevenLabs
+          ? [
+              `🔄 Reintentar locución con ${voice}`,
+              'Generar locución con Google AI Studio gratis',
+              'Abrir Opciones → Voz para conectar ElevenLabs'
+            ]
+          : isVoiceStudio
+            ? [
+                `🔄 Reintentar locución con ${voice}`,
+                'Abrir Opciones → Voz para revisar VoiceStudio',
+                'Subir mi propio archivo de audio en Voz'
+              ]
+            : [
+                `🔄 Reintentar locución con ${voice}`,
+                'Conectar mi cuenta de Google con AI Studio',
+                'Subir mi propio archivo de audio en Voz'
+              ]
       };
       updateProjectById(targetProjectId, (prev) => ({
         ...prev,
         messages: [...(prev.messages || []), errMsg]
       }));
+      return { ok: false, error: err.message || 'Error al sintetizar la voz' };
     } finally {
       finishProjectWork(targetProjectId, work, workOk);
       setLiveToolsFor(targetProjectId, []);
@@ -614,23 +737,36 @@ export const App: React.FC = () => {
       return;
     }
 
-    // 0. Si el usuario pide abrir ajustes o configurar API Key:
+    // 0. Si el usuario pide abrir ajustes o configurar API Key, ElevenLabs o Modo Creador:
+    if (/configurar modo creador|abrir ajustes de modo creador/i.test(cleanText)) {
+      openSettingsAt('creador');
+      return;
+    }
+    if (/conectar elevenlabs|opciones.*voz.*elevenlabs|configurar elevenlabs/i.test(cleanText)) {
+      openSettingsAt('voz');
+      return;
+    }
     if (/abrir ajustes|ingresar api key|configurar api key/i.test(cleanText)) {
-      setIsSettingsOpen(true);
+      openSettingsAt(undefined);
       return;
     }
 
-    // 1. Si ya hay guion y el usuario aprueba el guion o pide sintetizar la voz con AI Studio:
+    // 1. Si ya hay guion y el usuario aprueba el guion o pide sintetizar la voz (AI Studio o ElevenLabs):
     //    NO regenerar otro guion -> pasar a la fase de VOZ y sintetizar la locución real
     if (
       hasExistingGuion &&
       attachmentsToSave.length === 0 &&
       /aprobar guion|sintetizar voz|generar locuci[oó]n|generar la voz|regenerar locuci[oó]n|volver a generar la locuci[oó]n|ya inici[eé] sesi[oó]n en google/i.test(cleanText)
     ) {
-      // Solo un nombre de voz real de AI Studio: «generar la voz con Achird» no puede dejar «con» como voz.
+      const pideAiStudio = /google ai studio|ai studio/i.test(cleanText);
+      const pideEleven = /elevenlabs/i.test(cleanText);
+      const useEleven = pideEleven || (!pideAiStudio && activeProject.vozModo === 'elevenlabs');
+
       const voiceMatch = cleanText.split(/[^A-Za-zÁÉÍÓÚáéíóúñÑ]+/).find(word => VOCES_AI_STUDIO.has(word.toLowerCase()));
-      const actual = VOCES_AI_STUDIO.has(String(activeProject.vozSeleccionada || '').toLowerCase()) ? activeProject.vozSeleccionada : 'Achird';
-      const matchedVoice = voiceMatch ? voiceMatch.charAt(0).toUpperCase() + voiceMatch.slice(1).toLowerCase() : actual;
+      const actualAi = VOCES_AI_STUDIO.has(String(activeProject.vozSeleccionada || '').toLowerCase()) ? activeProject.vozSeleccionada : 'Achird';
+      const matchedVoice = useEleven
+        ? (activeProject.vozSeleccionada || 'Bity')
+        : (voiceMatch ? voiceMatch.charAt(0).toUpperCase() + voiceMatch.slice(1).toLowerCase() : actualAi);
 
       updateProjectById(targetProjectId, (prev) => ({
         ...prev,
@@ -640,7 +776,9 @@ export const App: React.FC = () => {
       // forceRegen solo si el usuario pide explícitamente "regenerar" o "nueva toma"
       const isExplicitRegen = /regenerar locuci[oó]n|volver a generar|nueva toma/i.test(cleanText);
 
-      await handleSynthesizeVoice(matchedVoice, true, undefined, undefined, false, isExplicitRegen);
+      await handleSynthesizeVoice(matchedVoice, true, undefined, undefined, false, isExplicitRegen, {
+        provider: useEleven ? 'elevenlabs' : 'ai-studio'
+      });
       return;
     }
 
@@ -762,7 +900,32 @@ export const App: React.FC = () => {
       || /^(?:m[aá]s ritmo|cambiar la paleta|hacer el gancho|ampliar el guion|ajustar el ritmo|modificar la direcci[oó]n visual)/i.test(cleanText)
       || /\b(?:haz(?:lo)?\s+m[aá]s\s+(?:corto|largo|directo|din[aá]mico)|que\s+dure\s+\d+\s*(?:segundos|s|minutos|min))\b/i.test(cleanText)
     );
-    const isChatOnlyFollowUp = hasExistingGuion && !pideModificarGuion;
+    const hasNewMediaAttachment = attachmentsToSave.some((a) => a.startsWith('video-path:') || a.startsWith('data:audio'));
+    const pideIterarVideoLibre = hasNewMediaAttachment || pideEditarVideo || (
+      !pideCopyOPregunta && (
+        /\b(?:renderiz\w*|rehacer|rehace|regenera\w*|genera\w*|crea\w*|haz|vuelve\s+a\s+hacer|volver\s+a\s+hacer)\b[\s\S]{0,40}\b(?:el\s+video|otro\s+video|un\s+video|el\s+mp4|libre-salida|propio-salida)\b/i.test(cleanText)
+        || /\b(?:haz\s+el\s+gancho|hacer\s+el\s+gancho|darle\s+m[aá]s\s+dinamismo|m[aá]s\s+dinamismo|ajusta(?:r)?\s+(?:los\s+)?subt[ií]tulos|cambia\w*\s+(?:la\s+escena|las\s+escenas|el\s+estilo|la\s+m[uú]sica|los\s+subt[ií]tulos|el\s+ritmo|la\s+voz|el\s+audio)|sube\s+el\s+ritmo|reintentar\s+(?:generaci[oó]n\s+libre|edici[oó]n|y\s+corregir)|ya\s+sub[ií]\s+mi\s+grabaci[oó]n|edita(?:r)?\s+el\s+video|fase\s*4)\b/i.test(cleanText)
+      )
+    );
+    const isLibreStyle = activeProject.estilo === 'libre';
+    const isVideoPropioStyle = activeProject.estilo === 'video-propio';
+    const isChatOnlyFollowUp = (isLibreStyle || isVideoPropioStyle)
+      ? (hasExistingVideo && !pideIterarVideoLibre)
+      : (hasExistingGuion && !pideModificarGuion);
+    const videoPropioAccion = (isVideoPropioStyle && !isChatOnlyFollowUp && (hasNewMediaAttachment || hasExistingVideo || activeProject.videoPropio?.fase === 'editando' || Boolean(activeProject.videoPropio?.grabaciones?.length)) && !/\b(?:nuevo\s+croquis|otra\s+referencia|otro\s+video\s+viral|ajustar\s+algunas\s+frases)\b/i.test(cleanText))
+      ? 'editar'
+      : undefined;
+
+    // Determinar si en Modo Creador el usuario ya aprobó la recomendación pre-video o pide más alternativas
+    const pideMasTemas = /\b(?:otros?\s+\d*\s*temas?|m[aá]s\s+ideas|otra\s+opci[oó]n|dame\s+otras?|explorar\s+otros)\b/i.test(cleanText);
+    const pideSaltarRec = /\b(?:sin\s+recomendaci[oó]n|genera(?:lo)?\s+directo|ignora(?:r)?\s+(?:la\s+)?recomendaci[oó]n)\b/i.test(cleanText);
+    const creadorAprobado = Boolean(
+      activeProject.modoCreador && (
+        activeProject.creadorRecomendacionAprobada ||
+        pideSaltarRec ||
+        (activeProject.creadorRecomendacion && !pideMasTemas)
+      )
+    );
 
     // Si es el primer mensaje (o un nuevo tema/ajuste de guion), actualizar estado y llamar a /api/ai/generate-stream
     updateProjectById(targetProjectId, prev => {
@@ -771,6 +934,7 @@ export const App: React.FC = () => {
         ...prev,
         titulo: isFirst ? (text.length > 36 ? text.substring(0, 36) + '...' : text) : prev.titulo,
         etapaActual: isFirst ? 'idea' : prev.etapaActual,
+        creadorRecomendacionAprobada: creadorAprobado ? true : prev.creadorRecomendacionAprobada,
         imagenesAdjuntas: [],
         messages: [...(prev.messages || []), userMsg]
       };
@@ -785,7 +949,18 @@ export const App: React.FC = () => {
     setLiveThinkingFor(targetProjectId, '');
     setIsGeneratingFor(targetProjectId, true);
 
-    const work = beginProjectWork(targetProjectId, isChatOnlyFollowUp ? 'Asistente Director en el chat' : (hasExistingGuion ? 'Actualización del guion' : 'Generación de idea y guion'));
+    const workLabel = (activeProject.modoCreador && !creadorAprobado && !hasExistingGuion && !hasExistingVideo && !(isVideoPropioStyle && activeProject.videoPropio?.croquis?.length))
+      ? 'Modo Creador · Análisis de tendencias y recomendación'
+      : isVideoPropioStyle && !isChatOnlyFollowUp
+        ? (activeProject.videoPropio?.grabaciones?.length || attachmentsToSave.some((a) => a.startsWith('video-path:'))
+            ? 'Video Propio · Voz Estudio + Edición Dinámica'
+            : 'Video Propio · Croquis B/N y Guía de Rodaje')
+        : isLibreStyle && !isChatOnlyFollowUp
+          ? (hasExistingVideo ? 'Modo Libre · Iteración de video por IA' : 'Modo Libre · Generación autónoma de video')
+          : isChatOnlyFollowUp
+            ? 'Asistente Director en el chat'
+            : (hasExistingGuion ? 'Actualización del guion' : 'Generación de idea y guion');
+    const work = beginProjectWork(targetProjectId, workLabel);
     let workOk = false;
 
     try {
@@ -808,8 +983,18 @@ export const App: React.FC = () => {
           format: activeProject.formato,
           durationSeconds: activeProject.duracionObjetivo || activeProject.duracionSegundos,
           selectedVoice: activeProject.vozSeleccionada,
+          voiceProvider: activeProject.vozModo || 'ai-studio',
+          elevenLabsVoiceId: activeProject.elevenLabsVoiceId,
+          elevenLabsModel: activeProject.elevenLabsModel,
+          voiceStudioVoiceId: activeProject.voiceStudioVoiceId,
           hasExistingGuion,
-          chatOnly: isChatOnlyFollowUp && pideCopyOPregunta,
+          chatOnly: (isLibreStyle || isVideoPropioStyle) ? isChatOnlyFollowUp : (isChatOnlyFollowUp && pideCopyOPregunta),
+          modoCreador: Boolean(activeProject.modoCreador),
+          creadorAprobado,
+          creadorRecomendacion: activeProject.creadorRecomendacion || undefined,
+          grabacionesUsuario: isVideoPropioStyle ? (activeProject.videoPropio?.grabaciones || []) : undefined,
+          grabacionesExplicitas: isVideoPropioStyle ? Array.isArray(activeProject.videoPropio?.grabaciones) : undefined,
+          videoPropioAccion,
           projectContext: {
             etapaActual: activeProject.etapaActual,
             seccionActiva: activeProject.seccionActiva,
@@ -818,9 +1003,13 @@ export const App: React.FC = () => {
             hasVideo: hasExistingVideo,
             videoPreparado: isVideoPrepared,
             vozSeleccionada: activeProject.vozSeleccionada,
+            archivoVozPropio: activeProject.archivoVozPropio,
+            renderPath: activeProject.renderPath,
+            videoRevision: activeProject.videoRevision,
             titulo: activeProject.titulo,
             ideaData: activeProject.ideaData,
-            guionData: activeProject.guionData
+            guionData: activeProject.guionData,
+            creadorRecomendacion: activeProject.creadorRecomendacion
           }
         })
       });
@@ -837,6 +1026,13 @@ export const App: React.FC = () => {
       let finalData: any = null;
       let finalChatOnly = false;
       let finalDirectorAction: any = null;
+      let finalCreadorRecomendacion: CreadorRecomendacion | null = null;
+      let finalLibreVideo: any = null;
+      let finalVideoPropioEntrega: any = null;
+      let finalVideoPropioCroquis: any = null;
+      let finalVideoPropioFase: string | undefined;
+      let finalPedirGrabacion = false;
+      let finalResearchPath: string | undefined;
       let finalChatText: string | undefined;
       let finalOpciones: string[] | undefined;
       let finalTurnEnd: any = undefined;
@@ -921,6 +1117,13 @@ export const App: React.FC = () => {
               finalData = ev.data;
               if (ev.chatOnly) finalChatOnly = true;
               if (ev.directorAction) finalDirectorAction = ev.directorAction;
+              if (ev.creadorRecomendacion) finalCreadorRecomendacion = ev.creadorRecomendacion;
+              if (ev.libreVideo) finalLibreVideo = ev.libreVideo;
+              if (ev.videoPropioEntrega) finalVideoPropioEntrega = ev.videoPropioEntrega;
+              if (ev.videoPropioCroquis) finalVideoPropioCroquis = ev.videoPropioCroquis;
+              if (ev.videoPropioFase) finalVideoPropioFase = ev.videoPropioFase;
+              if (ev.pedirGrabacion) finalPedirGrabacion = true;
+              if (ev.researchPath) finalResearchPath = ev.researchPath;
               if (ev.chatText) finalChatText = ev.chatText;
               if (Array.isArray(ev.opciones)) finalOpciones = ev.opciones;
               if (ev.context) finalContext = ev.context;
@@ -961,6 +1164,13 @@ export const App: React.FC = () => {
               finalData = ev.data;
               if (ev.chatOnly) finalChatOnly = true;
               if (ev.directorAction) finalDirectorAction = ev.directorAction;
+              if (ev.creadorRecomendacion) finalCreadorRecomendacion = ev.creadorRecomendacion;
+              if (ev.libreVideo) finalLibreVideo = ev.libreVideo;
+              if (ev.videoPropioEntrega) finalVideoPropioEntrega = ev.videoPropioEntrega;
+              if (ev.videoPropioCroquis) finalVideoPropioCroquis = ev.videoPropioCroquis;
+              if (ev.videoPropioFase) finalVideoPropioFase = ev.videoPropioFase;
+              if (ev.pedirGrabacion) finalPedirGrabacion = true;
+              if (ev.researchPath) finalResearchPath = ev.researchPath;
               if (ev.chatText) finalChatText = ev.chatText;
               if (Array.isArray(ev.opciones)) finalOpciones = ev.opciones;
               if (ev.context) finalContext = ev.context;
@@ -988,13 +1198,79 @@ export const App: React.FC = () => {
               .filter((o: string) => Boolean(o) && !o.toLowerCase().includes('opciones') && !o.startsWith('<') && !o.endsWith('>'))
           )).slice(0, 4),
           turnEnd: { ...(finalTurnEnd || {}), ok: true, durationMs: Date.now() - work.startedAt },
-          text: finalChatText || 'Listo.'
+          text: finalChatText || 'Listo.',
+          ...(finalVideoPropioCroquis?.escenas?.length ? { croquisImages: finalVideoPropioCroquis.escenas } : {}),
+          ...(finalVideoPropioCroquis?.storyboardUrl ? { storyboardUrl: finalVideoPropioCroquis.storyboardUrl } : {}),
+          ...(finalPedirGrabacion ? { pedirGrabacion: true } : {})
         };
         updateProjectById(targetProjectId, prev => {
           const navStage = finalDirectorAction?.type === 'navigate_stage' ? finalDirectorAction.targetStage : undefined;
           const uploadVoice = finalDirectorAction?.type === 'upload_voice';
+
+          // Entrega directa de video generado autónomamente (Estilo LIBRE o VIDEO PROPIO):
+          const entregaAutonoma = finalVideoPropioEntrega || finalLibreVideo;
+          if (entregaAutonoma?.videoPath && entregaAutonoma?.videoUrl) {
+            const API = 'http://localhost:4949';
+            const videoUrl = new URL(entregaAutonoma.videoUrl, API).toString();
+            const hojaUrl = entregaAutonoma.hojaUrl ? new URL(entregaAutonoma.hojaUrl, API).toString() : undefined;
+            return {
+              ...prev,
+              titulo: entregaAutonoma.titulo || prev.titulo,
+              researchPath: finalResearchPath || prev.researchPath,
+              videoUrl,
+              renderPath: entregaAutonoma.videoPath,
+              portadaPath: entregaAutonoma.portadaPath,
+              hojaPath: entregaAutonoma.hojaPath,
+              hojaUrl,
+              videoGenerado: true,
+              videoRevision: entregaAutonoma.revision,
+              videoFase: 'renderizado',
+              duracionSegundos: Math.round(entregaAutonoma.duration || prev.duracionSegundos),
+              videoMetadata: { ...entregaAutonoma, videoUrl, hojaUrl },
+              ...(finalVideoPropioEntrega ? {
+                videoPropio: {
+                  ...(prev.videoPropio || { fase: 'entregado' }),
+                  fase: 'entregado' as const
+                }
+              } : {}),
+              etapaActual: 'entrega',
+              seccionActiva: 'entrega',
+              etapas: prev.etapas.map(s => ({ ...s, completada: true })),
+              drafts: {},
+              contextUsage: finalContext || prev.contextUsage,
+              messages: [...(prev.messages || []), chatReplyMsg]
+            };
+          }
+
+          const nextVideoPropio = (finalVideoPropioCroquis || finalVideoPropioFase)
+            ? {
+                ...(prev.videoPropio || { fase: 'esperando_grabacion' as const }),
+                fase: (finalVideoPropioFase as any) || prev.videoPropio?.fase || 'esperando_grabacion',
+                ...(finalVideoPropioCroquis ? {
+                  titulo: finalVideoPropioCroquis.titulo,
+                  storyboardUrl: finalVideoPropioCroquis.storyboardUrl,
+                  storyboardPath: finalVideoPropioCroquis.storyboardPath,
+                  croquis: finalVideoPropioCroquis.escenas,
+                  referenciaViral: finalVideoPropioCroquis.referenciaViral
+                } : {})
+              }
+            : prev.videoPropio;
+
           return {
             ...prev,
+            ...(finalResearchPath ? { researchPath: finalResearchPath } : {}),
+            ...(finalCreadorRecomendacion ? { creadorRecomendacion: finalCreadorRecomendacion, creadorRecomendacionAprobada: false } : {}),
+            ...(nextVideoPropio ? { videoPropio: nextVideoPropio } : {}),
+            ...(finalData?.idea && finalData?.guion ? {
+              ideaData: finalData.idea,
+              guionData: finalData.guion,
+              guionMd: finalData.guion.textoCompletoMd,
+              duracionSegundos: finalData.guion.duracionEstimada || prev.duracionSegundos,
+              palabras: finalData.guion.palabrasTotales || prev.palabras,
+              titulo: finalData.guion.titulo || prev.titulo,
+              etapaActual: 'guion' as const,
+              seccionActiva: 'guion' as const
+            } : {}),
             ...(navStage ? { etapaActual: navStage, seccionActiva: navStage } : {}),
             ...(uploadVoice ? { vozModo: 'custom-upload', vozOrigen: 'custom-upload', etapaActual: 'voz', seccionActiva: 'voz' } : {}),
             drafts: {},
@@ -1127,7 +1403,7 @@ Puedes revisar el desglose en el panel central o elegir una opción rápida para
           error: err.message || 'Error de generación',
           durationMs: Date.now() - work.startedAt
         },
-        opciones: isQuota ? ['⚙️ Abrir Ajustes para ingresar API Key', '🔄 Reintentar'] : ['🔄 Reintentar']
+        opciones: isQuota ? ['⚙️ Abrir Ajustes para ingresar API Key'] : []
       };
       updateProjectById(targetProjectId, prev => ({
         ...prev,
@@ -1645,6 +1921,16 @@ Puedes revisar el desglose en el panel central o elegir una opción rápida para
 
   if (!storageReady) return <div className="h-screen bg-[#101012] text-slate-300 flex items-center justify-center">Abriendo proyectos…</div>;
 
+  // Módulo Memoria 3D ocupa el 100% de la ventana de la aplicación (cero barras externas, máximo rendimiento WebGL2)
+  if (activeTab === 'memoria') {
+    return (
+      <MemoriaUniverse
+        darkMode={darkMode}
+        onClose={() => setActiveTab('director')}
+      />
+    );
+  }
+
   return (
     <div className={`h-screen w-screen flex flex-col font-sans transition-colors duration-200 overflow-hidden ${
       darkMode ? 'bg-[#101012] text-slate-100' : 'bg-[#F8FAFC] text-slate-900'
@@ -1662,7 +1948,7 @@ Puedes revisar el desglose en el panel central o elegir una opción rápida para
           setActiveTab('director');
         }}
         hasStarted={Boolean(activeProject.messages && activeProject.messages.length > 0)}
-        onOpenSettings={() => setIsSettingsOpen(true)}
+        onOpenSettings={() => openSettingsAt(undefined)}
         onNewProject={handleNewProject}
         totalWorkMs={totalWorkMs}
         activeWork={activeWork ? { label: activeWork.label, elapsedMs: Math.max(0, clockNow - activeWork.startedAt) } : undefined}
@@ -1676,10 +1962,12 @@ Puedes revisar el desglose en el panel central o elegir una opción rápida para
           activeTab={activeTab}
           setActiveTab={(tab) => {
             if (tab === 'models3d') syncWorkspace3DModels();
+            if (tab === 'memoria') syncMemoriaCount();
             setActiveTab(tab);
           }}
           galleryCount={galleryVideos.length + galleryImages.length}
           modelsCount={models3D.length}
+          memoriaCount={memoriaCount}
           projects={projects}
           activeProjectId={activeProjectId}
           onSelectProject={(id) => {
@@ -1688,7 +1976,7 @@ Puedes revisar el desglose en el panel central o elegir una opción rápida para
           }}
           onNewProject={handleNewProject}
           onDeleteProject={handleDeleteProject}
-          onOpenSettings={() => setIsSettingsOpen(true)}
+          onOpenSettings={() => openSettingsAt(undefined)}
         />
 
         {/* Vista Dinámica Activa */}
@@ -1710,7 +1998,7 @@ Puedes revisar el desglose en el panel central o elegir una opción rápida para
               onStopGeneration={handleStopGeneration}
               onTriggerRender={handleTriggerRender}
               onStartPipeline={handleStartPipeline}
-              onSynthesizeVoice={(v, skip, style, speed) => handleSynthesizeVoice(v, skip, style, speed)}
+              onSynthesizeVoice={(v, skip, style, speed, forceRegen, voiceOpts) => handleSynthesizeVoice(v, skip, style, speed, false, forceRegen, voiceOpts)}
               isGenerating={Boolean(generatingProjectIds[activeProject.id])}
               liveTools={liveToolsByProject[activeProject.id] || []}
               liveThinking={liveThinkingByProject[activeProject.id] || ''}
@@ -1723,6 +2011,8 @@ Puedes revisar el desglose en el panel central o elegir una opción rápida para
                 syncWorkspace3DModels();
                 setActiveTab('models3d');
               }}
+              onOpenCreadorSettings={() => openSettingsAt('creador')}
+              onOpenVozSettings={() => openSettingsAt('voz')}
             />
           )}
 
@@ -1764,6 +2054,12 @@ Puedes revisar el desglose en el panel central o elegir una opción rápida para
         darkMode={darkMode}
         selectedModel={selectedModel}
         setSelectedModel={handleSetSelectedModel}
+        initialSection={settingsInitialSection}
+        onOpenMemoria={() => {
+          setIsSettingsOpen(false);
+          setActiveTab('memoria');
+          syncMemoriaCount();
+        }}
       />
     </div>
   );

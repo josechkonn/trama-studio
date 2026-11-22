@@ -1,0 +1,395 @@
+/**
+ * MCP local `creador-trama` de TRAMA Studio: inteligencia de tendencias de nicho,
+ * analítica de la cuenta propia de TikTok y disección de ritmo de videos virales.
+ *
+ * Funciona con los tres motores de IA de TRAMA (Antigravity / Gemini, Claude Code y Codex).
+ * Las claves (Apify, Scrape Creators, TikHub, TikTok) se leen solo dentro de este proceso local
+ * desde App Support y nunca se exponen en el texto de las respuestas.
+ * JavaScript sin paquetes extra; habla MCP por stdio (JSON-RPC línea por línea).
+ */
+import { createInterface } from 'node:readline'
+import { promises as fs, existsSync } from 'node:fs'
+import { join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import {
+  leerConfigCreador,
+  estadoPublicoCreador,
+  leerCuentaPropia,
+  leerUltimoPulso,
+  leerBibliotecaFormulas,
+  guardarBibliotecaFormulas
+} from './config.mjs'
+import {
+  evaluarConceptoYRecomendar,
+  analizarCuentaPropia
+} from './algoritmo.mjs'
+import {
+  crearMotorCreador,
+  leerHistorialTrama
+} from './tiktok.mjs'
+import { descargarYDiseccionar } from './deconstructor.mjs'
+import {
+  consultarGrafoAntiRepeticion,
+  leerGrafoMemoria,
+  registrarVideoEnGrafo,
+  resumenGrafoPublico,
+  sincronizarGrafoMemoria
+} from './grafo-memoria.mjs'
+
+const APP_SUPPORT = process.env.TRAMA_APP_SUPPORT || undefined
+const PROYECTO = process.env.TRAMA_PROYECTO ? resolve(process.env.TRAMA_PROYECTO) : null
+const WORKSPACE = process.env.TRAMA_WORKSPACE ? resolve(process.env.TRAMA_WORKSPACE) : ''
+
+const motor = crearMotorCreador(APP_SUPPORT, { workspaceRoot: () => WORKSPACE })
+const texto = (t) => [{ type: 'text', text: typeof t === 'string' ? t : JSON.stringify(t, null, 2) }]
+
+export const HERRAMIENTAS_CREADOR = [
+  {
+    name: 'perfil_creador',
+    description: 'Lee la configuración actual del Modo Creador: perfil del nicho (keywords, hashtags, watchlist, umbral de outlier), estado de la cuenta propia de TikTok, resumen de rendimiento propio, alertas de fatiga de fórmula, último pulso de tendencias y biblioteca de fórmulas guardadas.',
+    inputSchema: { type: 'object', properties: {} }
+  },
+  {
+    name: 'ejecutar_pulso_tendencias',
+    description: 'Ejecuta un pulso de tendencias en tiempo real combinando las fuentes configuradas (Apify, Scrape Creators, TikHub y señales web de Reddit/Noticias), calcula Outlier Score, Velocidad con doble snapshot, Calidad de Engagement e Intención en comentarios, y agrupa en Tendencias Confirmadas y Cisnes Negros.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        keywordsExtra: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'Palabras clave adicionales relacionadas con el tema que pidió el usuario (opcional).'
+        }
+      }
+    }
+  },
+  {
+    name: 'analizar_cuenta_tiktok',
+    description: 'Devuelve el análisis completo de la cuenta de TikTok propia conectada: mediana de vistas, tasa de guardados y compartidos, videos outliers propios que mejor rindieron, duración óptima y alertas de fatiga de fórmulas repetidas (cruzado con los últimos proyectos de TRAMA).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        sincronizar: {
+          type: 'boolean',
+          description: 'Si es true, intenta refrescar primero los videos desde TikTok/scraper antes de devolver el análisis.'
+        }
+      }
+    }
+  },
+  {
+    name: 'evaluar_concepto',
+    description: 'Cruza la idea o concepto propuesto por el usuario con las tendencias del nicho y el rendimiento real de su propia cuenta de TikTok. Devuelve un dictamen claro: si conviene cambiar de tema, evitar una fórmula fatigada o ajustar duración/ángulo, con videos de referencia.',
+    inputSchema: {
+      type: 'object',
+      required: ['concepto'],
+      properties: {
+        concepto: { type: 'string', description: 'Tema, idea o premisa propuesta por el usuario.' },
+        estilo: { type: 'string', description: 'Estilo audiovisual elegido (opcional).' },
+        formato: { type: 'string', enum: ['vertical', 'horizontal'], description: 'Formato del video.' },
+        duracionSeg: { type: 'number', description: 'Duración objetivo en segundos.' }
+      }
+    }
+  },
+  {
+    name: 'descargar_y_diseccionar_video',
+    description: 'Descarga un video viral de referencia (TikTok/Short/Reel) sin marca de agua dentro de fuentes/referencias/ del proyecto y ejecuta la radiografía técnica con ffmpeg: cortes exactos por segundo, cortes/minuto, duración media de plano, cortes en los primeros 3 s, pausas de audio, transcripción exacta con tiempos de lo que dice el video y hoja de contactos visual (hasta 16 capturas) para inspeccionarlo y clonar su ritmo y estructura.',
+    inputSchema: {
+      type: 'object',
+      required: ['url'],
+      properties: {
+        url: { type: 'string', description: 'URL pública del video de referencia.' },
+        forzar: { type: 'boolean', description: 'Si es true, descarga y disecciona aunque deconstruirRitmo esté desactivado en ajustes.' }
+      }
+    }
+  },
+  {
+    name: 'guardar_estrategia_creador',
+    description: 'Guarda la estrategia/recomendación aprobada en fuentes/estrategia-creador.json del proyecto, la registra en el Grafo de Memoria anti-repetición y opcionalmente guarda el blueprint en la biblioteca viva de fórmulas.',
+    inputSchema: {
+      type: 'object',
+      required: ['estrategia'],
+      properties: {
+        estrategia: { type: 'object', description: 'Objeto con veredicto, temaRecomendado, formulaRecomendada, formulasAEvitar, ritmoObjetivo, hookPropuesto y referencias.' },
+        guardarEnBiblioteca: { type: 'boolean', description: 'Si es true, añade la fórmula a la biblioteca viva del Modo Creador.' }
+      }
+    }
+  },
+  {
+    name: 'consultar_grafo_memoria',
+    description: 'Consulta el Grafo de Memoria Anti-Repetición del creador (videos propios de TikTok + proyectos de TRAMA + temas + entidades + fórmulas + ganchos + referencias virales usadas). Detecta si un concepto o referencia repite algo reciente y muestra territorios vírgenes del nicho con 0 videos.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        concepto: { type: 'string', description: 'Idea, título o ángulo que quieres comprobar contra el grafo de memoria.' },
+        formula: { type: 'string', description: 'Fórmula narrativa planeada (opcional).' },
+        gancho: { type: 'string', description: 'Gancho de apertura planeado (opcional).' },
+        referenciaUrl: { type: 'string', description: 'URL de un video viral de referencia para comprobar si ya fue usado antes.' },
+        sincronizar: { type: 'boolean', description: 'Si es true, reindexa TikTok y proyectos de TRAMA antes de consultar.' }
+      }
+    }
+  },
+  {
+    name: 'registrar_en_grafo_memoria',
+    description: 'Registra manualmente un video producido o estrategia aprobada como nodo en el Grafo de Memoria Anti-Repetición junto con sus temas, entidades, fórmula, gancho y referencias usadas.',
+    inputSchema: {
+      type: 'object',
+      required: ['titulo'],
+      properties: {
+        titulo: { type: 'string', description: 'Título final del video.' },
+        tema: { type: 'string', description: 'Tema o ángulo central.' },
+        entidades: { type: 'array', items: { type: 'string' }, description: 'Marcas, herramientas o recursos citados (opcional).' },
+        formula: { type: 'string', description: 'Fórmula narrativa usada.' },
+        gancho: { type: 'string', description: 'Arquetipo o frase de gancho inicial.' },
+        referenciaUrl: { type: 'string', description: 'URL del video viral de referencia usado (si hubo).' },
+        estiloVisual: { type: 'string', description: 'Estilo visual usado (ej. libre, motion-flujo, cartoon-3d).' }
+      }
+    }
+  }
+]
+
+const LLAMADAS = {
+  async perfil_creador() {
+    const estado = estadoPublicoCreador(APP_SUPPORT)
+    const bib = leerBibliotecaFormulas(APP_SUPPORT)
+    const historialTrama = leerHistorialTrama(WORKSPACE).slice(0, 8)
+    const { grafo } = sincronizarGrafoMemoria({ appSupportDir: APP_SUPPORT, workspaceRoot: WORKSPACE })
+    const grafoResumen = resumenGrafoPublico(APP_SUPPORT, { nicho: estado.nicho })
+    return texto({
+      ...estado,
+      ultimosProyectosTrama: historialTrama,
+      formulasRecientesBiblioteca: (bib?.formulas || []).slice(0, 5),
+      grafoMemoria: {
+        estadisticas: grafoResumen.estadisticas,
+        temasEnEnfriamiento: grafoResumen.temasEnEnfriamiento,
+        territoriosVirgenes: grafoResumen.territoriosVirgenes,
+        referenciasUsadas: grafoResumen.referenciasUsadas,
+        ultimosVideos: grafoResumen.ultimosVideos.slice(0, 8),
+        totalNodos: grafo.nodos.length
+      }
+    })
+  },
+
+  async ejecutar_pulso_tendencias({ keywordsExtra = [] } = {}) {
+    const pulso = await motor.ejecutarPulsoTendencias({ keywordsExtra })
+    return texto(pulso)
+  },
+
+  async analizar_cuenta_tiktok({ sincronizar = false } = {}) {
+    let syncResultado = null
+    if (sincronizar) {
+      try { syncResultado = await motor.sincronizarCuentaPropia() }
+      catch (e) { syncResultado = { sincronizado: false, aviso: e.message } }
+    }
+    const cfg = leerConfigCreador(APP_SUPPORT)
+    const cuenta = leerCuentaPropia(APP_SUPPORT)
+    const historial = leerHistorialTrama(WORKSPACE)
+    const analisis = cuenta?.videos?.length
+      ? analizarCuentaPropia(cuenta.videos, historial)
+      : analizarCuentaPropia([], historial)
+    return texto({
+      cuentaConectada: cfg.tiktok.conectado,
+      handle: cfg.tiktok.handle,
+      seguidores: cfg.tiktok.seguidores,
+      ultimaSincronizacion: cfg.tiktok.ultimaSincronizacion,
+      syncResultado,
+      analisis,
+      ultimosVideosPropios: (cuenta?.videos || []).slice(0, 10),
+      ultimosProyectosTrama: historial.slice(0, 8)
+    })
+  },
+
+  async evaluar_concepto({ concepto, estilo = '', formato = 'vertical', duracionSeg = 60 } = {}) {
+    const cfg = leerConfigCreador(APP_SUPPORT)
+    const pulso = leerUltimoPulso(APP_SUPPORT)
+    const cuenta = leerCuentaPropia(APP_SUPPORT)
+    const historial = leerHistorialTrama(WORKSPACE)
+    const analisisPropio = cuenta?.videos?.length
+      ? analizarCuentaPropia(cuenta.videos, historial)
+      : cuenta?.analisis || null
+    const { grafo } = sincronizarGrafoMemoria({ appSupportDir: APP_SUPPORT, workspaceRoot: WORKSPACE })
+    const projActualId = PROYECTO ? PROYECTO.split(/[\\/]/).pop() : ''
+    const memoriaGrafo = consultarGrafoAntiRepeticion(grafo, {
+      concepto,
+      nicho: cfg.nicho,
+      excluirProyectoId: projActualId
+    })
+    const dictamen = evaluarConceptoYRecomendar({
+      concepto,
+      estilo,
+      formato,
+      duracion: Number(duracionSeg) || 60,
+      tendencias: pulso?.tendencias || null,
+      analisisPropio,
+      historialTrama: historial,
+      nicho: cfg.nicho,
+      memoriaGrafo
+    })
+    return texto({
+      dictamen,
+      pulsoFecha: pulso?.fecha || null,
+      senalesExternas: (pulso?.senalesExternas || []).slice(0, 5)
+    })
+  },
+
+  async descargar_y_diseccionar_video({ url, forzar = false } = {}) {
+    if (!PROYECTO) throw new Error('Este MCP no tiene carpeta de proyecto configurada.')
+    const cfg = leerConfigCreador(APP_SUPPORT)
+    if (!cfg.deconstruirRitmo && !forzar) {
+      return texto({ desactivado: true, mensaje: 'La disección de video está desactivada en Ajustes → Modo Creador.' })
+    }
+    const grafo = leerGrafoMemoria(APP_SUPPORT)
+    const projActualId = PROYECTO ? PROYECTO.split(/[\\/]/).pop() : ''
+    const checkRef = consultarGrafoAntiRepeticion(grafo, { referenciaUrls: [url], excluirProyectoId: projActualId })
+    const carpeta = join(PROYECTO, 'fuentes', 'referencias')
+    const res = await descargarYDiseccionar(url, carpeta, { maxFrames: 16, transcribir: true })
+    return texto({
+      ...res,
+      alertaGrafoReferencia: checkRef.referenciasYaUsadas.length
+        ? '⚠️ Esta URL de referencia ya se utilizó en un video anterior de tu Grafo de Memoria. Conviene elegir otro outlier fresco.'
+        : null
+    })
+  },
+
+  async guardar_estrategia_creador({ estrategia, guardarEnBiblioteca = false } = {}) {
+    if (!estrategia || typeof estrategia !== 'object') throw new Error('Falta el objeto estrategia.')
+    let rutaProyecto = null
+    if (PROYECTO) {
+      const dirFuentes = join(PROYECTO, 'fuentes')
+      await fs.mkdir(dirFuentes, { recursive: true })
+      rutaProyecto = join(dirFuentes, 'estrategia-creador.json')
+      await fs.writeFile(rutaProyecto, JSON.stringify({ ...estrategia, guardadaEn: new Date().toISOString() }, null, 2))
+    }
+    if (guardarEnBiblioteca) {
+      const bib = leerBibliotecaFormulas(APP_SUPPORT)
+      const entrada = {
+        id: `form_${Date.now()}`,
+        guardadaEn: new Date().toISOString(),
+        estado: estrategia.cicloVida || 'acelerando',
+        ...estrategia
+      }
+      guardarBibliotecaFormulas({ formulas: [entrada, ...(bib?.formulas || [])].slice(0, 60) }, APP_SUPPORT)
+    }
+    // Registrar automáticamente en el Grafo de Memoria Anti-Repetición
+    let nodoGrafo = null
+    try {
+      const projId = PROYECTO ? PROYECTO.split(/[\\/]/).pop() : undefined
+      nodoGrafo = registrarVideoEnGrafo({
+        proyectoId: projId,
+        origen: 'estrategia',
+        titulo: estrategia.temaRecomendado || estrategia.titular || estrategia.conceptoOriginal || 'Estrategia Creador',
+        tema: estrategia.temaRecomendado || '',
+        hook: estrategia.hookPropuesto || '',
+        formula: estrategia.formulaRecomendada || undefined,
+        referencias: estrategia.referencias || []
+      }, APP_SUPPORT)
+    } catch {}
+    return texto({ ok: true, rutaProyecto, guardadaEnBiblioteca: Boolean(guardarEnBiblioteca), nodoGrafo })
+  },
+
+  async consultar_grafo_memoria({ concepto = '', formula = '', gancho = '', referenciaUrl = '', sincronizar = false } = {}) {
+    const cfg = leerConfigCreador(APP_SUPPORT)
+    const grafo = sincronizar
+      ? sincronizarGrafoMemoria({ appSupportDir: APP_SUPPORT, workspaceRoot: WORKSPACE }).grafo
+      : leerGrafoMemoria(APP_SUPPORT)
+    const projActualId = PROYECTO ? PROYECTO.split(/[\\/]/).pop() : ''
+    const diagnostico = consultarGrafoAntiRepeticion(grafo, {
+      concepto,
+      formula,
+      gancho,
+      referenciaUrls: referenciaUrl ? [referenciaUrl] : [],
+      nicho: cfg.nicho,
+      excluirProyectoId: projActualId
+    })
+    return texto(diagnostico)
+  },
+
+  async registrar_en_grafo_memoria({ titulo, tema = '', entidades = [], formula = '', gancho = '', referenciaUrl = '', estiloVisual = '' } = {}) {
+    const projId = PROYECTO ? PROYECTO.split(/[\\/]/).pop() : undefined
+    const res = registrarVideoEnGrafo({
+      proyectoId: projId,
+      origen: 'trama',
+      titulo,
+      tema,
+      entidades,
+      formula,
+      gancho,
+      referenciaUrl,
+      estiloVisual
+    }, APP_SUPPORT)
+    return texto({ ok: true, ...res })
+  }
+}
+
+/** Construye la entrada mcpExtra para Claude Code, Codex y Antigravity ACP. */
+export function mcpCreador({ proyecto, appSupport, workspace = '' }) {
+  let script = fileURLToPath(new URL('./creador-mcp.mjs', import.meta.url))
+  if (script.includes('app.asar/') && !script.includes('app.asar.unpacked')) {
+    script = script.replace('app.asar/', 'app.asar.unpacked/')
+  }
+  if (!existsSync(script)) return []
+  const env = {
+    ELECTRON_RUN_AS_NODE: '1',
+    TRAMA_PROYECTO: String(proyecto || ''),
+    TRAMA_WORKSPACE: String(workspace || '')
+  }
+  if (appSupport) env.TRAMA_APP_SUPPORT = String(appSupport)
+  if (process.env.TRAMA_CREADOR_DIR) env.TRAMA_CREADOR_DIR = process.env.TRAMA_CREADOR_DIR
+  return [{ name: 'creador-trama', command: process.execPath, args: [script], env }]
+}
+
+// ───────────────────────── Bucle JSON-RPC por stdio (cuando se ejecuta como proceso MCP) ─────────────────────────
+const esMain = process.argv[1] && resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url))
+
+if (esMain) {
+  const enviar = (msg) => process.stdout.write(`${JSON.stringify(msg)}\n`)
+  const rl = createInterface({ input: process.stdin, crlfDelay: Infinity })
+
+  rl.on('line', async (linea) => {
+    const t = linea.trim()
+    if (!t) return
+    let req
+    try { req = JSON.parse(t) } catch { return }
+    const { id, method, params } = req
+    if (method === 'notifications/initialized') return
+    try {
+      if (method === 'initialize') {
+        enviar({
+          jsonrpc: '2.0',
+          id,
+          result: {
+            protocolVersion: '2025-06-18',
+            capabilities: { tools: {} },
+            serverInfo: { name: 'creador-trama', version: '1.0.0' }
+          }
+        })
+        return
+      }
+      if (method === 'tools/list') {
+        enviar({ jsonrpc: '2.0', id, result: { tools: HERRAMIENTAS_CREADOR } })
+        return
+      }
+      if (method === 'tools/call') {
+        const nombre = params?.name
+        const fn = LLAMADAS[nombre]
+        if (!fn) {
+          enviar({ jsonrpc: '2.0', id, result: { isError: true, content: texto(`Herramienta desconocida: ${nombre}`) } })
+          return
+        }
+        try {
+          const content = await fn(params?.arguments || {})
+          enviar({ jsonrpc: '2.0', id, result: { content } })
+        } catch (err) {
+          enviar({ jsonrpc: '2.0', id, result: { isError: true, content: texto(`Error en ${nombre}: ${err.message}`) } })
+        }
+        return
+      }
+      if (id !== undefined) {
+        enviar({ jsonrpc: '2.0', id, error: { code: -32601, message: `Método no soportado: ${method}` } })
+      }
+    } catch (err) {
+      if (id !== undefined) {
+        enviar({ jsonrpc: '2.0', id, error: { code: -32603, message: err.message } })
+      }
+    }
+  })
+}

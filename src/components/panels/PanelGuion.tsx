@@ -136,27 +136,40 @@ export const PanelGuion: React.FC<PanelGuionProps> = ({
               </>
             )}
 
-            <button
-              onClick={() => {
-                if (setProject) {
-                  setProject(prev => ({
-                    ...prev,
-                    etapaActual: 'voz',
-                    seccionActiva: 'voz',
-                    etapas: prev.etapas.map(e => e.id === 'guion' ? { ...e, completada: true } : e)
-                  }));
-                } else {
-                  onNavigateToPanel('voz');
-                }
-                if (onApproveGuion) {
-                  onApproveGuion();
-                }
-              }}
-              className="px-4 py-1.5 rounded-xl text-xs font-bold bg-amber-500 hover:bg-amber-400 text-slate-950 flex items-center space-x-1.5 shadow-md shadow-amber-500/20 active:scale-95 transition-all"
-            >
-              <span>Avanzar a Voz</span>
-              <ArrowRight className="w-3.5 h-3.5" />
-            </button>
+            {project.estilo === 'video-propio' ? (
+              <button
+                onClick={() => {
+                  onNavigateToChat();
+                  setTimeout(() => window.dispatchEvent(new CustomEvent('trama_open_media_upload')), 150);
+                }}
+                className="px-4 py-1.5 rounded-xl text-xs font-bold bg-emerald-500 hover:bg-emerald-400 text-slate-950 flex items-center space-x-1.5 shadow-md shadow-emerald-500/20 active:scale-95 transition-all"
+              >
+                <span>Subir grabación en Chat</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            ) : (
+              <button
+                onClick={() => {
+                  if (setProject) {
+                    setProject(prev => ({
+                      ...prev,
+                      etapaActual: 'voz',
+                      seccionActiva: 'voz',
+                      etapas: prev.etapas.map(e => e.id === 'guion' ? { ...e, completada: true } : e)
+                    }));
+                  } else {
+                    onNavigateToPanel('voz');
+                  }
+                  if (onApproveGuion) {
+                    onApproveGuion();
+                  }
+                }}
+                className="px-4 py-1.5 rounded-xl text-xs font-bold bg-amber-500 hover:bg-amber-400 text-slate-950 flex items-center space-x-1.5 shadow-md shadow-amber-500/20 active:scale-95 transition-all"
+              >
+                <span>Avanzar a Voz</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            )}
           </div>
         </div>
 
@@ -283,6 +296,29 @@ export const PanelGuion: React.FC<PanelGuionProps> = ({
               </div>
             </div>
 
+            {/* Storyboard monocromático completo cuando el estilo es Video Propio */}
+            {project.estilo === 'video-propio' && project.videoPropio?.storyboardUrl && (
+              <div className={`p-4 rounded-2xl border space-y-2.5 ${
+                darkMode ? 'bg-slate-900/60 border-slate-800' : 'bg-white border-slate-200'
+              }`}>
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold text-slate-200 uppercase tracking-wider">
+                    Storyboard de Rodaje (Blanco, Gris y Negro)
+                  </span>
+                  <span className="text-[11px] font-mono text-slate-400">
+                    {guion.escenas.length} escenas
+                  </span>
+                </div>
+                <div className="rounded-xl overflow-hidden border border-slate-700 bg-white">
+                  <img
+                    src={project.videoPropio.storyboardUrl.startsWith('/') ? `http://localhost:4949${project.videoPropio.storyboardUrl}` : project.videoPropio.storyboardUrl}
+                    alt="Storyboard monocromático de rodaje"
+                    className="w-full max-h-[420px] object-contain block"
+                  />
+                </div>
+              </div>
+            )}
+
             {/* Listado de Tarjetas de Escenas */}
             <div className="space-y-3.5">
               {guion.escenas.map((escena) => (
@@ -319,13 +355,22 @@ export const PanelGuion: React.FC<PanelGuionProps> = ({
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div className={`grid grid-cols-1 ${escena.croquisUrl ? 'md:grid-cols-[180px_1fr_1fr]' : 'md:grid-cols-2'} gap-4`}>
+                    {escena.croquisUrl && (
+                      <div className="rounded-xl overflow-hidden border border-slate-700 bg-white flex items-center justify-center">
+                        <img
+                          src={escena.croquisUrl.startsWith('/') ? `http://localhost:4949${escena.croquisUrl}` : escena.croquisUrl}
+                          alt={`Croquis Escena ${escena.numero}`}
+                          className="w-full max-h-60 object-contain block"
+                        />
+                      </div>
+                    )}
                     {/* Locución */}
                     <div className="space-y-1.5">
                       <div className="flex items-center justify-between text-xs font-bold text-slate-400 uppercase tracking-wider">
                         <span className="flex items-center space-x-1.5">
                           <Volume2 className="w-3.5 h-3.5 text-amber-400" />
-                          <span>Locución en Off</span>
+                          <span>{project.estilo === 'video-propio' ? 'Qué decir en cámara' : 'Locución en Off'}</span>
                         </span>
                         <span className="text-[11px] font-normal text-slate-500">
                           {escena.palabras || Math.round(escena.locucion.split(' ').length)} palabras
@@ -340,7 +385,7 @@ export const PanelGuion: React.FC<PanelGuionProps> = ({
                     <div className="space-y-1.5">
                       <div className="text-xs font-bold text-slate-400 uppercase tracking-wider flex items-center space-x-1.5">
                         <Camera className="w-3.5 h-3.5 text-emerald-400" />
-                        <span>Dirección Visual & Cámara</span>
+                        <span>{project.estilo === 'video-propio' ? 'Qué hacer & Edición' : 'Dirección Visual & Cámara'}</span>
                       </div>
                       <p className="text-xs md:text-sm text-slate-300 leading-relaxed bg-slate-800/30 p-3 rounded-xl border border-slate-800/50">
                         {escena.direccionVisual}

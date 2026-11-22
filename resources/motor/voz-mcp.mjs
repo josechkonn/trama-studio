@@ -9,30 +9,37 @@
  */
 import { createInterface } from 'node:readline'
 
-const URL_SLOTH = process.env.SLOTH_URL ?? 'http://127.0.0.1:4848'
+const URL_SLOTH = process.env.SLOTH_URL ?? 'http://127.0.0.1:4949'
 const ESPERA = 40
 
 const HERRAMIENTAS = [
   {
     name: 'voces',
     description:
-      'Las voces de Google AI Studio (Gemini 3.8 Flash TTS) con que Sloth puede generar la narración, cada una con cómo suena y su grupo (Podcast, Storyteller…). Son las que enseña la página; AI Studio tiene más de 2.000 y cualquier nombre de su buscador sirve. Dice también si hay una cuenta de Google conectada.',
+      'Lista las voces disponibles en Google AI Studio (gratis) y en ElevenLabs (incluyendo voces personalizadas/clonadas y tokens restantes si está conectado).',
     inputSchema: {
       type: 'object',
-      properties: { buscar: { type: 'string', description: 'Solo las que tengan esto en su nombre, cómo suenan o su grupo («deep», «Podcast»)' } }
+      properties: {
+        buscar: { type: 'string', description: 'Filtro opcional por nombre, descripción o grupo («Bity», «deep», «Podcast»)' },
+        proveedor: { type: 'string', enum: ['todos', 'ai-studio', 'elevenlabs'], description: 'Filtrar por proveedor (por defecto todos)' }
+      }
     }
   },
   {
     name: 'generar_voz',
     description:
-      'Genera la narración en Google AI Studio con la voz pedida, en la cuenta de Google del usuario, y deja el WAV (24 kHz, mono) en `salida`. Pasa el texto tal como se narra, o `archivo`: un guion en Markdown se narra sin títulos ni encabezados. Las etiquetas de AI Studio, como <laugh> o <short pause>, van dentro del texto. Una frase tarda unos 5 s y 6 minutos de guion unos 100 s; si no acaba en 40 s, devuelve un id para esperarla con estado_voz. Si el texto y la voz no cambiaron desde el último WAV de esa ruta, sale al momento.',
+      'Genera la narración en Google AI Studio o ElevenLabs y deja el WAV masterizado (24 kHz mono, -16 LUFS) en `salida`. Para usar una voz personalizada de ElevenLabs pasa `proveedor: "elevenlabs"` y el nombre o `voiceId`.',
     inputSchema: {
       type: 'object',
       properties: {
-        voz: { type: 'string', description: 'El nombre de la voz en AI Studio, como Fola o Kore' },
+        proveedor: { type: 'string', enum: ['ai-studio', 'elevenlabs'], description: 'Proveedor de voz (por defecto ai-studio)' },
+        voz: { type: 'string', description: 'Nombre de la voz en AI Studio (Achird, Kore, Fola…) o nombre/ID en ElevenLabs (ej. Bity)' },
+        voiceId: { type: 'string', description: 'ID exacto de voz de ElevenLabs (opcional si se pasa el nombre en `voz`)' },
+        modelo: { type: 'string', description: 'Modelo de ElevenLabs (por defecto eleven_v4 con emociones [tags]; también eleven_v4_turbo, eleven_v3, eleven_multilingual_v2)' },
+        autoEmociones: { type: 'boolean', description: 'Inyectar automáticamente Audio Tags de emoción [excited], [curious], [softly]… para Eleven v4/v3 (por defecto true)' },
         texto: { type: 'string', description: 'Lo que se narra' },
         archivo: { type: 'string', description: 'O la ruta absoluta de un .md o .txt con lo que se narra' },
-        salida: { type: 'string', description: 'La ruta absoluta del .wav que deja, como <carpeta del video>/fuentes/voz/ai-studio.wav' }
+        salida: { type: 'string', description: 'La ruta absoluta del .wav que deja' }
       },
       required: ['voz', 'salida']
     }
@@ -58,15 +65,59 @@ function contar(t) {
 }
 
 const LLAMADAS = {
-  async voces({ buscar } = {}) {
-    const e = await pedir('/api/voz')
-    if (!e.cuenta) return 'No hay cuenta de Google conectada para AI Studio: que el usuario la conecte en Opciones → Voz. Mientras, pídele la voz.'
+  async voces({ buscar, proveedor = 'todos' } = {}) {
     const b = buscar?.toLowerCase()
-    const voces = e.voces.filter((v) => !b || `${v.nombre} ${v.descripcion} ${v.grupo}`.toLowerCase().includes(b))
-    const grupos = Map.groupBy(voces, (v) => v.grupo)
-    return [`Cuenta: ${e.cuenta}. ${voces.length} voces${b ? ` con «${buscar}»` : ''}:`, ...[...grupos].map(([g, vs]) => `${g}: ${vs.map((v) => `${v.nombre} (${v.descripcion})`).join('; ')}`)].join('\n')
+    const bloques = []
+    if (proveedor !== 'elevenlabs') {
+      const e = await pedir('/api/voz')
+      if (!e.cuenta && !e.tieneApiKey) {
+        bloques.push('Google AI Studio: sin cuenta conectada (conéctala en Opciones → Voz).')
+      } else {
+        const voces = (e.voces || []).filter((v) => !b || `${v.nombre} ${v.descripcion} ${v.grupo}`.toLowerCase().includes(b))
+        const grupos = Map.groupBy(voces, (v) => v.grupo)
+        bloques.push([`Google AI Studio (${e.cuenta || 'API Key'}). ${voces.length} voces${b ? ` con «${buscar}»` : ''}:`, ...[...grupos].map(([g, vs]) => `${g}: ${vs.map((v) => `${v.nombre} (${v.descripcion})`).join('; ')}`)].join('\n'))
+      }
+    }
+    if (proveedor !== 'ai-studio') {
+      const el = await pedir('/api/elevenlabs/estado').catch(() => null)
+      if (el?.conectado) {
+        const sub = el.suscripcion
+        const vocesEl = (el.voces || []).filter((v) => !b || `${v.nombre} ${v.descripcion} ${v.grupo} ${v.idioma}`.toLowerCase().includes(b))
+        const gruposEl = Map.groupBy(vocesEl, (v) => v.grupo)
+        bloques.push([
+          `ElevenLabs (Plan ${sub?.tier || 'activo'} · ${sub ? `${sub.disponibles}/${sub.limite} tokens disponibles` : 'conectado'}). ${vocesEl.length} voces:`,
+          ...[...gruposEl].map(([g, vs]) => `${g}: ${vs.map((v) => `${v.nombre} [id=${v.voiceId}] (${v.descripcion})`).join('; ')}`)
+        ].join('\n'))
+      } else if (proveedor === 'elevenlabs') {
+        bloques.push('ElevenLabs: sin conectar (configúralo en Opciones → Voz → ElevenLabs).')
+      }
+    }
+    return bloques.join('\n\n')
   },
-  async generar_voz({ voz, texto, archivo, salida }) {
+  async generar_voz({ proveedor = 'ai-studio', voz, voiceId, modelo, autoEmociones = true, texto, archivo, salida }) {
+    if (proveedor === 'elevenlabs' || voiceId) {
+      let textoFinal = texto
+      if (!textoFinal && archivo) {
+        const { readFileSync } = await import('node:fs')
+        textoFinal = readFileSync(archivo, 'utf8')
+      }
+      const r = await pedir('/api/voice/synthesize', {
+        provider: 'elevenlabs',
+        voice: voz,
+        voiceId,
+        modelId: modelo || 'eleven_v4',
+        autoEmociones,
+        text: textoFinal,
+        projectId: 'mcp'
+      })
+      if (salida && r.audioPath && r.audioPath !== salida) {
+        const { copyFileSync, mkdirSync } = await import('node:fs')
+        const { dirname } = await import('node:path')
+        mkdirSync(dirname(salida), { recursive: true })
+        copyFileSync(r.audioPath, salida)
+      }
+      return `Lista (ElevenLabs): ${salida || r.audioPath} (${r.duration} s de voz, ${r.voice}, tokens usados: ${r.caracteresUsados ?? 0}, restantes: ${r.cuotaRestante ?? '—'}).`
+    }
     const t = await pedir('/api/voz/generar', { voz, texto, archivo, salida })
     return contar(t.estado === 'lista' || t.estado === 'error' ? t : await pedir(`/api/voz/trabajos/${t.id}?esperar=${ESPERA}`))
   },

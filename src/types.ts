@@ -1,10 +1,259 @@
-export type VideoStyleId = 'el-diff' | 'explicativo-3d' | 'reel-collage' | 'documental-ev1' | 'tutorial-web' | 'motion-flujo' | 'cartoon-3d';
+export type VideoStyleId = 'el-diff' | 'explicativo-3d' | 'reel-collage' | 'documental-ev1' | 'tutorial-web' | 'motion-flujo' | 'cartoon-3d' | 'video-propio' | 'libre';
+
+export interface GrabacionUsuario {
+  id?: string;
+  nombre: string;
+  path: string;
+  kind: 'video' | 'audio';
+  duration?: number;
+  width?: number;
+  height?: number;
+  fps?: number;
+  hasVideo?: boolean;
+  hasAudio?: boolean;
+  sizeBytes?: number;
+  thumbPath?: string | null;
+  thumbUrl?: string | null;
+  mediaUrl?: string;
+  subidoEn?: string;
+}
+
+export interface CroquisEscena {
+  numero: number;
+  nombre: string;
+  plano?: string;
+  duracionSeg?: number;
+  movimientoCamara?: string;
+  queDecir?: string;
+  queHacer?: string;
+  enEdicion?: string;
+  pngPath?: string | null;
+  svgPath?: string | null;
+  croquisUrl?: string;
+}
+
+export interface VideoPropioEstado {
+  fase: 'inicio' | 'esperando_grabacion' | 'editando' | 'entregado';
+  titulo?: string;
+  storyboardUrl?: string;
+  storyboardPath?: string | null;
+  croquis?: CroquisEscena[];
+  grabaciones?: GrabacionUsuario[];
+  referenciaViral?: { url?: string; cortesPorMinuto?: number; notas?: string } | null;
+}
+
+export interface CreadorNichoConfig {
+  nombre: string;
+  descripcion: string;
+  audiencia: string;
+  pais: string;
+  idioma: string;
+  keywords: string[];
+  hashtags: string[];
+  watchlist: string[];
+  umbralOutlier: number;
+  cadenciaPulso: 'diario' | 'manual';
+}
+
+export interface CreadorTikTokCuenta {
+  conectado: boolean;
+  metodo: 'chrome' | 'handle' | 'api' | 'importado' | null;
+  handle: string;
+  nombrePerfil: string;
+  seguidores: number;
+  ultimaSincronizacion: string | null;
+  conectadoDesde: string | null;
+  error?: string | null;
+}
+
+export interface CreadorProveedorEstado {
+  id: string;
+  nombre: string;
+  para: string;
+  donde: string;
+  campo: string;
+  configurada: boolean;
+  muestra: string;
+}
+
+export interface CreadorAnalisisPropio {
+  tieneDatos: boolean;
+  totalVideos: number;
+  medianaVistas: number;
+  tasaGuardadosMediaPct: number;
+  tasaCompartidosMediaPct: number;
+  outliersPropios: {
+    titulo: string;
+    url: string;
+    vistas: number;
+    ratioVsMediana: number;
+    tasaGuardadosPct: number;
+    tasaCompartidosPct: number;
+    duracionSeg: number;
+    formula: string;
+  }[];
+  mejoresFormulas: {
+    formula: string;
+    cantidad: number;
+    medianaVistas: number;
+    ratioVsMediana: number;
+    engagementMedio: number;
+  }[];
+  peoresFormulas: {
+    formula: string;
+    cantidad: number;
+    medianaVistas: number;
+    ratioVsMediana: number;
+    engagementMedio: number;
+  }[];
+  alertasFatiga: {
+    formula: string;
+    repeticionesRecientes: number;
+    caidaPct: number;
+    bajandoEnCadena: boolean;
+    mensaje: string;
+  }[];
+  duracionOptimaSeg: number | null;
+  resumenEjecutivo: string;
+}
+
+export interface CreadorTendenciaCluster {
+  id: string;
+  tema: string;
+  categoria: 'tendencia_confirmada' | 'cisne_negro';
+  palabrasClave: string[];
+  formulaDominante: string;
+  creadoresDistintos: number;
+  totalVideos: number;
+  cicloVida: 'naciente' | 'acelerando' | 'saturada' | 'en_caida';
+  scoreMedio: number;
+  outlierMax: number;
+  engagementMedio: number;
+  videosTop: {
+    id: string;
+    url: string;
+    autor: string;
+    titulo: string;
+    vistas: number;
+    outlierScore: number;
+    duracionSeg: number;
+    formula: string;
+  }[];
+}
+
+export interface CreadorRecomendacion {
+  veredicto: 'cambiar_formula' | 'ajustar_tema' | 'potenciar_angulo' | 'luz_verde' | string;
+  titular?: string;
+  conceptoOriginal?: string;
+  temaRecomendado?: string;
+  formulaRecomendada?: string;
+  formulasAEvitar?: string[];
+  hookPropuesto?: string;
+  duracionRecomendadaSeg?: number;
+  ritmoRecomendado?: string;
+  referencias?: { titulo?: string; url?: string; motivo?: string }[];
+}
+
+export interface CreadorGrafoNodoVisual {
+  id: string;
+  tipo: 'video' | 'tema' | 'entidad' | 'formula' | 'gancho' | 'referencia';
+  etiqueta: string;
+  grado: number;
+  origen?: string | null;
+  vistas?: number | null;
+  fecha?: string | null;
+}
+
+export interface CreadorGrafoResumen {
+  actualizadoEn: string;
+  estadisticas: {
+    videos: number;
+    temas: number;
+    entidades: number;
+    formulas: number;
+    referencias: number;
+    aristas: number;
+  };
+  temasEnEnfriamiento: { tema: string; diasAtras: number; veces: number }[];
+  territoriosVirgenes: string[];
+  referenciasUsadas: { id: string; url: string; fecha: string }[];
+  ultimosVideos: {
+    id: string;
+    titulo: string;
+    origen: string;
+    fecha: string;
+    diasAtras: number;
+    formula: string | null;
+    gancho: string | null;
+    vistas: number | null;
+    temas: string[];
+    entidades: string[];
+  }[];
+  nodosVisuales: CreadorGrafoNodoVisual[];
+  aristasVisuales: { origen: string; destino: string; relacion: string }[];
+}
+
+export interface CreadorGrafoComprobacion {
+  totalVideosMemorizados: number;
+  riesgoRepeticion: 'critico' | 'alto' | 'medio' | 'bajo';
+  bloqueaRepeticion: boolean;
+  similitudMaxPct: number;
+  coincidencias: {
+    videoId: string;
+    titulo: string;
+    origen: string;
+    diasAtras: number;
+    similitudPct: number;
+    temasComunes: string[];
+    entidadesComunes: string[];
+    referenciaRepetida: boolean;
+    formula: string | null;
+    vistas: number | null;
+  }[];
+  territoriosVirgenes: string[];
+  resumen: string;
+}
+
+export interface CreadorEstadoPublico {
+  listo: boolean;
+  conectandoChrome?: boolean;
+  activoPorDefecto: boolean;
+  recomendarAntesDeGenerar: boolean;
+  deconstruirRitmo: boolean;
+  cruzarSenalesExternas: boolean;
+  nicho: CreadorNichoConfig;
+  tiktok: CreadorTikTokCuenta;
+  proveedores: CreadorProveedorEstado[];
+  binarios: {
+    ffmpeg: string | null;
+    ffprobe: string | null;
+    ytDlp: string | null;
+    npx: string | null;
+  };
+  rutaDatos: string;
+  cuentaPropiaResumen: {
+    totalVideos: number;
+    actualizadoEn: string | null;
+    analisis: CreadorAnalisisPropio | null;
+  } | null;
+  ultimoPulsoResumen: {
+    fecha: string;
+    totalAnalizados: number;
+    fuentesUsadas: string[];
+    tendenciasConfirmadas: number;
+    cisnesNegros: number;
+    topClusters: CreadorTendenciaCluster[];
+    topCisnes: CreadorTendenciaCluster[];
+    senalesExternas: { fuente: string; titulo: string; url: string; fecha?: string | null }[];
+  } | null;
+  totalFormulasGuardadas: number;
+}
 
 export type StageFase = 'idea' | 'guion' | 'voz' | 'video' | 'entrega';
 
 export type StudioPanelId = 'chat' | 'idea' | 'guion' | 'voz' | 'video' | 'entrega';
 
-export type VoiceMode = 'ai-studio' | 'custom-upload';
+export type VoiceMode = 'ai-studio' | 'elevenlabs' | 'voicestudio' | 'custom-upload';
 
 export type AISpeed = 'fast' | 'medium' | 'deep';
 
@@ -85,6 +334,10 @@ export interface ProjectScene {
   captionStyle?: 'editorial' | 'impacto' | 'susurro' | 'dato';
   fondo?: { descripcion?: string; luminancia?: 'claro' | 'oscuro'; paleta?: string[]; movimiento?: number; sombra?: boolean; foco?: { x: number; y: number }; motivo?: string; tipo?: string; variante?: string };
   captionHighlights?: { text: string; effect: 'etiqueta' | 'subrayado' | 'brillo' | 'temblor' }[];
+  croquisUrl?: string;
+  plano?: string;
+  queHacer?: string;
+  enEdicion?: string;
   palabras: number;
 }
 
@@ -133,6 +386,105 @@ export interface AIStudioStatus {
   voces: AIStudioVoiceItem[];
   enFila: number;
   error?: string;
+}
+
+export interface ElevenLabsVoiceItem {
+  voiceId: string;
+  nombre: string;
+  categoria: string;
+  esPersonalizada: boolean;
+  esGuardada: boolean;
+  grupo: string;
+  descripcion: string;
+  idioma: string;
+  acento: string;
+  genero: string;
+  previewUrl: string;
+}
+
+export interface ElevenLabsSubscription {
+  tier: string;
+  status: string;
+  usados: number;
+  limite: number;
+  disponibles: number;
+  porcentajeUsado: number;
+  renuevaEn: number | null;
+  limiteVoces: number;
+  vocesUsadas: number;
+}
+
+export interface ElevenLabsModelOption {
+  id: string;
+  nombre: string;
+  descripcion: string;
+  factorCosto: number;
+  soportaEmociones?: boolean;
+  badge?: string;
+}
+
+export interface ElevenLabsStatus {
+  conectado: boolean;
+  origenClave: 'voz' | 'apis-recursos' | 'env' | null;
+  muestraClave: string;
+  hayClaveEnRecursos?: boolean;
+  suscripcion: ElevenLabsSubscription | null;
+  voces: ElevenLabsVoiceItem[];
+  vocesPersonalizadas: number;
+  modelos: ElevenLabsModelOption[];
+  etiquetasEmocion?: { tag: string; label: string }[];
+  modeloPorDefecto: string;
+  autoEmociones?: boolean;
+  estabilidad?: number;
+  similitud?: number;
+  estiloExpresivo?: number;
+  error?: string | null;
+}
+
+export interface VoiceStudioVoiceItem {
+  id: string;
+  nombre: string;
+  idioma: string;
+  tipo: string;
+  esClonada: boolean;
+  esDemo: boolean;
+  descripcion: string;
+  refText?: string;
+  audioUrl: string;
+}
+
+export interface VoiceStudioEngineOption {
+  id: string;
+  nombre: string;
+  clona: boolean;
+  emociones: boolean;
+  modoEmocion?: string;
+  acelerado?: boolean;
+  dispositivo?: string;
+  maxRefSeg: number;
+}
+
+export interface VoiceStudioStatus {
+  instalado: boolean;
+  appPath?: string | null;
+  cliPath?: string | null;
+  ejecutando: boolean;
+  listo: boolean;
+  modeloListo: boolean;
+  etapa?: string;
+  url: string;
+  urlPersonalizada?: string;
+  respaldoAutomaticoElevenLabs: boolean;
+  idiomaPorDefecto: string;
+  vozPorDefectoId?: string;
+  vozPorDefectoNombre?: string;
+  motorActivo?: string | null;
+  modeloActivo?: string | null;
+  motores: VoiceStudioEngineOption[];
+  voces: VoiceStudioVoiceItem[];
+  vocesClonadas: number;
+  modelosFaltantes?: { repo_id?: string; label?: string }[];
+  error?: string | null;
 }
 
 export interface ProjectVozInfo {
@@ -258,10 +610,13 @@ export interface VideoProject {
   guionData?: ProjectGuion;
   vozData?: ProjectVozInfo;
   guionMd?: string;
-  vozModo: VoiceMode; // 'ai-studio' | 'custom-upload'
+  vozModo: VoiceMode; // 'ai-studio' | 'elevenlabs' | 'voicestudio' | 'custom-upload'
   vozSeleccionada: string;
   vozEstilo?: string;
   vozVelocidad?: number;
+  elevenLabsVoiceId?: string;
+  elevenLabsModel?: string;
+  voiceStudioVoiceId?: string;
   archivoVozPropio?: string;
   imagenesAdjuntas: string[];
   renderPath?: string;
@@ -278,7 +633,7 @@ export interface VideoProject {
   objeto3dNombre?: string;
   audioLocucionUrl?: string;
   vozGenerada?: boolean;
-  vozOrigen?: 'ai-studio' | 'custom-upload';
+  vozOrigen?: VoiceMode;
   vozDuracion?: number;
   tokensContext?: number;
   tokensConsumed?: number;
@@ -294,6 +649,12 @@ export interface VideoProject {
   sessionId?: string;
   waveformPeaks?: number[];
   workTimeEntries?: WorkTimeEntry[];
+  /** Modo Creador de Contenido: activa investigación de tendencias, análisis de cuenta TikTok propia y recomendaciones pre-video. */
+  modoCreador?: boolean;
+  creadorRecomendacion?: CreadorRecomendacion | null;
+  creadorRecomendacionAprobada?: boolean;
+  /** Estado del flujo de 5 fases para Video Propio (croquis B/N, grabaciones subidas y fase actual). */
+  videoPropio?: VideoPropioEstado;
 }
 
 export interface RenderedVideo {
@@ -418,6 +779,9 @@ export interface ChatMessage {
   arranqueFase?: 'ancestro' | 'proceso' | 'listo';
   arranqueSegs?: number;
   isStreaming?: boolean;
+  croquisImages?: CroquisEscena[];
+  storyboardUrl?: string;
+  pedirGrabacion?: boolean;
 }
 
 export interface VoiceOption {

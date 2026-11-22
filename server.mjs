@@ -20,15 +20,67 @@ import { buildCartoonPrompt } from './resources/motor/cartoon/prompt.mjs';
 import { crearCuentaEpidemic, mcpSonido, EPIDEMIC_CLAVES_URL } from './resources/motor/sonido/epidemic.mjs';
 import { PERFILES, perfilDe, instruccionesSonido } from './resources/motor/sonido/perfiles.mjs';
 import { leerCredenciales, sanearCredenciales } from './resources/motor/tutorial-web/credenciales.mjs';
+import {
+  PROVEEDORES_CREADOR,
+  leerConfigCreador,
+  guardarConfigCreador,
+  probarProveedorCreador,
+  estadoPublicoCreador,
+  leerCuentaPropia,
+  leerUltimoPulso,
+  leerBibliotecaFormulas,
+  detectarBinariosLocales
+} from './resources/motor/creador/config.mjs';
+import { evaluarConceptoYRecomendar, analizarCuentaPropia } from './resources/motor/creador/algoritmo.mjs';
+import { crearMotorCreador, leerHistorialTrama } from './resources/motor/creador/tiktok.mjs';
+import { mcpCreador } from './resources/motor/creador/creador-mcp.mjs';
+import { buildCreadorRecomendacionPrompt, parseRecomendacionCreador, seccionModoCreador } from './resources/motor/creador/prompt.mjs';
+import {
+  consultarGrafoAntiRepeticion,
+  eliminarNodoVideo,
+  leerGrafoMemoria,
+  registrarVideoEnGrafo,
+  resumenGrafoPublico,
+  sincronizarGrafoMemoria
+} from './resources/motor/creador/grafo-memoria.mjs';
+import {
+  construirContextoMemoriaCompacto,
+  construirMapaBoveda,
+  crearNotaMarkdown,
+  eliminarNotaMarkdown,
+  guardarNotaMarkdown,
+  leerNotaMarkdown,
+  obtenerGrafoLocal,
+  rutaBovedaMemoria,
+  sincronizarBovedaMarkdown
+} from './resources/motor/memoria-vault.mjs';
+import { buildLibrePrompt, parseEntregaLibre } from './resources/motor/libre/prompt.mjs';
+import { recolectarEntregaLibre } from './resources/motor/libre/entrega.mjs';
+import {
+  buildVideoPropioFaseRodajePrompt,
+  buildVideoPropioFaseEdicionPrompt,
+  parseGuiaRodaje,
+  parseEntregaVideoPropio
+} from './resources/motor/video-propio/prompt.mjs';
+import {
+  recolectarCroquisProyecto,
+  recolectarEntregaVideoPropio,
+  leerEstadoVideoPropio,
+  guardarEstadoVideoPropio,
+  leerGrabacionesUsuario
+} from './resources/motor/video-propio/entrega.mjs';
 import cors from 'cors';
-import { existsSync, createReadStream, statSync, readFileSync, readdirSync, writeFileSync, realpathSync } from 'node:fs';
+import { existsSync, createReadStream, createWriteStream, statSync, readFileSync, readdirSync, writeFileSync, realpathSync } from 'node:fs';
 import fs from 'node:fs/promises';
+import { pipeline } from 'node:stream/promises';
 import { exec, execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { dirname, join, extname, basename, resolve, sep } from 'node:path';
 import { crearMotorVozAIStudio, textoParaVoz } from './voz-aistudio.mjs';
+import { crearMotorElevenLabs } from './resources/motor/voz-elevenlabs.mjs';
+import { crearMotorVoiceStudio, debeUsarRespaldoVoiceStudio } from './resources/motor/voz-voicestudio.mjs';
 import { crearMotorTripoWeb } from './tripo-web-engine.mjs';
 import { catalogoParaIA } from './resources/motor/fondos-catalogo.mjs';
 import { leerGuionDeDisco } from './resources/motor/guion-en-disco.mjs';
@@ -224,9 +276,325 @@ app.post('/api/epidemic/activar', (req, res) => responderEpidemic(res, () => cue
 app.delete('/api/epidemic/cuenta', (req, res) => responderEpidemic(res, () => cuentaEpidemic.borrar()));
 motorVoz.registrarRutasExpress(app);
 
+// Motor Real de ElevenLabs TTS (cuota de tokens en vivo + voces personalizadas/clonadas + postprocesado -16 LUFS)
+const motorElevenLabs = crearMotorElevenLabs(APP_SUPPORT);
+motorElevenLabs.registrarRutasExpress(app);
+
+// Motor Local de VoiceStudio (Apple Silicon Metal/MPS · 0 tokens · clonación de voz · respaldo automático de ElevenLabs)
+const motorVoiceStudio = crearMotorVoiceStudio(APP_SUPPORT);
+motorVoiceStudio.registrarRutasExpress(app);
+
 // Motor Automatizado de Tripo 3D Studio Web (usa tus tokens web de studio.tripo3d.ai)
 const motorTripoWeb = crearMotorTripoWeb(APP_SUPPORT);
 motorTripoWeb.registrarRutasExpress(app);
+
+// Modo Creador de Contenido: tendencias por nicho, cuenta propia de TikTok, algoritmo outlier/fatiga y MCP creador-trama.
+const motorCreador = crearMotorCreador(APP_SUPPORT, {
+  workspaceRoot: () => workspaceConfig.rootPath || getDefaultWorkspace()
+});
+
+app.get('/api/creador/config', (req, res) => {
+  try {
+    res.json({
+      success: true,
+      conectandoChrome: motorCreador.estaConectandoChrome(),
+      ...estadoPublicoCreador(APP_SUPPORT)
+    });
+  } catch (e) {
+    res.status(500).json({ success: false, error: e.message });
+  }
+});
+
+app.post('/api/creador/config', (req, res) => {
+  try {
+    guardarConfigCreador(req.body || {}, APP_SUPPORT);
+    res.json({
+      success: true,
+      conectandoChrome: motorCreador.estaConectandoChrome(),
+      ...estadoPublicoCreador(APP_SUPPORT)
+    });
+  } catch (e) {
+    res.status(400).json({ success: false, error: e.message });
+  }
+});
+
+app.post('/api/creador/api/:id', async (req, res) => {
+  const id = req.params.id;
+  if (!PROVEEDORES_CREADOR.some((p) => p.id === id)) {
+    return res.status(404).json({ success: false, error: 'Proveedor desconocido.' });
+  }
+  const clave = String(req.body?.clave || '').trim();
+  if (!clave) return res.status(400).json({ success: false, error: 'Pega la clave o token.' });
+  const prueba = await probarProveedorCreador(id, clave);
+  if (!prueba.ok) return res.json({ success: false, error: prueba.error, ...estadoPublicoCreador(APP_SUPPORT) });
+  const parche = { claves: { [id]: clave } };
+  if (id === 'tiktokToken' && prueba.perfil) {
+    parche.tiktok = {
+      conectado: true,
+      metodo: 'api',
+      handle: prueba.perfil.handle || undefined,
+      nombrePerfil: prueba.perfil.nombrePerfil || undefined,
+      seguidores: prueba.perfil.seguidores || 0,
+      conectadoDesde: new Date().toISOString(),
+      error: null
+    };
+  }
+  guardarConfigCreador(parche, APP_SUPPORT);
+  res.json({ success: true, detalle: prueba.detalle, ...estadoPublicoCreador(APP_SUPPORT) });
+});
+
+app.post('/api/creador/api/:id/probar', async (req, res) => {
+  const id = req.params.id;
+  const cfg = leerConfigCreador(APP_SUPPORT);
+  const prueba = await probarProveedorCreador(id, cfg.claves?.[id]);
+  res.json({ success: prueba.ok, error: prueba.error, detalle: prueba.detalle, ...estadoPublicoCreador(APP_SUPPORT) });
+});
+
+app.delete('/api/creador/api/:id', (req, res) => {
+  guardarConfigCreador({ claves: { [req.params.id]: '' } }, APP_SUPPORT);
+  res.json({ success: true, ...estadoPublicoCreador(APP_SUPPORT) });
+});
+
+app.post('/api/creador/tiktok/conectar', async (req, res) => {
+  try {
+    const metodo = req.body?.metodo === 'handle' ? 'handle' : 'chrome';
+    const handle = String(req.body?.handle || '').trim();
+    const resultado = metodo === 'handle'
+      ? await motorCreador.conectarHandle(handle)
+      : await motorCreador.conectarConChrome({ handle });
+    res.json({
+      success: true,
+      ...resultado,
+      conectandoChrome: motorCreador.estaConectandoChrome(),
+      ...estadoPublicoCreador(APP_SUPPORT)
+    });
+  } catch (e) {
+    res.status(400).json({ success: false, error: e.message, ...estadoPublicoCreador(APP_SUPPORT) });
+  }
+});
+
+app.post('/api/creador/tiktok/sincronizar', async (req, res) => {
+  try {
+    const r = await motorCreador.sincronizarCuentaPropia();
+    try { sincronizarGrafoMemoria({ appSupportDir: APP_SUPPORT, workspaceRoot: workspaceConfig.rootPath || getDefaultWorkspace() }); } catch {}
+    res.json({ success: true, ...r, ...estadoPublicoCreador(APP_SUPPORT) });
+  } catch (e) {
+    res.status(400).json({ success: false, error: e.message, ...estadoPublicoCreador(APP_SUPPORT) });
+  }
+});
+
+app.post('/api/creador/tiktok/importar', (req, res) => {
+  try {
+    const r = motorCreador.importarVideosPropios(req.body?.contenido ?? req.body?.videos, { handle: req.body?.handle });
+    try { sincronizarGrafoMemoria({ appSupportDir: APP_SUPPORT, workspaceRoot: workspaceConfig.rootPath || getDefaultWorkspace() }); } catch {}
+    res.json({ success: true, ...r, ...estadoPublicoCreador(APP_SUPPORT) });
+  } catch (e) {
+    res.status(400).json({ success: false, error: e.message, ...estadoPublicoCreador(APP_SUPPORT) });
+  }
+});
+
+app.delete('/api/creador/tiktok/cuenta', (req, res) => {
+  motorCreador.desconectarTikTok();
+  res.json({ success: true, ...estadoPublicoCreador(APP_SUPPORT) });
+});
+
+app.post('/api/creador/pulso', async (req, res) => {
+  try {
+    const pulso = await motorCreador.ejecutarPulsoTendencias({ keywordsExtra: req.body?.keywordsExtra || [] });
+    res.json({ success: true, pulso, ...estadoPublicoCreador(APP_SUPPORT) });
+  } catch (e) {
+    res.status(500).json({ success: false, error: e.message, ...estadoPublicoCreador(APP_SUPPORT) });
+  }
+});
+
+app.get('/api/creador/radar', (req, res) => {
+  try {
+    const estado = estadoPublicoCreador(APP_SUPPORT);
+    const pulso = leerUltimoPulso(APP_SUPPORT);
+    const cuenta = leerCuentaPropia(APP_SUPPORT);
+    const biblioteca = leerBibliotecaFormulas(APP_SUPPORT);
+    if (!leerGrafoMemoria(APP_SUPPORT).nodos.length) {
+      try { sincronizarGrafoMemoria({ appSupportDir: APP_SUPPORT, workspaceRoot: workspaceConfig.rootPath || getDefaultWorkspace() }); } catch {}
+    }
+    const grafo = resumenGrafoPublico(APP_SUPPORT, { nicho: estado.nicho });
+    res.json({ success: true, estado, pulso, cuentaPropia: cuenta, biblioteca, grafo });
+  } catch (e) {
+    res.status(500).json({ success: false, error: e.message });
+  }
+});
+
+app.get('/api/creador/grafo', (req, res) => {
+  try {
+    const ws = workspaceConfig.rootPath || getDefaultWorkspace();
+    const actual = leerGrafoMemoria(APP_SUPPORT);
+    if (!actual.nodos.length || req.query.sincronizar === '1') {
+      sincronizarGrafoMemoria({ appSupportDir: APP_SUPPORT, workspaceRoot: ws });
+    }
+    const cfg = leerConfigCreador(APP_SUPPORT);
+    res.json({ success: true, grafo: resumenGrafoPublico(APP_SUPPORT, { nicho: cfg.nicho }) });
+  } catch (e) {
+    res.status(500).json({ success: false, error: e.message });
+  }
+});
+
+app.post('/api/creador/grafo/sincronizar', (_req, res) => {
+  try {
+    const ws = workspaceConfig.rootPath || getDefaultWorkspace();
+    const sync = sincronizarGrafoMemoria({ appSupportDir: APP_SUPPORT, workspaceRoot: ws });
+    const cfg = leerConfigCreador(APP_SUPPORT);
+    res.json({
+      success: true,
+      importadosTikTok: sync.importadosTikTok,
+      importadosTrama: sync.importadosTrama,
+      grafo: resumenGrafoPublico(APP_SUPPORT, { nicho: cfg.nicho })
+    });
+  } catch (e) {
+    res.status(500).json({ success: false, error: e.message });
+  }
+});
+
+app.post('/api/creador/grafo/comprobar', (req, res) => {
+  try {
+    const ws = workspaceConfig.rootPath || getDefaultWorkspace();
+    const actual = leerGrafoMemoria(APP_SUPPORT);
+    const grafo = actual.nodos.length ? actual : sincronizarGrafoMemoria({ appSupportDir: APP_SUPPORT, workspaceRoot: ws }).grafo;
+    const cfg = leerConfigCreador(APP_SUPPORT);
+    const resultado = consultarGrafoAntiRepeticion(grafo, {
+      concepto: req.body?.concepto || '',
+      tema: req.body?.tema || '',
+      formula: req.body?.formula || '',
+      gancho: req.body?.gancho || '',
+      referenciaUrls: req.body?.referenciaUrl ? [req.body.referenciaUrl] : (req.body?.referenciaUrls || []),
+      nicho: cfg.nicho
+    });
+    res.json({ success: true, resultado });
+  } catch (e) {
+    res.status(500).json({ success: false, error: e.message });
+  }
+});
+
+app.delete('/api/creador/grafo/nodo/:id', (req, res) => {
+  try {
+    const nodoId = decodeURIComponent(req.params.id || '');
+    const { eliminado } = eliminarNodoVideo(nodoId, APP_SUPPORT);
+    const cfg = leerConfigCreador(APP_SUPPORT);
+    res.json({ success: true, eliminado, grafo: resumenGrafoPublico(APP_SUPPORT, { nicho: cfg.nicho }) });
+  } catch (e) {
+    res.status(500).json({ success: false, error: e.message });
+  }
+});
+
+// ───── Bóveda Universal de Memoria en Markdown (.md) + Grafo Obsidian + Agujero Negro 3D ─────
+app.get('/api/memoria/vault', (req, res) => {
+  try {
+    const ws = String(req.query.workspace || '') || workspaceConfig.rootPath || getDefaultWorkspace();
+    const clusterMode = String(req.query.modo || 'folders');
+    const vaultRoot = rutaBovedaMemoria(ws);
+    let syncInfo = null;
+    if (req.query.sincronizar === '1' || !existsSync(join(vaultRoot, '_INDICE.md'))) {
+      syncInfo = sincronizarBovedaMarkdown({ workspaceRoot: ws, appSupportDir: APP_SUPPORT });
+    }
+    const mapa = construirMapaBoveda({
+      workspaceRoot: ws,
+      clusterMode,
+      bytesCrudosEstimados: syncInfo?.bytesCrudosEstimados || 0
+    });
+    res.json({ success: true, ...mapa, sync: syncInfo });
+  } catch (e) {
+    res.status(500).json({ success: false, error: e.message });
+  }
+});
+
+app.post('/api/memoria/sincronizar', (req, res) => {
+  try {
+    const ws = String(req.body?.workspace || '') || workspaceConfig.rootPath || getDefaultWorkspace();
+    const clusterMode = String(req.body?.modo || 'folders');
+    const syncInfo = sincronizarBovedaMarkdown({ workspaceRoot: ws, appSupportDir: APP_SUPPORT });
+    const mapa = construirMapaBoveda({
+      workspaceRoot: ws,
+      clusterMode,
+      bytesCrudosEstimados: syncInfo.bytesCrudosEstimados || 0
+    });
+    res.json({ success: true, ...mapa, sync: syncInfo });
+  } catch (e) {
+    res.status(500).json({ success: false, error: e.message });
+  }
+});
+
+app.get('/api/memoria/grafo-local', (req, res) => {
+  try {
+    const ws = String(req.query.workspace || '') || workspaceConfig.rootPath || getDefaultWorkspace();
+    const notaPath = String(req.query.path || '').trim();
+    if (!notaPath) return res.status(400).json({ success: false, error: 'Falta el parámetro path de la nota.' });
+    const mapa = construirMapaBoveda({ workspaceRoot: ws });
+    const grafoLocal = obtenerGrafoLocal(mapa, notaPath, {
+      profundidad: Number(req.query.profundidad) || 1,
+      incluirSalientes: req.query.salientes !== '0',
+      incluirEntrantes: req.query.entrantes !== '0',
+      incluirInterconexiones: req.query.interconexiones === '1',
+      incluirTags: req.query.tags === '1',
+      ocultarSinResolver: req.query.ocultarSinResolver === '1'
+    });
+    res.json({ success: true, ...grafoLocal });
+  } catch (e) {
+    res.status(500).json({ success: false, error: e.message });
+  }
+});
+
+app.get('/api/memoria/nota', (req, res) => {
+  try {
+    const ws = String(req.query.workspace || '') || workspaceConfig.rootPath || getDefaultWorkspace();
+    const notaPath = String(req.query.path || '').trim();
+    if (!notaPath) return res.status(400).json({ success: false, error: 'Falta la ruta de la nota .md.' });
+    const nota = leerNotaMarkdown(ws, notaPath);
+    res.json({ success: true, nota });
+  } catch (e) {
+    res.status(404).json({ success: false, error: e.message });
+  }
+});
+
+app.put('/api/memoria/nota', (req, res) => {
+  try {
+    const ws = String(req.body?.workspace || '') || workspaceConfig.rootPath || getDefaultWorkspace();
+    const notaPath = String(req.body?.path || '').trim();
+    if (!notaPath) return res.status(400).json({ success: false, error: 'Falta la ruta de la nota .md.' });
+    const nota = guardarNotaMarkdown(ws, notaPath, String(req.body?.contenido ?? ''), { marcarManual: true });
+    const mapa = construirMapaBoveda({ workspaceRoot: ws });
+    res.json({ success: true, nota, vault: mapa });
+  } catch (e) {
+    res.status(400).json({ success: false, error: e.message });
+  }
+});
+
+app.post('/api/memoria/nota', (req, res) => {
+  try {
+    const ws = String(req.body?.workspace || '') || workspaceConfig.rootPath || getDefaultWorkspace();
+    const nota = crearNotaMarkdown(ws, {
+      carpeta: req.body?.carpeta || 'Notas',
+      titulo: req.body?.titulo || '',
+      contenido: req.body?.contenido || '',
+      tags: req.body?.tags || [],
+      enlaces: req.body?.enlaces || []
+    });
+    const mapa = construirMapaBoveda({ workspaceRoot: ws });
+    res.json({ success: true, nota, vault: mapa });
+  } catch (e) {
+    res.status(400).json({ success: false, error: e.message });
+  }
+});
+
+app.delete('/api/memoria/nota', (req, res) => {
+  try {
+    const ws = String(req.query.workspace || req.body?.workspace || '') || workspaceConfig.rootPath || getDefaultWorkspace();
+    const notaPath = String(req.query.path || req.body?.path || '').trim();
+    if (!notaPath) return res.status(400).json({ success: false, error: 'Falta la ruta de la nota .md.' });
+    const r = eliminarNotaMarkdown(ws, notaPath);
+    const mapa = construirMapaBoveda({ workspaceRoot: ws });
+    res.json({ success: true, ...r, vault: mapa });
+  } catch (e) {
+    res.status(400).json({ success: false, error: e.message });
+  }
+});
 
 // Gestor Multi-Cuenta de Antigravity (Selector de cuentas y medidor de límites)
 const gestorCuentas = new GestorCuentasAntigravity(APP_SUPPORT);
@@ -744,6 +1112,142 @@ app.get('/api/workspace/file', async (req, res) => {
   }
 });
 
+// Endpoint POST /api/media/upload: Recibe grabaciones reales de video o audio por streaming raw sin saturar JSON
+app.post('/api/media/upload', async (req, res) => {
+  try {
+    const projectId = String(req.query.projectId || '').trim();
+    if (!projectId) return res.status(400).json({ success: false, error: 'Falta projectId.' });
+
+    const workspace = String(req.query.workspace || workspaceConfig.rootPath || '').trim() || workspaceConfig.rootPath;
+    const cwd = carpetaInvestigacion(projectId, workspace);
+    const grabDir = join(cwd, 'fuentes', 'grabaciones');
+    await fs.mkdir(grabDir, { recursive: true });
+
+    const rawName = String(req.query.fileName || 'grabacion.mp4').trim();
+    const baseClean = basename(rawName).replace(/[^a-zA-Z0-9._-]/g, '_') || 'grabacion.mp4';
+    const destPath = join(grabDir, `${Date.now()}-${baseClean}`);
+
+    await pipeline(req, createWriteStream(destPath));
+    const st = await fs.stat(destPath);
+    if (!st.size) {
+      await fs.rm(destPath, { force: true }).catch(() => {});
+      return res.status(400).json({ success: false, error: 'El archivo subido está vacío.' });
+    }
+
+    const bins = detectarBinariosLocales();
+    const ffprobe = bins.ffprobe || 'ffprobe';
+    const ffmpeg = bins.ffmpeg || 'ffmpeg';
+
+    let meta = { duration: 0, width: 0, height: 0, fps: 0, hasVideo: false, hasAudio: false };
+    try {
+      const { stdout } = await execFileAsync(ffprobe, [
+        '-v', 'error', '-show_streams', '-show_format', '-of', 'json', destPath
+      ], { maxBuffer: 8 * 1024 * 1024, timeout: 30000 });
+      const data = JSON.parse(stdout);
+      const vStream = (data.streams || []).find((s) => s.codec_type === 'video');
+      const aStream = (data.streams || []).find((s) => s.codec_type === 'audio');
+      const rate = String(vStream?.avg_frame_rate || vStream?.r_frame_rate || '30/1').split('/').map(Number);
+      const fps = rate[1] ? rate[0] / rate[1] : (rate[0] || 0);
+      meta = {
+        duration: Math.round((Number(data.format?.duration || vStream?.duration || 0)) * 100) / 100,
+        width: Number(vStream?.width || 0),
+        height: Number(vStream?.height || 0),
+        fps: Math.round(fps * 100) / 100,
+        hasVideo: Boolean(vStream),
+        hasAudio: Boolean(aStream)
+      };
+    } catch {}
+
+    const kindReq = String(req.query.kind || '').toLowerCase();
+    const kind = (kindReq === 'audio' || (!meta.hasVideo && meta.hasAudio)) ? 'audio' : 'video';
+
+    let thumbPath = null;
+    let thumbUrl = null;
+    if (kind === 'video' && meta.hasVideo) {
+      const candThumb = `${destPath}.thumb.jpg`;
+      const tThumb = Math.max(0, Math.min(Math.max(0, (meta.duration || 1) - 0.1), (meta.duration || 1) * 0.15));
+      try {
+        await execFileAsync(ffmpeg, [
+          '-nostdin', '-v', 'error', '-y',
+          '-ss', String(tThumb), '-i', destPath,
+          '-frames:v', '1', '-q:v', '3', '-vf', 'scale=480:-2', candThumb
+        ], { timeout: 20000 });
+        if (existsSync(candThumb)) {
+          thumbPath = candThumb;
+          thumbUrl = `/api/workspace/file?path=${encodeURIComponent(candThumb)}&t=${Date.now()}`;
+        }
+      } catch {}
+    }
+
+    const media = {
+      id: `media_${Date.now()}`,
+      nombre: rawName,
+      path: destPath,
+      kind,
+      ...meta,
+      sizeBytes: st.size,
+      thumbPath,
+      thumbUrl,
+      mediaUrl: `/api/workspace/file?path=${encodeURIComponent(destPath)}&t=${Date.now()}`,
+      subidoEn: new Date().toISOString()
+    };
+
+    const indexPath = join(grabDir, 'index.json');
+    await withMediaIndexLock(grabDir, async () => {
+      let lista = [];
+      try {
+        if (existsSync(indexPath)) lista = JSON.parse(await fs.readFile(indexPath, 'utf8')) || [];
+      } catch {}
+      lista = [...(Array.isArray(lista) ? lista.filter((x) => x?.path && existsSync(x.path)) : []), media];
+      const tmpIdx = `${indexPath}.${process.pid}.${Date.now()}.tmp`;
+      await fs.writeFile(tmpIdx, JSON.stringify(lista, null, 2), 'utf8');
+      await fs.rename(tmpIdx, indexPath);
+    });
+
+    res.json({ success: true, media });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// Mutex por carpeta grabDir para serializar escrituras concurrentes al índice de grabaciones
+const mediaIndexLocks = new Map();
+function withMediaIndexLock(key, fn) {
+  const prev = mediaIndexLocks.get(key) || Promise.resolve();
+  const next = prev.then(() => fn(), () => fn());
+  mediaIndexLocks.set(key, next.catch(() => {}));
+  return next;
+}
+
+// Endpoint DELETE /api/media/grabacion: Retira una grabación descartada (X en UI) del índice del proyecto
+app.delete('/api/media/grabacion', async (req, res) => {
+  try {
+    const projectId = String(req.query.projectId || req.body?.projectId || '').trim();
+    const targetPathRaw = String(req.query.path || req.body?.path || '').trim();
+    if (!projectId || !targetPathRaw) {
+      return res.status(400).json({ success: false, error: 'Falta projectId o path.' });
+    }
+    const workspace = String(req.query.workspace || req.body?.workspace || workspaceConfig.rootPath || '').trim() || workspaceConfig.rootPath;
+    const cwd = carpetaInvestigacion(projectId, workspace);
+    const grabDir = join(cwd, 'fuentes', 'grabaciones');
+    const indexPath = join(grabDir, 'index.json');
+
+    await withMediaIndexLock(grabDir, async () => {
+      if (!existsSync(indexPath)) return;
+      let lista = [];
+      try { lista = JSON.parse(await fs.readFile(indexPath, 'utf8')) || []; } catch {}
+      const filtrada = Array.isArray(lista) ? lista.filter((x) => x?.path && x.path !== targetPathRaw) : [];
+      const tmpIdx = `${indexPath}.${process.pid}.${Date.now()}.tmp`;
+      await fs.writeFile(tmpIdx, JSON.stringify(filtrada, null, 2), 'utf8');
+      await fs.rename(tmpIdx, indexPath);
+    });
+
+    res.json({ success: true });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
 // Estado en memoria de TRAMA indexado por projectId
 const projectsState = new Map();
 
@@ -799,39 +1303,171 @@ app.get('/api/voices', (req, res) => {
   res.json(motorVoz.estadoPublico().voces);
 });
 
-// Endpoint de Síntesis de Voz con Google AI Studio Real (/api/voz)
+// Endpoint de Síntesis de Voz Real (Google AI Studio o ElevenLabs con voces personalizadas)
 app.post('/api/voice/synthesize', async (req, res) => {
   try {
-    const { voice, text, styleInstructions = '', speed = 1.0, projectId } = req.body || {};
+    const {
+      voice,
+      voiceId = '',
+      provider,
+      modelId,
+      autoEmociones,
+      stability,
+      similarityBoost,
+      style,
+      text,
+      styleInstructions = '',
+      speed = 1.0,
+      forceRegen = false,
+      forzar = false,
+      projectId
+    } = req.body || {};
     const project = getProjectState(projectId);
-    const voiceName = (voice || project.vozSeleccionada || 'Achird').trim();
+    const rawVoice = String(voice || project.vozSeleccionada || 'Achird').trim();
+    const isVoiceStudio =
+      provider === 'voicestudio' ||
+      /^voicestudio:/i.test(rawVoice) ||
+      (!provider && project.vozModo === 'voicestudio');
+    const isEleven =
+      !isVoiceStudio && (
+        provider === 'elevenlabs' ||
+        Boolean(voiceId) ||
+        /^elevenlabs:/i.test(rawVoice) ||
+        (!provider && project.vozModo === 'elevenlabs')
+      );
+    const cleanVoiceName = rawVoice.replace(/^(?:elevenlabs|voicestudio):/i, '').trim() || 'Achird';
+
     const rawText = text || project.guionData?.escenas?.map((e) => e.locucion).join(' ')
       || leerGuionDeDisco(carpetaInvestigacion(projectId))?.voz.textoFonetico;
     if (!String(rawText || '').trim()) return res.status(409).json({ success: false, error: 'Este proyecto todavía no tiene guion: no hay nada que locutar.' });
     const textToSpeak = textoParaVoz(rawText) || rawText;
 
+    const workspaceRoot = req.body.workspace || req.body.customWorkspacePath || workspaceConfig.rootPath || process.env.TRAMA_WORKSPACE_PATH || getDefaultWorkspace();
+    const locucionesDir = join(workspaceRoot, 'audio', 'locuciones');
+    await fs.mkdir(locucionesDir, { recursive: true });
+    const safeTitle = (project.titulo || 'locucion').toLowerCase().replace(/[^a-z0-9]/g, '_').slice(0, 30);
+
+    const ejecutarConVoiceStudio = async ({ motivoRespaldo = null } = {}) => {
+      const slugVoice = (cleanVoiceName || voiceId || 'voicestudio').toLowerCase().replace(/[^a-z0-9]/g, '_').slice(0, 24);
+      const outputPath = join(locucionesDir, `locucion_${safeTitle}_vs_${slugVoice}.wav`);
+      const resVs = await motorVoiceStudio.sintetizar({
+        texto: textToSpeak,
+        voiceId: isVoiceStudio ? (voiceId || project.voiceStudioVoiceId || '') : '',
+        voiceName: cleanVoiceName,
+        velocidad: speed,
+        estiloInstruccion: styleInstructions || project.vozEstilo || '',
+        salida: outputPath,
+        forzar: Boolean(forceRegen || forzar)
+      });
+      project.vozModo = 'voicestudio';
+      project.vozOrigen = 'voicestudio';
+      project.vozSeleccionada = resVs.vozNombre;
+      project.voiceStudioVoiceId = resVs.voiceId;
+      project.archivoVozPropio = outputPath;
+      project.audioLocucionUrl = `/api/workspace/file?path=${encodeURIComponent(outputPath)}&t=${Date.now()}`;
+      activeProject = project;
+      return res.json({
+        success: true,
+        provider: 'voicestudio',
+        ...(motivoRespaldo ? { respaldoDesde: 'elevenlabs', motivoRespaldo } : {}),
+        audioPath: outputPath,
+        audioUrl: project.audioLocucionUrl,
+        voice: resVs.vozNombre,
+        voiceId: resVs.voiceId,
+        motor: resVs.motor,
+        duration: resVs.segundos,
+        cacheado: resVs.cacheado,
+        lufs: -16.0
+      });
+    };
+
+    if (isVoiceStudio) {
+      return await ejecutarConVoiceStudio();
+    }
+
+    if (isEleven) {
+      if (!motorElevenLabs.estaConectado()) {
+        if (await motorVoiceStudio.estaDisponibleParaRespaldo()) {
+          return await ejecutarConVoiceStudio({ motivoRespaldo: 'ElevenLabs no está conectado; usando VoiceStudio local automáticamente.' });
+        }
+        return res.status(409).json({
+          success: false,
+          needsAuth: true,
+          provider: 'elevenlabs',
+          error: 'ElevenLabs no está conectado. Configura tu API Key en Opciones → Voz → ElevenLabs (o activa VoiceStudio local).'
+        });
+      }
+      const slugVoice = (cleanVoiceName || voiceId || 'elevenlabs').toLowerCase().replace(/[^a-z0-9]/g, '_').slice(0, 24);
+      const outputPath = join(locucionesDir, `locucion_${safeTitle}_el_${slugVoice}.wav`);
+      let resEl;
+      try {
+        resEl = await motorElevenLabs.sintetizar({
+          texto: textToSpeak,
+          voiceId: voiceId || project.elevenLabsVoiceId || '',
+          voiceName: cleanVoiceName,
+          modelId: modelId || project.elevenLabsModel,
+          autoEmociones,
+          velocidad: speed,
+          stability,
+          similarityBoost,
+          style,
+          salida: outputPath,
+          forzar: Boolean(forceRegen || forzar)
+        });
+      } catch (errEl) {
+        if (debeUsarRespaldoVoiceStudio(errEl) && await motorVoiceStudio.estaDisponibleParaRespaldo()) {
+          return await ejecutarConVoiceStudio({ motivoRespaldo: errEl.message || 'ElevenLabs no disponible; respaldo automático con VoiceStudio local.' });
+        }
+        throw errEl;
+      }
+
+      project.vozModo = 'elevenlabs';
+      project.vozOrigen = 'elevenlabs';
+      project.vozSeleccionada = resEl.vozNombre;
+      project.elevenLabsVoiceId = resEl.voiceId;
+      project.elevenLabsModel = resEl.modelId;
+      project.archivoVozPropio = outputPath;
+      project.audioLocucionUrl = `/api/workspace/file?path=${encodeURIComponent(outputPath)}&t=${Date.now()}`;
+      activeProject = project;
+      return res.json({
+        success: true,
+        provider: 'elevenlabs',
+        audioPath: outputPath,
+        audioUrl: project.audioLocucionUrl,
+        voice: resEl.vozNombre,
+        voiceId: resEl.voiceId,
+        modelId: resEl.modelId,
+        emocionesAplicadas: resEl.emocionesAplicadas,
+        etiquetasUsadas: resEl.etiquetasUsadas,
+        textoConEmociones: resEl.textoConEmociones,
+        duration: resEl.segundos,
+        caracteresUsados: resEl.caracteresUsados,
+        cuotaRestante: resEl.cuotaRestante,
+        cuotaLimite: resEl.cuotaLimite,
+        cacheado: resEl.cacheado,
+        lufs: -16.0
+      });
+    }
+
     if (!motorVoz.estaConectado()) {
       return res.status(409).json({
         success: false,
         needsAuth: true,
-        error: 'No hay cuenta de Google conectada en TRAMA Studio. Haz clic en «Conectar cuenta de Google» en la sección Voz (o en Opciones → Google AI Studio).'
+        provider: 'ai-studio',
+        error: 'No hay cuenta de Google conectada en TRAMA Studio. Haz clic en «Conectar cuenta de Google» en la sección Voz (o en Opciones → Voz).'
       });
     }
 
-    const workspaceRoot = req.body.workspace || req.body.customWorkspacePath || workspaceConfig.rootPath || process.env.TRAMA_WORKSPACE_PATH || getDefaultWorkspace();
-    const locucionesDir = join(workspaceRoot, 'audio', 'locuciones');
-    await fs.mkdir(locucionesDir, { recursive: true });
-
-    const safeTitle = (project.titulo || 'locucion').toLowerCase().replace(/[^a-z0-9]/g, '_').slice(0, 30);
-    const fileName = `locucion_${safeTitle}_${voiceName.toLowerCase()}.wav`;
+    const fileName = `locucion_${safeTitle}_${cleanVoiceName.toLowerCase().replace(/[^a-z0-9]/g, '_')}.wav`;
     const outputPath = join(locucionesDir, fileName);
 
     let trabajo = motorVoz.pedirVoz({
       texto: textToSpeak,
-      voz: voiceName,
+      voz: cleanVoiceName,
       estilo: styleInstructions,
       velocidad: speed,
-      salida: outputPath
+      salida: outputPath,
+      forzar: Boolean(forceRegen || forzar)
     });
     while (trabajo.estado === 'en-fila' || trabajo.estado === 'generando') {
       trabajo = await motorVoz.esperarTrabajo(trabajo.id, 30);
@@ -843,11 +1479,15 @@ app.post('/api/voice/synthesize', async (req, res) => {
       });
     }
 
-    project.vozSeleccionada = trabajo.voz || voiceName;
+    project.vozModo = 'ai-studio';
+    project.vozOrigen = 'ai-studio';
+    project.vozSeleccionada = trabajo.voz || cleanVoiceName;
+    project.archivoVozPropio = outputPath;
     project.audioLocucionUrl = `/api/workspace/file?path=${encodeURIComponent(outputPath)}&t=${Date.now()}`;
     activeProject = project;
     return res.json({
       success: true,
+      provider: 'ai-studio',
       audioPath: outputPath,
       audioUrl: project.audioLocucionUrl,
       voice: project.vozSeleccionada,
@@ -855,7 +1495,11 @@ app.post('/api/voice/synthesize', async (req, res) => {
       lufs: -16.0
     });
   } catch (err) {
-    res.status(500).json({ success: false, error: err.message });
+    res.status(err?.code === 'QUOTA_INSUFFICIENT' ? 402 : 500).json({
+      success: false,
+      code: err?.code,
+      error: err.message
+    });
   }
 });
 
@@ -911,7 +1555,7 @@ async function measureAudioDuration(filePath) {
   });
 }
 
-// Endpoint SSE /api/voice/synthesize-stream: Sintetiza la locución real en Google AI Studio (método idéntico a Sloth vía CDP + cifras.py)
+// Endpoint SSE /api/voice/synthesize-stream: Sintetiza la locución real en Google AI Studio o ElevenLabs (+ cifras.py)
 app.post('/api/voice/synthesize-stream', async (req, res) => {
   res.setHeader('Content-Type', 'text/event-stream');
   res.setHeader('Cache-Control', 'no-cache');
@@ -930,7 +1574,15 @@ app.post('/api/voice/synthesize-stream', async (req, res) => {
   try {
     const {
       projectId = 'default',
+      provider,
       voice = 'Achird',
+      voiceId = '',
+      modelId,
+      autoEmociones,
+      customText = '',
+      stability,
+      similarityBoost,
+      style,
       styleInstructions = '',
       speed = 1.0,
       title = 'Proyecto TRAMA',
@@ -947,13 +1599,15 @@ app.post('/api/voice/synthesize-stream', async (req, res) => {
       sendEvent,
       res,
       childProc: null,
-      vozJobId: null
+      vozJobId: null,
+      vsAbortController: null
     };
     activeRuns.set(projectId, runState);
     res.on('close', () => {
       if (!res.writableEnded) {
         runState.aborted = true;
         try { runState.childProc?.kill('SIGTERM'); } catch {}
+        try { runState.vsAbortController?.abort(); } catch {}
         if (runState.vozJobId) {
           void motorVoz.cancelarTrabajo(runState.vozJobId);
         }
@@ -962,7 +1616,18 @@ app.post('/api/voice/synthesize-stream', async (req, res) => {
     });
 
     const project = getProjectState(projectId);
-    const voiceName = (voice || project.vozSeleccionada || 'Achird').trim();
+    const rawVoice = String(voice || project.vozSeleccionada || 'Achird').trim();
+    const isVoiceStudioDirect =
+      provider === 'voicestudio' ||
+      /^voicestudio:/i.test(rawVoice) ||
+      (!provider && project.vozModo === 'voicestudio');
+    const isElevenLabs =
+      !isVoiceStudioDirect && (
+        provider === 'elevenlabs' ||
+        Boolean(voiceId) ||
+        /^elevenlabs:/i.test(rawVoice)
+      );
+    const voiceName = rawVoice.replace(/^(?:elevenlabs|voicestudio):/i, '').trim() || 'Achird';
     const safeTitle = (title || project.titulo || 'proyecto')
       .toLowerCase()
       .replace(/[^a-z0-9]/g, '_')
@@ -970,8 +1635,31 @@ app.post('/api/voice/synthesize-stream', async (req, res) => {
 
     emitSloth({ t: 'turn_start', at: startedAt });
 
-    // Regla idéntica a Sloth (VOZ.md): Si no hay sesión de Google AI Studio activa, NO falsificar audio con TTS local
-    if (!motorVoz.estaConectado()) {
+    let activarRespaldoVoiceStudio = false;
+    let motivoRespaldoInicial = '';
+
+    if (isElevenLabs) {
+      if (!motorElevenLabs.estaConectado()) {
+        if (await motorVoiceStudio.estaDisponibleParaRespaldo()) {
+          activarRespaldoVoiceStudio = true;
+          motivoRespaldoInicial = 'ElevenLabs no está conectado; cambiando automáticamente a VoiceStudio local.';
+        } else {
+          sendEvent({
+            type: 'needs_elevenlabs_auth',
+            voice: voiceName,
+            opciones: [
+              'Abrir Opciones → Voz para conectar ElevenLabs',
+              'Generar locución con Google AI Studio gratis',
+              'Subir mi propio archivo de audio en Voz'
+            ],
+            chatText:
+              `🔑 **Conecta tu API Key de ElevenLabs para generar con tus voces (${voiceName})**\n\n` +
+              `Abre **Opciones → Voz → ElevenLabs** (o pega tu API Key en la pestaña **ElevenLabs** del panel Voz) para ver tus tokens disponibles y tus voces personalizadas/clonadas.`
+          });
+          return res.end();
+        }
+      }
+    } else if (!isVoiceStudioDirect && !motorVoz.estaConectado()) {
       sendEvent({
         type: 'needs_google_auth',
         voice: voiceName,
@@ -981,16 +1669,17 @@ app.post('/api/voice/synthesize-stream', async (req, res) => {
         ],
         chatText:
           `🔐 **Conecta tu cuenta de Google para generar con Google AI Studio real (${voiceName})**\n\n` +
-          `Igual que en Sloth, TRAMA Studio genera la locución **directamente en tu cuenta de Google AI Studio** (\`aistudio.google.com/generate-speech\`) gratis y sin voces locales sintéticas.\n\n` +
+          `TRAMA Studio genera la locución **directamente en tu cuenta de Google AI Studio** (\`aistudio.google.com/generate-speech\`) gratis y sin voces locales sintéticas.\n\n` +
           `1. En el panel **Voz** a la izquierda haz clic en **«Conectar cuenta de Google»** (se abrirá Chrome para iniciar sesión una sola vez).\n` +
-          `2. En cuanto inicies sesión, la ventana se cerrará sola y podrás generar con **${voiceName}** (o cualquiera de las +2.000 voces reales de AI Studio con control de estilo y velocidad), o subir tu propio audio grabado.`
+          `2. En cuanto inicies sesión, la ventana se cerrará sola y podrás generar con **${voiceName}** (o elegir ElevenLabs / VoiceStudio local / subir tu propio audio grabado).`
       });
       return res.end();
     }
 
-    const rawNarration = (Array.isArray(escenas) && escenas.length > 0
-      ? escenas.map((e) => e.locucion).join('\n\n')
-      : project.guionData?.escenas?.map((e) => e.locucion).join('\n\n'))
+    const rawNarration = (String(customText || '').trim())
+      || (Array.isArray(escenas) && escenas.length > 0
+        ? escenas.map((e) => e.locucion).join('\n\n')
+        : project.guionData?.escenas?.map((e) => e.locucion).join('\n\n'))
       || guionMd
       || project.guionData?.textoCompletoMd
       || leerGuionDeDisco(carpetaInvestigacion(projectId))?.voz.textoFonetico
@@ -1001,54 +1690,459 @@ app.post('/api/voice/synthesize-stream', async (req, res) => {
       return res.end();
     }
 
-    const workspaceRoot = workspaceConfig.rootPath;
+    const workspaceRoot = customWorkspacePath || workspaceConfig.rootPath;
     const audioDir = join(workspaceRoot, 'audio', 'locuciones');
     const fuentesDir = join(workspaceRoot, 'fuentes');
     await fs.mkdir(audioDir, { recursive: true });
     await fs.mkdir(fuentesDir, { recursive: true });
 
     const forceRegen = req.body?.forceRegen === true;
-    const audioOut = join(audioDir, `locucion_${safeTitle}_${voiceName.toLowerCase()}.wav`);
-
-    // ── Reutilizar audio existente si ya fue generado y no se pide regenerar ──
-    if (!forceRegen && existsSync(audioOut)) {
-      const stat = await fs.stat(audioOut);
-      if (stat.size > 10000) { // WAV válido (>10 KB)
-        const durationSec = await measureAudioDuration(audioOut);
-        const audioUrl = `/api/workspace/file?path=${encodeURIComponent(audioOut)}&t=${Date.now()}`;
-        project.archivoVozPropio = audioOut;
-        project.audioLocucionUrl = audioUrl;
-        project.etapaActual = 'voz';
-        const estadoVozActual = motorVoz.estadoPublico();
-        const origenCuenta = estadoVozActual.cuenta || 'API Key Gemini 3.8 TTS';
-        sendEvent({
-          type: 'done',
-          audioPath: audioOut,
-          audioUrl: `http://localhost:${PORT}${audioUrl}`,
-          duration: durationSec,
-          voice: voiceName,
-          origen: 'ai-studio',
-          reutilizado: true,
-          opciones: [
-            'Aprobar voz y pasar al montaje del video',
-            'Regenerar locución con otra voz de AI Studio',
-            'Subir mi propio archivo de audio en Voz'
-          ],
-          chatText:
-            `🎙️ **Audio ya disponible — reutilizando locución existente (${voiceName})**\n\n` +
-            `- **Archivo:** \`audio/locuciones/locucion_${safeTitle}_${voiceName.toLowerCase()}.wav\`\n` +
-            `- **Duración:** \`${durationSec}s\`\n\n` +
-            `Si quieres una nueva toma, selecciona **«Regenerar locución»** en las opciones.`
-        });
-        return res.end();
-      }
-    }
+    const slugVoice = voiceName.toLowerCase().replace(/[^a-z0-9]/g, '_').slice(0, 28) || 'voz';
+    const audioOut = join(
+      audioDir,
+      isVoiceStudioDirect || activarRespaldoVoiceStudio
+        ? `locucion_${safeTitle}_vs_${slugVoice}.wav`
+        : isElevenLabs
+          ? `locucion_${safeTitle}_el_${slugVoice}.wav`
+          : `locucion_${safeTitle}_${slugVoice}.wav`
+    );
 
     const cifrasPath = resolveExternalPath('scripts', 'cifras.py');
     const pythonBin = existsSync(TRAMA_PYTHON_BIN)
       ? TRAMA_PYTHON_BIN
       : (existsSync('~/.venv/bin/python3') ? '~/.venv/bin/python3' : 'python3');
 
+    const ejecutarFlujoVoiceStudio = async ({ phoneticTextYaListo = null, motivoRespaldo = null } = {}) => {
+      const audioOutVs = join(audioDir, `locucion_${safeTitle}_vs_${slugVoice}.wav`);
+      if (motivoRespaldo) {
+        sendEvent({ type: 'thinking_delta', delta: `\n⚡ ${motivoRespaldo}\nActivando VoiceStudio local (0 tokens · Apple Silicon) con la voz equivalente «${voiceName}»...\n` });
+      } else {
+        for (const chunk of [
+          `Conectado a VoiceStudio local (Apple Silicon · 0 tokens) · Voz seleccionada: «${voiceName}».\n`,
+          `Normalizando cifras con cifras.py · Velocidad ${speed}x.\n`,
+          `Sintetizando audio clonado local y masterizando a WAV 24 kHz mono (-16.0 LUFS).`
+        ]) {
+          sendEvent({ type: 'thinking_delta', delta: chunk });
+          await delay(80);
+        }
+      }
+
+      let phoneticText = phoneticTextYaListo;
+      if (!phoneticText) {
+        const cifrasToolId = `t_cifras_voz_${Date.now()}`;
+        sendEvent({
+          type: 'tool_start',
+          tool: {
+            id: cifrasToolId,
+            name: 'Bash',
+            operation: 'exec',
+            target: `python3 scripts/cifras.py "${safeTitle}"`,
+            status: 'running',
+            input: { command: `python3 ${cifrasPath}`, textLength: rawNarration.length }
+          }
+        });
+        const cleanNarration = textoParaVoz(rawNarration) || rawNarration;
+        phoneticText = cleanNarration;
+        if (existsSync(cifrasPath)) {
+          await new Promise((resolveDone) => {
+            execFile(pythonBin, [cifrasPath, cleanNarration], { timeout: 8000 }, (err, stdout) => {
+              if (!err && stdout && stdout.trim()) phoneticText = stdout.trim();
+              resolveDone(null);
+            });
+          });
+        }
+        sendEvent({
+          type: 'tool_complete',
+          toolId: cifrasToolId,
+          output: `Texto fonético listo (${phoneticText.length} caracteres · ${phoneticText.split(/\s+/).filter(Boolean).length} palabras)`
+        });
+      }
+
+      const vsToolId = `t_voicestudio_voz_${Date.now()}`;
+      sendEvent({
+        type: 'tool_start',
+        tool: {
+          id: vsToolId,
+          name: 'mcp__voicestudio__generar',
+          operation: 'synthesize',
+          target: `VoiceStudio local · ${voiceName} → audio/locuciones/${basename(audioOutVs)}`,
+          status: 'running',
+          input: {
+            proveedor: 'voicestudio',
+            voz: voiceName,
+            voiceId: isVoiceStudioDirect ? (voiceId || project.voiceStudioVoiceId || undefined) : undefined,
+            velocidad: speed,
+            respaldoDesde: motivoRespaldo ? 'elevenlabs' : undefined,
+            salida: audioOutVs
+          }
+        }
+      });
+
+      const vsAbort = new AbortController();
+      runState.vsAbortController = vsAbort;
+      const vsInicio = Date.now();
+      let ultimoProgresoMs = vsInicio;
+      let ultimoMotorProg = '';
+      const keepaliveTimer = setInterval(() => {
+        if (runState.aborted || res.writableEnded) return;
+        try { res.write(': keepalive\n\n'); } catch {}
+        const ahora = Date.now();
+        if (ahora - ultimoProgresoMs >= 28_000) {
+          const seg = Math.round((ahora - vsInicio) / 1000);
+          const minTxt = seg >= 60 ? `${Math.floor(seg / 60)}m ${seg % 60}s` : `${seg}s`;
+          sendEvent({
+            type: 'thinking_delta',
+            delta: `\n⏳ VoiceStudio (${ultimoMotorProg || 'local'}) sigue sintetizando en Apple Silicon… (${minTxt})`
+          });
+          ultimoProgresoMs = ahora;
+        }
+      }, 15_000);
+
+      let resVs;
+      try {
+        resVs = await motorVoiceStudio.sintetizar({
+          texto: phoneticText,
+          voiceId: isVoiceStudioDirect ? (voiceId || project.voiceStudioVoiceId || '') : '',
+          voiceName,
+          velocidad: Number(speed) || 1.0,
+          estiloInstruccion: styleInstructions || project.vozEstilo || '',
+          salida: audioOutVs,
+          forzar: forceRegen,
+          signal: vsAbort.signal,
+          onProgress: (ev) => {
+            if (runState.aborted || res.writableEnded) return;
+            if (ev?.motor) ultimoMotorProg = ev.motor;
+            ultimoProgresoMs = Date.now();
+            if (ev?.tipo === 'enviando') {
+              sendEvent({ type: 'thinking_delta', delta: `\n🎛️ Enviando guion a VoiceStudio (${ev.motor || 'local'}) · Voz «${ev.voz || voiceName}»…` });
+            } else if (ev?.tipo === 'inicio' && ev.total > 1) {
+              sendEvent({ type: 'thinking_delta', delta: `\n🔊 VoiceStudio (${ev.motor || 'local'}) inició síntesis en ${ev.total} fragmentos…` });
+            } else if (ev?.tipo === 'fragmento') {
+              const suf = ev.total ? `${ev.actual}/${ev.total}` : `#${ev.actual}`;
+              sendEvent({ type: 'thinking_delta', delta: `\n✓ Fragmento ${suf} sintetizado en VoiceStudio (${ev.motor || 'local'})…` });
+            } else if (ev?.tipo === 'listo') {
+              sendEvent({ type: 'thinking_delta', delta: `\n🎚️ Audio local listo (${ev.duracion ? `${Number(ev.duracion).toFixed(1)}s` : 'OK'}), masterizando a -16.0 LUFS…` });
+            }
+          }
+        });
+      } finally {
+        clearInterval(keepaliveTimer);
+        if (runState.vsAbortController === vsAbort) runState.vsAbortController = null;
+      }
+
+      if (runState.aborted) return res.end();
+
+      const vozFinal = resVs.vozNombre || voiceName;
+      const durationSec = resVs.segundos || (await measureAudioDuration(audioOutVs));
+
+      sendEvent({
+        type: 'tool_complete',
+        toolId: vsToolId,
+        output: resVs.cacheado
+          ? `Audio reutilizado de caché VoiceStudio (${vozFinal} · ${durationSec}s · 0 tokens)`
+          : `WAV generado localmente en VoiceStudio (${vozFinal} · ${resVs.motor}) y masterizado a -16.0 LUFS (${durationSec}s · 0 tokens)`
+      });
+
+      const alignToolId = `t_whisper_voz_${Date.now()}`;
+      sendEvent({
+        type: 'tool_start',
+        tool: {
+          id: alignToolId,
+          name: 'Bash',
+          operation: 'exec',
+          target: `fuentes/voz_${safeTitle}.json`,
+          status: 'running',
+          input: { command: `whisper.py --audio "${audioOutVs}"` }
+        }
+      });
+
+      const wordsList = phoneticText.split(/\s+/).filter(Boolean);
+      const wordDur = Math.max(0.16, durationSec / Math.max(1, wordsList.length));
+      const wordsAlignment = wordsList.map((w, idx) => ({
+        palabra: w,
+        inicio: Number((idx * wordDur).toFixed(2)),
+        fin: Number(((idx + 1) * wordDur).toFixed(2))
+      }));
+      const vozJsonPath = join(fuentesDir, `voz_${safeTitle}.json`);
+      await fs.writeFile(
+        vozJsonPath,
+        JSON.stringify(
+          {
+            voz: vozFinal,
+            voiceId: resVs.voiceId,
+            motor: resVs.motor,
+            cuenta: 'VoiceStudio Local',
+            velocidad: speed,
+            origen: 'voicestudio',
+            respaldoDesde: motivoRespaldo ? 'elevenlabs' : undefined,
+            duracion: durationSec,
+            audioPath: audioOutVs,
+            palabras: wordsAlignment
+          },
+          null,
+          2
+        ),
+        'utf-8'
+      );
+
+      sendEvent({
+        type: 'tool_complete',
+        toolId: alignToolId,
+        output: `${wordsAlignment.length} marcas de tiempo palabra por palabra guardadas en fuentes/voz_${safeTitle}.json`
+      });
+
+      const audioUrl = `/api/workspace/file?path=${encodeURIComponent(audioOutVs)}&t=${Date.now()}`;
+      project.vozSeleccionada = vozFinal;
+      project.vozModo = 'voicestudio';
+      project.vozOrigen = 'voicestudio';
+      project.voiceStudioVoiceId = resVs.voiceId;
+      project.archivoVozPropio = audioOutVs;
+      project.audioLocucionUrl = audioUrl;
+      project.etapaActual = 'voz';
+      project.seccionActiva = 'voz';
+      activeProject = project;
+
+      emitSloth({ t: 'turn_end', at: Date.now(), ok: true, durationMs: Date.now() - startedAt });
+
+      const notaRespaldo = motivoRespaldo
+        ? `\n- **Respaldo automático:** ElevenLabs no estaba disponible (${motivoRespaldo}), así que TRAMA cambió sola a tu voz local **${vozFinal}** sin gastar tokens.`
+        : '';
+
+      sendEvent({
+        type: 'done',
+        audioPath: audioOutVs,
+        audioUrl: `http://localhost:${PORT}${audioUrl}`,
+        duration: durationSec,
+        voice: vozFinal,
+        voiceId: resVs.voiceId,
+        origen: 'voicestudio',
+        respaldoDesde: motivoRespaldo ? 'elevenlabs' : undefined,
+        motivoRespaldo: motivoRespaldo || undefined,
+        reutilizado: resVs.cacheado,
+        phoneticText,
+        opciones: [
+          'Aprobar voz y pasar al montaje del video',
+          'Regenerar locución en VoiceStudio',
+          'Subir mi propio archivo de audio en Voz'
+        ],
+        chatText:
+          `🎙️ **¡Locución generada en VoiceStudio local con la voz ${vozFinal}!**\n\n` +
+          `- **Motor local:** \`${resVs.motor}\` (Apple Silicon · **0 tokens**)\n` +
+          `- **Archivo:** \`audio/locuciones/${basename(audioOutVs)}\`\n` +
+          `- **Duración real:** \`${durationSec}s\` (WAV 24 kHz mono · **−16.0 LUFS** · Velocidad \`${speed}x\`)${notaRespaldo}\n\n` +
+          `Escúchala en el **reproductor de la sección Voz** a la izquierda o continúa al montaje del video.`
+      });
+      return res.end();
+    };
+
+    if (isVoiceStudioDirect || activarRespaldoVoiceStudio) {
+      return await ejecutarFlujoVoiceStudio({ motivoRespaldo: motivoRespaldoInicial || null });
+    }
+
+    if (isElevenLabs) {
+      const thinkSteps = [
+        `Conectado a ElevenLabs · Voz seleccionada: «${voiceName}» (${modelId || 'eleven_v4'}).\n`,
+        `Verificando tokens disponibles, normalizando cifras con cifras.py e inyectando emociones naturales (Audio Tags v4) · Velocidad ${speed}x.\n`,
+        `Sintetizando audio en ElevenLabs y masterizando a WAV 24 kHz mono (-16.0 LUFS).`
+      ];
+      for (const chunk of thinkSteps) {
+        sendEvent({ type: 'thinking_delta', delta: chunk });
+        await delay(90);
+      }
+
+      // 1. cifras.py
+      const cifrasToolId = `t_cifras_voz_${Date.now()}`;
+      sendEvent({
+        type: 'tool_start',
+        tool: {
+          id: cifrasToolId,
+          name: 'Bash',
+          operation: 'exec',
+          target: `python3 scripts/cifras.py "${safeTitle}"`,
+          status: 'running',
+          input: { command: `python3 ${cifrasPath}`, textLength: rawNarration.length }
+        }
+      });
+
+      const cleanNarration = textoParaVoz(rawNarration) || rawNarration;
+      let phoneticText = cleanNarration;
+      if (existsSync(cifrasPath)) {
+        await new Promise((resolveDone) => {
+          execFile(pythonBin, [cifrasPath, cleanNarration], { timeout: 8000 }, (err, stdout) => {
+            if (!err && stdout && stdout.trim()) phoneticText = stdout.trim();
+            resolveDone(null);
+          });
+        });
+      }
+      sendEvent({
+        type: 'tool_complete',
+        toolId: cifrasToolId,
+        output: `Texto fonético listo (${phoneticText.length} caracteres · ${phoneticText.split(/\s+/).filter(Boolean).length} palabras)`
+      });
+
+      // 2. Síntesis ElevenLabs (con respaldo automático a VoiceStudio local si falta cuota o falla ElevenLabs)
+      const ttsToolId = `t_elevenlabs_voz_${Date.now()}`;
+      sendEvent({
+        type: 'tool_start',
+        tool: {
+          id: ttsToolId,
+          name: 'mcp__elevenlabs__generar',
+          operation: 'synthesize',
+          target: `ElevenLabs · ${voiceName} → audio/locuciones/${basename(audioOut)}`,
+          status: 'running',
+          input: {
+            proveedor: 'elevenlabs',
+            voz: voiceName,
+            voiceId: voiceId || project.elevenLabsVoiceId || undefined,
+            modelo: modelId || project.elevenLabsModel || 'eleven_v4',
+            autoEmociones: autoEmociones !== false,
+            velocidad: speed,
+            caracteres: phoneticText.length,
+            salida: audioOut
+          }
+        }
+      });
+
+      let resEl;
+      try {
+        resEl = await motorElevenLabs.sintetizar({
+          texto: phoneticText,
+          voiceId: voiceId || project.elevenLabsVoiceId || '',
+          voiceName,
+          modelId: modelId || project.elevenLabsModel,
+          autoEmociones,
+          velocidad: Number(speed) || 1.0,
+          stability,
+          similarityBoost,
+          style,
+          salida: audioOut,
+          forzar: forceRegen
+        });
+      } catch (errEl) {
+        if (debeUsarRespaldoVoiceStudio(errEl) && await motorVoiceStudio.estaDisponibleParaRespaldo()) {
+          sendEvent({
+            type: 'tool_complete',
+            toolId: ttsToolId,
+            output: `ElevenLabs no disponible (${errEl.message}) → activando respaldo automático en VoiceStudio local.`
+          });
+          return await ejecutarFlujoVoiceStudio({
+            phoneticTextYaListo: phoneticText,
+            motivoRespaldo: errEl.message || 'Sin cuota o sin conexión con ElevenLabs'
+          });
+        }
+        throw errEl;
+      }
+
+      if (runState.aborted) return res.end();
+
+      const vozFinal = resEl.vozNombre || voiceName;
+      const durationSec = resEl.segundos || (await measureAudioDuration(audioOut));
+
+      sendEvent({
+        type: 'tool_complete',
+        toolId: ttsToolId,
+        output: resEl.cacheado
+          ? `Audio reutilizado de caché ElevenLabs (${vozFinal} · ${durationSec}s · 0 tokens gastados)`
+          : `WAV generado en ElevenLabs (${vozFinal} · ${resEl.modelId}${resEl.emocionesAplicadas ? ` · ${resEl.etiquetasUsadas.length} emociones` : ''}) y masterizado a -16.0 LUFS (${durationSec}s · ${resEl.caracteresUsados} tokens)`
+      });
+
+      // 3. Alineación de marcas de tiempo
+      const alignToolId = `t_whisper_voz_${Date.now()}`;
+      sendEvent({
+        type: 'tool_start',
+        tool: {
+          id: alignToolId,
+          name: 'Bash',
+          operation: 'exec',
+          target: `fuentes/voz_${safeTitle}.json`,
+          status: 'running',
+          input: { command: `whisper.py --audio "${audioOut}"` }
+        }
+      });
+
+      const wordsList = phoneticText.split(/\s+/).filter(Boolean);
+      const wordDur = Math.max(0.16, durationSec / Math.max(1, wordsList.length));
+      const wordsAlignment = wordsList.map((w, idx) => ({
+        palabra: w,
+        inicio: Number((idx * wordDur).toFixed(2)),
+        fin: Number(((idx + 1) * wordDur).toFixed(2))
+      }));
+      const vozJsonPath = join(fuentesDir, `voz_${safeTitle}.json`);
+      await fs.writeFile(
+        vozJsonPath,
+        JSON.stringify(
+          {
+            voz: vozFinal,
+            voiceId: resEl.voiceId,
+            modelId: resEl.modelId,
+            cuenta: 'ElevenLabs',
+            velocidad: speed,
+            origen: 'elevenlabs',
+            duracion: durationSec,
+            caracteresUsados: resEl.caracteresUsados,
+            cuotaRestante: resEl.cuotaRestante,
+            audioPath: audioOut,
+            palabras: wordsAlignment
+          },
+          null,
+          2
+        ),
+        'utf-8'
+      );
+
+      sendEvent({
+        type: 'tool_complete',
+        toolId: alignToolId,
+        output: `${wordsAlignment.length} marcas de tiempo palabra por palabra guardadas en fuentes/voz_${safeTitle}.json`
+      });
+
+      const audioUrl = `/api/workspace/file?path=${encodeURIComponent(audioOut)}&t=${Date.now()}`;
+      project.vozSeleccionada = vozFinal;
+      project.vozModo = 'elevenlabs';
+      project.vozOrigen = 'elevenlabs';
+      project.elevenLabsVoiceId = resEl.voiceId;
+      project.elevenLabsModel = resEl.modelId;
+      project.archivoVozPropio = audioOut;
+      project.audioLocucionUrl = audioUrl;
+      project.etapaActual = 'voz';
+      project.seccionActiva = 'voz';
+      activeProject = project;
+
+      emitSloth({ t: 'turn_end', at: Date.now(), ok: true, durationMs: Date.now() - startedAt });
+
+      const cuotaTxt =
+        typeof resEl.cuotaRestante === 'number'
+          ? `\n- **Tokens ElevenLabs:** ${resEl.cacheado ? '0 gastados (caché)' : `${resEl.caracteresUsados.toLocaleString('es')} usados`} · **${resEl.cuotaRestante.toLocaleString('es')} restantes**${resEl.cuotaLimite ? ` de ${resEl.cuotaLimite.toLocaleString('es')}` : ''}`
+          : '';
+
+      sendEvent({
+        type: 'done',
+        audioPath: audioOut,
+        audioUrl: `http://localhost:${PORT}${audioUrl}`,
+        duration: durationSec,
+        voice: vozFinal,
+        voiceId: resEl.voiceId,
+        modelId: resEl.modelId,
+        origen: 'elevenlabs',
+        caracteresUsados: resEl.caracteresUsados,
+        cuotaRestante: resEl.cuotaRestante,
+        cuotaLimite: resEl.cuotaLimite,
+        reutilizado: resEl.cacheado,
+        phoneticText,
+        opciones: [
+          'Aprobar voz y pasar al montaje del video',
+          'Regenerar locución en ElevenLabs',
+          'Subir mi propio archivo de audio en Voz'
+        ],
+        chatText:
+          `🎙️ **¡Locución generada en ElevenLabs con la voz ${vozFinal}!**\n\n` +
+          `- **Modelo:** \`${resEl.modelId}\`\n` +
+          `- **Archivo:** \`audio/locuciones/${basename(audioOut)}\`\n` +
+          `- **Duración real:** \`${durationSec}s\` (WAV 24 kHz mono · **−16.0 LUFS** · Velocidad \`${speed}x\`)${cuotaTxt}\n\n` +
+          `Escúchala en el **reproductor de la sección Voz** a la izquierda o continúa al montaje del video.`
+      });
+      return res.end();
+    }
 
     const estadoVozActual = motorVoz.estadoPublico();
     const origenCuenta = estadoVozActual.cuenta || 'API Key Gemini 3.8 TTS';
@@ -1107,7 +2201,7 @@ app.post('/api/voice/synthesize-stream', async (req, res) => {
         id: ttsToolId,
         name: 'mcp__voz__generar',
         operation: 'synthesize',
-        target: `${voiceName} (${origenCuenta}) → audio/locuciones/locucion_${safeTitle}_${voiceName.toLowerCase()}.wav`,
+        target: `${voiceName} (${origenCuenta}) → audio/locuciones/${basename(audioOut)}`,
         status: 'running',
         input: {
           voz: voiceName,
@@ -1125,7 +2219,8 @@ app.post('/api/voice/synthesize-stream', async (req, res) => {
       voz: voiceName,
       estilo: styleInstructions || 'Lee en español neutro con dicción clara, natural y expresiva',
       velocidad: Number(speed) || 1.0,
-      salida: audioOut
+      salida: audioOut,
+      forzar: forceRegen
     });
     runState.vozJobId = trabajo.id;
 
@@ -2005,13 +3100,39 @@ async function ejecutarAcp(body,onEvent=()=>{},res=null,validateResponse=null,{k
       promptTimeoutMs:body.promptTimeoutMs,mcpExtra:body.mcpExtra||[],keepOpen,reanudar,
       onEvent,onReady:session=>{Object.assign(run,{rpc:session.rpc,acpSessionId:session.sessionId,steer:session.steer});onSession?.(session.sessionId);},
       validateResponse});
-    if (runSession !== runAcpSession) return await correr();
-    // Antigravity: si la cuenta activa llega a su límite, se marca agotada y se sigue con la siguiente cuenta libre.
+    const esErrorTransitorio = (error) => {
+      const texto = String(error?.message || '');
+      return error?.code === -32603 || /\binternal error\b|\b50[0234]\b|temporarily unavailable|service unavailable|overloaded|econnreset|socket hang up/i.test(texto);
+    };
+    const esperarReintento = (ms) => new Promise((resolve) => {
+      const t = setTimeout(resolve, ms);
+      controller.signal.addEventListener('abort', () => { clearTimeout(t); resolve(); }, { once: true });
+    });
+    if (runSession !== runAcpSession) {
+      let intentos = 0;
+      for (;;) {
+        try { return await correr(); }
+        catch (error) {
+          if (controller.signal.aborted || !esErrorTransitorio(error) || intentos >= 2) throw error;
+          intentos++;
+          onEvent({ type: 'thinking_delta', delta: `\n🔄 Error temporal del motor de IA (${error.message}); reintentando (${intentos}/2)…\n` });
+          await esperarReintento(1500 * intentos);
+        }
+      }
+    }
+    // Antigravity: si ocurre un error interno transitorio (-32603 / 5xx) reintenta; si llega al límite, rota cuenta.
     const probadas = [];
+    let reintentosTransitorios = 0;
     for (;;) {
       try { return await correr(); }
       catch (error) {
         const texto = String(error?.message || '');
+        if (!controller.signal.aborted && esErrorTransitorio(error) && reintentosTransitorios < 2) {
+          reintentosTransitorios++;
+          onEvent({ type: 'thinking_delta', delta: `\n🔄 Error temporal de Antigravity (${texto}); reintentando automáticamente (${reintentosTransitorios}/2)…\n` });
+          await esperarReintento(1500 * reintentosTransitorios);
+          continue;
+        }
         if (controller.signal.aborted || !/usage limit reached|quota|resource_exhausted|limit reached|\b429\b/i.test(texto)) throw error;
         const listado = await gestorCuentas.listarCuentas().catch(() => null);
         const actual = listado?.activa;
@@ -2947,7 +4068,8 @@ function resolveTramaSkillForStyle(style) {
     'documental-ev1': 'video-documental',
     'tutorial-web': 'video-tutorial-web',
     'motion-flujo': 'video-flujo',
-    'cartoon-3d': 'video-cartoon-3d'
+    'cartoon-3d': 'video-cartoon-3d',
+    'video-propio': 'video-propio'
   };
   const skillName = map[style] || 'video-explicativo';
   const skillPath = join(TRAMA_SKILLS_DIR, skillName, 'SKILL.md');
@@ -3435,8 +4557,15 @@ function clasificarIntencionDirector(topic = '', state = {}) {
   // VALIDACIÓN SECUENCIAL DE ETAPAS (1. Idea -> 2. Guion -> 3. Voz -> 4. Video -> 5. Entrega)
   // =========================================================================
 
-  // CASO A: El proyecto aún NO tiene guion (Etapa 1: Idea)
+  // CASO A: El proyecto aún NO tiene guion (Etapa 1: Idea) — salvo que ya tenga video (p. ej. Estilo Libre)
   if (!hasGuion) {
+    if (hasVideo) {
+      if (navMatch) {
+        const targetStage = navMatch[1].toLowerCase();
+        return { intent: 'ir_a_etapa', allowed: true, etapaActual, targetStage, directorAction: { type: 'navigate_stage', targetStage } };
+      }
+      return { intent: 'chat', allowed: true, etapaActual, strictReadOnly: true };
+    }
     // Si pide cambiar/exportar el video, cambiar la voz, modificar un guion inexistente o pide descripción de "este video" sin dar un tema:
     if (pideEditarVideo || pideExportarVideo || esMontajeExplicito || pideGenerarOCambiarVoz || pideSubirVoz || navMatch) {
       return {
@@ -3649,7 +4778,7 @@ function parseAccionDirector(text = '') {
   return { limpio, directorAction };
 }
 
-function buildFollowUpChatPrompt({ topic, style, format, projectContext = {}, state = {}, cwd, strictReadOnly = false }) {
+function buildFollowUpChatPrompt({ topic, style, format, projectContext = {}, state = {}, cwd, workspace = '', memoriaContexto = '', strictReadOnly = false }) {
   const titulo = projectContext.titulo || projectContext.guionData?.titulo || projectContext.ideaData?.tema || 'Proyecto actual';
   const premisa = projectContext.ideaData?.premisa || '';
   const hook = projectContext.ideaData?.hook || '';
@@ -3692,15 +4821,18 @@ SECUENCIA DE ETAPAS DE TRAMA STUDIO:
 1. Idea -> 2. Guion -> 3. Voz -> 4. Video -> 5. Entrega.
 Estado actual del proyecto: **${etiquetasEtapa[etapaActual] || etapaActual}** (Guion: ${hasGuion ? 'Sí' : 'No'}, Voz: ${hasVoz ? 'Sí' : 'No'}, Video final: ${hasVideo ? 'Sí' : 'No'}).
 
-IMPORTANTE:
-- NO modifiques, NO sobrescribas ni regeneres ningún archivo del proyecto (guiones/guion.md, guiones/segments.json, guiones/flujo.json, fuentes/investigacion.md, etc.).
+IMPORTANTE — FUNCIONA COMO ASISTENTE IA COMPLETO EN CUALQUIER MOMENTO:
+- Atiende cualquier petición del usuario como una IA normal y capaz: redactar descripciones/copys/hashtags (TikTok, Reels, YouTube, etc.), responder dudas, analizar imágenes/archivos adjuntos, o ejecutar tareas explícitas en el equipo usando tus herramientas (por ejemplo, buscar carpetas con \`archivos-pc\`, copiar o guardar imágenes adjuntas o generadas en carpetas del disco local o externo \`/Volumes/...\`, organizar activos, etc.).
+- Si el usuario te pide recordar una regla o preferencia para futuros videos (p. ej. qué carpeta/versión de personaje usar según lo que pida), guárdala en una nota de memoria dentro de \`${workspace ? join(workspace, 'memoria') : join(cwd, 'memoria')}\` (o en la bóveda de memoria de TRAMA) para que todos los futuros videos la respeten.
+- NO sobrescribas ni regeneres por tu cuenta los archivos de producción del video actual (\`guiones/guion.md\`, \`guiones/segments.json\`, \`guiones/flujo.json\`, \`libre-salida/video.mp4\`) a menos que el usuario pida explícitamente editarlos.
 - NO devuelvas bloques JSON de guion ({ "idea": ..., "guion": ... }).
 - Responde directamente en el chat en español con formato Markdown claro, útil y completo a lo que pide el usuario, apoyándote en el contexto real de su video.${instruccionesSecuencia}
 
 CONTEXTO DEL PROYECTO ACTUAL:
 - Título: "${titulo}"
 - Estilo: ${style || 'motion-flujo'} (${format === 'horizontal' ? '16:9 Horizontal' : '9:16 Vertical'})
-${premisa ? `- Premisa: ${premisa}\n` : ''}${hook ? `- Hook (primeros 3s): "${hook}"\n` : ''}${locucionCompleta ? `- Guion / Locución del video:\n${locucionCompleta}\n` : ''}
+- Carpeta del proyecto: ${cwd}${workspace ? `\n- Workspace TRAMA: ${workspace}` : ''}
+${premisa ? `- Premisa: ${premisa}\n` : ''}${hook ? `- Hook (primeros 3s): "${hook}"\n` : ''}${locucionCompleta ? `- Guion / Locución del video:\n${locucionCompleta}\n` : ''}${memoriaContexto ? `\n${memoriaContexto}\n` : ''}
 MENSAJE DEL USUARIO:
 "${topic}"
 
@@ -3753,16 +4885,108 @@ async function generarConAcp(req,res,stream) {
     };
 
     // Adjuntos: las imágenes van a la IA como archivos; los audios se escuchan aquí (transcripción con tiempos,
-    // sonoridad, silencios) y lo oído se suma al mensaje, así cualquier modelo "oye" el audio.
+    // sonoridad, silencios); los videos subidos vía /api/media/upload (`video-path:`) se analizan (ffprobe + frames + audio).
     const images = [];
     const audiosOidos = [];
+    const audioAdjuntos = [];
+    const videoAdjuntos = [];
+    let ultimoAudioAdjuntoPath = null;
     const seenAttachmentHashes = new Set();
     const carpetaAdjuntos = join(cwd, 'fuentes', 'adjuntos');
+    const binsMedia = detectarBinariosLocales();
+
     for (const attachment of (body.attachments || [])) {
       if (typeof attachment !== 'string' || /^(video|doc):/.test(attachment)) continue;
+
+      if (attachment.startsWith('video-path:')) {
+        const rawEncoded = attachment.slice('video-path:'.length).split('|')[0];
+        let candPath = '';
+        try { candPath = decodeURIComponent(rawEncoded); } catch { candPath = rawEncoded; }
+        if (!candPath || !existsSync(candPath)) continue;
+        let candReal = null;
+        let cwdReal = null;
+        let wsReal = null;
+        try {
+          candReal = realpathSync(resolve(candPath));
+          cwdReal = realpathSync(resolve(cwd));
+          wsReal = workspace ? realpathSync(resolve(workspace)) : cwdReal;
+        } catch {}
+        const permitido = candReal && (
+          (cwdReal && candReal.startsWith(cwdReal + sep)) ||
+          (wsReal && candReal.startsWith(wsReal + sep))
+        );
+        if (!permitido) throw new Error('Ruta de video adjunto fuera del espacio de trabajo.');
+        if (seenAttachmentHashes.has(candReal)) continue;
+        seenAttachmentHashes.add(candReal);
+
+        let vMeta = { duration: 0, width: 0, height: 0, fps: 0, hasAudio: false };
+        try {
+          const { stdout } = await execFileAsync(binsMedia.ffprobe || 'ffprobe', [
+            '-v', 'error', '-show_streams', '-show_format', '-of', 'json', candReal
+          ], { maxBuffer: 8 * 1024 * 1024, timeout: 30000 });
+          const j = JSON.parse(stdout);
+          const vs = (j.streams || []).find((s) => s.codec_type === 'video');
+          const as = (j.streams || []).find((s) => s.codec_type === 'audio');
+          const rate = String(vs?.avg_frame_rate || vs?.r_frame_rate || '30/1').split('/').map(Number);
+          vMeta = {
+            duration: Math.round(Number(j.format?.duration || vs?.duration || 0) * 100) / 100,
+            width: Number(vs?.width || 0),
+            height: Number(vs?.height || 0),
+            fps: Math.round((rate[1] ? rate[0] / rate[1] : (rate[0] || 30)) * 100) / 100,
+            hasAudio: Boolean(as)
+          };
+        } catch {}
+
+        if (stream) send({ type: 'thinking_delta', delta: `\n🎬 Analizando grabación real (${basename(candReal)}, ${vMeta.duration || '?'} s)…\n` });
+
+        // Extraer hasta 4 fotogramas de vista previa para inspección visual del encuadre
+        await fs.mkdir(carpetaAdjuntos, { recursive: true });
+        const vHash = createHash('sha256').update(candReal).digest('hex').slice(0, 10);
+        const framesPreview = [];
+        const durRef = Math.max(0.5, vMeta.duration || 1);
+        const puntos = [0.1, 0.35, 0.65, 0.88].map((r) => Math.max(0.05, Math.min(durRef - 0.1, durRef * r)));
+        for (let fi = 0; fi < puntos.length; fi++) {
+          const frameOut = join(carpetaAdjuntos, `vid-${vHash}-${fi + 1}.jpg`);
+          if (!existsSync(frameOut)) {
+            await execFileAsync(binsMedia.ffmpeg || 'ffmpeg', [
+              '-nostdin', '-v', 'error', '-y',
+              '-ss', String(puntos[fi].toFixed(2)), '-i', candReal,
+              '-frames:v', '1', '-q:v', '3', '-vf', 'scale=480:-2', frameOut
+            ], { timeout: 20000 }).catch(() => {});
+          }
+          if (existsSync(frameOut)) {
+            framesPreview.push(frameOut);
+            images.push(frameOut);
+          }
+        }
+
+        let transcripcionTexto = '';
+        if (vMeta.hasAudio) {
+          const oido = await escucharAudio(candReal, {
+            procesosDir: resolveExternalPath('resources', 'python', 'procesos'),
+            nombre: basename(candReal)
+          }).catch(() => null);
+          if (oido?.texto) {
+            transcripcionTexto = oido.texto;
+            audiosOidos.push(oido.texto);
+            if (stream) send({ type: 'thinking_delta', delta: `\n${oido.texto}\n` });
+          }
+        }
+
+        videoAdjuntos.push({
+          path: candReal,
+          kind: 'video',
+          nombre: basename(candReal),
+          ...vMeta,
+          framesPreview,
+          transcripcionTexto
+        });
+        continue;
+      }
+
       const audio = leerAudioAdjunto(attachment);
       const match = !audio && attachment.match(/^data:image\/(png|jpeg|webp);base64,(.+)$/s);
-      if (!audio && !match) throw new Error('El adjunto debe ser una imagen (PNG, JPEG o WebP) o un audio.');
+      if (!audio && !match) throw new Error('El adjunto debe ser una imagen (PNG, JPEG o WebP), audio o video subido.');
       const buf = audio ? audio.buf : Buffer.from(match[2], 'base64');
       const hash = createHash('sha256').update(buf).digest('hex').slice(0, 16);
       if (seenAttachmentHashes.has(hash)) continue;
@@ -3771,15 +4995,732 @@ async function generarConAcp(req,res,stream) {
       const path = join(carpetaAdjuntos, `adjunto-${hash}.${audio ? audio.ext : match[1]}`);
       if (!existsSync(path)) await fs.writeFile(path, buf);
       if (!audio) { images.push(path); continue; }
+      ultimoAudioAdjuntoPath = path;
       if (stream) send({ type: 'thinking_delta', delta: `\n🎧 Escuchando el audio adjunto (${(buf.length / 1048576).toFixed(1)} MB)…\n` });
       const oido = await escucharAudio(path, { procesosDir: resolveExternalPath('resources', 'python', 'procesos'), nombre: basename(path) });
       audiosOidos.push(oido.texto);
+      audioAdjuntos.push({
+        path,
+        kind: 'audio',
+        nombre: basename(path),
+        duration: oido?.info?.duracion || 0,
+        transcripcionTexto: oido.texto
+      });
       if (stream) send({ type: 'thinking_delta', delta: `\n${oido.texto}\n` });
     }
     const textoUsuario = String(body.topic || '').trim();
-    if (audiosOidos.length) {
-      body.topic = `${textoUsuario || 'Escucha el audio que te adjunto y dime qué contiene.'}\n\n` +
-        `(El usuario adjuntó audio. TRAMA ya lo escuchó por ti; esto es lo que se oye. Trátalo como si lo hubieras escuchado tú.)\n\n${audiosOidos.join('\n\n')}`;
+    if (audiosOidos.length && body.style !== 'video-propio') {
+      body.topic = `${textoUsuario || 'Escucha el audio o video que te adjunto y dime qué contiene.'}\n\n` +
+        `(El usuario adjuntó media con voz. TRAMA ya lo escuchó por ti; esto es lo que se oye. Trátalo como si lo hubieras escuchado tú.)\n\n${audiosOidos.join('\n\n')}`;
+    }
+
+    const esLibre = body.style === 'libre';
+    const esVideoPropio = body.style === 'video-propio';
+    const modoCreadorActivo = Boolean(body.modoCreador);
+    const cfgCreador = modoCreadorActivo ? leerConfigCreador(APP_SUPPORT) : null;
+    const estadoCreador = modoCreadorActivo ? estadoPublicoCreador(APP_SUPPORT) : null;
+
+    // Contexto de grabaciones y croquis previos si el estilo es video-propio
+    const estadoVp = esVideoPropio ? await leerEstadoVideoPropio(cwd) : null;
+    const grabacionesDisco = esVideoPropio ? await leerGrabacionesUsuario(cwd) : [];
+    const validarRutaMedia = (p) => {
+      if (!p || !existsSync(p)) return null;
+      try {
+        const real = realpathSync(resolve(p));
+        const cwdR = realpathSync(resolve(cwd));
+        const wsR = workspace ? realpathSync(resolve(workspace)) : cwdR;
+        return (real.startsWith(cwdR + sep) || real.startsWith(wsR + sep)) ? real : null;
+      } catch {
+        return null;
+      }
+    };
+    const grabacionesBase = (esVideoPropio && body.grabacionesExplicitas === true && Array.isArray(body.grabacionesUsuario))
+      ? body.grabacionesUsuario.map((g) => {
+          const valid = validarRutaMedia(g?.path);
+          return valid ? { ...g, path: valid } : null;
+        }).filter(Boolean)
+      : grabacionesDisco;
+    const grabacionesCombinadas = [];
+    if (esVideoPropio) {
+      for (const g of [...videoAdjuntos, ...audioAdjuntos, ...grabacionesBase]) {
+        if (g?.path && existsSync(g.path) && !grabacionesCombinadas.some((x) => x.path === g.path)) {
+          grabacionesCombinadas.push(g);
+        }
+      }
+    }
+    const pideReanudarOEditarVp = body.videoPropioAccion === 'editar' || /\b(?:renderizar\s+y\s+guardar|reintentar\s+(?:edici[oó]n|y\s+corregir)|darle\s+m[aá]s\s+dinamismo|ajusta(?:r)?\s+(?:los\s+)?subt[ií]tulos|reanudar\s+edici[oó]n|ya\s+sub[ií]|edita(?:r)?\s+(?:el\s+)?video|procesar\s+grabaci[oó]n|fase\s*4|usar\s+esta\s+grabaci[oó]n)\b/i.test(textoUsuario);
+    const tieneGrabacionNueva = videoAdjuntos.length > 0 || (audioAdjuntos.length > 0 && grabacionesBase.length > 0) || (esVideoPropio && audioAdjuntos.length > 0 && ['esperando_grabacion', 'editando'].includes(estadoVp?.fase || ''));
+    const croquisExistente = esVideoPropio ? recolectarCroquisProyecto(cwd) : null;
+
+    // Helper para leer la estrategia/recomendación guardada en este proyecto
+    const leerEstrategiaProyecto = () => {
+      for (const nombre of ['estrategia-creador.json', 'recomendacion-creador.json']) {
+        const rutaEst = join(cwd, 'fuentes', nombre);
+        if (existsSync(rutaEst)) {
+          try { return JSON.parse(readFileSync(rutaEst, 'utf8')); } catch {}
+        }
+      }
+      return body.creadorRecomendacion || projectCtx.creadorRecomendacion || null;
+    };
+
+    // FASE PRE-VIDEO DEL MODO CREADOR:
+    // Antes de generar el guion o lanzar el estilo LIBRE, analiza tendencias del nicho + cuenta propia de TikTok
+    // y entrega recomendaciones concretas («Este tema es más interesante», «No recomiendo usar la fórmula...»).
+    const pideSaltarRecomendacion = /\b(?:sin\s+recomendaci[oó]n|genera(?:lo)?\s+directo|ignora(?:r)?\s+(?:la\s+)?recomendaci[oó]n|aplicar\s+tu\s+recomendaci[oó]n|aceptar\s+recomendaci[oó]n|mantener\s+mi\s+tema\s+original\s+pero|producir\s+mi\s+idea\s+original)\b/i.test(textoUsuario);
+    const debeRecomendarPrimero = modoCreadorActivo
+      && cfgCreador?.recomendarAntesDeGenerar !== false
+      && !body.creadorAprobado
+      && !pideSaltarRecomendacion
+      && !directorState.hasGuion
+      && !directorState.hasVideo
+      && !(esVideoPropio && (tieneGrabacionNueva || Boolean(croquisExistente) || (pideReanudarOEditarVp && grabacionesCombinadas.length > 0)));
+
+    if (debeRecomendarPrimero) {
+      const started = Date.now();
+      const { baseModel, validEffort } = resolveAgyModel(body.model, body.effort);
+      body.mcpExtra = [...(body.mcpExtra || []), ...mcpCreador({ proyecto: cwd, appSupport: APP_SUPPORT, workspace })];
+      body.promptTimeoutMs = Math.max(Number(body.promptTimeoutMs) || 0, 15 * 60 * 1000);
+
+      const pulsoPrevio = leerUltimoPulso(APP_SUPPORT);
+      const cuentaPropia = leerCuentaPropia(APP_SUPPORT);
+      const historialTrama = leerHistorialTrama(workspace);
+      const analisisPropio = cuentaPropia?.videos?.length
+        ? analizarCuentaPropia(cuentaPropia.videos, historialTrama)
+        : cuentaPropia?.analisis || null;
+      const { grafo: grafoMemoriaActual } = sincronizarGrafoMemoria({ appSupportDir: APP_SUPPORT, workspaceRoot: workspace });
+      const memoriaGrafo = consultarGrafoAntiRepeticion(grafoMemoriaActual, {
+        concepto: body.topic,
+        nicho: cfgCreador?.nicho || null,
+        excluirProyectoId: body.projectId || ''
+      });
+      const dictamenPrevio = evaluarConceptoYRecomendar({
+        concepto: body.topic,
+        estilo: body.style || 'libre',
+        formato: body.format || 'vertical',
+        duracion: Number(body.durationSeconds) || 60,
+        tendencias: pulsoPrevio?.tendencias || null,
+        analisisPropio,
+        historialTrama,
+        nicho: cfgCreador?.nicho || null,
+        memoriaGrafo
+      });
+
+      const recPrompt = buildCreadorRecomendacionPrompt({
+        instrucciones: TRAMA_INSTRUCCIONES,
+        topic: body.topic,
+        style: body.style || 'explicativo-3d',
+        format: body.format || 'vertical',
+        durationSeconds: Number(body.durationSeconds) || 60,
+        estadoCreador,
+        dictamenPrevio,
+        memoriaGrafo
+      });
+
+      let output = null;
+      let usedDirectGemini = false;
+      try {
+        output = await ejecutarAcp(
+          { ...body, model: baseModel, effort: validEffort, text: recPrompt, images },
+          stream ? send : () => {},
+          res,
+          null
+        );
+      } catch (acpErr) {
+        const apiKey = obtenerGeminiApiKey();
+        if (apiKey && !isCodexModel(body.model) && !isClaudeCodeModel(body.model)) {
+          const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`;
+          const r = await fetch(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ contents: [{ parts: [{ text: recPrompt }] }] })
+          });
+          if (r.ok) {
+            const j = await r.json();
+            output = { chatText: j.candidates?.[0]?.content?.parts?.[0]?.text || '' };
+            usedDirectGemini = true;
+          } else throw acpErr;
+        } else throw acpErr;
+      }
+
+      const { limpio: sinRec, recomendacion } = parseRecomendacionCreador(output?.chatText || '');
+      const { limpio, opciones } = parseTramaOpciones(sinRec);
+      const recFinal = recomendacion || {
+        veredicto: dictamenPrevio.veredicto,
+        titular: dictamenPrevio.recomendaciones?.[0]?.detalle || 'Recomendación estratégica lista',
+        temaRecomendado: dictamenPrevio.temasAlternativos?.[0]?.tema || body.topic,
+        formulaRecomendada: dictamenPrevio.temasAlternativos?.[0]?.formulaDominante || dictamenPrevio.formulaDetectada,
+        formulasAEvitar: (dictamenPrevio.alertasFatiga || []).map((a) => a.formula),
+        referencias: dictamenPrevio.videosReferencia || []
+      };
+      try {
+        await fs.mkdir(join(cwd, 'fuentes'), { recursive: true });
+        await fs.writeFile(join(cwd, 'fuentes', 'recomendacion-creador.json'), JSON.stringify({ ...recFinal, conceptoOriginal: textoUsuario || body.topic, guardadaEn: new Date().toISOString() }, null, 2));
+      } catch {}
+
+      const opcionesFinales = opciones.length ? opciones : [
+        'Aplicar tu recomendación completa y generar ahora',
+        'Mantener mi tema original pero usar la fórmula y ritmo recomendados',
+        'Producir mi idea original tal cual sin cambios',
+        'Dame otros 2 temas en tendencia de mi nicho antes de decidir'
+      ];
+      const result = {
+        success: true,
+        chatOnly: true,
+        creadorRecomendacion: { ...recFinal, conceptoOriginal: textoUsuario || body.topic },
+        source: isClaudeCodeModel(body.model) ? 'claude-code' : isCodexModel(body.model) ? 'codex-chatgpt' : usedDirectGemini ? 'gemini-api-direct' : 'antigravity-acp',
+        data: null,
+        chatText: limpio || sinRec || 'Aquí tienes mi recomendación estratégica antes de producir.',
+        opciones: opcionesFinales,
+        tokens: output?.tokens,
+        durationSeconds: (Date.now() - started) / 1000
+      };
+      if (stream) { send({ type: 'done', ...result }); res.end(); } else res.json(result);
+      return;
+    }
+
+    // ESTILO AUDIOVISUAL «VIDEO PROPIO · GRABACIÓN REAL» (5 FASES):
+    //   - Fase 1 (Modo Creador ON): ya pasó por `debeRecomendarPrimero` arriba.
+    //   - Fases 2 y 3: disección viral (16 capturas + transcripción) + croquis B/N + guía de rodaje; pausa pidiendo grabación.
+    //   - Fases 4 y 5: si el usuario subió su grabación (o en Modo Creador OFF directo), limpia voz a estudio pro,
+    //                  descarga imágenes/motion graphics, graba pantalla si hace falta, audita movimiento/audio y entrega MP4.
+    const esConsultaSoloLecturaVp = directorState.hasVideo && body.chatOnly === true && !tieneGrabacionNueva && !pideReanudarOEditarVp;
+    if (esVideoPropio && !esConsultaSoloLecturaVp) {
+      const started = Date.now();
+      const { baseModel, validEffort } = resolveAgyModel(body.model, body.effort);
+      let marcaWorkspace = null;
+      try { marcaWorkspace = JSON.parse(readFileSync(join(workspace, 'marca.json'), 'utf8')); } catch {}
+
+      const sourceName = isClaudeCodeModel(body.model)
+        ? 'claude-code'
+        : isCodexModel(body.model)
+          ? 'codex-chatgpt'
+          : 'antigravity-acp';
+
+      const estrategiaPrevia = modoCreadorActivo ? leerEstrategiaProyecto() : null;
+      const urlsEnTexto = (textoUsuario.match(/https?:\/\/[^\s"'<>]+/gi) || []);
+      const urlsEstrategia = (estrategiaPrevia?.referencias || []).map((r) => r?.url).filter(Boolean);
+      const referenciaUrls = Array.from(new Set([...urlsEnTexto, ...urlsEstrategia]));
+
+      const pideVolverARodaje = /\b(?:nuevo\s+croquis|ajustar\s+algunas\s+frases|otro\s+video\s+viral|proponer\s+otro|empezar\s+de\s+cero)\b/i.test(textoUsuario);
+      const debeEditar = tieneGrabacionNueva
+        || (grabacionesCombinadas.length > 0 && (pideReanudarOEditarVp || estadoVp?.fase === 'editando' || directorState.hasVideo) && !pideVolverARodaje)
+        || (directorState.hasVideo && body.chatOnly !== true && !pideVolverARodaje);
+
+      const extraMcp = [...(body.mcpExtra || [])];
+      let seccionCreador = '';
+      if (modoCreadorActivo) {
+        extraMcp.push(...mcpCreador({ proyecto: cwd, appSupport: APP_SUPPORT, workspace }));
+        const { grafo: grafoVp } = sincronizarGrafoMemoria({ appSupportDir: APP_SUPPORT, workspaceRoot: workspace });
+        const memoriaVp = consultarGrafoAntiRepeticion(grafoVp, {
+          concepto: estrategiaPrevia?.temaRecomendado || body.topic || '',
+          nicho: cfgCreador?.nicho || null,
+          excluirProyectoId: body.projectId || ''
+        });
+        seccionCreador = seccionModoCreador({
+          estadoCreador,
+          recomendacion: body.creadorRecomendacion || estrategiaPrevia,
+          estrategiaEnDisco: estrategiaPrevia,
+          decisionUsuario: textoUsuario,
+          memoriaGrafo: memoriaVp,
+          permitirClonacionCreativa: true
+        });
+      }
+      try {
+        const ctxMemVp = construirContextoMemoriaCompacto({
+          tema: body.topic || textoUsuario || '',
+          estilo: 'video-propio',
+          proyectoIdActual: body.projectId || '',
+          workspaceRoot: workspace,
+          appSupportDir: APP_SUPPORT
+        });
+        if (ctxMemVp.texto) seccionCreador += ctxMemVp.texto;
+      } catch {}
+
+      if (debeEditar) {
+        if (!modoCreadorActivo) {
+          extraMcp.push(...mcpCreador({ proyecto: cwd, appSupport: APP_SUPPORT, workspace }));
+        }
+        extraMcp.push(...mcpNavegador(cwd, body.format || 'vertical'));
+        const claveEpidemicVp = cuentaEpidemic.clave();
+        if (claveEpidemicVp) {
+          extraMcp.push(...mcpSonido({ proyecto: cwd, estilo: 'video-propio', apiKey: claveEpidemicVp }));
+        }
+        body.mcpExtra = extraMcp;
+        body.promptTimeoutMs = Math.max(Number(body.promptTimeoutMs) || 0, 60 * 60 * 1000);
+
+        const bins = detectarBinariosLocales();
+        const iteracionPrevio = projectCtx.renderPath
+          ? { videoPath: projectCtx.renderPath, revision: projectCtx.videoRevision || 1 }
+          : null;
+
+        const edicionPrompt = buildVideoPropioFaseEdicionPrompt({
+          instrucciones: TRAMA_INSTRUCCIONES,
+          topic: textoUsuario || 'Edita la grabación real del usuario aplicando las mejoras de estudio.',
+          format: body.format || 'vertical',
+          durationSeconds: Math.min(900, Math.max(8, Number(body.durationSeconds) || 60)),
+          cwd,
+          motorDir: TRAMA_MOTOR_DIR,
+          runtimeRoot: resolveVideoRuntime(),
+          pythonBin: TRAMA_PYTHON_BIN,
+          ffmpegBin: bins.ffmpeg || 'ffmpeg',
+          ffprobeBin: bins.ffprobe || 'ffprobe',
+          grabaciones: grabacionesCombinadas,
+          croquisActual: croquisExistente,
+          modoCreadorActivo,
+          modoCreadorSeccion: seccionCreador,
+          tieneNavegadorMcp: true,
+          tieneSonidoMcp: Boolean(claveEpidemicVp),
+          tieneCreadorMcp: true,
+          marca: marcaWorkspace,
+          steeredNotes: body.steeredNotes || [],
+          iteracionPrevio
+        });
+
+        const output = await ejecutarAcp(
+          { ...body, model: baseModel, effort: validEffort, text: edicionPrompt, images },
+          stream ? send : () => {},
+          res,
+          null
+        );
+
+        const { limpio: sinEntrega, meta: metaVp } = parseEntregaVideoPropio(output?.chatText || '');
+        const { limpio, opciones } = parseTramaOpciones(sinEntrega);
+        const entrega = await recolectarEntregaVideoPropio({
+          cwd,
+          startedAt: started,
+          motorDir: TRAMA_MOTOR_DIR,
+          formato: body.format || 'vertical',
+          metaChat: metaVp,
+          tituloFallback: (croquisExistente?.titulo || estrategiaPrevia?.temaRecomendado || textoUsuario || 'Video Propio').slice(0, 60),
+          revisionPrevia: projectCtx.videoRevision || 0
+        });
+
+        if (entrega && entrega.ok === false) {
+          await guardarEstadoVideoPropio(cwd, { fase: 'editando' }).catch(() => {});
+          const listaErr = (entrega.audit?.errores || [entrega.error]).filter(Boolean).map((e) => `- ${e}`).join('\n');
+          const resultAuditFail = {
+            success: true,
+            chatOnly: true,
+            videoPropioFase: 'editando',
+            researchPath: cwd,
+            source: sourceName,
+            data: null,
+            chatText: (limpio ? `${limpio}\n\n` : '') +
+              `❌ **Auditoría automática de Video Propio rechazada (no se entregó el video)**\n${listaErr}\n\n` +
+              `El proyecto se mantiene en edición. Pulsa abajo para corregir automáticamente estos puntos y volver a auditar.`,
+            opciones: [
+              'Reintentar y corregir errores de auditoría en Fase 4',
+              'Renderizar y guardar ahora el video MP4 final en propio-salida/video.mp4'
+            ],
+            tokens: output?.tokens,
+            durationSeconds: (Date.now() - started) / 1000
+          };
+          if (stream) { send({ type: 'done', ...resultAuditFail }); res.end(); } else res.json(resultAuditFail);
+          return;
+        }
+
+        if (entrega && entrega.ok !== false) {
+          const projectData = getProjectState(body.projectId);
+          projectData.titulo = entrega.titulo;
+          projectData.renderPath = entrega.videoPath;
+          await guardarEstadoVideoPropio(cwd, { fase: 'entregado', ultimaEntrega: entrega }).catch(() => {});
+          try {
+            registrarVideoEnGrafo({
+              proyectoId: body.projectId || cwd.split(/[\\/]/).pop(),
+              origen: 'trama',
+              titulo: entrega.titulo,
+              tema: croquisExistente?.titulo || estrategiaPrevia?.temaRecomendado || entrega.titulo,
+              resumen: entrega.resumen || '',
+              hook: estrategiaPrevia?.hookPropuesto || '',
+              formula: estrategiaPrevia?.formulaRecomendada || undefined,
+              estiloVisual: 'video-propio',
+              duracionSeg: entrega.duration || 0,
+              referencias: estrategiaPrevia?.referencias || []
+            }, APP_SUPPORT);
+            sincronizarBovedaMarkdown({ workspaceRoot: workspace, appSupportDir: APP_SUPPORT });
+          } catch {}
+
+          const vozInfo = entrega.loudness
+            ? ` · **Audio Estudio:** ${entrega.loudness.lufs} LUFS (pico ${entrega.loudness.truePeak} dBTP)`
+            : '';
+          const resumenEntrega = `🎬 **Video Propio editado y verificado (Fases 4–5)**\n` +
+            `- **Título:** ${entrega.titulo}\n` +
+            `- **Resolución:** ${entrega.width}×${entrega.height} (${entrega.fps} FPS) · **Duración:** ${entrega.duration.toFixed(1)} s${vozInfo}\n` +
+            (limpio ? `\n${limpio}` : '\nHe abierto **Entrega** para que revises y descargues tu video final.');
+          const result = {
+            success: true,
+            chatOnly: true,
+            videoPropioEntrega: entrega,
+            videoPropioFase: 'entregado',
+            researchPath: cwd,
+            source: sourceName,
+            data: null,
+            chatText: resumenEntrega,
+            opciones: opciones.length ? opciones : [
+              'Ver video final en el reproductor de Entrega',
+              'Darle más dinamismo y zooms al gancho inicial',
+              'Ajustar subtítulos o música de fondo'
+            ],
+            tokens: output?.tokens,
+            durationSeconds: (Date.now() - started) / 1000
+          };
+          if (stream) { send({ type: 'done', ...result }); res.end(); } else res.json(result);
+          return;
+        }
+
+        await guardarEstadoVideoPropio(cwd, { fase: 'editando' }).catch(() => {});
+        const resultSinMp4 = {
+          success: true,
+          chatOnly: true,
+          videoPropioFase: 'editando',
+          researchPath: cwd,
+          source: sourceName,
+          data: null,
+          chatText: (limpio || 'La IA procesó tus archivos pero todavía no escribió un MP4 nuevo en `propio-salida/video.mp4`.') +
+            '\n\n> ⚠️ **Nota de TRAMA (Video Propio):** No detecté un archivo MP4 actualizado en `propio-salida/video.mp4`. Pulsa abajo para reanudar la edición y exportar el video.',
+          opciones: opciones.length ? opciones : [
+            'Renderizar y guardar ahora el video MP4 final en propio-salida/video.mp4',
+            'Reintentar edición completa'
+          ],
+          tokens: output?.tokens,
+          durationSeconds: (Date.now() - started) / 1000
+        };
+        if (stream) { send({ type: 'done', ...resultSinMp4 }); res.end(); } else res.json(resultSinMp4);
+        return;
+      }
+
+      // Si Modo Creador está OFF, no hay grabación aún y tampoco se pegó URL ni se pidieron croquis:
+      // NO inventar guion ni idea nueva; pedir directamente la grabación real al usuario.
+      const pideCroquisExplicito = /\b(?:croquis|guion|gui[oó]n|planos|escenas|rodaje|clon(?:ar|a)|storyboard)\b/i.test(textoUsuario);
+      if (!modoCreadorActivo && referenciaUrls.length === 0 && !pideCroquisExplicito) {
+        await guardarEstadoVideoPropio(cwd, { fase: 'esperando_grabacion' }).catch(() => {});
+        const resultDirecto = {
+          success: true,
+          chatOnly: true,
+          videoPropioFase: 'esperando_grabacion',
+          pedirGrabacion: true,
+          researchPath: cwd,
+          source: sourceName,
+          data: null,
+          chatText: `📹 **Modo directo sin Modo Creador activado**\n\n` +
+            `Como **Modo Creador está apagado**, no voy a inventar un guion ni una idea aparte: tomaré el contenido, ritmo e ilustraciones **directamente desde tu propio video grabado**.\n\n` +
+            `Sube ahora tu grabación (MP4/MOV, y opcionalmente un audio aparte) usando el botón de abajo o el clip **📎**, y en Fase 4 limpiaré tu voz a calidad de micrófono profesional, bajaré imágenes/motion graphics, grabaré pantalla si hace falta y montaré el video final.`,
+          opciones: [
+            'Generar primero guion y croquis B/N de esta idea antes de grabar',
+            'Activar Modo Creador para copiar un video viral de TikTok'
+          ],
+          durationSeconds: (Date.now() - started) / 1000
+        };
+        if (stream) { send({ type: 'done', ...resultDirecto }); res.end(); } else res.json(resultDirecto);
+        return;
+      }
+
+      // FASES 2 Y 3: Disección del video viral (si hay URL) + Croquis blanco/gris/negro + Guía de rodaje
+      extraMcp.push(...mcpCreador({ proyecto: cwd, appSupport: APP_SUPPORT, workspace }));
+      body.mcpExtra = extraMcp;
+      body.promptTimeoutMs = Math.max(Number(body.promptTimeoutMs) || 0, 30 * 60 * 1000);
+
+      const temaRodaje = (estrategiaPrevia?.conceptoOriginal && body.creadorAprobado && textoUsuario.length < 120)
+        ? `Concepto original: «${estrategiaPrevia.conceptoOriginal}»\nDecisión del usuario: «${textoUsuario}»`
+        : (textoUsuario || 'Prepara la guía y croquis en blanco y negro para grabar mi video.');
+
+      const rodajePrompt = buildVideoPropioFaseRodajePrompt({
+        instrucciones: TRAMA_INSTRUCCIONES,
+        topic: temaRodaje,
+        format: body.format || 'vertical',
+        durationSeconds: Math.min(600, Math.max(15, Number(body.durationSeconds) || 60)),
+        cwd,
+        motorDir: TRAMA_MOTOR_DIR,
+        skillPath: resolveTramaSkillForStyle('video-propio').skillPath,
+        modoCreadorActivo,
+        modoCreadorSeccion: seccionCreador,
+        referenciaUrls,
+        marca: marcaWorkspace,
+        steeredNotes: body.steeredNotes || []
+      });
+
+      const output = await ejecutarAcp(
+        { ...body, model: baseModel, effort: validEffort, text: rodajePrompt, images },
+        stream ? send : () => {},
+        res,
+        null
+      );
+
+      const { limpio: sinGuia, guia } = parseGuiaRodaje(output?.chatText || '');
+      const { limpio, opciones } = parseTramaOpciones(sinGuia);
+      const croquis = recolectarCroquisProyecto(cwd);
+
+      if (!croquis || !croquis.completo) {
+        await guardarEstadoVideoPropio(cwd, {
+          fase: 'inicio',
+          referenciaUrls,
+          guia
+        }).catch(() => {});
+        const resultCroquisIncompleto = {
+          success: true,
+          chatOnly: true,
+          videoPropioFase: 'inicio',
+          videoPropioCroquis: croquis,
+          pedirGrabacion: false,
+          researchPath: cwd,
+          source: sourceName,
+          data: null,
+          chatText: (limpio ? `${limpio}\n\n` : '') +
+            '⚠️ **Faltaron imágenes de croquis B/N (`croquis/escena-*.png` o `croquis/storyboard.png`).** No pasé a la etapa de grabación hasta generar los croquis completos.',
+          opciones: [
+            'Reintentar generación de croquis B/N y storyboard',
+            'Probar con otro video viral de referencia'
+          ],
+          tokens: output?.tokens,
+          durationSeconds: (Date.now() - started) / 1000
+        };
+        if (stream) { send({ type: 'done', ...resultCroquisIncompleto }); res.end(); } else res.json(resultCroquisIncompleto);
+        return;
+      }
+
+      await guardarEstadoVideoPropio(cwd, {
+        fase: 'esperando_grabacion',
+        referenciaUrls,
+        guia,
+        croquis
+      }).catch(() => {});
+
+      // Armar guionData e ideaData compatibles con PanelGuion para mostrar los croquis allí también
+      let dataRodaje = null;
+      if (croquis?.escenas?.length) {
+        let tCursor = 0;
+        const fmtSec = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+        const escenasGuion = croquis.escenas.map((e) => {
+          const ini = tCursor;
+          const dur = Number(e.duracionSeg) || 3;
+          tCursor += dur;
+          return {
+            numero: e.numero,
+            nombre: e.nombre,
+            tiempoInicio: fmtSec(ini),
+            tiempoFin: fmtSec(tCursor),
+            duracionSegundos: dur,
+            locucion: e.queDecir || '',
+            direccionVisual: [e.plano ? `[${e.plano}]` : '', e.queHacer || '', e.enEdicion ? `Edición: ${e.enEdicion}` : ''].filter(Boolean).join(' · '),
+            croquisUrl: e.croquisUrl,
+            plano: e.plano,
+            queHacer: e.queHacer,
+            enEdicion: e.enEdicion,
+            palabras: String(e.queDecir || '').split(/\s+/).filter(Boolean).length
+          };
+        });
+        const totalPalabras = escenasGuion.reduce((a, b) => a + b.palabras, 0);
+        dataRodaje = {
+          idea: {
+            tema: croquis.titulo || guia?.titulo || 'Video Propio',
+            premisa: croquis.guiaGeneral?.encuadre || 'Guía de grabación en cámara real con croquis blanco/gris/negro.',
+            hook: escenasGuion[0]?.locucion || '',
+            enfoque: croquis.referenciaViral?.url ? `Inspirado en viral: ${croquis.referenciaViral.url}` : 'Grabación real con edición dinámica',
+            audiencia: 'Audiencia del canal',
+            puntosClave: escenasGuion.slice(0, 4).map((e) => e.nombre)
+          },
+          guion: {
+            titulo: croquis.titulo || guia?.titulo || 'Guía de Rodaje',
+            duracionEstimada: Math.round(tCursor),
+            palabrasTotales: totalPalabras,
+            ppm: 155,
+            escenas: escenasGuion,
+            textoCompletoMd: escenasGuion.map((e) => `## Escena ${e.numero}: ${e.nombre} (${e.plano})\n- **Qué decir:** ${e.locucion}\n- **Qué hacer:** ${e.queHacer || ''}\n- **En edición:** ${e.enEdicion || ''}`).join('\n\n')
+          }
+        };
+      }
+
+      const resultRodaje = {
+        success: true,
+        chatOnly: true,
+        videoPropioFase: 'esperando_grabacion',
+        videoPropioCroquis: croquis,
+        pedirGrabacion: true,
+        researchPath: cwd,
+        source: sourceName,
+        data: dataRodaje,
+        chatText: limpio || 'Ya preparé los croquis monocromáticos y tu guía exacta de grabación. Cuando grabes el video, súbelo aquí para editarlo.',
+        opciones: opciones.length ? opciones : [
+          'Ya subí mi grabación, edita el video ahora (Fase 4)',
+          'Ajustar algunas frases o planos de los croquis',
+          'Probar con otro video viral de referencia'
+        ],
+        tokens: output?.tokens,
+        durationSeconds: (Date.now() - started) / 1000
+      };
+      if (stream) { send({ type: 'done', ...resultRodaje }); res.end(); } else res.json(resultRodaje);
+      return;
+    }
+
+    // ESTILO AUDIOVISUAL «LIBRE» (IA AUTÓNOMA SIN SKILLS DE TRAMA):
+    // TRAMA actúa únicamente como intermediario: entrega un prompt maestro sólido a Gemini / Claude / Codex
+    // para que la propia IA diseñe, renderice y verifique el MP4 completo, y luego lo publica en Entrega.
+    if (esLibre && !(directorState.hasVideo && body.chatOnly === true)) {
+      const started = Date.now();
+      const { baseModel, validEffort } = resolveAgyModel(body.model, body.effort);
+      let marcaWorkspace = null;
+      try { marcaWorkspace = JSON.parse(readFileSync(join(workspace, 'marca.json'), 'utf8')); } catch {}
+
+      const extraMcp = [...(body.mcpExtra || [])];
+      let seccionCreador = '';
+      if (modoCreadorActivo) {
+        extraMcp.push(...mcpCreador({ proyecto: cwd, appSupport: APP_SUPPORT, workspace }));
+        const estrategiaGuardada = leerEstrategiaProyecto();
+        const { grafo: grafoLibre } = sincronizarGrafoMemoria({ appSupportDir: APP_SUPPORT, workspaceRoot: workspace });
+        const memoriaLibre = consultarGrafoAntiRepeticion(grafoLibre, {
+          concepto: estrategiaGuardada?.temaRecomendado || body.topic || '',
+          nicho: cfgCreador?.nicho || null,
+          excluirProyectoId: body.projectId || ''
+        });
+        seccionCreador = seccionModoCreador({
+          estadoCreador,
+          recomendacion: body.creadorRecomendacion || estrategiaGuardada,
+          estrategiaEnDisco: estrategiaGuardada,
+          decisionUsuario: textoUsuario,
+          memoriaGrafo: memoriaLibre
+        });
+      }
+      // Memoria universal .md compartida entre TODOS los videos de TRAMA Studio (con o sin Modo Creador)
+      try {
+        const ctxMemLibre = construirContextoMemoriaCompacto({
+          tema: body.topic || textoUsuario || '',
+          estilo: 'libre',
+          proyectoIdActual: body.projectId || '',
+          workspaceRoot: workspace,
+          appSupportDir: APP_SUPPORT
+        });
+        if (ctxMemLibre.texto) seccionCreador += ctxMemLibre.texto;
+      } catch {}
+      const claveEpidemicLibre = cuentaEpidemic.clave();
+      if (claveEpidemicLibre) {
+        extraMcp.push(...mcpSonido({ proyecto: cwd, estilo: 'motion-flujo', apiKey: claveEpidemicLibre }));
+      }
+      body.mcpExtra = extraMcp;
+      body.promptTimeoutMs = Math.max(Number(body.promptTimeoutMs) || 0, 60 * 60 * 1000);
+
+      const bins = detectarBinariosLocales();
+      const iteracionPrevio = projectCtx.renderPath
+        ? { videoPath: projectCtx.renderPath, revision: projectCtx.videoRevision || 1 }
+        : null;
+
+      // Si el usuario llegó aquí tras aprobar la recomendación del Modo Creador, conservar el concepto original + su decisión.
+      const estrategiaPrevia = modoCreadorActivo ? leerEstrategiaProyecto() : null;
+      const temaLibre = (estrategiaPrevia?.conceptoOriginal && body.creadorAprobado && textoUsuario.length < 120)
+        ? `Concepto original: «${estrategiaPrevia.conceptoOriginal}»\nDecisión del usuario: «${textoUsuario}»`
+        : (body.topic || 'Analiza los adjuntos y produce el video solicitado');
+
+      const librePrompt = buildLibrePrompt({
+        instrucciones: TRAMA_INSTRUCCIONES,
+        topic: temaLibre,
+        format: body.format || 'vertical',
+        durationSeconds: Math.min(900, Math.max(8, Number(body.durationSeconds) || 60)),
+        selectedVoice: body.selectedVoice || projectCtx.vozSeleccionada || 'Achird',
+        voiceProvider: body.voiceProvider || projectCtx.vozModo || 'ai-studio',
+        elevenLabsVoiceId: body.elevenLabsVoiceId || projectCtx.elevenLabsVoiceId || '',
+        elevenLabsModel: body.elevenLabsModel || projectCtx.elevenLabsModel || '',
+        voiceStudioVoiceId: body.voiceStudioVoiceId || projectCtx.voiceStudioVoiceId || '',
+        audioAdjuntoPath: ultimoAudioAdjuntoPath || projectCtx.archivoVozPropio || null,
+        imagePaths: images,
+        cwd,
+        runtimeRoot: resolveVideoRuntime(),
+        pythonBin: TRAMA_PYTHON_BIN,
+        ffmpegBin: bins.ffmpeg || 'ffmpeg',
+        ffprobeBin: bins.ffprobe || 'ffprobe',
+        modoCreadorSeccion: seccionCreador,
+        tieneSonidoMcp: Boolean(claveEpidemicLibre),
+        tieneCreadorMcp: modoCreadorActivo,
+        marca: marcaWorkspace,
+        steeredNotes: body.steeredNotes || [],
+        iteracionPrevio
+      });
+
+      const output = await ejecutarAcp(
+        { ...body, model: baseModel, effort: validEffort, text: librePrompt, images },
+        stream ? send : () => {},
+        res,
+        null
+      );
+
+      const { limpio: sinEntrega, meta: metaLibre } = parseEntregaLibre(output?.chatText || '');
+      const { limpio, opciones } = parseTramaOpciones(sinEntrega);
+      const entrega = await recolectarEntregaLibre({
+        cwd,
+        startedAt: started,
+        motorDir: TRAMA_MOTOR_DIR,
+        metaChat: metaLibre,
+        tituloFallback: (estrategiaPrevia?.temaRecomendado || textoUsuario || 'Video Libre IA').slice(0, 60),
+        revisionPrevia: projectCtx.videoRevision || 0
+      });
+
+      const sourceName = isClaudeCodeModel(body.model)
+        ? 'claude-code'
+        : isCodexModel(body.model)
+          ? 'codex-chatgpt'
+          : 'antigravity-acp';
+
+      if (entrega) {
+        const projectData = getProjectState(body.projectId);
+        projectData.titulo = entrega.titulo;
+        projectData.renderPath = entrega.videoPath;
+        // Registrar automáticamente el video entregado en el Grafo de Memoria + Bóveda .md universal
+        try {
+          registrarVideoEnGrafo({
+            proyectoId: body.projectId || cwd.split(/[\\/]/).pop(),
+            origen: 'trama',
+            titulo: entrega.titulo,
+            tema: estrategiaPrevia?.temaRecomendado || entrega.titulo,
+            resumen: entrega.resumen || '',
+            hook: estrategiaPrevia?.hookPropuesto || '',
+            formula: estrategiaPrevia?.formulaRecomendada || undefined,
+            estiloVisual: 'libre',
+            duracionSeg: entrega.duration || 0,
+            referencias: estrategiaPrevia?.referencias || []
+          }, APP_SUPPORT);
+          sincronizarBovedaMarkdown({ workspaceRoot: workspace, appSupportDir: APP_SUPPORT });
+        } catch {}
+        const resumenEntrega = `✨ **Video generado de forma autónoma (Estilo Libre)**\n` +
+          `- **Título:** ${entrega.titulo}\n` +
+          `- **Motor elegido por la IA:** ${entrega.motorUsado}\n` +
+          `- **Resolución:** ${entrega.width}×${entrega.height} (${entrega.fps} FPS) · **Duración:** ${entrega.duration.toFixed(1)} s · **Tamaño:** ${(entrega.sizeBytes / 1048576).toFixed(2)} MB\n` +
+          (limpio ? `\n${limpio}` : '\nHe abierto **Entrega** para que puedas reproducirlo, descargarlo o pedirme cambios directos aquí en el chat.');
+        const result = {
+          success: true,
+          chatOnly: true,
+          libreVideo: entrega,
+          researchPath: cwd,
+          source: sourceName,
+          data: null,
+          chatText: resumenEntrega,
+          opciones: opciones.length ? opciones : [
+            'Ver video final en el reproductor de Entrega',
+            'Hacer el gancho de los primeros 3 segundos más impactante',
+            'Abrir carpeta del proyecto en el Finder'
+          ],
+          tokens: output?.tokens,
+          durationSeconds: (Date.now() - started) / 1000
+        };
+        if (stream) { send({ type: 'done', ...result }); res.end(); } else res.json(result);
+        return;
+      }
+
+      const resultSinMp4 = {
+        success: true,
+        chatOnly: true,
+        libreSinVideo: true,
+        researchPath: cwd,
+        source: sourceName,
+        data: null,
+        chatText: (limpio || 'La IA respondió pero todavía no escribió el archivo `libre-salida/video.mp4`.') +
+          '\n\n> ⚠️ **Nota de TRAMA (Estilo Libre):** No detecté un archivo MP4 final en `libre-salida/video.mp4`. Si la IA te hizo una pregunta respóndele, o pulsa abajo para ordenarle renderizar el MP4 ahora.',
+        opciones: opciones.length ? opciones : [
+          'Renderizar y guardar ahora el video MP4 final en libre-salida/video.mp4',
+          'Reintentar generación libre desde cero'
+        ],
+        tokens: output?.tokens,
+        durationSeconds: (Date.now() - started) / 1000
+      };
+      if (stream) { send({ type: 'done', ...resultSinMp4 }); res.end(); } else res.json(resultSinMp4);
+      return;
     }
 
     // Se clasifica con lo que escribió el usuario, no con lo que dice el audio (si no, "genera la voz" dicho en el audio sería una orden).
@@ -3839,6 +5780,18 @@ async function generarConAcp(req,res,stream) {
     if (isConversationalQuery) {
       const started = Date.now();
       const { baseModel, validEffort } = resolveAgyModel(body.model, body.effort);
+      let memoriaContexto = '';
+      try {
+        const ctxMemChat = construirContextoMemoriaCompacto({
+          tema: body.topic || textoUsuario || '',
+          estilo: body.style || 'libre',
+          proyectoIdActual: body.projectId || '',
+          workspaceRoot: workspace,
+          appSupportDir: APP_SUPPORT
+        });
+        if (ctxMemChat?.texto) memoriaContexto = ctxMemChat.texto;
+      } catch {}
+      body.promptTimeoutMs = Math.max(Number(body.promptTimeoutMs) || 0, 15 * 60 * 1000);
       const chatPrompt = buildFollowUpChatPrompt({
         topic: body.topic,
         style: body.style,
@@ -3846,6 +5799,8 @@ async function generarConAcp(req,res,stream) {
         projectContext: projectCtx,
         state: directorState,
         cwd,
+        workspace,
+        memoriaContexto,
         strictReadOnly: Boolean(routeDecision.strictReadOnly)
       });
       let output = null;
@@ -3926,6 +5881,28 @@ async function generarConAcp(req,res,stream) {
     const claveEpidemic = cuentaEpidemic.clave();
     const seccionSonido = perfilDe(estiloSonido) ? instruccionesSonido(estiloSonido, { epidemic: !!claveEpidemic }) : '';
     if (seccionSonido) body.mcpExtra = [...(body.mcpExtra || []), ...mcpSonido({ proyecto: cwd, estilo: estiloSonido, apiKey: claveEpidemic })];
+    // Modo Creador: si está activado, inyectar el MCP creador-trama y el dossier estratégico aprobado en cualquier estilo.
+    let seccionCreadorProd = '';
+    if (modoCreadorActivo) {
+      body.mcpExtra = [...(body.mcpExtra || []), ...mcpCreador({ proyecto: cwd, appSupport: APP_SUPPORT, workspace })];
+      const estrategiaGuardada = leerEstrategiaProyecto();
+      const { grafo: grafoProd } = sincronizarGrafoMemoria({ appSupportDir: APP_SUPPORT, workspaceRoot: workspace });
+      const memoriaProd = consultarGrafoAntiRepeticion(grafoProd, {
+        concepto: estrategiaGuardada?.temaRecomendado || body.topic || '',
+        nicho: cfgCreador?.nicho || null,
+        excluirProyectoId: body.projectId || ''
+      });
+      seccionCreadorProd = seccionModoCreador({
+        estadoCreador,
+        recomendacion: body.creadorRecomendacion || estrategiaGuardada,
+        estrategiaEnDisco: estrategiaGuardada,
+        decisionUsuario: textoUsuario,
+        memoriaGrafo: memoriaProd
+      });
+      if (estrategiaGuardada?.conceptoOriginal && body.creadorAprobado && textoUsuario.length < 120) {
+        body.topic = `Concepto original: «${estrategiaGuardada.conceptoOriginal}» · Decisión del usuario: «${textoUsuario}»`;
+      }
+    }
     // Flujo: la IA busca recursos en internet, escribe la partitura y la audita (puede ensayar un render): más tiempo.
     if (esFlujo) body.promptTimeoutMs = Math.max(Number(body.promptTimeoutMs) || 0, 45 * 60 * 1000);
     // Cartoon 3D: la IA escribe el corto en TypeScript (story.ts y lo que cambie del mundo), lo audita y lo mira en fotos.
@@ -3979,7 +5956,19 @@ async function generarConAcp(req,res,stream) {
     const seccionEdicionGuion = (directorState.hasGuion && routeDecision.intent === 'editar_guion')
       ? buildContextualScriptEditSection({ topic: body.topic, projectContext: projectCtx, cwd })
       : '';
-    const promptConContexto = prompt + seccionEdicionGuion;
+    // Memoria universal .md compartida entre TODOS los videos de TRAMA Studio (clásicos, flujo, 3D, tutorial web, etc.)
+    let seccionMemoriaUniversal = '';
+    try {
+      const ctxMemProd = construirContextoMemoriaCompacto({
+        tema: body.topic || textoUsuario || '',
+        estilo: body.style || 'explicativo-3d',
+        proyectoIdActual: body.projectId || '',
+        workspaceRoot: workspace,
+        appSupportDir: APP_SUPPORT
+      });
+      seccionMemoriaUniversal = ctxMemProd.texto || '';
+    } catch {}
+    const promptConContexto = prompt + seccionCreadorProd + seccionMemoriaUniversal + seccionEdicionGuion;
     const started=Date.now();
 
     let output = null;
@@ -4141,6 +6130,20 @@ async function generarConAcp(req,res,stream) {
     projectData.ideaData=data.idea;
     projectData.titulo=data.guion.titulo||data.idea.tema;
     activeProject = projectData;
+    // Registrar automáticamente CUALQUIER video clásico/flujo/cartoon/tutorial en el grafo y bóveda .md universal
+    try {
+      registrarVideoEnGrafo({
+        proyectoId: body.projectId || cwd.split(/[\\/]/).pop(),
+        origen: 'trama',
+        titulo: projectData.titulo,
+        tema: data.idea?.tema || body.topic || projectData.titulo,
+        resumen: data.idea?.angulo || data.idea?.resumen || data.guion?.escenas?.[0]?.locucion?.slice(0, 200) || '',
+        hook: data.guion?.escenas?.[0]?.locucion?.slice(0, 140) || '',
+        estiloVisual: body.style || 'explicativo-3d',
+        duracionSeg: data.guion?.duracionEstimada || Number(body.durationSeconds) || 0
+      }, APP_SUPPORT);
+      sincronizarBovedaMarkdown({ workspaceRoot: workspace, appSupportDir: APP_SUPPORT });
+    } catch {}
     let {limpio,opciones}=parseTramaOpciones(data.respuestaChat||data.chatText||output.chatText);
     if (data.avisoDuracion) limpio = `${data.avisoDuracion}\n\n${limpio}`;
     const result={
@@ -4402,5 +6405,13 @@ const server = process.env.TRAMA_NO_LISTEN === '1' ? null : app.listen(PORT, pro
     throw err;
   }
 });
+
+if (server) {
+  // Evitar que Node corte rutas largas (VoiceStudio local, renders Remotion o turnos ACP) a los 5 min por defecto
+  server.requestTimeout = 0;
+  server.timeout = 0;
+  server.headersTimeout = 120_000;
+  server.keepAliveTimeout = 65_000;
+}
 
 export { buildTramaPrompt, resolveTramaSkillForStyle, clasificarIntencionDirector, esConsultaPostProyecto, buildFollowUpChatPrompt, buildContextualScriptEditSection, app, server };

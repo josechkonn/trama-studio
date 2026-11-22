@@ -16,7 +16,9 @@ import {
   X,
   Layers,
   Sparkle,
-  Compass
+  Compass,
+  Flame,
+  AlertTriangle
 } from 'lucide-react';
 import { 
   VideoProject, 
@@ -187,8 +189,104 @@ export const PanelIdea: React.FC<PanelIdeaProps> = ({
           </div>
         )}
 
+        {/* Recomendación estratégica del Modo Creador (antes de generar el video) */}
+        {project.creadorRecomendacion && (() => {
+          const rec = project.creadorRecomendacion!;
+          const etiquetaVeredicto: Record<string, { texto: string; clase: string }> = {
+            cambiar_formula: { texto: 'Cambiar fórmula', clase: 'bg-amber-500/20 text-amber-300 border-amber-400/40' },
+            ajustar_tema: { texto: 'Tema con más tracción disponible', clase: 'bg-emerald-500/20 text-emerald-300 border-emerald-400/40' },
+            potenciar_angulo: { texto: 'Potenciar ángulo', clase: 'bg-sky-500/20 text-sky-300 border-sky-400/40' },
+            luz_verde: { texto: 'Luz verde', clase: 'bg-emerald-500/20 text-emerald-300 border-emerald-400/40' }
+          };
+          const badge = etiquetaVeredicto[rec.veredicto] || { texto: rec.veredicto, clase: 'bg-amber-500/20 text-amber-300 border-amber-400/40' };
+          return (
+            <div className={`p-5 rounded-3xl border space-y-4 shadow-lg animate-fadeIn ${
+              darkMode ? 'bg-gradient-to-br from-amber-500/[0.07] via-slate-900/90 to-slate-950 border-amber-500/35' : 'bg-white border-amber-300'
+            }`}>
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-800/80">
+                <div className="flex items-center gap-2">
+                  <div className="p-2 rounded-xl bg-amber-500/20 text-amber-400">
+                    <Flame className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <div className="text-[10px] font-black uppercase tracking-widest text-amber-400">
+                      Modo Creador · Dictamen Pre-Video
+                    </div>
+                    <h3 className="text-sm sm:text-base font-bold text-slate-100">
+                      {rec.titular || 'Recomendación estratégica basada en tendencias y tu TikTok'}
+                    </h3>
+                  </div>
+                </div>
+                <span className={`px-2.5 py-1 rounded-full text-[11px] font-bold border ${badge.clase}`}>
+                  {badge.texto}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                {rec.temaRecomendado && (
+                  <div className="p-3 rounded-2xl bg-slate-950/70 border border-slate-800 space-y-1">
+                    <span className="text-[10px] uppercase tracking-wider font-bold text-emerald-400">Tema / ángulo recomendado</span>
+                    <p className="text-slate-100 font-semibold leading-snug">{rec.temaRecomendado}</p>
+                  </div>
+                )}
+                {rec.formulaRecomendada && (
+                  <div className="p-3 rounded-2xl bg-slate-950/70 border border-slate-800 space-y-1">
+                    <span className="text-[10px] uppercase tracking-wider font-bold text-amber-400">Fórmula y ritmo sugeridos</span>
+                    <p className="text-slate-100 font-semibold leading-snug">
+                      {rec.formulaRecomendada}
+                      {rec.ritmoRecomendado ? ` · ${rec.ritmoRecomendado}` : ''}
+                      {rec.duracionRecomendadaSeg ? ` (~${rec.duracionRecomendadaSeg} s)` : ''}
+                    </p>
+                  </div>
+                )}
+                {rec.hookPropuesto && (
+                  <div className="p-3 rounded-2xl bg-slate-950/70 border border-slate-800 space-y-1 md:col-span-2">
+                    <span className="text-[10px] uppercase tracking-wider font-bold text-sky-400">Gancho sugerido (primeros 3 s)</span>
+                    <p className="text-slate-200 italic leading-snug">«{rec.hookPropuesto}»</p>
+                  </div>
+                )}
+                {rec.formulasAEvitar && rec.formulasAEvitar.length > 0 && (
+                  <div className="p-3 rounded-2xl bg-amber-500/10 border border-amber-500/30 space-y-1 md:col-span-2">
+                    <span className="text-[10px] uppercase tracking-wider font-bold text-amber-300 inline-flex items-center gap-1">
+                      <AlertTriangle className="w-3 h-3" />
+                      Fórmulas a evitar hoy (fatiga / caída detectada)
+                    </span>
+                    <p className="text-amber-100 font-medium">{rec.formulasAEvitar.join(' · ')}</p>
+                  </div>
+                )}
+              </div>
+
+              {rec.referencias && rec.referencias.length > 0 && (
+                <div className="space-y-1.5 pt-2 border-t border-slate-800/70">
+                  <span className="text-[10px] uppercase tracking-wider font-bold text-slate-400">Referencias virales detectadas</span>
+                  <div className="flex flex-wrap gap-2">
+                    {rec.referencias.map((r, i) => (
+                      <a
+                        key={i}
+                        href={r.url || '#'}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="px-3 py-1.5 rounded-xl bg-slate-900 border border-slate-800 hover:border-amber-400/60 text-xs text-slate-200 inline-flex items-center gap-1.5 transition-colors"
+                      >
+                        <span className="truncate max-w-[260px]">{r.titulo || r.url || `Referencia ${i + 1}`}</span>
+                        {r.url && <ExternalLink className="w-3 h-3 text-amber-400 flex-shrink-0" />}
+                      </a>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <p className="text-[11px] text-slate-400">
+                {project.creadorRecomendacionAprobada
+                  ? '✓ Decisión estratégica aplicada a la producción actual.'
+                  : 'Elige una opción en el Chat Director para aplicar esta recomendación, ajustar el enfoque o producir tu idea original.'}
+              </p>
+            </div>
+          );
+        })()}
+
         {/* Sin datos de idea ni recursos */}
-        {!idea && !tieneRecursos ? (
+        {!idea && !tieneRecursos && !project.creadorRecomendacion ? (
           <div className={`p-10 rounded-3xl border text-center space-y-4 ${
             darkMode ? 'bg-slate-900/40 border-slate-800' : 'bg-white border-slate-200'
           }`}>
