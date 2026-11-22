@@ -42,10 +42,17 @@ import {
   Compass,
   AlertCircle,
   Palette,
-  Plus
+  Plus,
+  Flame,
+  Wand2,
+  Settings2,
+  TrendingUp,
+  Video,
+  Loader2
 } from 'lucide-react';
-import { ChatMessage, EstiloPropio, VideoProject, VideoStyleId, VoiceMode, AISpeed, TripoConfig, TripoTaskData, Model3DItem, StageFase, ToolCall } from '../types';
+import { ChatMessage, CreadorEstadoPublico, ElevenLabsStatus, VoiceStudioStatus, AIStudioVoiceItem, EstiloPropio, VideoProject, VideoStyleId, VoiceMode, AISpeed, TripoConfig, TripoTaskData, Model3DItem, StageFase, ToolCall } from '../types';
 import { CompositionMonitor } from './CompositionMonitor';
+import { VoiceSelectorPopover } from './VoiceSelectorPopover';
 import { PanelIdea } from './panels/PanelIdea';
 import { PanelGuion } from './panels/PanelGuion';
 import { PanelVoz } from './panels/PanelVoz';
@@ -394,7 +401,23 @@ interface StudioDirectorProps {
   onStopGeneration?: () => void;
   onTriggerRender: () => void;
   onStartPipeline?: (voice?: string, opts?: { resume?: boolean }) => void;
-  onSynthesizeVoice?: (voice?: string, fromOptionClick?: boolean, styleInstructions?: string, speed?: number) => Promise<void> | void;
+  onSynthesizeVoice?: (
+    voice?: string,
+    fromOptionClick?: boolean,
+    styleInstructions?: string,
+    speed?: number,
+    forceRegen?: boolean,
+    voiceOpts?: {
+      provider?: 'ai-studio' | 'elevenlabs' | 'voicestudio';
+      voiceId?: string;
+      modelId?: string;
+      autoEmociones?: boolean;
+      customText?: string;
+      stability?: number;
+      similarityBoost?: number;
+      style?: number;
+    }
+  ) => Promise<{ ok: boolean; error?: string } | void> | void;
   isGenerating: boolean;
   liveTools?: ToolCall[];
   liveThinking?: string;
@@ -404,6 +427,8 @@ interface StudioDirectorProps {
   setIsMonitorOpen?: (open: boolean) => void;
   onAdd3DModel?: (model: Model3DItem) => void;
   onNavigateTo3D?: () => void;
+  onOpenCreadorSettings?: () => void;
+  onOpenVozSettings?: () => void;
 }
 
 export const StudioDirector: React.FC<StudioDirectorProps> = ({
@@ -422,7 +447,9 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
   selectedModel = 'gemini-3.8-flash',
   setSelectedModel,
   onAdd3DModel,
-  onNavigateTo3D
+  onNavigateTo3D,
+  onOpenCreadorSettings,
+  onOpenVozSettings
 }) => {
   const [copilotOpen, setCopilotOpen] = useState(false);
   const [inputText, setInputText] = useState('');
@@ -432,8 +459,17 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
   const [hoveredModelId, setHoveredModelId] = useState<string | null>(null);
   const [gruposAbiertos, setGruposAbiertos] = useState<Record<string, boolean>>({});
   const [aiCapacity, setAiCapacity] = useState<string>('medium');
+  const [uploadingMedia, setUploadingMedia] = useState(false);
+  const [uploadMediaError, setUploadMediaError] = useState<string | null>(null);
+  const [zoomedCroquisUrl, setZoomedCroquisUrl] = useState<string | null>(null);
   const aiDropdownRef = useRef<HTMLDivElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const onOpenUpload = () => fileInputRef.current?.click();
+    window.addEventListener('trama_open_media_upload', onOpenUpload);
+    return () => window.removeEventListener('trama_open_media_upload', onOpenUpload);
+  }, []);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -599,8 +635,105 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
       desc: 'Una historia real contada con personajes 2D con tinta en un mundo 3D pintado: lente desenfocada, cámaras que se deslizan, banda y efectos propios. Dura lo que elijas.',
       tag: 'three.js · personajes 2D en 3D',
       icon: Clapperboard
+    },
+    {
+      id: 'video-propio',
+      title: 'Video Propio · Cámara Real',
+      desc: 'Croquis B/N y guía para grabarte tú (clonando virales si Modo Creador está ON), o sube directo tu video para limpiar voz a estudio pro y editarlo.',
+      tag: 'Cámara Real · Voz Estudio',
+      icon: Video
+    },
+    {
+      id: 'libre',
+      title: 'Libre · IA Autónoma',
+      desc: 'Sin skills ni pasos fijos: la IA que elijas (Gemini, Claude o Codex) diseña, produce y verifica el video completo con un prompt maestro. TRAMA actúa solo como intermediario.',
+      tag: 'IA directa · Sin skills',
+      icon: Wand2
     }
   ];
+
+  // Estado en vivo de ElevenLabs (cuota de tokens y voces personalizadas/guardadas)
+  const [elevenEstado, setElevenEstado] = useState<ElevenLabsStatus | null>(null);
+  const [voiceStudioEstado, setVoiceStudioEstado] = useState<VoiceStudioStatus | null>(null);
+  const [aiStudioVoces, setAiStudioVoces] = useState<AIStudioVoiceItem[]>([]);
+  const [aiStudioConectado, setAiStudioConectado] = useState<boolean>(false);
+
+  const cargarVoiceStudio = async (refrescar = false) => {
+    try {
+      const r = await fetch(`http://localhost:4949/api/voicestudio/estado${refrescar ? '?refrescar=1' : ''}`);
+      const d = await r.json();
+      if (d && typeof d === 'object') setVoiceStudioEstado(d);
+    } catch {}
+  };
+
+  useEffect(() => {
+    const cargarEleven = () => {
+      fetch('http://localhost:4949/api/elevenlabs/estado')
+        .then((r) => r.json())
+        .then((d) => { if (d && typeof d === 'object') setElevenEstado(d); })
+        .catch(() => {});
+    };
+    const cargarAiStudio = () => {
+      fetch('http://localhost:4949/api/voz')
+        .then((r) => r.json())
+        .then((d) => {
+          if (d && typeof d === 'object') {
+            setAiStudioConectado(Boolean(d.cuenta || d.tieneApiKey));
+            if (Array.isArray(d.voces)) setAiStudioVoces(d.voces);
+          }
+        })
+        .catch(() => {});
+    };
+    cargarEleven();
+    cargarVoiceStudio(false);
+    cargarAiStudio();
+
+    const onUpdatedEl = (e: any) => {
+      if (e?.detail && typeof e.detail === 'object') setElevenEstado(e.detail);
+      else cargarEleven();
+    };
+    const onUpdatedVs = (e: any) => {
+      if (e?.detail && typeof e.detail === 'object') setVoiceStudioEstado(e.detail);
+      else cargarVoiceStudio(true);
+    };
+    window.addEventListener('trama_elevenlabs_updated', onUpdatedEl);
+    window.addEventListener('trama_voicestudio_updated', onUpdatedVs);
+    window.addEventListener('trama_voz_updated', cargarAiStudio);
+    return () => {
+      window.removeEventListener('trama_elevenlabs_updated', onUpdatedEl);
+      window.removeEventListener('trama_voicestudio_updated', onUpdatedVs);
+      window.removeEventListener('trama_voz_updated', cargarAiStudio);
+    };
+  }, []);
+
+  // Estado en vivo del Modo Creador (nicho, cuenta de TikTok, tendencias y alertas de fatiga).
+  const [creadorEstado, setCreadorEstado] = useState<CreadorEstadoPublico | null>(null);
+  useEffect(() => {
+    const cargarCreador = () => {
+      fetch('http://localhost:4949/api/creador/config')
+        .then((r) => r.json())
+        .then((d) => { if (d?.success) setCreadorEstado(d); })
+        .catch(() => {});
+    };
+    cargarCreador();
+    const onUpdated = (e: any) => {
+      if (e?.detail) setCreadorEstado(e.detail);
+      else cargarCreador();
+    };
+    window.addEventListener('trama_creador_updated', onUpdated);
+    return () => window.removeEventListener('trama_creador_updated', onUpdated);
+  }, []);
+
+  const toggleModoCreador = () => {
+    setProject((prev) => {
+      const next = !prev.modoCreador;
+      return {
+        ...prev,
+        modoCreador: next,
+        ...(next && !prev.guionData && !prev.videoGenerado ? { creadorRecomendacionAprobada: false } : {})
+      };
+    });
+  };
 
   // Estilos visuales propios del usuario (creados con la IA y guardados en el espacio de trabajo).
   const [estilosPropios, setEstilosPropios] = useState<EstiloPropio[]>([]);
@@ -616,7 +749,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
   });
 
   // Palabras por segundo de la locución: un tutorial va más pausado que un explicativo.
-  const palabrasPorSegundo = (estilo: VideoStyleId) => estilo === 'tutorial-web' ? 2.35 : estilo === 'motion-flujo' ? 2.75 : estilo === 'cartoon-3d' ? 3.0 : 3.7;
+  const palabrasPorSegundo = (estilo: VideoStyleId) => estilo === 'tutorial-web' ? 2.35 : estilo === 'motion-flujo' ? 2.75 : estilo === 'cartoon-3d' ? 3.0 : estilo === 'video-propio' ? 2.6 : estilo === 'libre' ? 2.8 : 3.7;
   const DURACIONES = [30, 60, 90, 120, 180, 300, 480, 600, 720, 900];
   const etiquetaDuracion = (secs: number) => secs < 120 ? `${secs}s` : `${secs / 60} min`;
   // La que eligió el usuario, no la que estimó el guion o midió la voz.
@@ -678,10 +811,13 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
       return;
     }
 
-    // 3. Fallo general de chat o IA, buscar el último prompt del usuario:
-    const lastUserMsg = [...(project.messages || [])].reverse().find(m => m.sender === 'user' && !/reintentar/i.test(m.text));
-    if (lastUserMsg && lastUserMsg.text) {
-      onSendMessage(lastUserMsg.text, { 
+    // 3. Fallo general de chat o IA, buscar el último prompt del usuario anterior al error:
+    const allMsgs = project.messages || [];
+    const failedIdx = failedMsg?.id ? allMsgs.findIndex(m => m.id === failedMsg.id) : -1;
+    const searchPool = failedIdx > 0 ? allMsgs.slice(0, failedIdx) : allMsgs;
+    const lastUserMsg = [...searchPool].reverse().find(m => m.sender === 'user' && !/^🔄?\s*reintentar(?:\s+generaci[oó]n)?$/i.test((m.text || '').trim()));
+    if (lastUserMsg && (lastUserMsg.text || lastUserMsg.attachments?.length)) {
+      onSendMessage(lastUserMsg.text || '', { 
         model: selectedModel, 
         capacity: aiCapacity,
         attachments: lastUserMsg.attachments 
@@ -870,13 +1006,43 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
     }
   };
 
-  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
     if (!files || files.length === 0) return;
 
-    Array.from(files).forEach((file) => {
-      const esAudio = file.type.startsWith('audio/') || /\.(mp3|wav|m4a|aac|ogg|opus|flac|aiff?|webm|amr)$/i.test(file.name);
-      if (file.type.startsWith('image/') || esAudio) {
+    setUploadMediaError(null);
+    for (const file of Array.from(files)) {
+      const esVideo = file.type.startsWith('video/') || /\.(mp4|mov|m4v|mkv|avi)$/i.test(file.name);
+      const esAudio = !esVideo && (file.type.startsWith('audio/') || /\.(mp3|wav|m4a|aac|ogg|opus|flac|aiff?|webm|amr)$/i.test(file.name));
+
+      if (esVideo) {
+        setUploadingMedia(true);
+        try {
+          const url = `http://localhost:4949/api/media/upload?projectId=${encodeURIComponent(project.id)}&fileName=${encodeURIComponent(file.name)}&kind=video`;
+          const resp = await fetch(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/octet-stream' },
+            body: file
+          });
+          const d = await resp.json();
+          if (!resp.ok || !d?.success || !d.media?.path) {
+            throw new Error(d?.error || 'No se pudo subir el video.');
+          }
+          const token = `video-path:${encodeURIComponent(d.media.path)}|${d.media.nombre}|${d.media.thumbUrl || ''}`;
+          setProject(prev => ({
+            ...prev,
+            imagenesAdjuntas: [...(prev.imagenesAdjuntas || []), token],
+            videoPropio: {
+              ...(prev.videoPropio || { fase: 'esperando_grabacion' }),
+              grabaciones: [...(prev.videoPropio?.grabaciones || []), d.media]
+            }
+          }));
+        } catch (err: any) {
+          setUploadMediaError(err?.message || 'Error subiendo video.');
+        } finally {
+          setUploadingMedia(false);
+        }
+      } else if (file.type.startsWith('image/') || esAudio) {
         const reader = new FileReader();
         reader.onload = (uploadEvent) => {
           let res = uploadEvent.target?.result as string;
@@ -890,11 +1056,6 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
           }
         };
         reader.readAsDataURL(file);
-      } else if (file.type.startsWith('video/')) {
-        setProject(prev => ({
-          ...prev,
-          imagenesAdjuntas: [...(prev.imagenesAdjuntas || []), `video:${file.name}`]
-        }));
       } else {
         const docName = `doc:${file.name}`;
         setProject(prev => ({
@@ -902,16 +1063,33 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
           imagenesAdjuntas: [...(prev.imagenesAdjuntas || []), docName]
         }));
       }
-    });
+    }
 
     if (fileInputRef.current) fileInputRef.current.value = '';
   };
 
   const removeImage = (index: number) => {
+    const item = project.imagenesAdjuntas?.[index];
+    let removedVideoPath: string | null = null;
+    if (typeof item === 'string' && item.startsWith('video-path:')) {
+      const encoded = item.slice('video-path:'.length).split('|')[0];
+      try { removedVideoPath = decodeURIComponent(encoded); } catch { removedVideoPath = encoded; }
+    }
     setProject(prev => ({
       ...prev,
-      imagenesAdjuntas: (prev.imagenesAdjuntas || []).filter((_, i) => i !== index)
+      imagenesAdjuntas: (prev.imagenesAdjuntas || []).filter((_, i) => i !== index),
+      ...(removedVideoPath && prev.videoPropio ? {
+        videoPropio: {
+          ...prev.videoPropio,
+          grabaciones: (prev.videoPropio.grabaciones || []).filter((g) => g.path !== removedVideoPath)
+        }
+      } : {})
     }));
+    if (removedVideoPath) {
+      fetch(`http://localhost:4949/api/media/grabacion?projectId=${encodeURIComponent(project.id)}&path=${encodeURIComponent(removedVideoPath)}`, {
+        method: 'DELETE'
+      }).catch(() => {});
+    }
   };
 
   const toggleThinking = (msgId: string) => {
@@ -1201,19 +1379,40 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
         ? 'bg-[#101012] border-slate-700 focus-within:border-amber-400 focus-within:ring-1 focus-within:ring-amber-400/40' 
         : 'bg-white border-slate-300 focus-within:border-amber-400'
     }`}>
+      {/* Estado de subida de video / error */}
+      {uploadingMedia && (
+        <div className="flex items-center space-x-2 px-2 py-1 rounded-lg bg-amber-500/10 border border-amber-500/30 text-[11px] text-amber-300 font-medium">
+          <Loader2 className="w-3.5 h-3.5 animate-spin flex-shrink-0" />
+          <span>Subiendo grabación al proyecto y analizando pistas…</span>
+        </div>
+      )}
+      {uploadMediaError && (
+        <div className="flex items-center justify-between px-2 py-1 rounded-lg bg-red-500/10 border border-red-500/30 text-[11px] text-red-300">
+          <span>{uploadMediaError}</span>
+          <button type="button" onClick={() => setUploadMediaError(null)} className="ml-2 text-red-400 hover:text-white"><X className="w-3 h-3" /></button>
+        </div>
+      )}
+
       {/* Vista previa de adjuntos */}
       {project.imagenesAdjuntas && project.imagenesAdjuntas.length > 0 && (
         <div className="flex items-center space-x-2 px-1 overflow-x-auto py-1">
-          {project.imagenesAdjuntas.map((item, idx) => (
+          {project.imagenesAdjuntas.map((item, idx) => {
+            const isVidPath = item.startsWith('video-path:');
+            const vidParts = isVidPath ? item.slice('video-path:'.length).split('|') : [];
+            const vidNombre = vidParts[1] || 'Video';
+            const vidThumb = vidParts[2] ? (vidParts[2].startsWith('/') ? `http://localhost:4949${vidParts[2]}` : vidParts[2]) : '';
+            return (
             <div key={idx} className="relative h-9 rounded-xl overflow-hidden border border-slate-700/80 flex-shrink-0 group shadow-md flex items-center bg-[#0D121F] px-2.5 space-x-2">
               {item.startsWith('data:image') ? (
                 <img src={item} alt="Adjunto" className="w-5 h-5 object-cover rounded flex-shrink-0" />
+              ) : isVidPath && vidThumb ? (
+                <img src={vidThumb} alt={vidNombre} className="w-6 h-5 object-cover rounded flex-shrink-0 border border-slate-600" />
               ) : item.startsWith('data:audio') ? (
                 <div className="w-5 h-5 rounded bg-slate-800 text-amber-400 flex items-center justify-center flex-shrink-0">
                   <Mic className="w-3.5 h-3.5" />
                 </div>
-              ) : item.startsWith('video:') ? (
-                <div className="w-5 h-5 rounded bg-slate-800 text-slate-300 flex items-center justify-center flex-shrink-0">
+              ) : item.startsWith('video:') || isVidPath ? (
+                <div className="w-5 h-5 rounded bg-slate-800 text-amber-300 flex items-center justify-center flex-shrink-0">
                   <Film className="w-3.5 h-3.5" />
                 </div>
               ) : (
@@ -1221,8 +1420,8 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                   <FileText className="w-3.5 h-3.5" />
                 </div>
               )}
-              <span className="text-[11px] text-slate-200 max-w-[120px] truncate font-medium">
-                {item.startsWith('video:') ? item.replace('video:', '') : item.startsWith('doc:') ? item.replace('doc:', '') : (item.startsWith('data:audio') ? `Audio ${idx + 1}` : item.startsWith('data:') ? `Imagen ${idx + 1}` : item)}
+              <span className="text-[11px] text-slate-200 max-w-[140px] truncate font-medium">
+                {isVidPath ? vidNombre : item.startsWith('video:') ? item.replace('video:', '') : item.startsWith('doc:') ? item.replace('doc:', '') : (item.startsWith('data:audio') ? `Audio ${idx + 1}` : item.startsWith('data:') ? `Imagen ${idx + 1}` : item)}
               </span>
               <button
                 type="button"
@@ -1232,7 +1431,8 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                 <X className="w-3 h-3" />
               </button>
             </div>
-          ))}
+            );
+          })}
         </div>
       )}
 
@@ -1277,8 +1477,22 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
             isGenerating
               ? 'Enter le llega ya, en mitad del turno'
               : isSidebar
-                ? 'Responde, pide un cambio, pega una imagen o suelta un archivo…'
-                : 'Escribe la idea, premisa o tema para tu video...'
+                ? (project.estilo === 'libre'
+                    ? 'Pide cambios directos sobre el video libre, o haz una pregunta…'
+                    : project.estilo === 'video-propio'
+                      ? 'Sube tu grabación (📎), pega un enlace de TikTok o pide ajustes…'
+                      : 'Responde, pide un cambio, pega una imagen o suelta un archivo…')
+                : project.estilo === 'video-propio'
+                  ? (project.modoCreador
+                      ? 'Escribe tu idea o pega un TikTok: buscaré un viral, haré croquis B/N y te pediré grabar…'
+                      : 'Adjunta tu video grabado (📎) para editarlo directo, o pega un enlace de TikTok para generar croquis B/N…')
+                  : project.modoCreador
+                    ? (project.estilo === 'libre'
+                        ? 'Escribe tu concepto: primero evaluaré tendencias y tu TikTok antes de producirlo en Modo Libre…'
+                        : 'Escribe tu concepto o tema: primero te daré recomendaciones según tendencias y tu TikTok…')
+                    : project.estilo === 'libre'
+                      ? 'Describe el video que quieres que la IA genere de principio a fin (sin skills)…'
+                      : 'Escribe la idea, premisa o tema para tu video...'
           }
           className="flex-1 bg-transparent border-none text-xs md:text-sm text-slate-100 placeholder-slate-400 focus:outline-none px-2 min-w-0"
         />
@@ -1318,15 +1532,42 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
         )}
       </div>
 
-      {/* Fila Inferior (Abajo): Selector de IA siempre abajo + [3D Tripo, Formato, Duración, Voz en pantalla inicial] */}
+      {/* Fila Inferior (Abajo): Selector de IA siempre abajo + Modo Creador + [3D Tripo, Formato, Duración, Voz en pantalla inicial] */}
       <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-800/80 text-[11px]">
         {/* Selector de IA ubicado en la barra inferior debajo del input */}
         {renderAiSelector('input')}
 
+        {/* Botón Activar / Desactivar Modo Creador de Contenido */}
+        <button
+          type="button"
+          onClick={toggleModoCreador}
+          aria-pressed={Boolean(project.modoCreador)}
+          className={`px-2.5 py-1.5 rounded-xl border flex items-center space-x-1.5 transition-all font-bold ${
+            project.modoCreador
+              ? 'bg-gradient-to-r from-amber-500/20 to-emerald-500/15 text-amber-200 border-amber-400/80 shadow-md ring-1 ring-amber-400/30'
+              : 'bg-[#111625] border-slate-700 text-slate-300 hover:border-amber-400/70 hover:text-white'
+          }`}
+          title={
+            project.modoCreador
+              ? 'Modo Creador ACTIVADO: analiza tendencias del nicho, tu cuenta de TikTok y te da recomendaciones antes de generar. Haz clic para desactivar.'
+              : 'Activar Modo Creador: analiza tendencias del nicho, tu cuenta de TikTok y recomienda tema y fórmula antes de generar.'
+          }
+        >
+          <Flame className={`w-3.5 h-3.5 ${project.modoCreador ? 'text-amber-400' : 'text-slate-400'}`} />
+          <span>Modo Creador</span>
+          <span className={`px-1.5 py-0.2 rounded text-[9px] font-black uppercase ${
+            project.modoCreador
+              ? 'bg-emerald-500/25 text-emerald-300 border border-emerald-500/40'
+              : 'bg-slate-800 text-slate-500'
+          }`}>
+            {project.modoCreador ? 'ON' : 'OFF'}
+          </span>
+        </button>
+
         {!isSidebar && (
           <>
-          {/* Selector de Modo 3D Tripo (no aplica a un tutorial web grabado en pantalla) */}
-          <div className={`relative ${project.estilo === 'tutorial-web' || project.estilo === 'motion-flujo' || project.estilo === 'cartoon-3d' ? 'hidden' : ''}`} ref={tripoDropdownRef}>
+          {/* Selector de Modo 3D Tripo (no aplica a tutorial web, motion-flujo, cartoon-3d, video-propio ni estilo libre) */}
+          <div className={`relative ${project.estilo === 'tutorial-web' || project.estilo === 'motion-flujo' || project.estilo === 'cartoon-3d' || project.estilo === 'video-propio' || project.estilo === 'libre' ? 'hidden' : ''}`} ref={tripoDropdownRef}>
           <button
             type="button"
             onClick={() => setTripoDropdownOpen(!tripoDropdownOpen)}
@@ -1437,49 +1678,25 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
           </select>
         </div>
 
-        {/* Voz (Selector idéntico a Sloth: Voces reales de Google AI Studio + Tu voz propia) */}
-        <div className="flex items-center space-x-1 bg-[#111625] border border-slate-700 rounded-xl px-2 py-1 text-slate-300">
-          <Mic className="w-3.5 h-3.5 text-amber-400 flex-shrink-0" />
-          <select
-            value={project.vozModo === 'custom-upload' ? '__custom_upload__' : (project.vozSeleccionada || 'Achird')}
-            onChange={(e) => {
-              const val = e.target.value;
-              if (val === '__connect_google__') {
-                fetch('http://localhost:4949/api/voz/conectar', { method: 'POST' })
-                  .then(() => window.dispatchEvent(new CustomEvent('trama_voz_updated')))
-                  .catch(() => {});
-                return;
-              }
-              if (val === '__custom_upload__') {
-                setProject((prev) => ({ ...prev, vozModo: 'custom-upload', vozOrigen: 'custom-upload' }));
-              } else {
-                setProject((prev) => ({
-                  ...prev,
-                  vozModo: 'ai-studio',
-                  vozOrigen: 'ai-studio',
-                  vozSeleccionada: val
-                }));
-              }
-            }}
-            className="bg-transparent text-[11px] font-bold text-slate-200 outline-none cursor-pointer max-w-[165px]"
-          >
-            <optgroup label="Google AI Studio (Voces Reales)" className="bg-[#0D121F] text-amber-400">
-              {['Achird', 'Kore', 'Orus', 'Zephyr', 'Puck', 'Charon', 'Fenrir', 'Aoede', 'Sulafat', 'Fola', 'Bodi', 'Lumi', 'Enzo', 'Riko', 'Cruz', 'Tova'].map((v) => (
-                <option key={v} value={v} className="bg-[#0D121F] text-slate-200">
-                  AI Studio · {v}
-                </option>
-              ))}
-            </optgroup>
-            <optgroup label="Audio Grabado" className="bg-[#0D121F] text-amber-400">
-              <option value="__custom_upload__" className="bg-[#0D121F] text-slate-200">
-                Tu voz (Subir audio)
-              </option>
-              <option value="__connect_google__" className="bg-[#0D121F] text-emerald-300">
-                Conectar cuenta de Google…
-              </option>
-            </optgroup>
-          </select>
-        </div>
+        {/* Voz (en Video Propio se usa la voz real del usuario con limpieza Estudio Pro) */}
+        {project.estilo === 'video-propio' ? (
+          <div className="flex items-center space-x-1.5 bg-[#111625] border border-slate-700 rounded-xl px-2.5 py-1 text-slate-300" title="Tu voz grabada en cámara/micrófono se limpia automáticamente con DeepFilterNet + Pedalboard a -16 LUFS">
+            <Mic className="w-3.5 h-3.5 text-emerald-400 flex-shrink-0" />
+            <span className="text-[11px] font-bold text-slate-200">Tu voz real · Estudio Pro</span>
+          </div>
+        ) : (
+          <VoiceSelectorPopover
+            project={project}
+            setProject={setProject}
+            elevenEstado={elevenEstado}
+            voiceStudioEstado={voiceStudioEstado}
+            aiStudioVoces={aiStudioVoces}
+            aiStudioConectado={aiStudioConectado}
+            onRefreshVoiceStudio={() => cargarVoiceStudio(true)}
+            onOpenVozSettings={onOpenVozSettings}
+            placement="input"
+          />
+        )}
         </>
         )}
         {/* Duración */}
@@ -1587,6 +1804,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                   onNavigateToChat={() => setIsChatCollapsed(false)} 
                   onStartPipeline={onStartPipeline}
                   onSynthesizeVoice={onSynthesizeVoice}
+                  onOpenVozSettings={onOpenVozSettings}
                   isGenerating={isGenerating}
                 />
               )}
@@ -1709,11 +1927,15 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                       </div>
                     )}
 
-                    {/* Adjuntos del mensaje (Imágenes, videos o documentos) */}
+                    {/* Adjuntos del mensaje (Imágenes, videos, audios o documentos) */}
                     {msg.attachments && msg.attachments.length > 0 && (
                       <div className="mb-2.5 flex flex-wrap gap-2">
                         {msg.attachments.map((att, attIdx) => {
-                          const isVid = att.startsWith('video:');
+                          const isVidPath = att.startsWith('video-path:');
+                          const vidParts = isVidPath ? att.slice('video-path:'.length).split('|') : [];
+                          const vidNombre = vidParts[1] || 'Video grabado';
+                          const vidThumb = vidParts[2] ? (vidParts[2].startsWith('/') ? `http://localhost:4949${vidParts[2]}` : vidParts[2]) : '';
+                          const isVid = att.startsWith('video:') || isVidPath;
                           const isDoc = att.startsWith('doc:');
                           const isAudio = att.startsWith('data:audio');
                           const isImg = !isVid && !isDoc && !isAudio;
@@ -1723,6 +1945,22 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                               <div key={attIdx} className="flex items-center space-x-2 px-2 py-1.5 rounded-xl bg-slate-900/90 border border-slate-700">
                                 <Mic className="w-3.5 h-3.5 text-amber-400 flex-shrink-0" />
                                 <audio controls src={att} className="h-8 max-w-[260px]" />
+                              </div>
+                            );
+                          }
+
+                          if (isVidPath) {
+                            return (
+                              <div key={attIdx} className="flex items-center space-x-2 px-2.5 py-1.5 rounded-xl bg-slate-900/90 border border-slate-700 text-xs text-slate-200 max-w-[260px]">
+                                {vidThumb ? (
+                                  <img src={vidThumb} alt={vidNombre} className="w-10 h-10 rounded-lg object-cover border border-slate-600 flex-shrink-0" />
+                                ) : (
+                                  <Film className="w-4 h-4 text-amber-400 flex-shrink-0" />
+                                )}
+                                <div className="min-w-0">
+                                  <div className="font-semibold text-[11px] truncate">{vidNombre}</div>
+                                  <div className="text-[10px] text-slate-400 font-mono">Grabación real</div>
+                                </div>
                               </div>
                             );
                           }
@@ -1831,6 +2069,97 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                       </div>
                     )}
 
+                    {/* Croquis monocromáticos (blanco/gris/negro) y petición de grabación (Video Propio Fase 3) */}
+                    {(msg.storyboardUrl || (msg.croquisImages && msg.croquisImages.length > 0)) && (
+                      <div className="mt-3 rounded-2xl overflow-hidden border border-slate-700 bg-[#0A0A0A] shadow-lg p-3 space-y-3">
+                        <div className="flex items-center justify-between border-b border-slate-800 pb-2">
+                          <span className="text-xs font-bold text-slate-100 flex items-center space-x-2">
+                            <Video className="w-4 h-4 text-slate-300" />
+                            <span>Croquis B/N de Escenas · Guía de Rodaje</span>
+                          </span>
+                          <span className="text-[10px] font-mono text-slate-400">
+                            {msg.croquisImages?.length || 0} escenas
+                          </span>
+                        </div>
+                        {msg.storyboardUrl && (() => {
+                          const fullBoard = msg.storyboardUrl.startsWith('/') ? `http://localhost:4949${msg.storyboardUrl}` : msg.storyboardUrl;
+                          return (
+                            <button
+                              type="button"
+                              onClick={() => setZoomedCroquisUrl(fullBoard)}
+                              className="w-full rounded-xl overflow-hidden border border-slate-700 bg-white hover:opacity-95 transition-opacity block text-left"
+                              title="Haz clic para ampliar el storyboard completo"
+                            >
+                              <img src={fullBoard} alt="Storyboard monocromático de rodaje" className="w-full max-h-72 object-contain block" />
+                            </button>
+                          );
+                        })()}
+                        {msg.croquisImages && msg.croquisImages.length > 0 && (
+                          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                            {msg.croquisImages.map((c) => {
+                              const fullImg = c.croquisUrl ? (c.croquisUrl.startsWith('/') ? `http://localhost:4949${c.croquisUrl}` : c.croquisUrl) : '';
+                              return (
+                                <div key={c.numero} className="rounded-xl border border-slate-700/90 bg-zinc-950 overflow-hidden flex flex-col">
+                                  {fullImg && (
+                                    <button
+                                      type="button"
+                                      onClick={() => setZoomedCroquisUrl(fullImg)}
+                                      className="bg-white border-b border-slate-800 hover:opacity-90 transition-opacity"
+                                    >
+                                      <img src={fullImg} alt={`Croquis Escena ${c.numero}`} className="w-full h-32 object-contain block" />
+                                    </button>
+                                  )}
+                                  <div className="p-2 space-y-0.5 text-[10px]">
+                                    <div className="font-bold text-slate-200 truncate">#{c.numero} · {c.nombre}</div>
+                                    {c.plano && <div className="font-mono text-slate-400 uppercase">{c.plano}</div>}
+                                    {c.queDecir && <div className="text-slate-300 line-clamp-2 italic">«{c.queDecir}»</div>}
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {msg.pedirGrabacion && project.estilo === 'video-propio' && (
+                      <div className="mt-3 p-3 rounded-2xl border border-emerald-500/35 bg-emerald-950/20 space-y-2.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="text-xs font-bold text-emerald-300 flex items-center space-x-1.5">
+                            <Upload className="w-4 h-4" />
+                            <span>Paso siguiente: sube tu grabación real (Video MP4/MOV y/o Audio)</span>
+                          </div>
+                          {project.videoPropio?.grabaciones && project.videoPropio.grabaciones.length > 0 && (
+                            <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+                              {project.videoPropio.grabaciones.length} archivo(s) subido(s)
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex flex-wrap gap-2">
+                          <button
+                            type="button"
+                            disabled={uploadingMedia || isGenerating}
+                            onClick={() => fileInputRef.current?.click()}
+                            className="px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-900 hover:bg-slate-800 text-slate-100 border border-slate-600 flex items-center space-x-1.5 transition-all disabled:opacity-50"
+                          >
+                            <Upload className="w-3.5 h-3.5 text-emerald-400" />
+                            <span>{uploadingMedia ? 'Subiendo…' : 'Subir mi grabación ahora'}</span>
+                          </button>
+                          {project.videoPropio?.grabaciones && project.videoPropio.grabaciones.length > 0 && (
+                            <button
+                              type="button"
+                              disabled={isGenerating || uploadingMedia}
+                              onClick={() => handleSend('Ya subí mi grabación, edita el video ahora (Fase 4)')}
+                              className="px-3.5 py-1.5 rounded-xl text-xs font-bold bg-emerald-500 hover:bg-emerald-400 text-slate-950 flex items-center space-x-1.5 transition-all shadow-md disabled:opacity-50"
+                            >
+                              <Sparkles className="w-3.5 h-3.5" />
+                              <span>Editar video ahora (Voz Estudio + Montaje)</span>
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    )}
+
                     {/* Botones de respuesta rápida <opciones> estilo Sloth (Cu: div.respuestas / button.respuesta) */}
                     {msg.sender === 'agent' && (() => {
                       const rawOpts = (msg.opciones && msg.opciones.length > 0)
@@ -1849,7 +2178,13 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                               key={oIdx}
                               type="button"
                               disabled={isGenerating}
-                              onClick={() => handleSend(opcion)}
+                              onClick={() => {
+                                if (/^🔄?\s*reintentar(?:\s+generaci[oó]n)?$/i.test(opcion.trim())) {
+                                  handleRetry(msg);
+                                } else {
+                                  handleSend(opcion);
+                                }
+                              }}
                               className="px-3 py-1.5 rounded-xl text-xs font-medium bg-slate-900 hover:bg-amber-500/15 text-slate-200 hover:text-amber-300 border border-slate-700/80 hover:border-amber-500/40 transition-all text-left disabled:opacity-40 active:scale-95"
                             >
                               {opcion}
@@ -1989,7 +2324,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                       // Un tutorial web suele ser largo: si venía de un short, arranca en 8 minutos.
                       const actual = prev.duracionObjetivo || prev.duracionSegundos;
                       // Un motion graphics es corto: si venía de un video largo, arranca en 45 s.
-                      const duracion = s.id === 'tutorial-web' && actual < 300 ? 480 : s.id === 'motion-flujo' && actual > 180 ? 45 : s.id === 'cartoon-3d' && actual > 180 ? 60 : actual;
+                      const duracion = s.id === 'tutorial-web' && actual < 300 ? 480 : s.id === 'motion-flujo' && actual > 180 ? 45 : (s.id === 'cartoon-3d' || s.id === 'libre' || s.id === 'video-propio') && actual > 180 ? 60 : actual;
                       return { ...prev, estilo: s.id, estiloPropioId: undefined, duracionObjetivo: duracion, duracionSegundos: duracion, palabras: Math.round(duracion * palabrasPorSegundo(s.id)) };
                     })}
                     className={`group relative flex items-start gap-3 p-3.5 rounded-xl text-left border transition-all duration-200 ${
@@ -2073,7 +2408,62 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
             ) : null}
           </div>
 
-          {/* Sugerencias en Arrastre Horizontal */}
+          {/* Franja de estado del Modo Creador cuando está encendido */}
+          {project.modoCreador && (
+            <div className="w-full max-w-5xl mx-auto px-6 mb-2 animate-fadeIn">
+              <div className="rounded-xl border border-amber-500/35 bg-gradient-to-r from-amber-500/[0.08] via-slate-900/80 to-emerald-500/[0.06] px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div className="flex flex-wrap items-center gap-2 min-w-0">
+                  <span className="inline-flex items-center gap-1.5 font-bold text-amber-300">
+                    <Flame className="w-3.5 h-3.5 text-amber-400" />
+                    Modo Creador activo
+                  </span>
+                  <span className="text-slate-600">·</span>
+                  <span className="text-slate-300 truncate">
+                    {creadorEstado?.nicho?.nombre
+                      ? <>Nicho: <strong className="text-white">{creadorEstado.nicho.nombre}</strong></>
+                      : 'Sin nicho fijo (deducirá tendencias desde tu tema)'}
+                  </span>
+                  {creadorEstado?.tiktok?.conectado && (
+                    <>
+                      <span className="text-slate-600">·</span>
+                      <span className="text-emerald-300 font-medium inline-flex items-center gap-1">
+                        <TrendingUp className="w-3 h-3" />
+                        TikTok {creadorEstado.tiktok.handle}
+                        {creadorEstado.cuentaPropiaResumen?.analisis?.tieneDatos
+                          ? ` (mediana ${creadorEstado.cuentaPropiaResumen.analisis.medianaVistas.toLocaleString('es')})`
+                          : ''}
+                      </span>
+                    </>
+                  )}
+                  {(creadorEstado?.cuentaPropiaResumen?.analisis?.alertasFatiga?.length || 0) > 0 && (
+                    <span
+                      className="px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/40 text-amber-200 text-[10px] font-bold"
+                      title={creadorEstado?.cuentaPropiaResumen?.analisis?.alertasFatiga?.[0]?.mensaje}
+                    >
+                      ⚠ Fatiga de fórmula detectada
+                    </span>
+                  )}
+                </div>
+                <div className="flex items-center gap-2 flex-shrink-0">
+                  <span className="text-[10px] text-slate-400 hidden sm:inline">
+                    Te recomendará tema y fórmula antes de producir
+                  </span>
+                  {onOpenCreadorSettings && (
+                    <button
+                      type="button"
+                      onClick={onOpenCreadorSettings}
+                      className="px-2.5 py-1 rounded-lg bg-slate-800/90 hover:bg-slate-700 border border-slate-700 text-slate-200 text-[11px] font-semibold inline-flex items-center gap-1 transition-colors"
+                    >
+                      <Settings2 className="w-3 h-3 text-amber-400" />
+                      Configurar
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Sugerencias en Arrastre Horizontal (si Modo Creador está ON y hay tendencias detectadas, las prioriza) */}
           <div className="w-full max-w-5xl mx-auto px-6 mb-2 relative group">
             <div className="absolute left-6 top-0 bottom-0 w-8 bg-gradient-to-r from-[#101012] to-transparent pointer-events-none z-10" />
             <div className="absolute right-6 top-0 bottom-0 w-8 bg-gradient-to-l from-[#101012] to-transparent pointer-events-none z-10" />
@@ -2094,16 +2484,26 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                 isDragging ? 'cursor-grabbing' : 'cursor-grab'
               }`}
             >
-              {minimalistRecommendations.map((rec, idx) => (
-                <button
-                  key={idx}
-                  type="button"
-                  onClick={() => handleCardClick(rec)}
-                  className="flex-shrink-0 px-4 py-1.5 rounded-full text-xs font-medium border transition-all text-slate-300 hover:text-white bg-slate-900/80 hover:bg-slate-800 border-slate-800 hover:border-amber-400/80 shadow-sm active:scale-95"
-                >
-                  {rec}
-                </button>
-              ))}
+              {(() => {
+                const tendenciasChips = project.modoCreador
+                  ? [
+                      ...(creadorEstado?.ultimoPulsoResumen?.topClusters || []).map((c) => `🔥 Tendencia (${c.outlierMax}x): ${c.tema}`),
+                      ...(creadorEstado?.ultimoPulsoResumen?.topCisnes || []).map((c) => `⚡ Cisne negro (${c.outlierMax}x): ${c.tema}`),
+                      ...(creadorEstado?.ultimoPulsoResumen?.senalesExternas || []).slice(0, 3).map((s) => `🌐 ${s.titulo}`)
+                    ]
+                  : [];
+                const lista = tendenciasChips.length > 0 ? tendenciasChips : minimalistRecommendations;
+                return lista.map((rec, idx) => (
+                  <button
+                    key={idx}
+                    type="button"
+                    onClick={() => handleCardClick(rec.replace(/^(?:🔥 Tendencia \([^)]+\): |⚡ Cisne negro \([^)]+\): |🌐 )/, ''))}
+                    className="flex-shrink-0 px-4 py-1.5 rounded-full text-xs font-medium border transition-all text-slate-300 hover:text-white bg-slate-900/80 hover:bg-slate-800 border-slate-800 hover:border-amber-400/80 shadow-sm active:scale-95"
+                  >
+                    {rec}
+                  </button>
+                ));
+              })()}
             </div>
           </div>
 
@@ -2142,7 +2542,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
               <p className="text-slate-300">Estilo: <strong className="text-white">{project.estilo}</strong></p>
               <p className="text-slate-300">Formato: <strong className="text-white">{project.formato === 'horizontal' ? '16:9 YouTube' : '9:16 Shorts'}</strong></p>
               <p className="text-slate-300">Duración: <strong className="text-white">{project.duracionSegundos}s ({project.palabras} palabras)</strong></p>
-              <p className="text-slate-300">Locución: <strong className="text-white">{project.vozModo === 'ai-studio' ? `Gemini Flash (${project.vozSeleccionada})` : 'Audio Propio'}</strong></p>
+              <p className="text-slate-300">Locución: <strong className="text-white">{project.vozModo === 'elevenlabs' ? `ElevenLabs (${project.vozSeleccionada})` : project.vozModo === 'ai-studio' ? `Gemini Flash (${project.vozSeleccionada})` : 'Audio Propio'}</strong></p>
               <p className="text-slate-300">Modelo IA: <strong className="text-white">{selectedModel} ({aiSpeed})</strong></p>
             </div>
 
@@ -2154,6 +2554,24 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
             </div>
           </div>
         </aside>
+      )}
+      {/* Lightbox de croquis B/N ampliado */}
+      {zoomedCroquisUrl && (
+        <div
+          className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-6"
+          onClick={() => setZoomedCroquisUrl(null)}
+        >
+          <div className="relative max-w-5xl max-h-[90vh] bg-white rounded-2xl p-2 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+            <button
+              type="button"
+              onClick={() => setZoomedCroquisUrl(null)}
+              className="absolute -top-3 -right-3 w-8 h-8 rounded-full bg-slate-900 border border-slate-700 text-white flex items-center justify-center shadow-lg hover:bg-slate-800"
+            >
+              <X className="w-4 h-4" />
+            </button>
+            <img src={zoomedCroquisUrl} alt="Croquis ampliado" className="max-h-[85vh] max-w-full object-contain rounded-xl" />
+          </div>
+        </div>
       )}
     </div>
   );

@@ -24,9 +24,26 @@ import {
   Eye,
   EyeOff,
   ChevronDown,
-  ChevronUp
+  ChevronUp,
+  AudioWaveform,
+  Star,
+  Settings2,
+  Zap,
+  HardDrive,
+  ShieldCheck,
+  Power
 } from 'lucide-react';
-import { VideoProject, StudioPanelId, AIStudioStatus, AIStudioVoiceItem } from '../../types';
+import {
+  VideoProject,
+  StudioPanelId,
+  AIStudioStatus,
+  AIStudioVoiceItem,
+  ElevenLabsStatus,
+  ElevenLabsVoiceItem,
+  VoiceStudioStatus,
+  VoiceStudioVoiceItem,
+  VoiceMode
+} from '../../types';
 
 interface PanelVozProps {
   darkMode: boolean;
@@ -35,7 +52,24 @@ interface PanelVozProps {
   onNavigateToPanel: (panel: StudioPanelId) => void;
   onNavigateToChat: () => void;
   onStartPipeline?: (voice?: string) => void;
-  onSynthesizeVoice?: (voice?: string, fromOptionClick?: boolean, styleInstructions?: string, speed?: number) => Promise<void> | void;
+  onSynthesizeVoice?: (
+    voice?: string,
+    fromOptionClick?: boolean,
+    styleInstructions?: string,
+    speed?: number,
+    forceRegen?: boolean,
+    voiceOpts?: {
+      provider?: 'ai-studio' | 'elevenlabs' | 'voicestudio';
+      voiceId?: string;
+      modelId?: string;
+      autoEmociones?: boolean;
+      customText?: string;
+      stability?: number;
+      similarityBoost?: number;
+      style?: number;
+    }
+  ) => Promise<{ ok: boolean; error?: string } | void> | void;
+  onOpenVozSettings?: () => void;
   isGenerating?: boolean;
 }
 
@@ -113,18 +147,27 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
   onNavigateToPanel,
   onStartPipeline,
   onSynthesizeVoice,
+  onOpenVozSettings,
   isGenerating = false
 }) => {
   const currentVoice = project.vozSeleccionada || 'Achird';
   const currentStyle = project.vozEstilo ?? STYLE_PRESETS[0].instruction;
   const currentSpeed = project.vozVelocidad ?? 1.0;
 
-  // Modo de voz activo: 'ai-studio' o 'custom-upload'
-  const [activeMode, setActiveMode] = useState<'ai-studio' | 'custom-upload'>(
+  // Modo de voz activo: 'ai-studio', 'elevenlabs' o 'custom-upload'
+  const [activeMode, setActiveMode] = useState<VoiceMode>(
     project.vozOrigen || project.vozModo || 'ai-studio'
   );
 
+  useEffect(() => {
+    const modoProyecto = project.vozModo || project.vozOrigen;
+    if (modoProyecto && modoProyecto !== activeMode) {
+      setActiveMode(modoProyecto);
+    }
+  }, [project.vozModo, project.vozOrigen]);
+
   const [isSynthesizingLocal, setIsSynthesizingLocal] = useState(false);
+  const [synthError, setSynthError] = useState<string>('');
   const [isUploading, setIsUploading] = useState(false);
   const [isDragOver, setIsDragOver] = useState(false);
   const [uploadError, setUploadError] = useState<string>('');
@@ -134,6 +177,351 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
   const [apiKeyInput, setApiKeyInput] = useState('');
   const [savingApiKey, setSavingApiKey] = useState(false);
   const [isScriptExpanded, setIsScriptExpanded] = useState(false);
+
+  // Estado real de ElevenLabs (/api/elevenlabs/estado)
+  const [elevenStatus, setElevenStatus] = useState<ElevenLabsStatus | null>(null);
+  const [elevenKeyInput, setElevenKeyInput] = useState('');
+  const [savingElevenKey, setSavingElevenKey] = useState(false);
+  const [refreshingEleven, setRefreshingEleven] = useState(false);
+  const [elevenSearchQuery, setElevenSearchQuery] = useState('');
+  const [elevenAutoEmociones, setElevenAutoEmociones] = useState<boolean>(true);
+  const [elevenEmotionalDraft, setElevenEmotionalDraft] = useState<string>('');
+  const [enrichingEmotions, setEnrichingEmotions] = useState<boolean>(false);
+  const [emotionsBadge, setEmotionsBadge] = useState<string>('');
+  const [previewPlayingId, setPreviewPlayingId] = useState<string | null>(null);
+  const previewAudioRef = useRef<HTMLAudioElement | null>(null);
+
+  // Estado real de VoiceStudio local (/api/voicestudio/estado)
+  const [vsStatus, setVsStatus] = useState<VoiceStudioStatus | null>(null);
+  const [startingVs, setStartingVs] = useState(false);
+  const [refreshingVs, setRefreshingVs] = useState(false);
+  const [vsCloneOpen, setVsCloneOpen] = useState(false);
+  const [vsCloneName, setVsCloneName] = useState('');
+  const [vsCloneRefText, setVsCloneRefText] = useState('');
+  const [vsCloneFile, setVsCloneFile] = useState<File | null>(null);
+  const [vsCloning, setVsCloning] = useState(false);
+
+  const cargarEstadoVoiceStudio = useCallback(async (refrescar = false) => {
+    try {
+      const r = await fetch(`http://localhost:4949/api/voicestudio/estado${refrescar ? '?refrescar=1' : ''}`);
+      if (!r.ok) return;
+      const data: VoiceStudioStatus = await r.json();
+      setVsStatus(data);
+    } catch {}
+  }, []);
+
+  const cargarEstadoEleven = useCallback(async (refrescar = false) => {
+    try {
+      const r = await fetch(`http://localhost:4949/api/elevenlabs/estado${refrescar ? '?refrescar=1' : ''}`);
+      if (!r.ok) return;
+      const data: ElevenLabsStatus = await r.json();
+      setElevenStatus(data);
+      if (typeof data.autoEmociones === 'boolean') setElevenAutoEmociones(data.autoEmociones);
+    } catch {}
+  }, []);
+
+  useEffect(() => {
+    cargarEstadoEleven();
+    cargarEstadoVoiceStudio();
+    const handler = (e: any) => {
+      if (e?.detail && typeof e.detail === 'object') setElevenStatus(e.detail);
+      else cargarEstadoEleven(true);
+    };
+    const handlerVs = (e: any) => {
+      if (e?.detail && typeof e.detail === 'object') setVsStatus(e.detail);
+      else cargarEstadoVoiceStudio(true);
+    };
+    window.addEventListener('trama_elevenlabs_updated', handler);
+    window.addEventListener('trama_voicestudio_updated', handlerVs);
+    return () => {
+      window.removeEventListener('trama_elevenlabs_updated', handler);
+      window.removeEventListener('trama_voicestudio_updated', handlerVs);
+      if (previewAudioRef.current) {
+        previewAudioRef.current.pause();
+        previewAudioRef.current = null;
+      }
+    };
+  }, [cargarEstadoEleven, cargarEstadoVoiceStudio]);
+
+  const selectedVsVoice: VoiceStudioVoiceItem | null = useMemo(() => {
+    const list = vsStatus?.voces || [];
+    if (!list.length) return null;
+    if (project.voiceStudioVoiceId) {
+      const byId = list.find((v) => v.id === project.voiceStudioVoiceId);
+      if (byId) return byId;
+    }
+    const byName = list.find((v) => v.nombre.toLowerCase() === currentVoice.toLowerCase());
+    return byName || list.find((v) => v.esClonada) || list[0];
+  }, [vsStatus?.voces, project.voiceStudioVoiceId, currentVoice]);
+
+  const handleTogglePreviewUrl = (id: string, url: string) => {
+    if (!url) return;
+    if (previewPlayingId === id) {
+      previewAudioRef.current?.pause();
+      setPreviewPlayingId(null);
+      return;
+    }
+    if (previewAudioRef.current) previewAudioRef.current.pause();
+    const full = url.startsWith('/') ? `http://localhost:4949${url}` : url;
+    const audio = new Audio(full);
+    previewAudioRef.current = audio;
+    audio.onended = () => setPreviewPlayingId(null);
+    audio.onerror = () => setPreviewPlayingId(null);
+    setPreviewPlayingId(id);
+    audio.play().catch(() => setPreviewPlayingId(null));
+  };
+
+  const handleStartVoiceStudio = async () => {
+    setStartingVs(true);
+    setSynthError('');
+    try {
+      const r = await fetch('http://localhost:4949/api/voicestudio/iniciar', { method: 'POST' });
+      const d = await r.json();
+      if (!r.ok || !d.success) {
+        setSynthError(d.error || 'No se pudo iniciar VoiceStudio local.');
+      } else {
+        setVsStatus(d);
+        window.dispatchEvent(new CustomEvent('trama_voicestudio_updated', { detail: d }));
+      }
+    } catch (e: any) {
+      setSynthError(e.message || 'Error arrancando VoiceStudio local.');
+    } finally {
+      setStartingVs(false);
+    }
+  };
+
+  const handleCloneVsVoice = async () => {
+    if (!vsCloneName.trim() || !vsCloneFile) return;
+    setVsCloning(true);
+    setSynthError('');
+    try {
+      const b64 = await new Promise<string>((ok, mal) => {
+        const rd = new FileReader();
+        rd.onload = () => ok(String(rd.result || ''));
+        rd.onerror = () => mal(new Error('No se pudo leer el archivo'));
+        rd.readAsDataURL(vsCloneFile);
+      });
+      const r = await fetch('http://localhost:4949/api/voicestudio/clonar', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          nombre: vsCloneName.trim(),
+          audioBase64: b64,
+          audioFilename: vsCloneFile.name,
+          refText: vsCloneRefText.trim(),
+          idioma: 'Spanish'
+        })
+      });
+      const d = await r.json();
+      if (!r.ok || !d.success) {
+        setSynthError(d.error || 'No se pudo clonar la voz en VoiceStudio.');
+      } else {
+        setVsStatus(d);
+        if (d.perfil?.id) {
+          setProject((p) => ({
+            ...p,
+            vozModo: 'voicestudio',
+            vozOrigen: 'voicestudio',
+            vozSeleccionada: d.perfil.nombre,
+            voiceStudioVoiceId: d.perfil.id
+          }));
+        }
+        setVsCloneName('');
+        setVsCloneRefText('');
+        setVsCloneFile(null);
+        setVsCloneOpen(false);
+        window.dispatchEvent(new CustomEvent('trama_voicestudio_updated', { detail: d }));
+      }
+    } catch (e: any) {
+      setSynthError(e.message || 'Error clonando voz en VoiceStudio.');
+    } finally {
+      setVsCloning(false);
+    }
+  };
+
+  const handleGenerateVoiceStudioVoice = async () => {
+    setUploadError('');
+    setSynthError('');
+    if (!vsStatus?.ejecutando) {
+      await handleStartVoiceStudio();
+      return;
+    }
+    if (!selectedVsVoice) {
+      setSynthError('Selecciona o clona primero una voz en VoiceStudio.');
+      return;
+    }
+    if (onSynthesizeVoice) {
+      setIsSynthesizingLocal(true);
+      try {
+        const forceRegen = hasAudio && project.vozOrigen === 'voicestudio';
+        const res = await onSynthesizeVoice(
+          selectedVsVoice.nombre,
+          false,
+          project.vozEstilo || '',
+          currentSpeed,
+          forceRegen,
+          {
+            provider: 'voicestudio',
+            voiceId: selectedVsVoice.id
+          }
+        );
+        if (res && !res.ok && res.error) {
+          setSynthError(res.error);
+        }
+      } finally {
+        setIsSynthesizingLocal(false);
+      }
+    }
+  };
+
+  const handleTogglePreviewVoice = (v: ElevenLabsVoiceItem) => {
+    if (!v.previewUrl) return;
+    if (previewPlayingId === v.voiceId) {
+      previewAudioRef.current?.pause();
+      setPreviewPlayingId(null);
+      return;
+    }
+    if (previewAudioRef.current) {
+      previewAudioRef.current.pause();
+    }
+    const audio = new Audio(v.previewUrl);
+    previewAudioRef.current = audio;
+    audio.onended = () => setPreviewPlayingId(null);
+    audio.onerror = () => setPreviewPlayingId(null);
+    setPreviewPlayingId(v.voiceId);
+    audio.play().catch(() => setPreviewPlayingId(null));
+  };
+
+  const handleConectarElevenInline = async () => {
+    if (!elevenKeyInput.trim()) return;
+    setSavingElevenKey(true);
+    setSynthError('');
+    try {
+      const r = await fetch('http://localhost:4949/api/elevenlabs/conectar', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ apiKey: elevenKeyInput.trim() })
+      });
+      const d = await r.json();
+      if (!r.ok || !d.success) {
+        setSynthError(d.error || 'No se pudo conectar ElevenLabs.');
+      } else {
+        setElevenStatus(d);
+        setElevenKeyInput('');
+        window.dispatchEvent(new CustomEvent('trama_elevenlabs_updated', { detail: d }));
+      }
+    } catch (e: any) {
+      setSynthError(e.message || 'Error conectando con ElevenLabs.');
+    } finally {
+      setSavingElevenKey(false);
+    }
+  };
+
+  const handleRefrescarEleven = async () => {
+    setRefreshingEleven(true);
+    try {
+      const r = await fetch('http://localhost:4949/api/elevenlabs/refrescar', { method: 'POST' });
+      const d = await r.json();
+      if (d && typeof d === 'object') {
+        setElevenStatus(d);
+        window.dispatchEvent(new CustomEvent('trama_elevenlabs_updated', { detail: d }));
+      }
+    } finally {
+      setRefreshingEleven(false);
+    }
+  };
+
+  const selectedElevenVoice: ElevenLabsVoiceItem | null = useMemo(() => {
+    const list = elevenStatus?.voces || [];
+    if (!list.length) return null;
+    if (project.elevenLabsVoiceId) {
+      const byId = list.find((v) => v.voiceId === project.elevenLabsVoiceId);
+      if (byId) return byId;
+    }
+    const byName = list.find((v) => v.nombre.toLowerCase() === currentVoice.toLowerCase());
+    return byName || list[0];
+  }, [elevenStatus?.voces, project.elevenLabsVoiceId, currentVoice]);
+
+  const currentElevenModel = project.elevenLabsModel || elevenStatus?.modeloPorDefecto || 'eleven_v4';
+  const currentElevenModelInfo = useMemo(() => {
+    const list = elevenStatus?.modelos || [];
+    return list.find((m) => m.id === currentElevenModel) || { id: currentElevenModel, nombre: 'Eleven v4', descripcion: '', factorCosto: 1.0, soportaEmociones: true };
+  }, [elevenStatus?.modelos, currentElevenModel]);
+  const modelSupportsEmotions = Boolean(currentElevenModelInfo.soportaEmociones ?? /^eleven_v[34]/i.test(currentElevenModel));
+
+  const rawScriptForCount = useMemo(() => {
+    if (elevenEmotionalDraft.trim()) return elevenEmotionalDraft;
+    if (project.vozData?.textoFonetico) return project.vozData.textoFonetico;
+    if (project.guionData?.escenas?.length) return project.guionData.escenas.map((e) => e.locucion).join('\n\n');
+    return project.guionMd || '';
+  }, [elevenEmotionalDraft, project.vozData?.textoFonetico, project.guionData?.escenas, project.guionMd]);
+
+  const handleInyectarEmociones = async (forzar = false) => {
+    const baseText =
+      elevenEmotionalDraft.trim() ||
+      project.vozData?.textoFonetico ||
+      (project.guionData?.escenas?.length ? project.guionData.escenas.map((e) => e.locucion).join('\n\n') : project.guionMd || '');
+    if (!baseText.trim()) {
+      setSynthError('Genera o escribe primero el guion para poder añadir emociones.');
+      return;
+    }
+    setSynthError('');
+    setEnrichingEmotions(true);
+    setEmotionsBadge('');
+    try {
+      const r = await fetch('http://localhost:4949/api/elevenlabs/emociones', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ texto: baseText, forzar })
+      });
+      const d = await r.json();
+      if (!r.ok || !d.success) {
+        setSynthError(d.error || 'No se pudieron inyectar las emociones.');
+      } else {
+        setElevenEmotionalDraft(d.textoConEmociones || baseText);
+        const count = Array.isArray(d.etiquetasDetectadas) ? d.etiquetasDetectadas.length : 0;
+        setEmotionsBadge(`${count} emociones listas (${d.metodo === 'ia' ? 'Director IA' : 'Prosodia'})`);
+      }
+    } catch (e: any) {
+      setSynthError(e.message || 'Error inyectando emociones.');
+    } finally {
+      setEnrichingEmotions(false);
+    }
+  };
+
+  const handleInsertElevenTag = (tag: string) => {
+    const base =
+      elevenEmotionalDraft.trim() ||
+      project.vozData?.textoFonetico ||
+      (project.guionData?.escenas?.length ? project.guionData.escenas.map((e) => e.locucion).join('\n\n') : project.guionMd || '');
+    setElevenEmotionalDraft(`${tag} ${base}`.trim());
+  };
+
+  const estimatedChars = rawScriptForCount.trim().length;
+  const estimatedElevenCredits = Math.ceil(estimatedChars * (currentElevenModelInfo.factorCosto ?? 1.0));
+  const estimatedFlashCredits = Math.ceil(estimatedChars * 0.5);
+  const elevenRemaining = elevenStatus?.suscripcion?.disponibles ?? null;
+  const elevenQuotaExceeded =
+    Boolean(elevenStatus?.conectado) &&
+    estimatedChars > 0 &&
+    typeof elevenRemaining === 'number' &&
+    (elevenStatus?.suscripcion?.limite ?? 0) > 0 &&
+    estimatedElevenCredits > elevenRemaining;
+
+  const elevenCustomVoices = useMemo(
+    () => (elevenStatus?.voces || []).filter((v) => v.esPersonalizada),
+    [elevenStatus?.voces]
+  );
+  const elevenLibraryVoices = useMemo(
+    () => (elevenStatus?.voces || []).filter((v) => v.esGuardada && !v.esPersonalizada),
+    [elevenStatus?.voces]
+  );
+  const filteredElevenCatalog = useMemo(() => {
+    const list = elevenStatus?.voces || [];
+    const q = elevenSearchQuery.trim().toLowerCase();
+    if (!q) return list;
+    return list.filter((v) => `${v.nombre} ${v.descripcion} ${v.grupo} ${v.idioma} ${v.acento}`.toLowerCase().includes(q));
+  }, [elevenStatus?.voces, elevenSearchQuery]);
 
   // Estado real de conexión con Google AI Studio (/api/voz)
   const [vozStatus, setVozStatus] = useState<AIStudioStatus>({
@@ -367,6 +755,7 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
 
   const handleGenerateAiVoice = async () => {
     setUploadError('');
+    setSynthError('');
     if (!isConnectedAIStudio) {
       await handleConectarGoogle();
       return;
@@ -374,7 +763,53 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
     if (onSynthesizeVoice) {
       setIsSynthesizingLocal(true);
       try {
-        await onSynthesizeVoice(currentVoice, false, currentStyle, currentSpeed);
+        const forceRegen = hasAudio && project.vozOrigen === 'ai-studio';
+        const res = await onSynthesizeVoice(currentVoice, false, currentStyle, currentSpeed, forceRegen, {
+          provider: 'ai-studio'
+        });
+        if (res && !res.ok && res.error) {
+          setSynthError(res.error);
+        }
+      } finally {
+        setIsSynthesizingLocal(false);
+      }
+    }
+  };
+
+  const handleGenerateElevenVoice = async () => {
+    setUploadError('');
+    setSynthError('');
+    if (!elevenStatus?.conectado) {
+      onOpenVozSettings?.();
+      return;
+    }
+    if (!selectedElevenVoice) {
+      setSynthError('Selecciona una voz de ElevenLabs antes de generar.');
+      return;
+    }
+    if (onSynthesizeVoice) {
+      setIsSynthesizingLocal(true);
+      try {
+        const forceRegen = hasAudio && project.vozOrigen === 'elevenlabs';
+        const res = await onSynthesizeVoice(
+          selectedElevenVoice.nombre,
+          false,
+          '',
+          currentSpeed,
+          forceRegen,
+          {
+            provider: 'elevenlabs',
+            voiceId: selectedElevenVoice.voiceId,
+            modelId: currentElevenModel,
+            autoEmociones: modelSupportsEmotions ? elevenAutoEmociones : false,
+            customText: elevenEmotionalDraft.trim() || undefined
+          }
+        );
+        if (res && !res.ok && res.error) {
+          setSynthError(res.error);
+        } else {
+          void cargarEstadoEleven(true);
+        }
       } finally {
         setIsSynthesizingLocal(false);
       }
@@ -513,7 +948,7 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
               Locución y Voz del Video
             </h2>
             <p className="text-xs text-slate-400 mt-0.5">
-              Genera con la voz real de Google AI Studio o sube tu propia narración grabada.
+              Genera gratis con Google AI Studio, usa tus voces personalizadas de ElevenLabs o sube tu propia narración.
             </p>
           </div>
 
@@ -571,7 +1006,9 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
                     <span className="text-sm font-extrabold text-slate-100 truncate">
                       {project.vozOrigen === 'custom-upload'
                         ? 'Locución con Audio Propio Subido'
-                        : `Locución Google AI Studio (${currentVoice})`}
+                        : project.vozOrigen === 'elevenlabs'
+                          ? `Locución ElevenLabs (${currentVoice})`
+                          : `Locución Google AI Studio (${currentVoice})`}
                     </span>
                     <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${
                       isPlaying
@@ -712,17 +1149,17 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
         )}
 
         {/* ===================================================================== */}
-        {/* SELECTOR DE MODO SUPERIOR (APPLE PRO SEGMENTED TABS)                  */}
-        {/* RESPONSIVE, 100% ANCHO Y CON FIN DE LÍNEA PROTEGIDO (ANTI-DESBORDE)   */}
+        {/* SELECTOR DE MODO SUPERIOR (APPLE PRO SEGMENTED TABS — 4 OPCIONES)     */}
         {/* ===================================================================== */}
-        <div className="w-full max-w-full p-1.5 rounded-2xl bg-[#090D16] border border-slate-800/90 grid grid-cols-1 sm:grid-cols-2 gap-1.5 min-w-0 overflow-hidden">
+        <div className="w-full max-w-full p-1.5 rounded-2xl bg-[#090D16] border border-slate-800/90 grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-1.5 min-w-0 overflow-hidden">
           <button
             type="button"
             onClick={() => {
+              setSynthError('');
               setActiveMode('ai-studio');
               setProject((p) => ({ ...p, vozModo: 'ai-studio', vozOrigen: 'ai-studio' }));
             }}
-            className={`w-full min-w-0 py-2.5 px-3 sm:px-4 rounded-xl text-left transition-all flex items-center space-x-2.5 sm:space-x-3 overflow-hidden ${
+            className={`w-full min-w-0 py-2.5 px-3 rounded-xl text-left transition-all flex items-center space-x-2.5 overflow-hidden ${
               activeMode === 'ai-studio'
                 ? 'bg-amber-500 text-slate-950 shadow-md shadow-amber-500/20'
                 : 'text-slate-400 hover:text-slate-200 hover:bg-slate-900/60'
@@ -731,21 +1168,21 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
             <div className={`p-2 rounded-lg flex-shrink-0 ${
               activeMode === 'ai-studio' ? 'bg-slate-950/20 text-slate-950' : 'bg-slate-800/80 text-amber-400'
             }`}>
-              <Sparkles className="w-4 h-4 sm:w-5 sm:h-5" />
+              <Sparkles className="w-4 h-4" />
             </div>
             <div className="min-w-0 flex-1 overflow-hidden">
               <div className="flex items-center space-x-1.5 min-w-0">
-                <span className="text-xs font-black tracking-tight truncate">Voces Google AI Studio</span>
+                <span className="text-xs font-black tracking-tight truncate">Google AI Studio</span>
                 <span className={`text-[9px] px-1.5 py-0.2 rounded font-bold uppercase flex-shrink-0 ${
                   activeMode === 'ai-studio' ? 'bg-slate-950/20 text-slate-900' : 'bg-amber-500/15 text-amber-300'
                 }`}>
-                  IA Oficial
+                  Gratis
                 </span>
               </div>
-              <p className={`text-[10px] sm:text-[11px] truncate mt-0.5 ${
+              <p className={`text-[10px] truncate mt-0.5 ${
                 activeMode === 'ai-studio' ? 'text-slate-900 font-medium' : 'text-slate-500'
               }`}>
-                Achird, Kore, Orus (+60 voces)
+                Achird, Kore, Orus (+60)
               </p>
             </div>
           </button>
@@ -753,10 +1190,110 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
           <button
             type="button"
             onClick={() => {
+              setSynthError('');
+              setActiveMode('elevenlabs');
+              const defVoice = selectedElevenVoice;
+              setProject((p) => ({
+                ...p,
+                vozModo: 'elevenlabs',
+                vozOrigen: 'elevenlabs',
+                ...(defVoice ? { vozSeleccionada: defVoice.nombre, elevenLabsVoiceId: defVoice.voiceId } : {}),
+                elevenLabsModel: p.elevenLabsModel || elevenStatus?.modeloPorDefecto || 'eleven_v4'
+              }));
+            }}
+            className={`w-full min-w-0 py-2.5 px-3 rounded-xl text-left transition-all flex items-center space-x-2.5 overflow-hidden ${
+              activeMode === 'elevenlabs'
+                ? 'bg-emerald-500 text-slate-950 shadow-md shadow-emerald-500/20'
+                : 'text-slate-400 hover:text-slate-200 hover:bg-slate-900/60'
+            }`}
+          >
+            <div className={`p-2 rounded-lg flex-shrink-0 ${
+              activeMode === 'elevenlabs' ? 'bg-slate-950/20 text-slate-950' : 'bg-slate-800/80 text-emerald-400'
+            }`}>
+              <AudioWaveform className="w-4 h-4" />
+            </div>
+            <div className="min-w-0 flex-1 overflow-hidden">
+              <div className="flex items-center space-x-1.5 min-w-0">
+                <span className="text-xs font-black tracking-tight truncate">ElevenLabs</span>
+                <span className={`text-[9px] px-1.5 py-0.2 rounded font-bold uppercase flex-shrink-0 ${
+                  activeMode === 'elevenlabs'
+                    ? 'bg-slate-950/20 text-slate-900'
+                    : elevenStatus?.conectado
+                      ? 'bg-emerald-500/15 text-emerald-300'
+                      : 'bg-slate-800 text-slate-400'
+                }`}>
+                  {elevenStatus?.conectado && elevenStatus.suscripcion
+                    ? `${elevenStatus.suscripcion.disponibles.toLocaleString('es')} tok`
+                    : 'Voces Pro'}
+                </span>
+              </div>
+              <p className={`text-[10px] truncate mt-0.5 ${
+                activeMode === 'elevenlabs' ? 'text-slate-900 font-medium' : 'text-slate-500'
+              }`}>
+                {elevenStatus?.conectado
+                  ? `${elevenStatus.vocesPersonalizadas} personalizada${elevenStatus.vocesPersonalizadas === 1 ? '' : 's'} · ${elevenStatus.voces.length} voces`
+                  : 'Tus voces clonadas y creadas'}
+              </p>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setSynthError('');
+              setActiveMode('voicestudio');
+              const defVs = selectedVsVoice;
+              setProject((p) => ({
+                ...p,
+                vozModo: 'voicestudio',
+                vozOrigen: 'voicestudio',
+                ...(defVs ? { vozSeleccionada: defVs.nombre, voiceStudioVoiceId: defVs.id } : {})
+              }));
+            }}
+            className={`w-full min-w-0 py-2.5 px-3 rounded-xl text-left transition-all flex items-center space-x-2.5 overflow-hidden ${
+              activeMode === 'voicestudio'
+                ? 'bg-emerald-500 text-slate-950 shadow-md shadow-emerald-500/20'
+                : 'text-slate-400 hover:text-slate-200 hover:bg-slate-900/60'
+            }`}
+          >
+            <div className={`p-2 rounded-lg flex-shrink-0 ${
+              activeMode === 'voicestudio' ? 'bg-slate-950/20 text-slate-950' : 'bg-slate-800/80 text-emerald-400'
+            }`}>
+              <HardDrive className="w-4 h-4" />
+            </div>
+            <div className="min-w-0 flex-1 overflow-hidden">
+              <div className="flex items-center space-x-1.5 min-w-0">
+                <span className="text-xs font-black tracking-tight truncate">VoiceStudio</span>
+                <span className={`text-[9px] px-1.5 py-0.2 rounded font-bold uppercase flex-shrink-0 ${
+                  activeMode === 'voicestudio'
+                    ? 'bg-slate-950/20 text-slate-900'
+                    : vsStatus?.ejecutando
+                      ? 'bg-emerald-500/15 text-emerald-300'
+                      : 'bg-slate-800 text-slate-400'
+                }`}>
+                  Local · 0 tok
+                </span>
+              </div>
+              <p className={`text-[10px] truncate mt-0.5 ${
+                activeMode === 'voicestudio' ? 'text-slate-900 font-medium' : 'text-slate-500'
+              }`}>
+                {vsStatus?.ejecutando
+                  ? `${vsStatus.vocesClonadas} clonada${vsStatus.vocesClonadas === 1 ? '' : 's'} · Respaldo auto`
+                  : vsStatus?.instalado
+                    ? 'Listo para iniciar local'
+                    : 'Clonación en tu Mac'}
+              </p>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setSynthError('');
               setActiveMode('custom-upload');
               setProject((p) => ({ ...p, vozModo: 'custom-upload', vozOrigen: 'custom-upload' }));
             }}
-            className={`w-full min-w-0 py-2.5 px-3 sm:px-4 rounded-xl text-left transition-all flex items-center space-x-2.5 sm:space-x-3 overflow-hidden ${
+            className={`w-full min-w-0 py-2.5 px-3 rounded-xl text-left transition-all flex items-center space-x-2.5 overflow-hidden ${
               activeMode === 'custom-upload'
                 ? 'bg-amber-500 text-slate-950 shadow-md shadow-amber-500/20'
                 : 'text-slate-400 hover:text-slate-200 hover:bg-slate-900/60'
@@ -765,25 +1302,36 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
             <div className={`p-2 rounded-lg flex-shrink-0 ${
               activeMode === 'custom-upload' ? 'bg-slate-950/20 text-slate-950' : 'bg-slate-800/80 text-amber-400'
             }`}>
-              <FileAudio className="w-4 h-4 sm:w-5 sm:h-5" />
+              <FileAudio className="w-4 h-4" />
             </div>
             <div className="min-w-0 flex-1 overflow-hidden">
               <div className="flex items-center space-x-1.5 min-w-0">
-                <span className="text-xs font-black tracking-tight truncate">Subir mi Propio Audio</span>
+                <span className="text-xs font-black tracking-tight truncate">Audio Propio</span>
                 <span className={`text-[9px] px-1.5 py-0.2 rounded font-bold uppercase flex-shrink-0 ${
                   activeMode === 'custom-upload' ? 'bg-slate-950/20 text-slate-900' : 'bg-slate-800 text-slate-400'
                 }`}>
-                  Propio
+                  Subir
                 </span>
               </div>
-              <p className={`text-[10px] sm:text-[11px] truncate mt-0.5 ${
+              <p className={`text-[10px] truncate mt-0.5 ${
                 activeMode === 'custom-upload' ? 'text-slate-900 font-medium' : 'text-slate-500'
               }`}>
-                Grabación externa en WAV o MP3
+                Grabación WAV o MP3
               </p>
             </div>
           </button>
         </div>
+
+        {/* ALERTA INLINE DE ERROR EN SÍNTESIS (NUNCA FALLAR EN SILENCIO) */}
+        {synthError && (
+          <div className="p-3.5 rounded-2xl bg-red-950/50 border border-red-500/40 text-xs text-red-200 flex items-start gap-2.5 animate-fadeIn">
+            <AlertCircle className="w-4 h-4 text-red-400 flex-shrink-0 mt-0.5" />
+            <div className="flex-1 min-w-0">
+              <p className="font-bold text-red-300">No se pudo generar la locución</p>
+              <p className="mt-0.5 leading-relaxed">{synthError}</p>
+            </div>
+          </div>
+        )}
 
         {/* ===================================================================== */}
         {/* MODO 1: GOOGLE AI STUDIO (ESPACIOSO, JERARQUIZADO Y ORDENADO)         */}
@@ -1202,6 +1750,880 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
                 </>
               )}
             </button>
+          </div>
+        )}
+
+        {/* ===================================================================== */}
+        {/* MODO 2: ELEVENLABS (VOCES PERSONALIZADAS/CLONADAS + CONTROL TOKENS)   */}
+        {/* ===================================================================== */}
+        {activeMode === 'elevenlabs' && (
+          <div className="space-y-5 animate-fadeIn">
+            {/* BARRA SUPERIOR: ESTADO Y TOKENS DISPONIBLES */}
+            <div className={`p-4 rounded-2xl border space-y-3 ${
+              elevenStatus?.conectado
+                ? 'bg-[#081512]/90 border-emerald-500/35'
+                : 'bg-[#12131D]/90 border-amber-500/30'
+            }`}>
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-center space-x-3 min-w-0">
+                  <div className={`w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0 ${
+                    elevenStatus?.conectado
+                      ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/40'
+                      : 'bg-amber-500/20 text-amber-400 border border-amber-500/40'
+                  }`}>
+                    <AudioWaveform className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="flex items-center space-x-2">
+                      <span className="text-xs font-black text-slate-100">
+                        {elevenStatus?.conectado ? 'ElevenLabs Conectado' : 'Conectar ElevenLabs'}
+                      </span>
+                      {elevenStatus?.conectado && elevenStatus.suscripcion?.tier && (
+                        <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 uppercase font-bold">
+                          Plan {elevenStatus.suscripcion.tier}
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-[11px] text-slate-400 truncate mt-0.5">
+                      {elevenStatus?.conectado
+                        ? `${elevenStatus.vocesPersonalizadas} voz personalizada · ${elevenStatus.voces.length} voces disponibles · Clave ${elevenStatus.muestraClave}`
+                        : 'Conecta tu API Key en Opciones → Voz o pégala abajo para usar tus voces clonadas/creadas.'}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center space-x-2 flex-shrink-0">
+                  {elevenStatus?.conectado && (
+                    <button
+                      type="button"
+                      onClick={handleRefrescarEleven}
+                      disabled={refreshingEleven}
+                      className="px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs font-bold text-slate-200 flex items-center space-x-1.5 transition-colors"
+                    >
+                      <RefreshCw className={`w-3 h-3 ${refreshingEleven ? 'animate-spin' : ''}`} />
+                      <span>Actualizar cuota</span>
+                    </button>
+                  )}
+                  {onOpenVozSettings && (
+                    <button
+                      type="button"
+                      onClick={onOpenVozSettings}
+                      className="px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs font-bold text-slate-200 flex items-center space-x-1.5 transition-colors"
+                    >
+                      <Settings2 className="w-3 h-3" />
+                      <span>Configurar</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Barra de tokens + estimación del guion actual */}
+              {elevenStatus?.conectado && elevenStatus.suscripcion && (
+                <div className="pt-2.5 border-t border-slate-800/80 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <span className="text-slate-200 font-bold">
+                      Tokens disponibles:{' '}
+                      <span className={elevenQuotaExceeded ? 'text-rose-400' : 'text-emerald-400'}>
+                        {elevenStatus.suscripcion.disponibles.toLocaleString('es')}
+                      </span>{' '}
+                      <span className="text-slate-500 font-normal">
+                        / {elevenStatus.suscripcion.limite.toLocaleString('es')}
+                      </span>
+                    </span>
+                    <span className="text-[11px] font-mono text-slate-400">
+                      {estimatedChars > 0
+                        ? `Este guion: ~${estimatedElevenCredits.toLocaleString('es')} tokens (${estimatedChars.toLocaleString('es')} car.)`
+                        : 'Sin guion cargado todavía'}
+                    </span>
+                  </div>
+                  <div className="h-2 rounded-full bg-slate-900 overflow-hidden">
+                    <div
+                      className={`h-full rounded-full transition-all ${
+                        elevenStatus.suscripcion.porcentajeUsado >= 90
+                          ? 'bg-rose-500'
+                          : elevenStatus.suscripcion.porcentajeUsado >= 75
+                            ? 'bg-amber-500'
+                            : 'bg-emerald-500'
+                      }`}
+                      style={{ width: `${Math.min(100, elevenStatus.suscripcion.porcentajeUsado)}%` }}
+                    />
+                  </div>
+                  {elevenQuotaExceeded && (
+                    <div className="p-2.5 rounded-xl bg-amber-950/50 border border-amber-500/40 text-[11px] text-amber-200 flex flex-wrap items-center justify-between gap-2">
+                      <span>
+                        Este guion necesita <strong>~{estimatedElevenCredits.toLocaleString('es')}</strong> tokens y te quedan{' '}
+                        <strong>{elevenStatus.suscripcion.disponibles.toLocaleString('es')}</strong>.
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        {currentElevenModel !== 'eleven_flash_v2_5' && estimatedFlashCredits <= elevenStatus.suscripcion.disponibles && (
+                          <button
+                            type="button"
+                            onClick={() => setProject((p) => ({ ...p, elevenLabsModel: 'eleven_flash_v2_5' }))}
+                            className="px-2.5 py-1 rounded-lg bg-emerald-500 text-slate-950 font-black text-[11px]"
+                          >
+                            Usar Flash v2.5 (~{estimatedFlashCredits.toLocaleString('es')} tok)
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setActiveMode('voicestudio');
+                            setProject((p) => ({
+                              ...p,
+                              vozModo: 'voicestudio',
+                              vozOrigen: 'voicestudio',
+                              ...(selectedVsVoice ? { vozSeleccionada: selectedVsVoice.nombre, voiceStudioVoiceId: selectedVsVoice.id } : {})
+                            }));
+                          }}
+                          className="px-2.5 py-1 rounded-lg bg-emerald-500 text-slate-950 font-black text-[11px]"
+                        >
+                          Usar VoiceStudio local (0 tok)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setActiveMode('ai-studio');
+                            setProject((p) => ({ ...p, vozModo: 'ai-studio', vozOrigen: 'ai-studio' }));
+                          }}
+                          className="px-2.5 py-1 rounded-lg bg-amber-500 text-slate-950 font-black text-[11px]"
+                        >
+                          Usar AI Studio gratis
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Conexión rápida si no está conectado */}
+              {!elevenStatus?.conectado && (
+                <div className="pt-2.5 border-t border-slate-800/80 space-y-2">
+                  <div className="flex items-center space-x-2">
+                    <input
+                      type="password"
+                      value={elevenKeyInput}
+                      onChange={(e) => setElevenKeyInput(e.target.value)}
+                      placeholder="Pega tu API Key de ElevenLabs (sk_...)"
+                      className="flex-1 bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs font-mono text-slate-200 outline-none focus:border-emerald-400"
+                    />
+                    <button
+                      type="button"
+                      disabled={savingElevenKey || !elevenKeyInput.trim()}
+                      onClick={handleConectarElevenInline}
+                      className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 text-xs font-black flex items-center space-x-1.5"
+                    >
+                      <Key className="w-3.5 h-3.5" />
+                      <span>{savingElevenKey ? 'Probando...' : 'Conectar'}</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {elevenStatus?.conectado && (
+              <>
+                {/* TUS VOCES PERSONALIZADAS / CLONADAS */}
+                {elevenCustomVoices.length > 0 && (
+                  <div className={`p-5 rounded-2xl border space-y-3.5 ${
+                    darkMode ? 'bg-[#101012] border-emerald-500/30' : 'bg-white border-slate-200'
+                  }`}>
+                    <div className="flex items-center justify-between pb-2 border-b border-slate-800/70">
+                      <span className="text-xs font-black uppercase tracking-wider text-emerald-300 flex items-center space-x-2">
+                        <Star className="w-3.5 h-3.5 text-amber-400 fill-amber-400" />
+                        <span>Tus Voces Personalizadas y Clonadas ({elevenCustomVoices.length})</span>
+                      </span>
+                      <span className="text-[11px] text-slate-500">Creadas en tu cuenta</span>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      {elevenCustomVoices.map((v) => {
+                        const active = selectedElevenVoice?.voiceId === v.voiceId;
+                        return (
+                          <div
+                            key={v.voiceId}
+                            onClick={() =>
+                              setProject((p) => ({
+                                ...p,
+                                vozModo: 'elevenlabs',
+                                vozOrigen: 'elevenlabs',
+                                vozSeleccionada: v.nombre,
+                                elevenLabsVoiceId: v.voiceId
+                              }))
+                            }
+                            className={`p-3.5 rounded-xl border cursor-pointer transition-all flex items-center justify-between gap-2 ${
+                              active
+                                ? 'bg-emerald-500/15 border-emerald-400 ring-1 ring-emerald-400/50'
+                                : 'bg-[#070A12] border-slate-800 hover:border-slate-700'
+                            }`}
+                          >
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5">
+                                <span className={`text-sm font-black truncate ${active ? 'text-emerald-300' : 'text-slate-100'}`}>
+                                  {v.nombre}
+                                </span>
+                                <span className="text-[9px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 font-bold uppercase flex-shrink-0">
+                                  {v.categoria === 'cloned' ? 'Clonada' : 'Personalizada'}
+                                </span>
+                              </div>
+                              <p className="text-[11px] text-slate-400 truncate mt-1">
+                                {v.descripcion}{v.idioma ? ` · ${v.idioma.toUpperCase()}` : ''}
+                              </p>
+                            </div>
+                            {v.previewUrl && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleTogglePreviewVoice(v);
+                                }}
+                                title="Escuchar muestra"
+                                className="w-8 h-8 rounded-lg bg-slate-800 hover:bg-emerald-500 hover:text-slate-950 text-slate-200 flex items-center justify-center flex-shrink-0 transition-colors"
+                              >
+                                {previewPlayingId === v.voiceId ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5 ml-0.5" />}
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {/* TU BIBLIOTECA GUARDADA */}
+                {elevenLibraryVoices.length > 0 && (
+                  <div className={`p-5 rounded-2xl border space-y-3.5 ${
+                    darkMode ? 'bg-[#101012] border-slate-800/90' : 'bg-white border-slate-200'
+                  }`}>
+                    <div className="flex items-center justify-between pb-2 border-b border-slate-800/70">
+                      <span className="text-xs font-black uppercase tracking-wider text-slate-300 flex items-center space-x-2">
+                        <Sparkles className="w-3.5 h-3.5 text-emerald-400" />
+                        <span>Tu Biblioteca Guardada ({elevenLibraryVoices.length})</span>
+                      </span>
+                      <span className="text-[11px] text-slate-500">Haz clic para seleccionar o escuchar</span>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      {elevenLibraryVoices.map((v) => {
+                        const active = selectedElevenVoice?.voiceId === v.voiceId;
+                        return (
+                          <div
+                            key={v.voiceId}
+                            onClick={() =>
+                              setProject((p) => ({
+                                ...p,
+                                vozModo: 'elevenlabs',
+                                vozOrigen: 'elevenlabs',
+                                vozSeleccionada: v.nombre,
+                                elevenLabsVoiceId: v.voiceId
+                              }))
+                            }
+                            className={`p-3 rounded-xl border cursor-pointer transition-all flex items-center justify-between gap-2 ${
+                              active
+                                ? 'bg-emerald-500/15 border-emerald-400 ring-1 ring-emerald-400/50'
+                                : 'bg-[#070A12] border-slate-800 hover:border-slate-700'
+                            }`}
+                          >
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5">
+                                <span className={`text-xs font-black truncate ${active ? 'text-emerald-300' : 'text-slate-100'}`}>
+                                  {v.nombre}
+                                </span>
+                                {v.idioma && (
+                                  <span className="text-[9px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 font-mono uppercase flex-shrink-0">
+                                    {v.idioma}
+                                  </span>
+                                )}
+                              </div>
+                              <p className="text-[11px] text-slate-400 truncate mt-0.5">{v.descripcion}</p>
+                            </div>
+                            {v.previewUrl && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleTogglePreviewVoice(v);
+                                }}
+                                title="Escuchar muestra"
+                                className="w-8 h-8 rounded-lg bg-slate-800 hover:bg-emerald-500 hover:text-slate-950 text-slate-200 flex items-center justify-center flex-shrink-0 transition-colors"
+                              >
+                                {previewPlayingId === v.voiceId ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5 ml-0.5" />}
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {/* CATÁLOGO COMPLETO + MODELO + VELOCIDAD */}
+                <div className={`p-5 rounded-2xl border space-y-4 ${
+                  darkMode ? 'bg-[#101012] border-slate-800/90' : 'bg-white border-slate-200'
+                }`}>
+                  <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+                    <div className="sm:col-span-7">
+                      <label className="text-[11px] font-bold text-slate-400 block mb-1">
+                        Todas tus voces de ElevenLabs ({elevenStatus.voces.length}):
+                      </label>
+                      <select
+                        value={selectedElevenVoice?.voiceId || ''}
+                        onChange={(e) => {
+                          const found = elevenStatus.voces.find((v) => v.voiceId === e.target.value);
+                          if (!found) return;
+                          setProject((p) => ({
+                            ...p,
+                            vozModo: 'elevenlabs',
+                            vozOrigen: 'elevenlabs',
+                            vozSeleccionada: found.nombre,
+                            elevenLabsVoiceId: found.voiceId
+                          }));
+                        }}
+                        className="w-full px-3.5 py-2.5 rounded-xl bg-[#070A12] border border-slate-700 text-xs font-bold text-slate-100 focus:border-emerald-400 outline-none cursor-pointer"
+                      >
+                        {filteredElevenCatalog.map((v) => (
+                          <option key={v.voiceId} value={v.voiceId} className="bg-[#101012] text-slate-100">
+                            {v.esPersonalizada ? '★ ' : ''}{v.nombre} — {v.grupo}{v.idioma ? ` [${v.idioma.toUpperCase()}]` : ''}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="sm:col-span-5">
+                      <label className="text-[11px] font-bold text-slate-400 block mb-1">
+                        Filtrar por nombre o idioma:
+                      </label>
+                      <div className="relative flex items-center">
+                        <Search className="w-3.5 h-3.5 text-slate-500 absolute left-3 pointer-events-none" />
+                        <input
+                          type="text"
+                          value={elevenSearchQuery}
+                          onChange={(e) => setElevenSearchQuery(e.target.value)}
+                          placeholder="Ej. Bity, Miguel, es..."
+                          className="w-full pl-8 pr-3 py-2.5 rounded-xl bg-[#070A12] border border-slate-700 text-xs text-slate-100 placeholder-slate-500 focus:border-emerald-400 outline-none"
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Selector de Modelo (con ahorro de tokens) */}
+                  <div className="space-y-1.5 pt-2 border-t border-slate-800/70">
+                    <span className="text-[11px] font-bold text-slate-300 flex items-center gap-1.5">
+                      <Zap className="w-3.5 h-3.5 text-emerald-400" />
+                      Modelo de ElevenLabs (afecta consumo de tokens):
+                    </span>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      {(elevenStatus.modelos || []).map((m) => {
+                        const active = currentElevenModel === m.id;
+                        return (
+                          <button
+                            key={m.id}
+                            type="button"
+                            onClick={() => setProject((p) => ({ ...p, elevenLabsModel: m.id }))}
+                            className={`p-2.5 rounded-xl border text-left transition-all ${
+                              active
+                                ? 'bg-emerald-500/15 border-emerald-400 text-emerald-200'
+                                : 'bg-[#070A12] border-slate-800 text-slate-400 hover:border-slate-700'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-1">
+                              <span className="text-xs font-black">{m.nombre}</span>
+                              {m.badge && (
+                                <span className={`text-[9px] px-1.5 py-0.5 rounded font-bold uppercase ${
+                                  m.factorCosto < 1 ? 'bg-emerald-500/20 text-emerald-300' : 'bg-slate-800 text-slate-300'
+                                }`}>
+                                  {m.badge}
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-[10px] text-slate-400 mt-0.5">{m.descripcion}</p>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Velocidad */}
+                  <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-800/70">
+                    <span className="text-[11px] font-bold text-slate-300">
+                      Velocidad de reproducción:
+                    </span>
+                    <div className="flex items-center gap-1.5 bg-[#070A12] border border-slate-800 rounded-xl p-1">
+                      {SPEED_OPTIONS.map((opt) => (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          onClick={() => setProject((p) => ({ ...p, vozVelocidad: opt.value }))}
+                          className={`px-3 py-1 rounded-lg text-xs font-mono font-bold transition-colors ${
+                            Math.abs(currentSpeed - opt.value) < 0.02
+                              ? 'bg-emerald-500 text-slate-950'
+                              : 'text-slate-400 hover:text-slate-200'
+                          }`}
+                        >
+                          {opt.label} ({opt.desc})
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                {/* EMOCIONES Y AUDIO TAGS AUTOMÁTICOS (ELEVEN v4 / v3) */}
+                {modelSupportsEmotions && (
+                  <div className={`p-5 rounded-2xl border space-y-3.5 ${
+                    darkMode ? 'bg-[#101012] border-emerald-500/35' : 'bg-white border-emerald-200'
+                  }`}>
+                    <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-800/70">
+                      <div className="flex items-center space-x-2">
+                        <Sparkles className="w-4 h-4 text-emerald-400" />
+                        <span className="text-xs font-black uppercase tracking-wider text-emerald-300">
+                          Emociones Automáticas · Eleven v4 (Audio Tags)
+                        </span>
+                        {emotionsBadge && (
+                          <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 font-bold">
+                            {emotionsBadge}
+                          </span>
+                        )}
+                      </div>
+                      <label className="flex items-center gap-2 text-[11px] font-bold text-slate-300 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={elevenAutoEmociones}
+                          onChange={(e) => setElevenAutoEmociones(e.target.checked)}
+                          className="accent-emerald-500 w-3.5 h-3.5"
+                        />
+                        <span>Meter emociones automáticamente al generar</span>
+                      </label>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={enrichingEmotions}
+                        onClick={() => handleInyectarEmociones(Boolean(elevenEmotionalDraft.trim()))}
+                        className="px-3.5 py-2 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/50 text-emerald-200 text-xs font-black flex items-center space-x-1.5 transition-all active:scale-95"
+                      >
+                        {enrichingEmotions ? <RotateCw className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
+                        <span>{enrichingEmotions ? 'Analizando emociones...' : 'Meter emociones al guion ahora (v4)'}</span>
+                      </button>
+                      {elevenEmotionalDraft.trim() && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setElevenEmotionalDraft('');
+                            setEmotionsBadge('');
+                          }}
+                          className="px-2.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[11px] text-slate-400 hover:text-slate-200"
+                        >
+                          Restaurar guion original
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-[10px] text-slate-500 mr-1">Insertar emoción:</span>
+                      {(elevenStatus.etiquetasEmocion || [
+                        { tag: '[excited]', label: 'Entusiasmado' },
+                        { tag: '[curious]', label: 'Curioso' },
+                        { tag: '[urgent]', label: 'Urgente' },
+                        { tag: '[serious]', label: 'Serio' },
+                        { tag: '[warmly]', label: 'Cálido' },
+                        { tag: '[softly]', label: 'Suave' },
+                        { tag: '[laughs warmly]', label: 'Risa cálida' },
+                        { tag: '[sighs]', label: 'Suspiro' },
+                        { tag: '[whispers]', label: 'Susurro' }
+                      ]).map((item) => (
+                        <button
+                          key={item.tag}
+                          type="button"
+                          onClick={() => handleInsertElevenTag(item.tag)}
+                          title={item.label}
+                          className="text-[10px] font-mono px-2 py-0.5 rounded bg-slate-900 border border-slate-800 text-slate-300 hover:text-emerald-300 hover:border-emerald-400/40 transition-colors"
+                        >
+                          +{item.tag}
+                        </button>
+                      ))}
+                    </div>
+
+                    <textarea
+                      value={elevenEmotionalDraft}
+                      onChange={(e) => setElevenEmotionalDraft(e.target.value)}
+                      rows={3}
+                      placeholder="Pulsa «Meter emociones al guion ahora (v4)» para previsualizar o editar las etiquetas [urgent], [curious], [excited], [softly] antes de generar (si lo dejas vacío y el check está ON, se inyectan automáticamente al generar)."
+                      className="w-full px-3.5 py-2.5 rounded-xl bg-[#070A12] border border-slate-700 text-xs font-mono text-slate-100 placeholder-slate-500 focus:border-emerald-400 outline-none resize-y select-text"
+                    />
+                  </div>
+                )}
+
+                {/* BOTÓN MAESTRO ELEVENLABS */}
+                <button
+                  type="button"
+                  disabled={busy || elevenQuotaExceeded || !selectedElevenVoice}
+                  onClick={handleGenerateElevenVoice}
+                  className="w-full py-4 px-6 rounded-2xl text-sm font-black bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 flex items-center justify-center space-x-2.5 shadow-xl shadow-emerald-500/20 active:scale-95 transition-all cursor-pointer"
+                >
+                  {isSynthesizingLocal || isGenerating ? (
+                    <>
+                      <RotateCw className="w-5 h-5 animate-spin" />
+                      <span>Generando voz «{selectedElevenVoice?.nombre}» en ElevenLabs...</span>
+                    </>
+                  ) : elevenQuotaExceeded ? (
+                    <>
+                      <AlertCircle className="w-5 h-5" />
+                      <span>Tokens insuficientes ({elevenRemaining?.toLocaleString('es')} disp. · necesita ~{estimatedElevenCredits.toLocaleString('es')})</span>
+                    </>
+                  ) : (
+                    <>
+                      <AudioWaveform className="w-5 h-5" />
+                      <span>
+                        {hasAudio && project.vozOrigen === 'elevenlabs' ? 'Regenerar' : 'Generar'} locución con {selectedElevenVoice?.nombre || 'ElevenLabs'}
+                        {estimatedChars > 0 ? ` (~${estimatedElevenCredits.toLocaleString('es')} tokens)` : ''}
+                      </span>
+                    </>
+                  )}
+                </button>
+              </>
+            )}
+          </div>
+        )}
+
+        {/* ===================================================================== */}
+        {/* MODO VOICESTUDIO (LOCAL · APPLE SILICON · 0 TOKENS · CLONACIÓN)       */}
+        {/* ===================================================================== */}
+        {activeMode === 'voicestudio' && (
+          <div className="space-y-5 animate-fadeIn">
+            <div className={`p-4 rounded-2xl border space-y-3 ${
+              vsStatus?.ejecutando
+                ? 'bg-[#081512]/90 border-emerald-500/35'
+                : 'bg-[#12131D]/90 border-amber-500/30'
+            }`}>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center space-x-3 min-w-0">
+                  <div className={`p-2.5 rounded-xl flex-shrink-0 ${
+                    vsStatus?.ejecutando ? 'bg-emerald-500/15 text-emerald-400' : 'bg-amber-500/15 text-amber-400'
+                  }`}>
+                    <HardDrive className="w-5 h-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="flex items-center flex-wrap gap-2">
+                      <h3 className="text-sm font-black text-slate-100">
+                        VoiceStudio Local (Apple Silicon)
+                      </h3>
+                      <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
+                        vsStatus?.ejecutando
+                          ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
+                          : 'bg-amber-500/15 border-amber-500/40 text-amber-300'
+                      }`}>
+                        {vsStatus?.ejecutando ? 'Activo · 0 tokens' : vsStatus?.instalado ? 'En reposo' : 'No instalado'}
+                      </span>
+                      {vsStatus?.respaldoAutomaticoElevenLabs && (
+                        <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-300">
+                          <ShieldCheck className="w-3 h-3" /> Respaldo auto de ElevenLabs
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-[11px] text-slate-400 mt-0.5">
+                      {vsStatus?.ejecutando
+                        ? `${vsStatus.url} · Motor ${vsStatus.motorActivo || 'omnivoice'} · ${vsStatus.voces.length} voces disponibles`
+                        : 'Voces clonadas sin límites ni suscripción, directo en tu Mac.'}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center space-x-2">
+                  {!vsStatus?.ejecutando && vsStatus?.instalado && (
+                    <button
+                      type="button"
+                      disabled={startingVs}
+                      onClick={handleStartVoiceStudio}
+                      className="px-3.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-black flex items-center space-x-1.5"
+                    >
+                      <Power className={`w-3.5 h-3.5 ${startingVs ? 'animate-pulse' : ''}`} />
+                      <span>{startingVs ? 'Iniciando...' : 'Iniciar VoiceStudio'}</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    disabled={refreshingVs}
+                    onClick={async () => {
+                      setRefreshingVs(true);
+                      try { await cargarEstadoVoiceStudio(true); } finally { setRefreshingVs(false); }
+                    }}
+                    className="px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 text-xs font-bold flex items-center space-x-1.5"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${refreshingVs ? 'animate-spin' : ''}`} />
+                    <span>Actualizar</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setVsCloneOpen((v) => !v)}
+                    className="px-3 py-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-300 text-xs font-black flex items-center space-x-1.5"
+                  >
+                    <Mic className="w-3.5 h-3.5" />
+                    <span>{vsCloneOpen ? 'Cerrar clonador' : '+ Clonar voz'}</span>
+                  </button>
+                </div>
+              </div>
+
+              {vsCloneOpen && (
+                <div className="pt-3 border-t border-slate-800/80 space-y-2.5 animate-fadeIn">
+                  <p className="text-[11px] font-bold text-emerald-300">
+                    Clona una nueva voz local (sube 10–15 s de voz limpia sin música):
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <input
+                      type="text"
+                      value={vsCloneName}
+                      onChange={(e) => setVsCloneName(e.target.value)}
+                      placeholder="Nombre (ej. Bity, Narrador...)"
+                      className="px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-slate-100 outline-none focus:border-emerald-400"
+                    />
+                    <label className="px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs text-slate-200 flex items-center justify-center space-x-1.5 cursor-pointer truncate">
+                      <Upload className="w-3.5 h-3.5 text-emerald-400 flex-shrink-0" />
+                      <span className="truncate">{vsCloneFile ? vsCloneFile.name : 'Elegir WAV / MP3 / MP4'}</span>
+                      <input
+                        type="file"
+                        accept="audio/*,video/*,.wav,.mp3,.m4a,.mp4"
+                        className="hidden"
+                        onChange={(e) => setVsCloneFile(e.target.files?.[0] || null)}
+                      />
+                    </label>
+                  </div>
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      value={vsCloneRefText}
+                      onChange={(e) => setVsCloneRefText(e.target.value)}
+                      placeholder="Transcripción exacta del audio (opcional, recomendada para máxima fidelidad)"
+                      className="flex-1 px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-slate-100 outline-none focus:border-emerald-400"
+                    />
+                    <button
+                      type="button"
+                      disabled={vsCloning || !vsCloneName.trim() || !vsCloneFile}
+                      onClick={handleCloneVsVoice}
+                      className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 text-xs font-black"
+                    >
+                      {vsCloning ? 'Clonando...' : 'Clonar ahora'}
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {vsStatus?.ejecutando && (
+              <>
+                <div className={`p-5 rounded-2xl border space-y-3.5 ${
+                  darkMode ? 'bg-[#101012] border-emerald-500/30' : 'bg-white border-slate-200'
+                }`}>
+                  <div className="flex items-center justify-between pb-2 border-b border-slate-800/70">
+                    <span className="text-xs font-black uppercase tracking-wider text-emerald-300 flex items-center space-x-2">
+                      <Star className="w-3.5 h-3.5 text-emerald-400 fill-emerald-400" />
+                      <span>Voces Clonadas y Locales ({vsStatus.voces.length})</span>
+                    </span>
+                    <span className="text-[11px] text-slate-500">100% offline · sin tokens</span>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                    {vsStatus.voces.map((v) => {
+                      const isSel = selectedVsVoice?.id === v.id;
+                      const pKey = `vs:${v.id}`;
+                      return (
+                        <div
+                          key={v.id}
+                          onClick={() => {
+                            setProject((p) => ({
+                              ...p,
+                              vozModo: 'voicestudio',
+                              vozOrigen: 'voicestudio',
+                              vozSeleccionada: v.nombre,
+                              voiceStudioVoiceId: v.id
+                            }));
+                          }}
+                          className={`p-3 rounded-xl border transition-all cursor-pointer flex items-center justify-between gap-2 ${
+                            isSel
+                              ? 'bg-emerald-500/15 border-emerald-400 ring-1 ring-emerald-400/40'
+                              : 'bg-[#0B0F1A] border-slate-800 hover:border-slate-600'
+                          }`}
+                        >
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-1.5">
+                              <span className={`text-xs font-black truncate ${isSel ? 'text-emerald-200' : 'text-slate-100'}`}>
+                                {v.nombre}
+                              </span>
+                              {v.esClonada && (
+                                <span className="text-[9px] px-1.5 py-0.2 rounded bg-emerald-500/20 text-emerald-300 font-bold">
+                                  ★ Clonada
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-[10px] text-slate-400 truncate mt-0.5">
+                              {v.idioma} · {v.descripcion}
+                            </p>
+                          </div>
+                          {v.audioUrl && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleTogglePreviewUrl(pKey, v.audioUrl);
+                              }}
+                              className={`p-2 rounded-lg border flex-shrink-0 ${
+                                previewPlayingId === pKey
+                                  ? 'bg-emerald-500 text-slate-950 border-emerald-400'
+                                  : 'bg-slate-900 border-slate-700 text-slate-300 hover:text-white'
+                              }`}
+                              title="Escuchar muestra"
+                            >
+                              {previewPlayingId === pKey ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Motor VoiceStudio (OmniVoice 24 kHz vs VoxCPM2 48 kHz + Emociones MPS) */}
+                {vsStatus.motores && vsStatus.motores.some((m) => m.id === 'voxcpm2') && (
+                  <div className={`p-4 rounded-2xl border space-y-3 ${
+                    darkMode ? 'bg-[#101012] border-slate-800' : 'bg-white border-slate-200'
+                  }`}>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <div className="text-xs font-black text-slate-200">Motor de síntesis y emociones local</div>
+                        <p className="text-[11px] text-slate-500">
+                          {vsStatus.motorActivo === 'voxcpm2'
+                            ? 'VoxCPM2 activo: 48 kHz estudio en Apple Silicon con dirección emocional controlada (tipo ElevenLabs).'
+                            : 'OmniVoice activo: rápido, 600+ idiomas y etiquetas [laughter]/[sigh]. Cambia a VoxCPM2 para dirigir emociones en español.'}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        {[
+                          { id: 'omnivoice', label: 'OmniVoice · 24 kHz' },
+                          { id: 'voxcpm2', label: 'VoxCPM2 · 48 kHz Emociones' }
+                        ].map((eng) => {
+                          const activo = (vsStatus.motorActivo || 'omnivoice') === eng.id;
+                          return (
+                            <button
+                              key={eng.id}
+                              type="button"
+                              disabled={refreshingVs}
+                              onClick={async () => {
+                                setRefreshingVs(true);
+                                setSynthError('');
+                                try {
+                                  const r = await fetch('http://localhost:4949/api/voicestudio/motor', {
+                                    method: 'POST',
+                                    headers: { 'Content-Type': 'application/json' },
+                                    body: JSON.stringify({ motor: eng.id })
+                                  });
+                                  const d = await r.json();
+                                  if (d?.success) {
+                                    setVsStatus(d);
+                                    window.dispatchEvent(new CustomEvent('trama_voicestudio_updated', { detail: d }));
+                                  } else {
+                                    setSynthError(d?.error || 'No se pudo cambiar el motor local.');
+                                  }
+                                } finally {
+                                  setRefreshingVs(false);
+                                }
+                              }}
+                              className={`px-3 py-1.5 rounded-xl text-[11px] font-bold border transition-all ${
+                                activo
+                                  ? 'bg-emerald-500 text-slate-950 border-emerald-400'
+                                  : 'bg-slate-900 border-slate-700 text-slate-300 hover:border-slate-500'
+                              }`}
+                            >
+                              {eng.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {vsStatus.motorActivo === 'voxcpm2' && (
+                      <div className="space-y-2 pt-1 border-t border-slate-800/80">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {[
+                            ['Urgente', 'Habla en español natural con tono urgente, alerta y directo'],
+                            ['Entusiasmado', 'Habla en español dinámico, entusiasmado y lleno de energía'],
+                            ['Curioso', 'Habla en español cercano, curioso e intrigante'],
+                            ['Cálido', 'Habla en español cálido, sonriente y conversacional']
+                          ].map(([lbl, prompt]) => (
+                            <button
+                              key={lbl}
+                              type="button"
+                              onClick={() => setProject((p) => ({ ...p, vozEstilo: prompt }))}
+                              className={`px-2.5 py-1 rounded-lg text-[10.5px] font-semibold border transition-colors ${
+                                project.vozEstilo === prompt
+                                  ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-200'
+                                  : 'bg-slate-900/90 border-slate-700/80 text-slate-300 hover:text-white'
+                              }`}
+                            >
+                              {lbl}
+                            </button>
+                          ))}
+                        </div>
+                        <input
+                          type="text"
+                          value={project.vozEstilo || ''}
+                          onChange={(e) => setProject((p) => ({ ...p, vozEstilo: e.target.value }))}
+                          placeholder="Dirección emocional para VoxCPM2 (o déjalo vacío para leer los [tags] del guion automáticamente)…"
+                          className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-slate-100 outline-none focus:border-emerald-400"
+                        />
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* Velocidad VoiceStudio */}
+                <div className={`p-4 rounded-2xl border flex flex-wrap items-center justify-between gap-3 ${
+                  darkMode ? 'bg-[#101012] border-slate-800' : 'bg-white border-slate-200'
+                }`}>
+                  <div>
+                    <div className="text-xs font-black text-slate-200">Velocidad de locución</div>
+                    <p className="text-[11px] text-slate-500">1.0x conserva la cadencia más natural de la voz clonada</p>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    {SPEED_OPTIONS.map((opt) => (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        onClick={() => setProject((p) => ({ ...p, vozVelocidad: opt.value }))}
+                        className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-all ${
+                          currentSpeed === opt.value
+                            ? 'bg-emerald-500 text-slate-950 border-emerald-400'
+                            : 'bg-slate-900 border-slate-700 text-slate-300 hover:border-slate-500'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  disabled={busy || !selectedVsVoice || !vsStatus.modeloListo}
+                  onClick={handleGenerateVoiceStudioVoice}
+                  className="w-full py-4 px-6 rounded-2xl text-sm font-black bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 flex items-center justify-center space-x-2.5 shadow-xl shadow-emerald-500/20 active:scale-95 transition-all cursor-pointer"
+                >
+                  {isSynthesizingLocal || isGenerating ? (
+                    <>
+                      <RotateCw className="w-5 h-5 animate-spin" />
+                      <span>Generando voz «{selectedVsVoice?.nombre}» localmente en VoiceStudio...</span>
+                    </>
+                  ) : !vsStatus.modeloListo ? (
+                    <>
+                      <RotateCw className="w-5 h-5 animate-spin" />
+                      <span>VoiceStudio está terminando de preparar el modelo local...</span>
+                    </>
+                  ) : (
+                    <>
+                      <HardDrive className="w-5 h-5" />
+                      <span>
+                        {hasAudio && project.vozOrigen === 'voicestudio' ? 'Regenerar' : 'Generar'} locución local con {selectedVsVoice?.nombre || 'VoiceStudio'} (0 tokens)
+                      </span>
+                    </>
+                  )}
+                </button>
+              </>
+            )}
           </div>
         )}
 

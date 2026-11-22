@@ -1,5 +1,6 @@
 import { CodexSettings } from './CodexSettings';
 import { ClaudeCodeSettings } from './ClaudeCodeSettings';
+import { CreadorSettings } from './CreadorSettings';
 import { effortLabel, type CodexModel } from '../hooks/useCodex';
 import React, { useState, useEffect, useRef } from 'react';
 import {
@@ -24,11 +25,19 @@ import {
   Bot,
   Loader2,
   Music,
-  Layers
+  Layers,
+  Flame,
+  Play,
+  Pause,
+  Power,
+  ShieldCheck,
+  Upload
 } from 'lucide-react';
-import { TripoConfig, AIStudioStatus } from '../types';
+import { TripoConfig, AIStudioStatus, ElevenLabsStatus, VoiceStudioStatus } from '../types';
 
 const API = 'http://localhost:4949';
+
+export type SettingsSection = 'almacenamiento' | 'creador' | 'codex' | 'claude' | 'antigravity' | 'voz' | 'sonido' | 'apis' | 'tripo3d';
 
 interface SettingsModalProps {
   isOpen: boolean;
@@ -36,6 +45,8 @@ interface SettingsModalProps {
   darkMode: boolean;
   selectedModel: string;
   setSelectedModel: (m: string) => void;
+  initialSection?: SettingsSection;
+  onOpenMemoria?: (fullscreen?: boolean) => void;
 }
 
 export interface AntigravityCuenta {
@@ -67,7 +78,7 @@ interface WorkspaceState {
   error?: string;
 }
 
-type Section = 'almacenamiento' | 'codex' | 'claude' | 'antigravity' | 'voz' | 'sonido' | 'apis' | 'tripo3d';
+type Section = SettingsSection;
 
 const DEFAULT_TRIPO: TripoConfig = {
   enabled: false,
@@ -349,12 +360,19 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onClose,
   darkMode,
   selectedModel,
-  setSelectedModel
+  setSelectedModel,
+  initialSection,
+  onOpenMemoria
 }) => {
-  const [section, setSection] = useState<Section>('almacenamiento');
+  const [section, setSection] = useState<Section>(initialSection || 'almacenamiento');
   const [apisConectadas, setApisConectadas] = useState(0);
   useEffect(() => { fetch(`${API}/api/apis-recursos`).then(r => r.json()).then(d => setApisConectadas((d.apis || []).filter((a: { configurada: boolean }) => a.configurada).length)).catch(() => {}); }, []);
   const [epidemicConectada, setEpidemicConectada] = useState(false);
+  const [creadorListo, setCreadorListo] = useState(false);
+
+  useEffect(() => {
+    if (isOpen && initialSection) setSection(initialSection);
+  }, [isOpen, initialSection]);
 
   const t = palette(darkMode);
 
@@ -562,14 +580,69 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     }
   };
 
-  // ---------- Voz (Google AI Studio) ----------
+  // ---------- Voz (Google AI Studio + ElevenLabs) ----------
   const [aiStudioStatus, setAiStudioStatus] = useState<AIStudioStatus>({ cuenta: null, conectando: false, tieneApiKey: false, voces: [], enFila: 0 });
   const [geminiApiKeyInput, setGeminiApiKeyInput] = useState('');
   const [showGeminiKey, setShowGeminiKey] = useState(false);
   const [savingGeminiKey, setSavingGeminiKey] = useState(false);
 
+  const [elevenStatus, setElevenStatus] = useState<ElevenLabsStatus | null>(null);
+  const [elevenKeyInput, setElevenKeyInput] = useState('');
+  const [showElevenKey, setShowElevenKey] = useState(false);
+  const [elevenBusy, setElevenBusy] = useState('');
+  const [elevenMsg, setElevenMsg] = useState<{ ok: boolean; text: string } | null>(null);
+
+  const [vsStatus, setVsStatus] = useState<VoiceStudioStatus | null>(null);
+  const [vsBusy, setVsBusy] = useState('');
+  const [vsMsg, setVsMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [vsUrlInput, setVsUrlInput] = useState('');
+  const [vsCloneName, setVsCloneName] = useState('');
+  const [vsCloneRefText, setVsCloneRefText] = useState('');
+  const [vsCloneFile, setVsCloneFile] = useState<File | null>(null);
+  const [vsPlayingId, setVsPlayingId] = useState<string | null>(null);
+  const vsAudioRef = useRef<HTMLAudioElement | null>(null);
+
   const refreshVozStatus = () => {
     fetch(`${API}/api/voz`).then(r => r.json()).then(data => { if (data) setAiStudioStatus(prev => ({ ...prev, ...data })); }).catch(() => {});
+  };
+  const refreshElevenStatus = (refrescar = false) => {
+    return fetch(`${API}/api/elevenlabs/estado${refrescar ? '?refrescar=1' : ''}`)
+      .then(r => r.json())
+      .then(data => {
+        if (data && typeof data === 'object') {
+          setElevenStatus(data);
+          window.dispatchEvent(new CustomEvent('trama_elevenlabs_updated', { detail: data }));
+        }
+        return data;
+      })
+      .catch(() => null);
+  };
+  const refreshVoiceStudioStatus = (refrescar = false) => {
+    return fetch(`${API}/api/voicestudio/estado${refrescar ? '?refrescar=1' : ''}`)
+      .then(r => r.json())
+      .then(data => {
+        if (data && typeof data === 'object') {
+          setVsStatus(data);
+          setVsUrlInput(data.urlPersonalizada || '');
+          window.dispatchEvent(new CustomEvent('trama_voicestudio_updated', { detail: data }));
+        }
+        return data;
+      })
+      .catch(() => null);
+  };
+  const toggleVsPreview = (id: string, audioUrl: string) => {
+    if (vsPlayingId === id) {
+      vsAudioRef.current?.pause();
+      setVsPlayingId(null);
+      return;
+    }
+    vsAudioRef.current?.pause();
+    const audio = new Audio(`${API}${audioUrl}`);
+    vsAudioRef.current = audio;
+    audio.onended = () => setVsPlayingId(null);
+    audio.onerror = () => setVsPlayingId(null);
+    setVsPlayingId(id);
+    audio.play().catch(() => setVsPlayingId(null));
   };
   const vozAction = (url: string, extra: Partial<AIStudioStatus> = {}) =>
     postJson(url).then(d => { setAiStudioStatus(prev => ({ ...prev, ...d, ...extra })); window.dispatchEvent(new CustomEvent('trama_voz_updated')); });
@@ -634,8 +707,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     if (!isOpen) return;
     loadWorkspace();
     refreshVozStatus();
+    refreshElevenStatus();
+    refreshVoiceStudioStatus(true);
     cargarAgyCuentas();
     fetch(`${API}/api/epidemic/cuenta`).then(r => r.json()).then(d => setEpidemicConectada(!!d.cuenta?.conectada && d.cuenta?.activa)).catch(() => {});
+    fetch(`${API}/api/creador/config`).then(r => r.json()).then(d => setCreadorListo(Boolean(d.listo))).catch(() => {});
     fetch(`${API}/api/tripo-web/estado`).then(r => r.json()).then(d => { if (d.cuenta) setTripoWebStatus(d.cuenta); }).catch(() => {});
     fetch(`${API}/api/tripo/config`).then(r => r.json()).then(data => {
       if (data.success && data.config) setTripoConfig(prev => ({ ...prev, ...data.config, apiKey: data.config.apiKey || prev.apiKey }));
@@ -657,6 +733,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   const nav: { id: Section; label: string; icon: React.ElementType; badge?: boolean }[] = [
     { id: 'almacenamiento', label: 'Almacenamiento', icon: HardDrive, badge: ws?.disponible === false },
+    { id: 'creador', label: 'Modo Creador', icon: Flame },
     { id: 'codex', label: 'ChatGPT · Codex', icon: Bot },
     { id: 'claude', label: 'Claude Code', icon: Bot },
     { id: 'antigravity', label: 'Antigravity', icon: Cpu },
@@ -696,6 +773,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <span className="flex-1 text-left truncate">{label}</span>
                 {badge && <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />}
                 {id === 'tripo3d' && tripoConfig.enabled && <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />}
+                {id === 'creador' && creadorListo && <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />}
+                {id === 'voz' && (Boolean(aiStudioStatus.cuenta || aiStudioStatus.tieneApiKey) || Boolean(elevenStatus?.conectado)) && <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />}
                 {id === 'sonido' && epidemicConectada && <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />}
                 {id === 'apis' && apisConectadas > 0 && <span className={`text-[10px] ${t.faint}`}>{apisConectadas}</span>}
               </button>
@@ -850,6 +929,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               </>
             )}
 
+            {/* ============ MODO CREADOR ============ */}
+            {section === 'creador' && <CreadorSettings t={t} btnPrimary={btnPrimary} btnGhost={btnGhost} inputCls={inputCls} onEstado={setCreadorListo} onOpenMemoria={onOpenMemoria} />}
+
             {/* ============ CODEX ============ */}
             {section === 'apis' && <ApisRecursosSettings t={t} btnPrimary={btnPrimary} btnGhost={btnGhost} inputCls={inputCls} onEstado={setApisConectadas} />}
             {section === 'sonido' && <SonidoSettings t={t} btnPrimary={btnPrimary} btnGhost={btnGhost} inputCls={inputCls} onEstado={setEpidemicConectada} />}
@@ -960,10 +1042,566 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             {section === 'voz' && (
               <>
                 <p className={`text-[13px] ${t.muted}`}>
-                  Las locuciones se generan en Google AI Studio con tu cuenta, gratis, y se guardan en tu carpeta de trabajo.
+                  Conecta ElevenLabs (v4 con emociones), usa VoiceStudio local en tu Mac como motor gratis sin tokens o respaldo automático, o genera gratis con Google AI Studio.
                 </p>
 
-                <Group t={t} title="Cuentas de Google AI Studio" footer="Se usa la cuenta «En uso»; cuando una llega a su límite de Google (429), pasa sola a la siguiente y vuelve a ella cuando se libera. Google no informa de los créditos que quedan: se muestra el estado de cada cuenta y lo que generó hoy.">
+                {/* --- ELEVENLABS CONECTOR --- */}
+                <Group
+                  t={t}
+                  title="ElevenLabs · Voces y Voces Personalizadas"
+                  footer="Tu API Key se guarda solo en este Mac (permisos 0600) y se sincroniza automáticamente con APIs de recursos. Antes de generar, TRAMA verifica tus tokens disponibles."
+                >
+                  {elevenStatus?.conectado ? (
+                    <>
+                      <Row
+                        t={t}
+                        title={
+                          <span className="inline-flex items-center gap-2">
+                            ElevenLabs
+                            <Status t={t} ok>Conectada</Status>
+                            {elevenStatus.suscripcion?.tier && (
+                              <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-500 uppercase font-semibold">
+                                Plan {elevenStatus.suscripcion.tier}
+                              </span>
+                            )}
+                          </span>
+                        }
+                        hint={
+                          <span className="font-mono">
+                            {elevenStatus.muestraClave}
+                            {elevenStatus.origenClave === 'apis-recursos' ? ' · detectada desde APIs de recursos' : ''}
+                            {' · '}
+                            {elevenStatus.voces.length} voces ({elevenStatus.vocesPersonalizadas} {elevenStatus.vocesPersonalizadas === 1 ? 'personalizada' : 'personalizadas'})
+                          </span>
+                        }
+                      >
+                        <button
+                          type="button"
+                          disabled={!!elevenBusy}
+                          onClick={async () => {
+                            setElevenBusy('refresh');
+                            setElevenMsg(null);
+                            try {
+                              const d = await postJson('/api/elevenlabs/refrescar');
+                              setElevenStatus(d);
+                              window.dispatchEvent(new CustomEvent('trama_elevenlabs_updated', { detail: d }));
+                              setElevenMsg({ ok: !!d.conectado, text: d.conectado ? 'Cuota y voces actualizadas.' : (d.error || 'No se pudo actualizar.') });
+                            } finally {
+                              setElevenBusy('');
+                            }
+                          }}
+                          className={btnGhost}
+                        >
+                          {elevenBusy === 'refresh' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
+                          Actualizar
+                        </button>
+                        <button
+                          type="button"
+                          disabled={!!elevenBusy}
+                          onClick={async () => {
+                            if (!window.confirm('¿Desconectar ElevenLabs de la sección Voz?')) return;
+                            setElevenBusy('disconnect');
+                            setElevenMsg(null);
+                            try {
+                              const d = await postJson('/api/elevenlabs/conectar', undefined, 'DELETE');
+                              setElevenStatus(d);
+                              window.dispatchEvent(new CustomEvent('trama_elevenlabs_updated', { detail: d }));
+                              setElevenMsg({ ok: true, text: 'ElevenLabs desconectado.' });
+                            } finally {
+                              setElevenBusy('');
+                            }
+                          }}
+                          className={btnGhost}
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          Desconectar
+                        </button>
+                      </Row>
+
+                      {/* Barra de tokens / caracteres disponibles */}
+                      {elevenStatus.suscripcion && (
+                        <div className="px-4 py-3 space-y-2">
+                          <div className="flex items-center justify-between text-xs">
+                            <span className="font-medium">
+                              Tokens disponibles:{' '}
+                              <strong className={elevenStatus.suscripcion.disponibles < 500 ? 'text-amber-500' : 'text-emerald-500'}>
+                                {elevenStatus.suscripcion.disponibles.toLocaleString('es')}
+                              </strong>{' '}
+                              <span className={t.muted}>de {elevenStatus.suscripcion.limite.toLocaleString('es')}</span>
+                            </span>
+                            <span className={`font-mono ${t.faint}`}>
+                              {elevenStatus.suscripcion.usados.toLocaleString('es')} usados ({elevenStatus.suscripcion.porcentajeUsado}%)
+                            </span>
+                          </div>
+                          <div className={`h-1.5 rounded-full overflow-hidden ${t.track}`}>
+                            <div
+                              className={`h-full rounded-full transition-all ${
+                                elevenStatus.suscripcion.porcentajeUsado >= 90
+                                  ? 'bg-rose-500'
+                                  : elevenStatus.suscripcion.porcentajeUsado >= 75
+                                    ? 'bg-amber-500'
+                                    : 'bg-emerald-500'
+                              }`}
+                              style={{ width: `${Math.min(100, elevenStatus.suscripcion.porcentajeUsado)}%` }}
+                            />
+                          </div>
+                          <div className={`flex items-center justify-between text-[11px] ${t.faint}`}>
+                            <span>
+                              {elevenStatus.suscripcion.renuevaEn
+                                ? `Renueva el ${new Date(elevenStatus.suscripcion.renuevaEn).toLocaleDateString('es', { day: 'numeric', month: 'short', year: 'numeric' })}`
+                                : 'Suscripción activa'}
+                            </span>
+                            <span>
+                              Ranuras de voz personalizada: {elevenStatus.suscripcion.vocesUsadas}/{elevenStatus.suscripcion.limiteVoces || '—'}
+                            </span>
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Resumen de voces personalizadas / guardadas */}
+                      {elevenStatus.voces.some(v => v.esGuardada) && (
+                        <div className="px-4 py-3 space-y-1.5">
+                          <div className={`text-xs font-medium ${t.muted}`}>Tus voces personalizadas y biblioteca</div>
+                          <div className="flex flex-wrap gap-1.5">
+                            {elevenStatus.voces.filter(v => v.esGuardada).slice(0, 10).map(v => (
+                              <span
+                                key={v.voiceId}
+                                className={`text-[11px] px-2 py-0.5 rounded-full border ${
+                                  v.esPersonalizada
+                                    ? 'bg-amber-500/15 border-amber-500/40 text-amber-400 font-semibold'
+                                    : `${t.card} ${t.muted}`
+                                }`}
+                              >
+                                {v.nombre}{v.esPersonalizada ? ' ★' : ''}{v.idioma ? ` · ${v.idioma.toUpperCase()}` : ''}
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Modelo por defecto */}
+                      <Row
+                        t={t}
+                        title="Modelo por defecto"
+                        hint="Eleven v4 y v4 Turbo son los más humanos y soportan emociones [tags] en +90 idiomas."
+                      >
+                        <select
+                          value={elevenStatus.modeloPorDefecto || 'eleven_v4'}
+                          onChange={async (e) => {
+                            const nextModel = e.target.value;
+                            setElevenStatus(prev => prev ? { ...prev, modeloPorDefecto: nextModel } : prev);
+                            await postJson('/api/elevenlabs/config', { modeloPorDefecto: nextModel }).catch(() => {});
+                            window.dispatchEvent(new CustomEvent('trama_elevenlabs_updated'));
+                          }}
+                          className={`${inputCls} !w-64 !font-sans`}
+                        >
+                          {(elevenStatus.modelos || []).map(m => (
+                            <option key={m.id} value={m.id}>
+                              {m.nombre}{m.soportaEmociones ? ' · Emociones [tags]' : ''}
+                            </option>
+                          ))}
+                        </select>
+                      </Row>
+
+                      {/* Emociones automáticas v4 */}
+                      <Row
+                        t={t}
+                        title="Inyectar emociones automáticamente (Eleven v4)"
+                        hint="Añade etiquetas [urgent], [curious], [excited], [softly], [laughs warmly] al guion antes de sintetizar para que la voz suene humana."
+                      >
+                        <Switch
+                          t={t}
+                          on={elevenStatus.autoEmociones !== false}
+                          label="Inyectar emociones automáticamente en ElevenLabs v4"
+                          onChange={async (v) => {
+                            setElevenStatus(prev => prev ? { ...prev, autoEmociones: v } : prev);
+                            await postJson('/api/elevenlabs/config', { autoEmociones: v }).catch(() => {});
+                            window.dispatchEvent(new CustomEvent('trama_elevenlabs_updated'));
+                          }}
+                        />
+                      </Row>
+                    </>
+                  ) : (
+                    <Row
+                      t={t}
+                      title="Sin conectar"
+                      hint={elevenStatus?.error || 'Conecta tu API Key de ElevenLabs para usar tus voces clonadas/creadas y controlar tu saldo de tokens.'}
+                    >
+                      {elevenStatus?.hayClaveEnRecursos && (
+                        <button
+                          type="button"
+                          disabled={!!elevenBusy}
+                          onClick={async () => {
+                            setElevenBusy('relink');
+                            setElevenMsg(null);
+                            try {
+                              const d = await postJson('/api/elevenlabs/usar-clave-recursos');
+                              setElevenStatus(d);
+                              window.dispatchEvent(new CustomEvent('trama_elevenlabs_updated', { detail: d }));
+                              setElevenMsg({ ok: !!d.conectado, text: d.conectado ? 'Conectada usando tu clave guardada.' : (d.error || 'No se pudo conectar.') });
+                            } finally {
+                              setElevenBusy('');
+                            }
+                          }}
+                          className={btnPrimary}
+                        >
+                          {elevenBusy === 'relink' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Zap className="w-3.5 h-3.5" />}
+                          Usar clave guardada
+                        </button>
+                      )}
+                    </Row>
+                  )}
+
+                  {/* Input para conectar o cambiar API Key de ElevenLabs */}
+                  <div className="px-4 py-3 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[13px] font-medium">
+                        {elevenStatus?.conectado ? 'Cambiar API Key de ElevenLabs' : 'Conectar con API Key de ElevenLabs'}
+                      </span>
+                      <a
+                        href="https://elevenlabs.io/app/settings/api-keys"
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-xs text-amber-500 underline inline-flex items-center gap-0.5"
+                      >
+                        Sacar API Key<ExternalLink className="w-3 h-3" />
+                      </a>
+                    </div>
+                    <div className="flex gap-2">
+                      <div className="relative flex-1">
+                        <input
+                          type={showElevenKey ? 'text' : 'password'}
+                          value={elevenKeyInput}
+                          onChange={e => setElevenKeyInput(e.target.value)}
+                          placeholder="sk_…"
+                          autoComplete="off"
+                          spellCheck={false}
+                          className={`${inputCls} pr-9`}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowElevenKey(v => !v)}
+                          aria-label={showElevenKey ? 'Ocultar' : 'Mostrar'}
+                          className={`absolute right-2 top-1/2 -translate-y-1/2 ${t.faint}`}
+                        >
+                          {showElevenKey ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                        </button>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={!elevenKeyInput.trim() || !!elevenBusy}
+                        onClick={async () => {
+                          setElevenBusy('save');
+                          setElevenMsg(null);
+                          try {
+                            const d = await postJson('/api/elevenlabs/conectar', { apiKey: elevenKeyInput.trim() });
+                            if (!d.success) {
+                              setElevenMsg({ ok: false, text: d.error || 'ElevenLabs rechazó la clave.' });
+                            } else {
+                              setElevenStatus(d);
+                              setElevenKeyInput('');
+                              setElevenMsg({ ok: true, text: `Conectada · ${d.suscripcion?.disponibles?.toLocaleString('es') ?? 0} tokens disponibles y ${d.voces?.length ?? 0} voces cargadas.` });
+                              window.dispatchEvent(new CustomEvent('trama_elevenlabs_updated', { detail: d }));
+                            }
+                          } finally {
+                            setElevenBusy('');
+                          }
+                        }}
+                        className={btnPrimary}
+                      >
+                        {elevenBusy === 'save' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Key className="w-3.5 h-3.5" />}
+                        Probar y conectar
+                      </button>
+                    </div>
+                    {elevenMsg && (
+                      <p role="status" className={`text-xs ${elevenMsg.ok ? 'text-emerald-500' : 'text-amber-500'}`}>
+                        {elevenMsg.text}
+                      </p>
+                    )}
+                  </div>
+                </Group>
+
+                {/* --- VOICESTUDIO LOCAL CONECTOR --- */}
+                <Group
+                  t={t}
+                  title="VoiceStudio · Clonación Local (0 tokens · Respaldo automático)"
+                  footer="Corre 100% en tu Mac con Apple Silicon (OmniVoice / Metal). Si ElevenLabs no tiene tokens o falla, TRAMA cambia sola a la voz clonada equivalente (por ejemplo Bity → Bity) sin frenar tu video."
+                >
+                  <Row
+                    t={t}
+                    title={
+                      <span className="inline-flex items-center gap-2">
+                        VoiceStudio Local
+                        <Status t={t} ok={Boolean(vsStatus?.ejecutando && vsStatus?.modeloListo)}>
+                          {vsStatus?.ejecutando
+                            ? vsStatus.modeloListo ? 'Listo · Apple Silicon' : 'Descargando modelo…'
+                            : vsStatus?.instalado ? 'Instalado (en reposo)' : 'No instalado'}
+                        </Status>
+                        {vsStatus?.motorActivo && (
+                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-400 font-mono">
+                            {vsStatus.motorActivo}
+                          </span>
+                        )}
+                      </span>
+                    }
+                    hint={
+                      vsStatus?.ejecutando
+                        ? `${vsStatus.url} · ${vsStatus.vocesClonadas} voz(ces) clonada(s) · 0 tokens por generación`
+                        : vsStatus?.instalado
+                          ? `${vsStatus.appPath || 'VoiceStudio.app'} · Se enciende en segundo plano al generar o con «Iniciar».`
+                          : 'Instala VoiceStudio desde github.com/debpalash/VoiceStudio o indica una URL remota abajo.'
+                    }
+                  >
+                    <div className="flex items-center gap-1.5">
+                      {!vsStatus?.ejecutando && vsStatus?.instalado && (
+                        <button
+                          type="button"
+                          disabled={!!vsBusy}
+                          onClick={async () => {
+                            setVsBusy('start');
+                            setVsMsg(null);
+                            try {
+                              const d = await postJson('/api/voicestudio/iniciar');
+                              if (d?.success) {
+                                setVsStatus(d);
+                                setVsMsg({ ok: true, text: `VoiceStudio activo en ${d.url} (${d.voces?.length || 0} voces listas).` });
+                                window.dispatchEvent(new CustomEvent('trama_voicestudio_updated', { detail: d }));
+                              } else {
+                                setVsMsg({ ok: false, text: d?.error || 'No se pudo iniciar VoiceStudio.' });
+                              }
+                            } finally {
+                              setVsBusy('');
+                            }
+                          }}
+                          className={btnPrimary}
+                        >
+                          {vsBusy === 'start' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Power className="w-3.5 h-3.5" />}
+                          Iniciar
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        disabled={!!vsBusy}
+                        onClick={async () => {
+                          setVsBusy('refresh');
+                          try { await refreshVoiceStudioStatus(true); } finally { setVsBusy(''); }
+                        }}
+                        className={btnGhost}
+                      >
+                        <RefreshCw className={`w-3.5 h-3.5 ${vsBusy === 'refresh' ? 'animate-spin' : ''}`} />
+                        Actualizar
+                      </button>
+                    </div>
+                  </Row>
+
+                  <Row
+                    t={t}
+                    title={
+                      <span className="inline-flex items-center gap-1.5">
+                        <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
+                        Respaldo automático si ElevenLabs no está disponible
+                      </span>
+                    }
+                    hint="Cuando ElevenLabs no tenga tokens suficientes o falle la conexión, usa VoiceStudio local automáticamente con tu voz equivalente (ej. Bity)."
+                  >
+                    <Switch
+                      t={t}
+                      on={vsStatus?.respaldoAutomaticoElevenLabs !== false}
+                      label="Respaldo automático con VoiceStudio cuando falla ElevenLabs"
+                      onChange={async (v) => {
+                        setVsStatus(prev => prev ? { ...prev, respaldoAutomaticoElevenLabs: v } : prev);
+                        await postJson('/api/voicestudio/config', { respaldoAutomaticoElevenLabs: v }).catch(() => {});
+                        window.dispatchEvent(new CustomEvent('trama_voicestudio_updated'));
+                      }}
+                    />
+                  </Row>
+
+                  {/* Selector de motor TTS local (OmniVoice 24 kHz vs VoxCPM2 48 kHz + Emociones MPS) */}
+                  {vsStatus?.ejecutando && vsStatus.motores && vsStatus.motores.length > 0 && (
+                    <Row
+                      t={t}
+                      title="Motor TTS local (Apple Silicon)"
+                      hint="VoxCPM2 (48 kHz MPS) añade dirección emocional en español tipo ElevenLabs; OmniVoice (24 kHz) soporta 600+ idiomas y etiquetas [laughter]/[sigh]."
+                    >
+                      <select
+                        value={vsStatus.motorActivo || 'omnivoice'}
+                        disabled={!!vsBusy}
+                        onChange={async (e) => {
+                          const motor = e.target.value;
+                          setVsBusy('motor');
+                          setVsMsg(null);
+                          try {
+                            const d = await postJson('/api/voicestudio/motor', { motor });
+                            if (d?.success) {
+                              setVsStatus(d);
+                              setVsMsg({ ok: true, text: `Motor local activo: ${d.motorActivo} (${motor === 'voxcpm2' ? '48 kHz + dirección emocional MPS' : 'listo'}).` });
+                              window.dispatchEvent(new CustomEvent('trama_voicestudio_updated', { detail: d }));
+                            } else {
+                              setVsMsg({ ok: false, text: d?.error || 'No se pudo cambiar de motor.' });
+                            }
+                          } finally {
+                            setVsBusy('');
+                          }
+                        }}
+                        className={`${inputCls} !w-64 !font-sans`}
+                      >
+                        {vsStatus.motores
+                          .filter((m) => ['omnivoice', 'voxcpm2', 'mlx-audio'].includes(m.id) || m.clona)
+                          .map((m) => (
+                            <option key={m.id} value={m.id}>
+                              {m.id === 'voxcpm2'
+                                ? 'VoxCPM2 · 48 kHz + Emociones (MPS)'
+                                : m.id === 'omnivoice'
+                                  ? 'OmniVoice · 24 kHz + 600 idiomas (MPS)'
+                                  : `${m.nombre}${m.emociones ? ' · Emociones' : ''}`}
+                            </option>
+                          ))}
+                      </select>
+                    </Row>
+                  )}
+
+                  {/* Lista de voces clonadas locales */}
+                  {vsStatus?.voces && vsStatus.voces.length > 0 && (
+                    <div className="px-4 py-3 space-y-2">
+                      <div className={`text-xs font-medium ${t.muted}`}>Voces disponibles en VoiceStudio</div>
+                      <div className="flex flex-wrap gap-2">
+                        {vsStatus.voces.map((v) => (
+                          <div
+                            key={v.id}
+                            className={`inline-flex items-center gap-1.5 text-[11px] px-2.5 py-1 rounded-full border ${
+                              v.esClonada
+                                ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300 font-semibold'
+                                : `${t.card} ${t.muted}`
+                            }`}
+                          >
+                            <span>{v.nombre}{v.esClonada ? ' ★' : ''} · {v.idioma}</span>
+                            {v.audioUrl && (
+                              <button
+                                type="button"
+                                onClick={() => toggleVsPreview(v.id, v.audioUrl)}
+                                className="p-0.5 rounded-full hover:bg-white/10"
+                                title="Escuchar muestra"
+                              >
+                                {vsPlayingId === v.id ? <Pause className="w-3 h-3" /> : <Play className="w-3 h-3" />}
+                              </button>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Clonar nueva voz desde audio en 1 paso */}
+                  <div className="px-4 py-3 space-y-2">
+                    <div className="text-[12px] font-semibold">Clonar nueva voz en VoiceStudio (muestra limpia de 10–15 s)</div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <input
+                        type="text"
+                        value={vsCloneName}
+                        onChange={(e) => setVsCloneName(e.target.value)}
+                        placeholder="Nombre de la voz (ej. Bity, Narrador…)"
+                        className={`${inputCls} !font-sans`}
+                      />
+                      <label className={`${btnGhost} cursor-pointer justify-center truncate`}>
+                        <Upload className="w-3.5 h-3.5 flex-shrink-0" />
+                        <span className="truncate">{vsCloneFile ? vsCloneFile.name : 'Elegir audio (.wav / .mp3 / .m4a)'}</span>
+                        <input
+                          type="file"
+                          accept="audio/*,video/*,.wav,.mp3,.m4a,.mp4"
+                          className="hidden"
+                          onChange={(e) => setVsCloneFile(e.target.files?.[0] || null)}
+                        />
+                      </label>
+                    </div>
+                    <div className="flex gap-2">
+                      <input
+                        type="text"
+                        value={vsCloneRefText}
+                        onChange={(e) => setVsCloneRefText(e.target.value)}
+                        placeholder="Transcripción exacta del audio (opcional, mejora mucho la clonación)"
+                        className={`${inputCls} flex-1 !font-sans`}
+                      />
+                      <button
+                        type="button"
+                        disabled={!vsCloneName.trim() || !vsCloneFile || !!vsBusy}
+                        onClick={async () => {
+                          if (!vsCloneFile || !vsCloneName.trim()) return;
+                          setVsBusy('clone');
+                          setVsMsg(null);
+                          try {
+                            const b64 = await new Promise<string>((ok, mal) => {
+                              const rd = new FileReader();
+                              rd.onload = () => ok(String(rd.result || ''));
+                              rd.onerror = () => mal(new Error('No se pudo leer el archivo'));
+                              rd.readAsDataURL(vsCloneFile);
+                            });
+                            const d = await postJson('/api/voicestudio/clonar', {
+                              nombre: vsCloneName.trim(),
+                              audioBase64: b64,
+                              audioFilename: vsCloneFile.name,
+                              refText: vsCloneRefText.trim(),
+                              idioma: 'Spanish'
+                            });
+                            if (!d?.success) {
+                              setVsMsg({ ok: false, text: d?.error || 'No se pudo clonar la voz.' });
+                            } else {
+                              setVsStatus(d);
+                              setVsCloneName('');
+                              setVsCloneRefText('');
+                              setVsCloneFile(null);
+                              setVsMsg({ ok: true, text: `Voz «${d.perfil?.nombre || 'nueva'}» clonada y lista en VoiceStudio.` });
+                              window.dispatchEvent(new CustomEvent('trama_voicestudio_updated', { detail: d }));
+                            }
+                          } finally {
+                            setVsBusy('');
+                          }
+                        }}
+                        className={btnPrimary}
+                      >
+                        {vsBusy === 'clone' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Mic className="w-3.5 h-3.5" />}
+                        Clonar voz
+                      </button>
+                    </div>
+                    {vsMsg && (
+                      <p role="status" className={`text-xs ${vsMsg.ok ? 'text-emerald-400' : 'text-amber-400'}`}>
+                        {vsMsg.text}
+                      </p>
+                    )}
+                  </div>
+
+                  {/* URL personalizada opcional */}
+                  <div className="px-4 py-3 flex items-center gap-2">
+                    <input
+                      type="text"
+                      value={vsUrlInput}
+                      onChange={(e) => setVsUrlInput(e.target.value)}
+                      placeholder="URL local o remota (auto: http://127.0.0.1:3900)"
+                      className={`${inputCls} flex-1`}
+                    />
+                    <button
+                      type="button"
+                      disabled={!!vsBusy}
+                      onClick={async () => {
+                        setVsBusy('url');
+                        try {
+                          const d = await postJson('/api/voicestudio/config', { urlPersonalizada: vsUrlInput.trim() });
+                          if (d?.success) {
+                            setVsStatus(d);
+                            window.dispatchEvent(new CustomEvent('trama_voicestudio_updated', { detail: d }));
+                            setVsMsg({ ok: true, text: 'URL de VoiceStudio guardada.' });
+                          }
+                        } finally {
+                          setVsBusy('');
+                        }
+                      }}
+                      className={btnGhost}
+                    >
+                      Guardar URL
+                    </button>
+                  </div>
+                </Group>
+
+                <Group t={t} title="Cuentas de Google AI Studio (Gratis)" footer="Se usa la cuenta «En uso»; cuando una llega a su límite de Google (429), pasa sola a la siguiente y vuelve a ella cuando se libera. Google no informa de los créditos que quedan: se muestra el estado de cada cuenta y lo que generó hoy.">
                   {!(aiStudioStatus.cuentas || []).length && !aiStudioStatus.conectando && (
                     <div className={`px-4 py-3 text-[13px] ${t.muted}`}>Aún no hay ninguna cuenta. Se abre Chrome una vez para iniciar sesión.</div>
                   )}

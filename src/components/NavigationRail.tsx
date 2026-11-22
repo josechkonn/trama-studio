@@ -8,7 +8,8 @@ import {
   MessageSquare,
   Film,
   Layers,
-  Box
+  Box,
+  Orbit
 } from 'lucide-react';
 import { VideoProject } from '../types';
 import { TramaLogo } from './TramaLogo';
@@ -38,7 +39,7 @@ export function grupoDe(ts: number, ahora = new Date()): typeof GRUPOS[number] {
   return 'Otros';
 }
 
-export type TabId = 'director' | 'gallery' | 'models3d';
+export type TabId = 'director' | 'gallery' | 'models3d' | 'memoria';
 
 interface NavigationRailProps {
   darkMode: boolean;
@@ -46,6 +47,7 @@ interface NavigationRailProps {
   setActiveTab: (tab: TabId) => void;
   galleryCount?: number;
   modelsCount?: number;
+  memoriaCount?: number;
   projects: VideoProject[];
   activeProjectId: string;
   onSelectProject: (id: string) => void;
@@ -60,6 +62,7 @@ export const NavigationRail: React.FC<NavigationRailProps> = ({
   setActiveTab,
   galleryCount = 0,
   modelsCount = 0,
+  memoriaCount = 0,
   projects,
   activeProjectId,
   onSelectProject,
@@ -102,6 +105,13 @@ export const NavigationRail: React.FC<NavigationRailProps> = ({
       subtext: 'Vitrina & Shaders Metal',
       icon: Box,
       badge: modelsCount > 0 ? `${modelsCount}` : null
+    },
+    {
+      id: 'memoria' as TabId,
+      label: 'Memoria 3D',
+      subtext: 'Agujero Negro & Bóveda .md',
+      icon: Orbit,
+      badge: memoriaCount > 0 ? `${memoriaCount}` : null
     }
   ];
 

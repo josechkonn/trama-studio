@@ -370,6 +370,48 @@
     ]
   },
   {
+    "id": "video-propio",
+    "title": "Video Propio · Grabación Real",
+    "description": "Grábate tú mismo con croquis B/N (blanco, gris y negro) y guía exacta (clonando virales si Modo Creador está activo), o sube directo tu video para limpiar tu voz a estudio pro, sumar motion graphics/pantallas y exportar.",
+    "skill": "video-propio",
+    "icon": "camara",
+    "etapas": [
+      {
+        "nombre": "Referencia",
+        "listo": "fuentes/referencias/radiografia-ritmo.json",
+        "fase": "idea"
+      },
+      {
+        "nombre": "Croquis y guía",
+        "listo": "croquis/storyboard.png",
+        "muestra": "croquis/escena-*.png",
+        "copiar": true,
+        "fase": "guion"
+      },
+      {
+        "nombre": "Tu grabación",
+        "listo": "fuentes/grabaciones/index.json",
+        "espera": "Graba siguiendo los croquis y sube aquí tu video (y audio aparte si usaste micrófono externo).",
+        "fase": "sonido"
+      },
+      {
+        "nombre": "Voz estudio",
+        "listo": "audio/voz-estudio.wav",
+        "fase": "sonido"
+      },
+      {
+        "nombre": "Video final",
+        "listo": "propio-salida/video.mp4",
+        "fase": "video"
+      },
+      {
+        "nombre": "Portada",
+        "listo": "propio-entregas/*/portada.png",
+        "fase": "entrega"
+      }
+    ]
+  },
+  {
     "id": "nuevo-estilo",
     "title": "Nuevo estilo",
     "description": "Cuéntale el video que quieres hacer, o pásale ejemplos, y Sloth arma tu propio estilo con su card, listo para usarlo como los demás.",

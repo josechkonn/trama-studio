@@ -114,6 +114,25 @@ export const PERFILES = {
       reaccion: { describe: 'rugido, multitud, risa: la reacción del mundo', busqueda: 'crowd cheer short', alinear: 'ataque', maxDur: 4, vol: 0.5, kit: null }
     },
     eventos: { golpe: 'golpe', latigo: 'latigo', reaccion: 'reaccion' }
+  },
+
+  'video-propio': {
+    nombre: 'Video Propio (Grabación Real)',
+    montaje: 'skill',
+    musica: {
+      politica: 'recomendada',
+      criterio: 'Cama instrumental sutil y moderna que sostenga el ritmo del creador sin competir jamás con su voz real grabada.',
+      busqueda: 'beats lo-fi modernos o electrónica sutil sin voces, 95-115 BPM, limpia y envolvente',
+      bajoVoz: -21, hueco: -11, huecoMin: 0.6, ataque: 0.06, liberacion: 0.45, retencion: 0.2, entrada: 0.8, salida: 2.0
+    },
+    efectos: {
+      whoosh: { describe: 'transición suave entre cámara y B-roll o pantalla', busqueda: 'whoosh transition soft clean', alinear: 'pico', maxDur: 1.8, vol: 0.42, kit: KIT('video-flujo', 'whoosh.wav'), kitOffset: 0.5 },
+      pop: { describe: 'aparición de imagen, recorte, sticker o tarjeta en pantalla', busqueda: 'pop ui bubble clean', alinear: 'ataque', maxDur: 0.6, vol: 0.34, kit: KIT('video-flujo', 'pop.wav'), kitOffset: 0 },
+      golpe: { describe: 'énfasis de zoom-in o remate visual del gancho', busqueda: 'punch impact subtle clean', alinear: 'ataque', maxDur: 1.2, vol: 0.6, kit: KIT('video-flujo', 'golpe.wav'), kitOffset: 0.01 },
+      riser: { describe: 'subida ligera previa a la revelación o demostración en pantalla', busqueda: 'riser swell subtle short', alinear: 'pico', maxDur: 3.0, vol: 0.4, kit: KIT('video-documental', 'ev1kit/riser_1.wav'), kitOffset: null },
+      clic: { describe: 'clic de cursor al mostrar web o app grabada en pantalla', busqueda: 'mouse click ui soft', alinear: 'ataque', maxDur: 0.3, vol: 0.32, kit: KIT('video-tutorial-web', 'clic.wav'), kitOffset: -0.008 }
+    },
+    eventos: { transicion: 'whoosh', overlay: 'pop', enfasis: 'golpe', subida: 'riser', clic: 'clic' }
   }
 }
 

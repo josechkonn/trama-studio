@@ -49,8 +49,10 @@ const NAVEGADORES_SISTEMA =
     : process.platform === 'darwin'
       ? [
           '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+          '/Volumes/Externo/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
           '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
           '/Applications/Brave Browser.app/Contents/MacOS/Brave Browser',
+          '/Volumes/Externo/Applications/Brave Browser.app/Contents/MacOS/Brave Browser',
           '/Applications/Chromium.app/Contents/MacOS/Chromium'
         ]
       : [
@@ -639,10 +641,41 @@ export function crearMotorVozAIStudio(appSupportDir) {
     return null;
   }
 
+  async function cerrarBannersAIStudio(page) {
+    // El banner azul de cookies de Google (.glue-cookie-notification-bar) cubre la parte inferior
+    // de la ventana (y: 740..800), tapando exactamente el botón «Run» (y: 756) y el reproductor de audio.
+    const selectoresBanner = [
+      '.glue-cookie-notification-bar__accept',
+      '.glue-cookie-notification-bar__reject',
+      '.glue-cookie-notification-bar button',
+      'button:has-text("Agree")',
+      'button:has-text("Accept all")',
+      'button:has-text("Got it")',
+      'button:has-text("Dismiss")'
+    ];
+    for (const sel of selectoresBanner) {
+      const btn = page.locator(sel).first();
+      if (await btn.isVisible({ timeout: 350 }).catch(() => false)) {
+        await btn.click({ timeout: 2500 }).catch(() => {});
+        await page.waitForTimeout(250);
+        break;
+      }
+    }
+    // Si por cualquier motivo el banner sigue montado en el DOM obstruyendo clics, ocultarlo sin tocar cookies.
+    await page
+      .evaluate(() => {
+        for (const el of document.querySelectorAll('.glue-cookie-notification-bar, [aria-label*="cookie" i]')) {
+          if (el instanceof HTMLElement) el.style.display = 'none';
+        }
+      })
+      .catch(() => {});
+  }
+
   async function abrirDialogo(page, b) {
     for (let intento = 0; intento < 2; intento++) {
       await page.goto(URL_VOZ, { waitUntil: 'domcontentloaded', timeout: 60_000 });
       await page.waitForLoadState('networkidle', { timeout: 20_000 }).catch(() => {});
+      await cerrarBannersAIStudio(page);
 
       const correo = page.url().startsWith('https://accounts.google.com/') ? null : await correoDe(page, b);
       if (correo) {
@@ -673,6 +706,7 @@ export function crearMotorVozAIStudio(appSupportDir) {
         .catch(() => {});
     }
     await caja.waitFor({ timeout: 25_000 });
+    await cerrarBannersAIStudio(page);
     return caja;
   }
 
@@ -682,7 +716,10 @@ export function crearMotorVozAIStudio(appSupportDir) {
       .first();
 
   const vozActualEnPagina = async (page) => {
-    const txt = await botonHablante(page).innerText().catch(() => '');
+    const txt = (await botonHablante(page).innerText().catch(() => ''))
+      .replace(/\b(arrow_drop_down|keyboard_arrow_down|expand_more|expand_less)\b/gi, '')
+      .replace(/\s+/g, ' ')
+      .trim();
     const m = txt.match(/(?:Speaker|Hablante)\s*1\s*-\s*([^\n\r]+)/i);
     return (m?.[1] || txt).trim();
   };
@@ -736,6 +773,9 @@ export function crearMotorVozAIStudio(appSupportDir) {
   }
 
   async function ponerEstilo(page, estilo) {
+    const limpio = String(estilo || '').trim();
+    if (!limpio) return;
+
     const selectorEstilo = [
       'textarea[aria-label*="Style instructions" i]',
       'input[aria-label*="Style instructions" i]',
@@ -746,11 +786,31 @@ export function crearMotorVozAIStudio(appSupportDir) {
     ].join(', ');
 
     const cajaEstilo = page.locator(selectorEstilo).first();
-    const existe = await cajaEstilo.isVisible({ timeout: 1500 }).catch(() => false);
-    if (!existe) return;
+    const existe = await cajaEstilo.isVisible({ timeout: 800 }).catch(() => false);
+    if (existe) {
+      await cajaEstilo.fill(limpio).catch(() => {});
+      return;
+    }
 
-    const limpio = String(estilo || '').trim();
-    await cajaEstilo.fill(limpio).catch(() => {});
+    // Nueva interfaz de Gemini 3.8 Flash TTS: el estilo se abre desde el chip «Style ▾»
+    const chipEstilo = page
+      .locator('button[aria-label="Style"], button.attribute-chip:has-text("Style"), button:has-text("Style")')
+      .first();
+    if (!(await chipEstilo.isVisible({ timeout: 1200 }).catch(() => false))) return;
+
+    try {
+      await chipEstilo.click({ timeout: 5000 });
+      const cajaOverlay = page
+        .locator('.cdk-overlay-pane textarea[aria-label*="style" i], .cdk-overlay-pane textarea[placeholder*="style" i], .cdk-overlay-pane textarea')
+        .first();
+      await cajaOverlay.waitFor({ timeout: 5000 });
+      await cajaOverlay.fill(limpio);
+      await page.waitForTimeout(200);
+      await page.keyboard.press('Escape').catch(() => {});
+      await page.waitForTimeout(200);
+    } catch {
+      await page.keyboard.press('Escape').catch(() => {});
+    }
   }
 
   async function leerVoces() {
@@ -1022,6 +1082,52 @@ export function crearMotorVozAIStudio(appSupportDir) {
     }
   }
 
+  async function extraerAudioDeDOM(page, bajada) {
+    // Gemini 3.8 Flash TTS renderiza <audio src="data:audio/wav;base64,..."> o blob: directamente en el DOM.
+    // Extraerlo directo evita cualquier fallo/carrera de descargas en Electron/Chrome.
+    const extraido = await page
+      .evaluate(async () => {
+        const audios = [...document.querySelectorAll('audio')];
+        for (let i = audios.length - 1; i >= 0; i--) {
+          const src = audios[i].currentSrc || audios[i].getAttribute('src') || '';
+          if (!src) continue;
+          if (src.startsWith('data:audio/') && src.includes(';base64,')) {
+            const [meta, b64] = src.split(';base64,');
+            if (b64 && b64.length > 200) {
+              return { mime: meta.replace(/^data:/i, ''), base64: b64 };
+            }
+          }
+          if (src.startsWith('blob:')) {
+            try {
+              const resp = await fetch(src);
+              const buf = await resp.arrayBuffer();
+              if (buf.byteLength > 200) {
+                const bytes = new Uint8Array(buf);
+                let bin = '';
+                const chunk = 0x8000;
+                for (let o = 0; o < bytes.length; o += chunk) {
+                  bin += String.fromCharCode(...bytes.subarray(o, o + chunk));
+                }
+                return { mime: resp.headers.get('content-type') || 'audio/wav', base64: btoa(bin) };
+              }
+            } catch {}
+          }
+        }
+        return null;
+      })
+      .catch(() => null);
+
+    if (!extraido?.base64) return null;
+    const buf = Buffer.from(extraido.base64, 'base64');
+    if (buf.length <= 100) return null;
+    const ext = /mpeg|mp3/i.test(extraido.mime) ? 'mp3' : /ogg/i.test(extraido.mime) ? 'ogg' : 'wav';
+    const ruta = join(bajada, `dom_audio.${ext}`);
+    writeFileSync(ruta, buf);
+    const segs = ext === 'wav' ? segundosWav(buf) : 1;
+    if (!segs) return null;
+    return { ruta, segundos: segs };
+  }
+
   async function generarEnNavegadorAIStudio(t) {
     const p = await pagina();
     const bajada = join(carpetaDescargas, t.id);
@@ -1037,24 +1143,42 @@ export function crearMotorVozAIStudio(appSupportDir) {
       t.voz = await ponerVoz(p.page, t.voz);
       await ponerEstilo(p.page, t.estilo);
       await caja.fill(t.texto);
+      await cerrarBannersAIStudio(p.page);
 
       rmSync(bajada, { recursive: true, force: true });
       mkdirSync(bajada, { recursive: true });
       await p.bajarA(bajada);
 
       const promesaRespuesta = p.page.waitForResponse(
-        (r) => r.url().includes('MakerSuiteService/GenerateContent') || r.url().includes('GenerateContent'),
+        (r) =>
+          r.request().method() === 'POST' &&
+          (r.url().includes('MakerSuiteService/GenerateContent') ||
+            r.url().includes('GenerateContent') ||
+            r.url().includes('GenerateSpeech') ||
+            r.url().includes('/v1beta/interactions')),
         { timeout: 15 * 60_000 }
       );
 
-      await p.page.locator('button:has-text("Run"), button:has-text("Ejecutar")').last().click();
+      const botonRun = p.page
+        .locator('button.ctrl-enter-submits, button:has-text("Run"), button:has-text("Ejecutar")')
+        .last();
+      await botonRun.scrollIntoViewIfNeeded().catch(() => {});
+      try {
+        await botonRun.click({ timeout: 10_000 });
+      } catch {
+        await cerrarBannersAIStudio(p.page);
+        await botonRun.click({ force: true, timeout: 8_000 }).catch(async () => {
+          await caja.focus().catch(() => {});
+          await p.page.keyboard.press(process.platform === 'darwin' ? 'Meta+Enter' : 'Control+Enter');
+        });
+      }
 
       const r = await promesaRespuesta;
       if (r.status() !== 200) {
         t.codigo = r.status();
         await p.page.waitForTimeout(1500);
         throw new Error(
-          `AI Studio no generó la voz (${r.status()}${await avisosPagina(p.page)}). Si alcanzaste la cuota diaria de Google, puedes subir tu propio audio.`
+          `AI Studio no generó la voz (${r.status()}${await avisosPagina(p.page)}). Si alcanzaste la cuota diaria de Google, puedes usar ElevenLabs o subir tu propio audio.`
         );
       }
 
@@ -1068,17 +1192,49 @@ export function crearMotorVozAIStudio(appSupportDir) {
         .or(p.page.getByRole('button', { name: /Download|Descargar/i }))
         .first();
 
+      // IMPORTANTE: AI Studio va actualizando <audio src="data:audio/wav;base64,..."> por fragmentos mientras
+      // termina de ensamblar el audio completo; el botón Download solo aparece cuando el WAV final está entero.
       await botonDescargar.waitFor({ timeout: 120_000 }).catch(async () => {
         throw new Error(`AI Studio no habilitó el botón de descarga del audio${await avisosPagina(p.page)}.`);
       });
 
-      let wav = null;
-      for (let i = 0; i < 12 && !wav && !t.cancelado; i++) {
-        await p.page.mouse.move(5, 5);
-        await botonDescargar.click({ force: true });
-        for (let k = 0; k < 10 && !wav; k++) {
-          await espera(300);
-          wav = completoWav(bajada);
+      // Esperar brevemente a que el atributo src del <audio> deje de crecer y leer el WAV completo directo del DOM
+      let ultimoLen = 0;
+      for (let w = 0; w < 10 && !t.cancelado; w++) {
+        const lenActual = await p.page
+          .evaluate(() => {
+            const audios = [...document.querySelectorAll('audio')];
+            const ultimo = audios[audios.length - 1];
+            return (ultimo?.currentSrc || ultimo?.getAttribute('src') || '').length;
+          })
+          .catch(() => 0);
+        if (lenActual > 5000 && lenActual === ultimoLen) break;
+        ultimoLen = lenActual;
+        await espera(300);
+      }
+
+      let wav = await extraerAudioDeDOM(p.page, bajada);
+      if (wav && wav.segundos < 0.6 && t.texto.split(/\s+/).filter(Boolean).length >= 3) {
+        // Si el DOM devolvió un audio sospechosamente diminuto, preferir la descarga nativa del botón Download
+        wav = null;
+      }
+
+      // Respaldo (o si el audio inline era incompleto): descargar haciendo clic en el botón Download
+      if (!wav && !t.cancelado) {
+        await cerrarBannersAIStudio(p.page);
+        for (let i = 0; i < 12 && !wav && !t.cancelado; i++) {
+          await p.page.mouse.move(5, 5);
+          await botonDescargar.click({ force: true });
+          for (let k = 0; k < 10 && !wav; k++) {
+            await espera(300);
+            wav = completoWav(bajada);
+          }
+          if (!wav) {
+            const domTry = await extraerAudioDeDOM(p.page, bajada);
+            if (domTry && (domTry.segundos >= 0.6 || t.texto.split(/\s+/).filter(Boolean).length < 3)) {
+              wav = domTry;
+            }
+          }
         }
       }
 
@@ -1139,12 +1295,22 @@ export function crearMotorVozAIStudio(appSupportDir) {
       // Google rechazó la cuenta (403/401) o falló su servidor (5xx): no es la cuota, pero esa cuenta no sirve ahora;
       // se aparta un rato y se sigue con la siguiente (p. ej. la API key) en vez de dejar el video sin voz.
       const rechazada = !esCuota(t) && !t.sinSesion && (/^(401|403|5\d\d)$/.test(String(t.codigo || '')) || /\b(401|403|50[0-4])\b/.test(t.error || ''));
-      if (t.cancelado || !(esCuota(t) || t.sinSesion || rechazada)) return;
-      // Agotada (o sin sesión): se marca y se sigue con la siguiente.
-      c.agotadaHasta = t.sinSesion || rechazada ? Date.now() + 10 * 60_000 : hastaCuandoAgotada(t.error);
-      c.motivo = t.sinSesion ? 'Sin sesión iniciada' : rechazada ? `Google rechazó la petición (${t.codigo || 'error'})` : 'Límite de Google alcanzado (429)';
+      const hayOtraLibre = grupo.cuentas.some((x) => x.id !== c.id && libre(x) && !probadas.has(x.id));
+      const falloNavegadorRecuperable = c.tipo === 'google' && hayOtraLibre && !t.cancelado;
+      if (t.cancelado || !(esCuota(t) || t.sinSesion || rechazada || falloNavegadorRecuperable)) return;
+      // Agotada (o sin sesión / fallo temporal de navegador): se marca y se sigue con la siguiente.
+      c.agotadaHasta = falloNavegadorRecuperable
+        ? Date.now() + 2 * 60_000
+        : (t.sinSesion || rechazada ? Date.now() + 10 * 60_000 : hastaCuandoAgotada(t.error));
+      c.motivo = t.sinSesion
+        ? 'Sin sesión iniciada'
+        : rechazada
+          ? `Google rechazó la petición (${t.codigo || 'error'})`
+          : falloNavegadorRecuperable
+            ? `Fallo temporal en AI Studio web (${t.error || 'timeout'})`
+            : 'Límite de Google alcanzado (429)';
       guardarGrupo();
-      t.avisos = [...(t.avisos || []), `La cuenta ${t.cuenta} ${t.sinSesion ? 'no tiene la sesión iniciada' : rechazada ? `fue rechazada por Google (${t.codigo || 'error'})` : 'llegó a su límite'}: sigo con la siguiente.`];
+      t.avisos = [...(t.avisos || []), `La cuenta ${t.cuenta} ${t.sinSesion ? 'no tiene la sesión iniciada' : rechazada ? `fue rechazada por Google (${t.codigo || 'error'})` : falloNavegadorRecuperable ? 'falló en AI Studio web' : 'llegó a su límite'}: sigo con la siguiente.`];
     }
   }
 
@@ -1224,7 +1390,7 @@ export function crearMotorVozAIStudio(appSupportDir) {
     }
   }
 
-  function pedirVoz({ texto, voz = 'Achird', estilo = '', velocidad = 1.0, salida }) {
+  function pedirVoz({ texto, voz = 'Achird', estilo = '', velocidad = 1.0, salida, forzar = false }) {
     let nombreVoz = String(voz || 'Achird').trim();
     if (/^(archid|orchid)$/i.test(nombreVoz)) nombreVoz = 'Achird';
     // Un nombre que no es de ninguna voz conocida (p. ej. «con», sacado de «generar la voz con Achird») cae en Achird
@@ -1259,6 +1425,7 @@ export function crearMotorVozAIStudio(appSupportDir) {
     }
 
     const enCache =
+      !forzar &&
       existsSync(salidaAbs) &&
       existsSync(`${salidaAbs}.huella`) &&
       readFileSync(`${salidaAbs}.huella`, 'utf8') === huella
