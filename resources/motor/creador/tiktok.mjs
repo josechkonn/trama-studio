@@ -423,7 +423,7 @@ export function crearMotorCreador(appSupport, { workspaceRoot = () => '' } = {})
       ...(visible ? [urlInicial] : ['--headless=new', urlInicial])
     ]
     if (process.platform === 'darwin' && visible) {
-      spawn('open', ['-na', exe, '--args', ...args], { detached: true, stdio: 'ignore' }).unref()
+      spawn('open', ['-na', exe.replace(/\/Contents\/MacOS\/.*$/, ''), '--args', ...args], { detached: true, stdio: 'ignore' }).unref()
     } else {
       spawn(exe, args, { detached: true, stdio: 'ignore' }).unref()
     }
