@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url'
 import { IDENTIDAD, TIPOGRAFIAS } from './partitura.mjs'
 import { seccionEstiloPropio } from '../estilos-propios.mjs'
 import { apisActivas } from '../apis-recursos.mjs'
+import { REGLAS_COHERENCIA_GUION_COMPACTAS } from '../verificar-guion.mjs'
 
 /** Palabras por segundo de la voz de un motion graphics (ritmo de anuncio, ~165 por minuto, pausas recortadas). */
 export const PALABRAS_POR_SEGUNDO_FLUJO = 2.75
@@ -154,6 +155,7 @@ FLUJO OBLIGATORIO DE ESTE TURNO
 2. IDENTIDAD Y CONCEPTO VISUAL en fuentes/concepto.md (corto): primero la línea «Intensidad: N — tipo — por qué» (DIRECCION-MOTION.md, punto 1: decide la duración de las escenas, las transiciones y cuánto sonido), después «Técnica principal: … — por qué» (TECNICAS.md, la que mejor cuente ESTE tema; una o dos de apoyo como mucho), después la IDENTIDAD PROPIA (arriba), después la paleta que sale de ella (fondo, texto, UN acento, secundario), si algo viaja por el video (solo si este tema lo pide) y la CADENA de transiciones contada en una frase («el número se acerca hasta llenar la pantalla → de su color sale la frase → …»).
    En el mismo concepto, UNA LÍNEA POR ESCENA con su técnica, su idea visual (qué objeto, qué composición, qué se mueve), si es escena de autor, su encuadre y el sitio del personaje («número enorme arriba a la izquierda, gato abajo a la derecha señalándolo, rayos detrás»): ninguna escena puede ser la anterior con otro texto (CALIDAD.md, puntos 9 y 10).
 3. GUION en guiones/guion.md: gancho en los primeros 2 s, frases de 3–9 palabras, una idea por escena${despedida ? `, y cierra con la despedida de la marca: «${despedida}»` : ''}.
+${REGLAS_COHERENCIA_GUION_COMPACTAS}
 4. RECURSOS: busca y baja lo que se ve (íconos, logos, fotos con licencia, capturas de páginas reales) con
    node ${skillDir}/scripts/buscar-recursos.mjs icono|logo|foto|captura … (desde esta carpeta; ver RECURSOS.md). ABRE cada imagen y quédate con las que se entienden en medio segundo. Lo que adjuntó el usuario va a recursos/usuario/.
    ${con('pexels') || con('pixabay') ? `Con Pexels/Pixabay conectados, busca también CLIPS de video reales (clip "<consulta>"${vertical ? ' --vertical' : ''}) para una o dos escenas clave: un fondo en movimiento real sube mucho el nivel. ` : ''}Para íconos o detalles animados, lottie "<consulta>" (LottieFiles) y el elemento "lottie". ${con('pexels') || con('unsplash') || con('pixabay') ? 'Las fotos salen primero de los bancos profesionales conectados. ' : ''}

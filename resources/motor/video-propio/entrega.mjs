@@ -2,21 +2,28 @@
  * Recolector de croquis (Fase 3) y entrega final verificada (Fase 5) para el estilo «video-propio».
  */
 import fs from 'node:fs/promises'
-import { existsSync, statSync, readdirSync, readFileSync } from 'node:fs'
+import { existsSync, statSync, readdirSync, readFileSync, realpathSync } from 'node:fs'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
-import { join, resolve, extname, relative, isAbsolute } from 'node:path'
+import { createHash } from 'node:crypto'
+import { join, resolve, extname, relative, isAbsolute, sep } from 'node:path'
 import { ffmpegBin } from '../medicion.mjs'
-import { comprobarVideoPropio } from './comprobar-video-propio.mjs'
+import { comprobarVideoPropio, POLITICA_SONORIDAD_FINAL } from './comprobar-video-propio.mjs'
 
 const execFileAsync = promisify(execFile)
 const ffprobeBin = () => ffmpegBin().replace(/ffmpeg$/, 'ffprobe')
 const fileUrl = (p) => `/api/workspace/file?path=${encodeURIComponent(p)}&t=${Date.now()}`
 
 const dentroDe = (raiz, candidato) => {
-  if (!candidato) return false
-  const rel = relative(resolve(raiz), resolve(candidato))
-  return rel !== '' && !rel.startsWith('..') && !isAbsolute(rel)
+  if (!candidato || !existsSync(raiz) || !existsSync(candidato)) return false
+  try {
+    const raizReal = realpathSync(resolve(raiz))
+    const candReal = realpathSync(resolve(candidato))
+    const rel = relative(raizReal, candReal)
+    return rel !== '' && !rel.startsWith('..') && !isAbsolute(rel) && candReal.startsWith(raizReal + sep)
+  } catch {
+    return false
+  }
 }
 
 export async function leerEstadoVideoPropio(cwd) {
@@ -59,6 +66,21 @@ export function recolectarCroquisProyecto(cwd) {
   } catch {}
 
   const storyboardPath = existsSync(join(croquisDir, 'storyboard.png')) ? join(croquisDir, 'storyboard.png') : null
+  let ejemploVozMeta = null
+  try {
+    const ejJson = join(croquisDir, 'ejemplo-voz.json')
+    if (existsSync(ejJson)) ejemploVozMeta = JSON.parse(readFileSync(ejJson, 'utf8'))
+  } catch {}
+  const audioEjemploPorNum = new Map()
+  if (Array.isArray(ejemploVozMeta?.escenas)) {
+    for (const item of ejemploVozMeta.escenas) {
+      if (item?.numero != null) audioEjemploPorNum.set(Number(item.numero), item)
+    }
+  }
+  const audioCompletoCand = ejemploVozMeta?.audioCompletoPath && existsSync(ejemploVozMeta.audioCompletoPath)
+    ? ejemploVozMeta.audioCompletoPath
+    : (existsSync(join(croquisDir, 'ejemplo-voz-completo.wav')) ? join(croquisDir, 'ejemplo-voz-completo.wav') : null)
+
   let escenasRaw = Array.isArray(parsed?.escenas) ? parsed.escenas : []
 
   if (!escenasRaw.length && existsSync(croquisDir)) {
@@ -80,20 +102,29 @@ export function recolectarCroquisProyecto(cwd) {
     const numStr = String(numero).padStart(2, '0')
     const pngCand = join(croquisDir, `escena-${numStr}.png`)
     const svgCand = join(croquisDir, `escena-${numStr}.svg`)
+    const wavCand = join(croquisDir, `audio-escena-${numStr}.wav`)
     const pngPath = existsSync(pngCand) ? pngCand : null
     const svgPath = existsSync(svgCand) ? svgCand : null
+    const metaEj = audioEjemploPorNum.get(Number(numero)) || null
+    const audioEjemploPath = (metaEj?.audioPath && existsSync(metaEj.audioPath))
+      ? metaEj.audioPath
+      : (existsSync(wavCand) ? wavCand : null)
     return {
       numero,
       nombre: e.nombre || `Escena ${numero}`,
       plano: e.plano || 'plano-medio',
       duracionSeg: Number(e.duracionSeg) || 3,
       movimientoCamara: e.movimientoCamara || 'fija',
+      emocion: e.emocion || metaEj?.emocion || '',
       queDecir: e.queDecir || e.locucion || '',
       queHacer: e.queHacer || e.direccionVisual || '',
       enEdicion: e.enEdicion || '',
       pngPath,
       svgPath,
-      croquisUrl: pngPath ? fileUrl(pngPath) : undefined
+      croquisUrl: pngPath ? fileUrl(pngPath) : undefined,
+      audioEjemploPath,
+      audioEjemploUrl: audioEjemploPath ? fileUrl(audioEjemploPath) : undefined,
+      audioEjemploDuracionSeg: metaEj?.duracionSeg ? Number(metaEj.duracionSeg) : undefined
     }
   })
 
@@ -109,6 +140,16 @@ export function recolectarCroquisProyecto(cwd) {
     guiaGeneral: parsed?.guiaGeneral || null,
     storyboardPath,
     storyboardUrl: storyboardPath ? fileUrl(storyboardPath) : undefined,
+    audioEjemploCompletoPath: audioCompletoCand,
+    audioEjemploCompletoUrl: audioCompletoCand ? fileUrl(audioCompletoCand) : undefined,
+    audioEjemploMeta: ejemploVozMeta
+      ? {
+          voz: ejemploVozMeta.voz,
+          proveedor: ejemploVozMeta.proveedor,
+          duracionTotal: ejemploVozMeta.duracionTotal,
+          metodoAlineacion: ejemploVozMeta.metodoAlineacion
+        }
+      : null,
     completo,
     escenas
   }
@@ -137,33 +178,6 @@ async function probeVideo(videoPath) {
   }
 }
 
-function buscarMp4Reciente(rootDir, startedAt) {
-  const candidatos = []
-  const ignorar = new Set(['node_modules', '.git', 'propio-entregas', 'libre-entregas', 'fuentes', 'croquis', 'referencias'])
-  const recorrer = (dir, nivel = 0) => {
-    if (nivel > 4) return
-    let entradas = []
-    try { entradas = readdirSync(dir, { withFileTypes: true }) } catch { return }
-    for (const e of entradas) {
-      if (ignorar.has(e.name) || e.name.startsWith('.')) continue
-      const p = join(dir, e.name)
-      if (e.isDirectory()) {
-        recorrer(p, nivel + 1)
-      } else if (e.isFile() && ['.mp4', '.mov', '.webm'].includes(extname(e.name).toLowerCase())) {
-        try {
-          const st = statSync(p)
-          if (st.size > 10000 && st.mtimeMs >= startedAt - 5000) {
-            candidatos.push({ path: p, mtimeMs: st.mtimeMs, size: st.size })
-          }
-        } catch {}
-      }
-    }
-  }
-  recorrer(rootDir)
-  candidatos.sort((a, b) => b.mtimeMs - a.mtimeMs || b.size - a.size)
-  return candidatos[0]?.path || null
-}
-
 export async function recolectarEntregaVideoPropio({
   cwd,
   startedAt = 0,
@@ -174,11 +188,12 @@ export async function recolectarEntregaVideoPropio({
   revisionPrevia = 0
 }) {
   const salidaDir = join(cwd, 'propio-salida')
+  const EXTS_PORTADA = new Set(['.png', '.jpg', '.jpeg', '.webp'])
   const esFresco = (p, minBytes = 1000) => {
     if (!p || !existsSync(p) || !dentroDe(cwd, p)) return false
     try {
-      const st = statSync(p)
-      if (st.size <= minBytes) return false
+      const st = statSync(realpathSync(resolve(p)))
+      if (!st.isFile() || st.size <= minBytes) return false
       return startedAt <= 0 || st.mtimeMs >= startedAt - 2000
     } catch {
       return false
@@ -194,19 +209,35 @@ export async function recolectarEntregaVideoPropio({
   } catch {}
   const meta = { ...(metaDisco || {}), ...(metaChat || {}) }
 
+  // Solo aceptar salidas finales en propio-salida/ (nunca archivos intermedios ni recursos descargados)
   const candidatosVideo = [
     meta.videoPath ? (isAbsolute(meta.videoPath) ? meta.videoPath : resolve(cwd, meta.videoPath)) : null,
-    join(salidaDir, 'video.mp4'),
-    buscarMp4Reciente(cwd, startedAt)
-  ].filter(Boolean)
+    join(salidaDir, 'video.mp4')
+  ].filter((p) => p && dentroDe(salidaDir, p))
 
   const videoFuente = candidatosVideo.find((p) => esFresco(p, 5000))
   if (!videoFuente) return null
 
+  let intencionales = []
+  try {
+    const manPath = join(salidaDir, 'manifiesto.json')
+    if (esFresco(manPath, 10)) {
+      const man = JSON.parse(await fs.readFile(manPath, 'utf8'))
+      const buf = await fs.readFile(videoFuente)
+      const sha = createHash('sha256').update(buf).digest('hex')
+      if (man?.sha256 === sha && Array.isArray(man.intencionales)) {
+        intencionales = man.intencionales
+      }
+    }
+  } catch {}
+
+  const vozEditadaCand = join(cwd, 'edicion', 'voz-editada.wav')
+  const vozEditadaPath = esFresco(vozEditadaCand, 1000) ? vozEditadaCand : null
+
   const medido = await probeVideo(videoFuente)
   let audit
   try {
-    audit = await comprobarVideoPropio(videoFuente, { formato, generarHoja: false })
+    audit = await comprobarVideoPropio(videoFuente, { formato, generarHoja: false, intencionales, vozEditadaPath })
   } catch (err) {
     return {
       ok: false,
@@ -231,12 +262,12 @@ export async function recolectarEntregaVideoPropio({
   const finalVideo = join(entregaDir, 'video.mp4')
   await fs.copyFile(videoFuente, finalVideo)
 
-  // Portada
+  // Portada (validando extensión de imagen y contención real sin symlinks)
   const portadaFuente = [
     meta.portadaPath ? (isAbsolute(meta.portadaPath) ? meta.portadaPath : resolve(cwd, meta.portadaPath)) : null,
     join(salidaDir, 'portada.png'),
     join(salidaDir, 'portada.jpg')
-  ].find((p) => esFresco(p, 1000))
+  ].find((p) => p && EXTS_PORTADA.has(extname(p).toLowerCase()) && esFresco(p, 1000))
 
   const portadaFinal = join(entregaDir, 'portada.png')
   if (portadaFuente) {
@@ -268,8 +299,8 @@ export async function recolectarEntregaVideoPropio({
     ? {
         lufs: audit.audio.lufs,
         truePeak: audit.audio.truePeak ?? -1.5,
-        target: -16,
-        peakCeiling: -1.5
+        target: POLITICA_SONORIDAD_FINAL.lufsObjetivo,
+        peakCeiling: POLITICA_SONORIDAD_FINAL.truePeakMax
       }
     : undefined
 

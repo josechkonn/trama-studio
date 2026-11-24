@@ -12,9 +12,11 @@ import {
   MessageSquare, 
   Sparkles,
   Layers,
-  Code
+  Code,
+  Loader2
 } from 'lucide-react';
 import { VideoProject, StudioPanelId } from '../../types';
+import { EjemploVozEscenaPlayer } from '../EjemploVozEscenaPlayer';
 
 interface PanelGuionProps {
   darkMode: boolean;
@@ -23,6 +25,10 @@ interface PanelGuionProps {
   onNavigateToPanel: (panel: StudioPanelId) => void;
   onNavigateToChat: () => void;
   onApproveGuion?: () => void;
+  onToggleEjemploVoz?: () => void;
+  onGenerarEjemploVoz?: () => void;
+  generandoEjemploVoz?: boolean;
+  errorEjemploVoz?: string | null;
 }
 
 export const PanelGuion: React.FC<PanelGuionProps> = ({
@@ -31,7 +37,11 @@ export const PanelGuion: React.FC<PanelGuionProps> = ({
   setProject,
   onNavigateToPanel,
   onNavigateToChat,
-  onApproveGuion
+  onApproveGuion,
+  onToggleEjemploVoz,
+  onGenerarEjemploVoz,
+  generandoEjemploVoz = false,
+  errorEjemploVoz = null
 }) => {
   const [viewMode, setViewMode] = useState<'cards' | 'raw'>('cards');
   const [copied, setCopied] = useState(false);
@@ -296,26 +306,67 @@ export const PanelGuion: React.FC<PanelGuionProps> = ({
               </div>
             </div>
 
-            {/* Storyboard monocromático completo cuando el estilo es Video Propio */}
-            {project.estilo === 'video-propio' && project.videoPropio?.storyboardUrl && (
-              <div className={`p-4 rounded-2xl border space-y-2.5 ${
+            {/* Storyboard monocromático completo y ejemplo de voz guía cuando el estilo es Video Propio */}
+            {project.estilo === 'video-propio' && (
+              <div className={`p-4 rounded-2xl border space-y-3 ${
                 darkMode ? 'bg-slate-900/60 border-slate-800' : 'bg-white border-slate-200'
               }`}>
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-slate-200 uppercase tracking-wider">
-                    Storyboard de Rodaje (Blanco, Gris y Negro)
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-slate-200 uppercase tracking-wider flex items-center gap-2">
+                    <span>Storyboard de Rodaje & Ejemplo de Voz</span>
+                    <span className="text-[11px] font-mono text-slate-400 font-normal">
+                      {guion.escenas.length} escenas
+                    </span>
                   </span>
-                  <span className="text-[11px] font-mono text-slate-400">
-                    {guion.escenas.length} escenas
-                  </span>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    {onToggleEjemploVoz && (
+                      <button
+                        type="button"
+                        onClick={onToggleEjemploVoz}
+                        className={`px-2.5 py-1 rounded-xl text-[11px] font-bold border transition-all flex items-center gap-1.5 ${
+                          project.videoPropioEjemploVoz
+                            ? 'bg-amber-500/20 border-amber-400/60 text-amber-200'
+                            : 'bg-slate-800 border-slate-700 text-slate-400 hover:text-slate-200'
+                        }`}
+                      >
+                        <Volume2 className="w-3.5 h-3.5" />
+                        <span>Ejemplo voz: {project.videoPropioEjemploVoz ? 'ON' : 'OFF'}</span>
+                      </button>
+                    )}
+                    {onGenerarEjemploVoz && (
+                      <button
+                        type="button"
+                        onClick={onGenerarEjemploVoz}
+                        disabled={generandoEjemploVoz}
+                        className="px-3 py-1 rounded-xl text-[11px] font-bold bg-amber-500 hover:bg-amber-400 text-slate-950 flex items-center gap-1.5 transition-all disabled:opacity-50"
+                      >
+                        {generandoEjemploVoz ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
+                        <span>{generandoEjemploVoz ? 'Generando voz…' : (project.videoPropio?.audioEjemploCompletoUrl ? 'Regenerar ejemplo de voz' : 'Generar ejemplo de voz por escena')}</span>
+                      </button>
+                    )}
+                  </div>
                 </div>
-                <div className="rounded-xl overflow-hidden border border-slate-700 bg-white">
-                  <img
-                    src={project.videoPropio.storyboardUrl.startsWith('/') ? `http://localhost:4949${project.videoPropio.storyboardUrl}` : project.videoPropio.storyboardUrl}
-                    alt="Storyboard monocromático de rodaje"
-                    className="w-full max-h-[420px] object-contain block"
+                {errorEjemploVoz && (
+                  <div className="p-2.5 rounded-xl bg-red-500/10 border border-red-500/30 text-xs text-red-300">
+                    {errorEjemploVoz}
+                  </div>
+                )}
+                {project.videoPropio?.audioEjemploCompletoUrl && (
+                  <EjemploVozEscenaPlayer
+                    url={project.videoPropio.audioEjemploCompletoUrl}
+                    label={`Locución guía completa${project.videoPropio.audioEjemploMeta?.voz ? ` · ${project.videoPropio.audioEjemploMeta.voz}` : ''}`}
+                    duracionSeg={project.videoPropio.audioEjemploMeta?.duracionTotal}
                   />
-                </div>
+                )}
+                {project.videoPropio?.storyboardUrl && (
+                  <div className="rounded-xl overflow-hidden border border-slate-700 bg-white">
+                    <img
+                      src={project.videoPropio.storyboardUrl.startsWith('/') ? `http://localhost:4949${project.videoPropio.storyboardUrl}` : project.videoPropio.storyboardUrl}
+                      alt="Storyboard monocromático de rodaje"
+                      className="w-full max-h-[420px] object-contain block"
+                    />
+                  </div>
+                )}
               </div>
             )}
 
@@ -366,7 +417,7 @@ export const PanelGuion: React.FC<PanelGuionProps> = ({
                       </div>
                     )}
                     {/* Locución */}
-                    <div className="space-y-1.5">
+                    <div className="space-y-2">
                       <div className="flex items-center justify-between text-xs font-bold text-slate-400 uppercase tracking-wider">
                         <span className="flex items-center space-x-1.5">
                           <Volume2 className="w-3.5 h-3.5 text-amber-400" />
@@ -379,6 +430,25 @@ export const PanelGuion: React.FC<PanelGuionProps> = ({
                       <p className="text-xs md:text-sm text-slate-200 leading-relaxed italic bg-slate-800/30 p-3 rounded-xl border border-slate-800/50">
                         «{escena.locucion}»
                       </p>
+                      {project.estilo === 'video-propio' && (() => {
+                        const croqEsc = project.videoPropio?.croquis?.find((c) => Number(c.numero) === Number(escena.numero));
+                        const audioUrl = escena.audioEjemploUrl || croqEsc?.audioEjemploUrl;
+                        const emocion = escena.emocion || croqEsc?.emocion;
+                        const durEj = escena.audioEjemploDuracionSeg ?? croqEsc?.audioEjemploDuracionSeg;
+                        if (!audioUrl && !emocion) return null;
+                        return audioUrl ? (
+                          <EjemploVozEscenaPlayer
+                            url={audioUrl}
+                            label={`Ejemplo de voz · Escena ${escena.numero}`}
+                            emocion={emocion}
+                            duracionSeg={durEj}
+                          />
+                        ) : (
+                          <div className="text-[11px] text-amber-300/90 font-medium px-2.5 py-1 rounded-lg bg-amber-500/10 border border-amber-500/25">
+                            Emoción / intensidad: {emocion}
+                          </div>
+                        );
+                      })()}
                     </div>
 
                     {/* Dirección Visual */}

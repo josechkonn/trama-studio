@@ -37,10 +37,12 @@ import {
   sincronizarGrafoMemoria
 } from './creador/grafo-memoria.mjs';
 import { leerConfigCreador, leerCuentaPropia } from './creador/config.mjs';
+import { bloqueDecisionesParaPrompt } from './laboratorio/decisiones.mjs';
 
 const CARPETAS_BASE = [
   'Videos TRAMA',
   'TikTok Propio',
+  'Decisiones',
   'Entidades',
   'Temas',
   'Formulas',
@@ -61,6 +63,7 @@ const SLOTS_GALACTICOS = [
 const ORDEN_SECTORES = [
   'Videos TRAMA',
   'TikTok Propio',
+  'Decisiones',
   'Entidades',
   'Temas',
   'Formulas',
@@ -1225,6 +1228,12 @@ export function construirContextoMemoriaCompacto({
 } = {}) {
   if (!workspaceRoot) return { texto: '', tokens: 0, notasUsadas: 0, ahorroTokensPct: 0 };
   const vaultRoot = rutaBovedaMemoria(workspaceRoot);
+  // Las decisiones del Laboratorio van aparte del presupuesto de la bóveda: son reglas, nunca se truncan con ella.
+  let decisiones = '';
+  try { decisiones = bloqueDecisionesParaPrompt(workspaceRoot, estilo); } catch {}
+  const conDecisiones = (r) => decisiones
+    ? { ...r, texto: `${r.texto || '\n'}${decisiones}\n`, tokens: (r.tokens || 0) + estimarTokens(decisiones), decisiones: true }
+    : r;
 
   // Auto-sincronizar si todavía no existe la bóveda o está vacía
   const indicePath = join(vaultRoot, '_INDICE.md');
@@ -1244,7 +1253,7 @@ export function construirContextoMemoriaCompacto({
   }
 
   const mapa = construirMapaBoveda({ workspaceRoot });
-  if (!mapa.totalNotas) return { texto: '', tokens: 0, notasUsadas: 0, ahorroTokensPct: 0 };
+  if (!mapa.totalNotas) return conDecisiones({ texto: '', tokens: 0, notasUsadas: 0, ahorroTokensPct: 0 });
 
   const temasConsulta = new Set(extraerTemasNormalizados(tema, 10));
   const entsConsulta = new Set(extraerEntidades(tema).map((e) => e.toLowerCase()));
@@ -1255,7 +1264,7 @@ export function construirContextoMemoriaCompacto({
   );
 
   const candidatas = mapa.notas
-    .filter((n) => n.path !== '_INDICE.md')
+    .filter((n) => n.path !== '_INDICE.md' && n.carpeta !== 'Decisiones')
     .filter((n) => !proyectoIdActual || !n.path.includes(proyectoIdActual))
     .map((n) => {
       let score = 0;
@@ -1328,11 +1337,11 @@ export function construirContextoMemoriaCompacto({
     texto = `${texto.slice(0, maxChars - 24).trimEnd()}\n…(bóveda .md truncada)`;
   }
 
-  return {
+  return conDecisiones({
     texto: `\n${texto}\n`,
     tokens: estimarTokens(texto),
     notasUsadas: relevantes.length + videosRecientes.length + notasManuales.length,
     totalNotas: mapa.totalNotas,
     ahorroTokensPct: mapa.ahorroTokensPct
-  };
+  });
 }

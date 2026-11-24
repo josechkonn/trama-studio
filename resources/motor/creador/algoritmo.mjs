@@ -167,12 +167,12 @@ export function extraerTokensTema(texto = '') {
 export function detectarFormula(item = {}) {
   if (item.formula && String(item.formula).trim()) return String(item.formula).trim()
   const texto = `${item.titulo || ''} ${item.hook || ''} ${item.descripcion || ''}`.toLowerCase()
-  if (/\b(prob[eé]|intent[eé]|puse\s+a\s+prueba|reto|24\s*h|7\s*d[ií]as|en\s+vivo|experimento)\b/i.test(texto)) return 'experimento-en-vivo'
-  if (/\b(no\s+hagas|deja\s+de|error|errores|por\s+qu[eé]\s+falla|est[aá]s\s+perdiendo|mentira|mito)\b/i.test(texto)) return 'contrarian-error'
-  if (/\b(\d+\s+(?:herramientas|apps|trucos|pasos|cosas|formas|secretos)|top\s+\d+)\b/i.test(texto)) return 'lista-rapida'
-  if (/\b(vs\.?|contra|comparativa|cu[aá]l\s+es\s+mejor|diferencia)\b/i.test(texto)) return 'comparativa-directa'
-  if (/\b(c[oó]mo\s+(?:hacer|usar|crear|lograr)|tutorial|paso\s+a\s+paso|gu[ií]a)\b/i.test(texto)) return 'tutorial-practico'
-  if (/\b(historia|colapso|as[ií]\s+naci[oó]|c[oó]mo\s+quebr[oó]|por\s+qu[eé]\s+desapareci[oó])\b/i.test(texto)) return 'storytelling-caso'
+  if (/(?:^|[^\p{L}])(prob[eé]|intent[eé]|puse\s+a\s+prueba|reto|24\s*h|7\s*d[ií]as|en\s+vivo|experimento)(?=$|[^\p{L}])/iu.test(texto)) return 'experimento-en-vivo'
+  if (/(?:^|[^\p{L}])(no\s+hagas|deja\s+de|error|errores|por\s+qu[eé]\s+falla|est[aá]s\s+perdiendo|mentira|mito)(?=$|[^\p{L}])/iu.test(texto)) return 'contrarian-error'
+  if (/(?:^|[^\p{L}])(\d+\s+(?:herramientas|apps|trucos|pasos|cosas|formas|secretos)|top\s+\d+)(?=$|[^\p{L}])/iu.test(texto)) return 'lista-rapida'
+  if (/(?:^|[^\p{L}])(vs\.?|contra|comparativa|cu[aá]l\s+es\s+mejor|diferencia)(?=$|[^\p{L}])/iu.test(texto)) return 'comparativa-directa'
+  if (/(?:^|[^\p{L}])(c[oó]mo\s+(?:hacer|usar|crear|lograr)|tutorial|paso\s+a\s+paso|gu[ií]a)(?=$|[^\p{L}])/iu.test(texto)) return 'tutorial-practico'
+  if (/(?:^|[^\p{L}])(historia|colapso|as[ií]\s+naci[oó]|c[oó]mo\s+quebr[oó]|por\s+qu[eé]\s+desapareci[oó])(?=$|[^\p{L}])/iu.test(texto)) return 'storytelling-caso'
   if (item.estilo) return `estilo:${item.estilo}`
   return 'explicacion-directa'
 }
@@ -334,6 +334,7 @@ export function analizarCuentaPropia(videosPropios = [], historialTrama = []) {
       outliersPropios: [],
       mejoresFormulas: [],
       peoresFormulas: [],
+      formulasEnRacha: [],
       alertasFatiga: [],
       duracionOptimaSeg: null,
       resumenEjecutivo: 'Todavía no hay videos propios sincronizados para evaluar tu rendimiento histórico.'
@@ -381,9 +382,12 @@ export function analizarCuentaPropia(videosPropios = [], historialTrama = []) {
     return { formula, cantidad: items.length, medianaVistas: med, ratioVsMediana: ratio, engagementMedio: engMedio }
   }).sort((a, b) => b.ratioVsMediana - a.ratioVsMediana)
 
-  // Detector de fatiga de fórmula:
-  // 1) En los últimos 5 videos propios de TikTok: si una fórmula se repitió >= 3 veces y rindió <= 0.85x de la mediana (o cayó secuencialmente)
+  // Detector de fatiga real vs fórmulas ganadoras en racha (explotar mientras funcione + mejorar/explorar):
+  // 1) En los últimos 6 videos propios de TikTok:
+  //    - Si una fórmula se repitió >= 3 veces y rindió <= 0.82x de la mediana o cayó en cadena -> fatiga REAL (dejar de usarla).
+  //    - Si una fórmula rinde >= 1.15x de la mediana y NO cae en cadena -> sigue funcionando (explotarla buscando mejora; tras 4+ seguidas, sugerir intercalar un experimento mejor).
   const alertasFatiga = []
+  const formulasEnRacha = []
   const recientes = enriquecidos.slice(0, 6)
   const recientesPorFormula = new Map()
   for (const v of recientes) {
@@ -391,25 +395,44 @@ export function analizarCuentaPropia(videosPropios = [], historialTrama = []) {
     recientesPorFormula.get(v.formula).push(v)
   }
   for (const [formula, items] of recientesPorFormula.entries()) {
-    if (items.length < 3) continue
     const mediaReciente = items.reduce((s, x) => s + x.vistas, 0) / items.length
+    const ratioReciente = medianaVistas > 0 ? r2(mediaReciente / medianaVistas) : 1
     const caidaPct = medianaVistas > 0 ? Math.round((1 - mediaReciente / medianaVistas) * 100) : 0
     const bajandoEnCadena = items.length >= 3 && items[0].vistas < items[1].vistas && items[1].vistas < items[2].vistas
-    if (caidaPct >= 18 || bajandoEnCadena) {
+    if (items.length >= 3 && (caidaPct >= 18 || bajandoEnCadena)) {
       alertasFatiga.push({
         formula,
         repeticionesRecientes: items.length,
         caidaPct: Math.max(0, caidaPct),
         bajandoEnCadena,
+        caidaReal: true,
         mensaje: bajandoEnCadena
-          ? `No recomiendo usar la fórmula «${formula}» que has estado usando: lleva ${items.length} videos seguidos cayendo en vistas (${Math.round(items[2].vistas).toLocaleString('es')} → ${Math.round(items[1].vistas).toLocaleString('es')} → ${Math.round(items[0].vistas).toLocaleString('es')}).`
-          : `No recomiendo usar la fórmula «${formula}» que has estado repitiendo: en tus últimos ${items.length} videos rindió un ${caidaPct}% por debajo de tu mediana (${medianaVistas.toLocaleString('es')} vistas).`
+          ? `La fórmula «${formula}» ya dejó de funcionar: lleva ${items.length} videos seguidos cayendo en vistas (${Math.round(items[2].vistas).toLocaleString('es')} → ${Math.round(items[1].vistas).toLocaleString('es')} → ${Math.round(items[0].vistas).toLocaleString('es')}). Cambia de fórmula.`
+          : `La fórmula «${formula}» está perdiendo tracción: en tus últimos ${items.length} videos rindió un ${caidaPct}% por debajo de tu mediana (${medianaVistas.toLocaleString('es')} vistas). Conviene cambiarla.`
+      })
+    } else if (!bajandoEnCadena && (ratioReciente >= 1.15 || (ratioReciente >= 0.95 && formula === formulasResumen[0]?.formula))) {
+      // Contar racha consecutiva más reciente
+      let rachaSeguida = 0
+      for (const v of recientes) {
+        if (v.formula === formula) rachaSeguida++
+        else break
+      }
+      formulasEnRacha.push({
+        formula,
+        repeticionesRecientes: items.length,
+        rachaSeguida,
+        ratioReciente,
+        sugerirExperimento: rachaSeguida >= 4 || items.length >= 4,
+        mensaje: (rachaSeguida >= 4 || items.length >= 4)
+          ? `Tu fórmula «${formula}» sigue funcionando bien (${ratioReciente}x sobre tu mediana), pero ya lleva ${Math.max(rachaSeguida, items.length)} usos recientes: puedes seguir usándola mejorándola, o intercalar ahora un experimento más ambicioso para buscar un techo más alto.`
+          : `Tu fórmula «${formula}» está funcionando (${ratioReciente}x sobre tu mediana). Síguela explotando mientras mantenga tracción, pero busca mejorar un elemento concreto (gancho, ritmo o prueba visual) en cada video.`
       })
     }
   }
 
-  // 2) También revisar fatiga por repetición de estilo/fórmula en proyectos recientes de TRAMA
-  if (Array.isArray(historialTrama) && historialTrama.length >= 3) {
+  // 2) En proyectos recientes de TRAMA: repetir el mismo estilo NO es error si funciona,
+  //    pero a partir de 4 seguidos sugerimos (sin bloquear) introducir una mejora o intercalar un experimento.
+  if (Array.isArray(historialTrama) && historialTrama.length >= 4) {
     const ultimosTrama = historialTrama.slice(0, 4)
     const mismoEstilo = ultimosTrama.every((p) => p.estilo && p.estilo === ultimosTrama[0].estilo)
     if (mismoEstilo) {
@@ -418,7 +441,8 @@ export function analizarCuentaPropia(videosPropios = [], historialTrama = []) {
         repeticionesRecientes: ultimosTrama.length,
         caidaPct: 0,
         bajandoEnCadena: false,
-        mensaje: `Has producido los últimos ${ultimosTrama.length} proyectos seguidos con el mismo estilo («${ultimosTrama[0].estilo}»). Conviene variar el formato o ritmo visual para evitar fatiga de audiencia.`
+        caidaReal: false,
+        mensaje: `Llevas ${ultimosTrama.length} proyectos seguidos con «${ultimosTrama[0].estilo}». Si te está funcionando, puedes mantenerlo mejorando el gancho o el formato visual, pero conviene intercalar pronto un experimento distinto para seguir subiendo el techo.`
       })
     }
   }
@@ -448,9 +472,71 @@ export function analizarCuentaPropia(videosPropios = [], historialTrama = []) {
     outliersPropios,
     mejoresFormulas: formulasResumen.slice(0, 3),
     peoresFormulas: formulasResumen.filter((f) => f.ratioVsMediana < 0.85).slice(-3),
+    formulasEnRacha,
     alertasFatiga,
     duracionOptimaSeg,
     resumenEjecutivo
+  }
+}
+
+const VOCABULARIO_TECH_AMPLIADO = new Set([
+  'ia', 'ai', 'llm', 'gpt', 'claude', 'gemini', 'openai', 'anthropic', 'nvidia', 'google', 'deepseek', 'meta', 'qwen', 'llama',
+  'codigo', 'code', 'coding', 'programacion', 'programar', 'programador', 'software', 'dev', 'developer', 'frontend', 'backend', 'fullstack',
+  'javascript', 'typescript', 'python', 'rust', 'golang', 'java', 'php', 'html', 'css', 'sql', 'bash', 'shell', 'powershell', 'terminal',
+  'git', 'github', 'gitlab', 'docker', 'kubernetes', 'linux', 'cloud', 'nube', 'aws', 'azure', 'gcp', 'vercel', 'cloudflare', 'supabase',
+  'api', 'apis', 'sdk', 'cli', 'mcp', 'ide', 'vscode', 'cursor', 'copilot', 'codex', 'antigravity', 'replit', 'remotion', 'react', 'nextjs', 'node',
+  'ciberseguridad', 'seguridad', 'hacking', 'hacker', 'phishing', 'malware', 'vulnerabilidad', 'token', 'apikey', 'oauth', 'vpn', 'ssh', 'firewall',
+  'agente', 'agentes', 'prompt', 'prompts', 'modelo', 'modelos', 'gpu', 'gpus', 'servidor', 'servidores', 'deploy', 'bug', 'debug', 'devtools', 'web', 'app', 'apps', 'opensource', 'vibe', 'seedance', 'openclaw', 'jev', 'jujutsu', 'flexbox', 'dialog', 'modal', 'accesibilidad', 'automatizacion'
+])
+
+/**
+ * Comprueba si un concepto o tema concreto pertenece realmente al nicho configurado del creador.
+ * Evita que, por buscar 0 % de repetición, el agente se escape a temas ajenos (ej. Excel de oficina en un canal de programación/IA).
+ */
+export function verificarAlineacionNicho(concepto = '', nicho = null) {
+  const texto = String(concepto || '').trim()
+  if (!texto) return { alineado: true, esPedidoAbierto: true, coincidencias: [] }
+  if (!nicho || (!nicho.nombre && !nicho.descripcion && !(nicho.keywords || []).length)) {
+    return { alineado: true, esPedidoAbierto: false, coincidencias: [] }
+  }
+
+  // Pedidos abiertos sin tema concreto ("hazme un nuevo video con bity", "qué me recomiendas") no están fuera de nicho
+  const esPedidoAbierto = /^(?:ok\b|hola\b|oye\b|por\s*favor\b|bueno\b|\s)*(?:haz(?:me)?|crea(?:me)?|quiero\s+(?:hacer|crear)|ay[uú]da(?:me)?|dame|prop[oó]n|qu[eé]\s+me\s+recomiendas|un\s+nuevo\s+video|nuevo\s+video)/i.test(texto)
+    && !/\b(?:sobre|acerca\s+de|de\s+(?:excel|cocina|finanzas|crypto|gimnasio|maquillaje))\b/i.test(texto)
+    && texto.split(/\s+/).length <= 28
+  if (esPedidoAbierto) {
+    return { alineado: true, esPedidoAbierto: true, coincidencias: [] }
+  }
+
+  const SHORT_TECH = new Set(['ia', 'ai', 'js', 'ts', 'ui', 'ux', 'qa', 'ci', 'cd', 'os', 'db', 'ip', 'ml', 'go', 'jj', 'css', 'sql', 'git', 'api', 'sdk', 'cli', 'mcp', 'ide', 'llm', 'gpt', 'aws', 'gcp', 'vpn', 'ssh', 'gpu', 'php', 'web', 'app', 'dev', 'bug'])
+  const normalizarTokens = (s) => String(s || '')
+    .toLowerCase()
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/https?:\/\/\S+/g, ' ')
+    .replace(/\bcodigo\s+(?:postal|de\s+barras|de\s+descuento|promocional)\b/g, ' ')
+    .split(/[^a-z0-9ñ]+/)
+    .filter((w) => (SHORT_TECH.has(w) || w.length >= 4) && !STOPWORDS_ES_EN.has(w))
+
+  const fuenteNicho = [
+    nicho.nombre || '',
+    nicho.descripcion || '',
+    ...(nicho.keywords || []),
+    ...(nicho.hashtags || [])
+  ].join(' ')
+  const tokensNicho = new Set(normalizarTokens(fuenteNicho))
+  const esNichoTech = [...tokensNicho].some((t) => ['tech', 'programacion', 'software', 'ciberseguridad', 'cloud', 'nube', 'inteligencia', 'artificial', 'ia', 'ai', 'desarrollo', 'nvidia', 'google'].includes(t))
+  if (esNichoTech) {
+    for (const t of VOCABULARIO_TECH_AMPLIADO) tokensNicho.add(t)
+  }
+
+  const tokensConcepto = normalizarTokens(texto)
+  const coincidencias = [...new Set(tokensConcepto.filter((t) => tokensNicho.has(t)))]
+  const alineado = coincidencias.length > 0
+  return {
+    alineado,
+    esPedidoAbierto: false,
+    coincidencias,
+    pilaresNicho: nicho.nombre || (nicho.keywords || []).slice(0, 5).join(', ')
   }
 }
 
@@ -488,16 +574,26 @@ export function evaluarConceptoYRecomendar({
 
   const recomendaciones = []
   const alertasFatiga = analisisPropio?.alertasFatiga || []
+  const alineacionNicho = verificarAlineacionNicho(concepto, nicho)
 
-  // 0. Verificar Grafo de Memoria Anti-Repetición (evitar repetir temas, entidades o referencias ya hechas)
+  if (!alineacionNicho.alineado) {
+    recomendaciones.push({
+      tipo: 'fuera_de_nicho',
+      prioridad: 'alta',
+      titulo: 'Tema fuera de tu nicho configurado',
+      detalle: `«${concepto}» no encaja con los pilares de tu canal (${alineacionNicho.pilaresNicho}). No sacrifiques tu nicho para evitar repeticiones: elige un ángulo o territorio virgen DENTRO de tus pilares reales.`
+    })
+  }
+
+  // 0. Revisar Grafo de Memoria (guía inteligente: permite repetir/evolucionar con lógica o pivotar dentro del nicho)
   if (memoriaGrafo?.bloqueaRepeticion) {
     const topDup = memoriaGrafo.coincidencias?.[0]
     recomendaciones.push({
       tipo: 'evitar_repeticion',
-      prioridad: 'alta',
-      titulo: `Repetición detectada en tu grafo de memoria (${memoriaGrafo.similitudMaxPct}%)`,
+      prioridad: 'media',
+      titulo: `Tema parecido ya tratado en tu historial (${memoriaGrafo.similitudMaxPct}%)`,
       detalle: topDup
-        ? `Ya hiciste «${topDup.titulo}» hace ${topDup.diasAtras} días (${topDup.origen}, temas en común: ${(topDup.temasComunes || []).join(', ') || 'similares'}). Pivota hacia un ángulo distinto o hacia un territorio virgen de tu nicho${memoriaGrafo.territoriosVirgenes?.length ? ` (${memoriaGrafo.territoriosVirgenes.slice(0, 4).join(', ')})` : ''}.`
+        ? `Ya hiciste «${topDup.titulo}» hace ${topDup.diasAtras} días (${topDup.origen}). Puedes retomarlo si hay una lógica clara (parte 2, actualización, nuevo gancho o mejor prueba visual); si prefieres frescura, pivota hacia otro territorio DENTRO de tu nicho${memoriaGrafo.territoriosVirgenes?.length ? ` (${memoriaGrafo.territoriosVirgenes.slice(0, 4).join(', ')})` : ''}.`
         : memoriaGrafo.resumen
     })
   } else if (memoriaGrafo?.riesgoRepeticion === 'medio' && memoriaGrafo.coincidencias?.[0]) {
@@ -510,21 +606,43 @@ export function evaluarConceptoYRecomendar({
     })
   }
 
-  // 1. Verificar fatiga de fórmula / repetición
+  // 1. Verificar fatiga REAL de fórmula vs fórmula ganadora en racha
+  const formulasEnRacha = analisisPropio?.formulasEnRacha || []
   const fatigaCoincidente = alertasFatiga.find((a) => a.formula === formulaPropuesta || a.formula === `estilo:${estilo}`)
-  if (fatigaCoincidente) {
+  const fatigaRealCoincidente = fatigaCoincidente && fatigaCoincidente.caidaReal !== false ? fatigaCoincidente : null
+  const rachaCoincidente = formulasEnRacha.find((f) => f.formula === formulaPropuesta)
+
+  if (fatigaRealCoincidente) {
     recomendaciones.push({
       tipo: 'evitar_formula',
       prioridad: 'alta',
-      titulo: 'Fórmula desgastada en tu cuenta',
+      titulo: 'Fórmula desgastada en tu cuenta (dejó de funcionar)',
+      detalle: fatigaRealCoincidente.mensaje
+    })
+  } else if (rachaCoincidente) {
+    recomendaciones.push({
+      tipo: rachaCoincidente.sugerirExperimento ? 'iterar_o_explorar' : 'explotar_y_mejorar_formula',
+      prioridad: rachaCoincidente.sugerirExperimento ? 'media' : 'positiva',
+      titulo: rachaCoincidente.sugerirExperimento
+        ? 'Fórmula ganadora en racha: mejórala o intercala un experimento'
+        : 'Fórmula ganadora activa: síguela exprimiendo con una mejora',
+      detalle: rachaCoincidente.mensaje
+    })
+  } else if (fatigaCoincidente) {
+    // Repetición de estilo sin caída real: sugerencia de mejora/exploración, nunca bloqueo
+    recomendaciones.push({
+      tipo: 'iterar_o_explorar',
+      prioridad: 'media',
+      titulo: 'Sugerencia de mejora / exploración',
       detalle: fatigaCoincidente.mensaje
     })
-  } else if (alertasFatiga.length > 0) {
+  } else if (alertasFatiga.some((a) => a.caidaReal !== false)) {
+    const primeraReal = alertasFatiga.find((a) => a.caidaReal !== false)
     recomendaciones.push({
       tipo: 'alerta_fatiga',
       prioridad: 'media',
-      titulo: 'Alerta de repetición detectada',
-      detalle: alertasFatiga[0].mensaje
+      titulo: 'Fórmula en caída detectada en tu cuenta',
+      detalle: primeraReal.mensaje
     })
   }
 
@@ -576,9 +694,9 @@ export function evaluarConceptoYRecomendar({
     })
   }
 
-  const veredicto = memoriaGrafo?.bloqueaRepeticion
+  const veredicto = (!alineacionNicho.alineado || memoriaGrafo?.bloqueaRepeticion)
     ? 'ajustar_tema'
-    : fatigaCoincidente
+    : fatigaRealCoincidente
       ? 'cambiar_formula'
       : (mejorTendencia && !clusterAlineado)
         ? 'ajustar_tema'
@@ -600,6 +718,7 @@ export function evaluarConceptoYRecomendar({
   return {
     veredicto,
     conceptoOriginal: concepto,
+    alineacionNicho,
     formulaDetectada: formulaPropuesta,
     recomendaciones,
     memoriaGrafo: memoriaGrafo || null,
@@ -613,5 +732,203 @@ export function evaluarConceptoYRecomendar({
     videosReferencia,
     alertasFatiga,
     resumenPropio: analisisPropio?.resumenEjecutivo || null
+  }
+}
+
+/**
+ * Compara tus propios videos ganadores vs. los más flojos usando sus auditorías reales de audio/gancho/ritmo
+ * para diagnosticar si el cuello de botella está en el gancho hablado (0–3 s), el ritmo de cortes,
+ * la densidad sonora o el tema/duración.
+ */
+export function compararGanchosPropios(videosPropios = [], auditoriasPorVideo = {}) {
+  const todos = Array.isArray(videosPropios) ? videosPropios.filter((v) => v && Number(v.vistas || 0) > 0) : []
+  const medVistas = mediana(todos.map((v) => Number(v.vistas || 0))) || 1
+  const auditados = todos
+    .filter((v) => auditoriasPorVideo?.[v.id]?.gancho?.disponible)
+    .map((v) => {
+      const a = auditoriasPorVideo[v.id]
+      const vistas = Number(v.vistas || 0)
+      return {
+        id: v.id,
+        url: v.url || a.url || '',
+        titulo: v.titulo || a.titulo || '',
+        vistas,
+        ratioVsMediana: r2(vistas / medVistas),
+        tasaGuardadosPct: vistas > 0 ? r2((Number(v.guardados || 0) / vistas) * 100) : 0,
+        duracionSeg: r2(Number(a.duracionRealSeg || v.duracionSeg || 0)),
+        origenMedia: a.origenMedia || 'tiktok-descarga',
+        gancho: a.gancho,
+        ritmo: a.ritmo || {},
+        audio: a.audio || {}
+      }
+    })
+    .sort((a, b) => b.vistas - a.vistas)
+
+  if (auditados.length < 2) {
+    return {
+      disponible: false,
+      totalAuditados: auditados.length,
+      medianaVistas: Math.round(medVistas),
+      ganadores: auditados,
+      bajos: [],
+      causasProbables: [],
+      resumenDiagnostico: auditados.length === 1
+        ? `Solo hay 1 video propio auditado todavía («${auditados[0].gancho.frase0a3s}»). Hacen falta al menos 2 para comparar ganadores contra bajos.`
+        : 'Todavía no hay videos propios auditados con transcripción de gancho.'
+    }
+  }
+
+  const mitad = Math.max(1, Math.floor(auditados.length / 2))
+  let ganadores = auditados.filter((v) => v.ratioVsMediana >= 1.2).slice(0, 4)
+  if (!ganadores.length) ganadores = auditados.slice(0, mitad)
+  const idsGanadores = new Set(ganadores.map((g) => g.id))
+  let bajos = [...auditados].reverse().filter((v) => !idsGanadores.has(v.id) && v.ratioVsMediana <= 0.9).slice(0, 4)
+  if (!bajos.length) bajos = [...auditados].reverse().filter((v) => !idsGanadores.has(v.id)).slice(0, mitad)
+
+  const avg = (arr, fn) => {
+    const vals = arr.map(fn).filter((x) => Number.isFinite(x))
+    return vals.length ? r2(vals.reduce((s, x) => s + x, 0) / vals.length) : null
+  }
+  const contarArquetipos = (arr) => {
+    const m = {}
+    for (const v of arr) {
+      const k = v.gancho?.arquetipoGancho || 'explicacion-neutra'
+      m[k] = (m[k] || 0) + 1
+    }
+    return Object.entries(m).sort((a, b) => b[1] - a[1]).map(([arquetipo, veces]) => ({ arquetipo, veces }))
+  }
+
+  const metricas = {
+    ganadores: {
+      cantidad: ganadores.length,
+      vistasMedia: Math.round(avg(ganadores, (v) => v.vistas) || 0),
+      inicioVozMedioSeg: avg(ganadores, (v) => v.gancho?.inicioVozSeg),
+      palabrasGanchoMedia: avg(ganadores, (v) => v.gancho?.palabrasEnGancho),
+      cortes0a3sMedio: avg(ganadores, (v) => v.ritmo?.cortesEnPrimeros3s),
+      cortesPorMinutoMedio: avg(ganadores, (v) => v.ritmo?.cortesPorMinuto),
+      densidadSonoraMediaPct: avg(ganadores, (v) => v.audio?.densidadSonoraPct),
+      duracionMediaSeg: avg(ganadores, (v) => v.duracionSeg),
+      arquetipos: contarArquetipos(ganadores)
+    },
+    bajos: {
+      cantidad: bajos.length,
+      vistasMedia: Math.round(avg(bajos, (v) => v.vistas) || 0),
+      inicioVozMedioSeg: avg(bajos, (v) => v.gancho?.inicioVozSeg),
+      palabrasGanchoMedia: avg(bajos, (v) => v.gancho?.palabrasEnGancho),
+      cortes0a3sMedio: avg(bajos, (v) => v.ritmo?.cortesEnPrimeros3s),
+      cortesPorMinutoMedio: avg(bajos, (v) => v.ritmo?.cortesPorMinuto),
+      densidadSonoraMediaPct: avg(bajos, (v) => v.audio?.densidadSonoraPct),
+      duracionMediaSeg: avg(bajos, (v) => v.duracionSeg),
+      arquetipos: contarArquetipos(bajos)
+    }
+  }
+
+  const causasProbables = []
+  const g = metricas.ganadores
+  const b = metricas.bajos
+
+  // Eje 1: Gancho hablado (arquetipo + arranque de voz)
+  const topArqG = g.arquetipos[0]?.arquetipo
+  const topArqB = b.arquetipos[0]?.arquetipo
+  if (topArqG && topArqB && topArqG !== topArqB) {
+    causasProbables.push({
+      eje: 'gancho',
+      impacto: 'alto',
+      titulo: `El tipo de gancho marca la diferencia («${topArqG}» vs. «${topArqB}»)`,
+      detalle: `Tus mejores videos arrancan con gancho «${topArqG}» (${g.vistasMedia} vistas de media), mientras que los más bajos abrieron con «${topArqB}» (${b.vistasMedia} vistas de media).`
+    })
+  }
+  if (g.inicioVozMedioSeg !== null && b.inicioVozMedioSeg !== null && b.inicioVozMedioSeg - g.inicioVozMedioSeg >= 0.45) {
+    causasProbables.push({
+      eje: 'gancho',
+      impacto: 'alto',
+      titulo: 'Aire muerto al inicio en los videos con menos vistas',
+      detalle: `Tus ganadores empiezan a hablar en ${g.inicioVozMedioSeg} s de media, frente a ${b.inicioVozMedioSeg} s en los videos bajos.`
+    })
+  }
+
+  // Eje 2: Ritmo visual (cortes en 0-3s y CPM)
+  if (g.cortes0a3sMedio !== null && b.cortes0a3sMedio !== null && g.cortes0a3sMedio - b.cortes0a3sMedio >= 0.7) {
+    causasProbables.push({
+      eje: 'ritmo',
+      impacto: 'medio',
+      titulo: 'Menos estímulo visual en los primeros 3 segundos',
+      detalle: `Tus mejores videos meten ${g.cortes0a3sMedio} cortes en 0–3 s (${g.cortesPorMinutoMedio} cortes/min), frente a ${b.cortes0a3sMedio} cortes en 0–3 s (${b.cortesPorMinutoMedio} cortes/min) en los bajos.`
+    })
+  } else if (g.cortesPorMinutoMedio !== null && b.cortesPorMinutoMedio !== null && Math.abs(g.cortesPorMinutoMedio - b.cortesPorMinutoMedio) >= 8) {
+    const masRapidoG = g.cortesPorMinutoMedio > b.cortesPorMinutoMedio
+    causasProbables.push({
+      eje: 'ritmo',
+      impacto: 'medio',
+      titulo: masRapidoG ? 'Tus videos ganadores tienen ritmo más ágil' : 'Tus videos bajos cortan demasiado rápido sin dejar respirar la prueba',
+      detalle: `Ganadores: ${g.cortesPorMinutoMedio} cortes/min vs. bajos: ${b.cortesPorMinutoMedio} cortes/min.`
+    })
+  }
+
+  // Eje 3: Audio / densidad sonora
+  if (g.densidadSonoraMediaPct !== null && b.densidadSonoraMediaPct !== null && g.densidadSonoraMediaPct - b.densidadSonoraMediaPct >= 8) {
+    causasProbables.push({
+      eje: 'audio',
+      impacto: 'medio',
+      titulo: 'Más pausas o silencios en los videos bajos',
+      detalle: `Densidad sonora en ganadores: ${g.densidadSonoraMediaPct}% vs. bajos: ${b.densidadSonoraMediaPct}%.`
+    })
+  }
+
+  // Eje 4: Duración / tema si no hubo diferencias fuertes en gancho ni ritmo
+  if (g.duracionMediaSeg !== null && b.duracionMediaSeg !== null && Math.abs(g.duracionMediaSeg - b.duracionMediaSeg) >= 10) {
+    causasProbables.push({
+      eje: 'duracion_tema',
+      impacto: 'medio',
+      titulo: 'Diferencia notable de duración',
+      detalle: `Tus ganadores promedian ${g.duracionMediaSeg} s frente a ${b.duracionMediaSeg} s en los videos bajos.`
+    })
+  }
+  if (!causasProbables.length) {
+    causasProbables.push({
+      eje: 'duracion_tema',
+      impacto: 'medio',
+      titulo: 'El ritmo y arranque son parecidos: el factor diferencial está en el tema/promesa',
+      detalle: `Tanto ganadores (${g.cortesPorMinutoMedio} cortes/min, arranque ${g.inicioVozMedioSeg ?? '—'} s) como bajos (${b.cortesPorMinutoMedio} cortes/min, arranque ${b.inicioVozMedioSeg ?? '—'} s) tienen montaje similar; prioriza promesas más concretas y urgentes en los primeros 3 s.`
+    })
+  }
+
+  const resumenDiagnostico = causasProbables.slice(0, 2).map((c) => `${c.titulo}: ${c.detalle}`).join(' ')
+
+  return {
+    disponible: true,
+    totalAuditados: auditados.length,
+    medianaVistas: Math.round(medVistas),
+    metricas,
+    ganadores: ganadores.map((v) => ({
+      id: v.id,
+      url: v.url,
+      titulo: v.titulo,
+      vistas: v.vistas,
+      ratioVsMediana: v.ratioVsMediana,
+      duracionSeg: v.duracionSeg,
+      gancho0a3s: v.gancho.frase0a3s,
+      arquetipoGancho: v.gancho.arquetipoGancho,
+      inicioVozSeg: v.gancho.inicioVozSeg,
+      cortes0a3s: v.ritmo.cortesEnPrimeros3s,
+      cortesPorMinuto: v.ritmo.cortesPorMinuto,
+      densidadSonoraPct: v.audio.densidadSonoraPct
+    })),
+    bajos: bajos.map((v) => ({
+      id: v.id,
+      url: v.url,
+      titulo: v.titulo,
+      vistas: v.vistas,
+      ratioVsMediana: v.ratioVsMediana,
+      duracionSeg: v.duracionSeg,
+      gancho0a3s: v.gancho.frase0a3s,
+      arquetipoGancho: v.gancho.arquetipoGancho,
+      inicioVozSeg: v.gancho.inicioVozSeg,
+      cortes0a3s: v.ritmo.cortesEnPrimeros3s,
+      cortesPorMinuto: v.ritmo.cortesPorMinuto,
+      densidadSonoraPct: v.audio.densidadSonoraPct
+    })),
+    causasProbables,
+    resumenDiagnostico
   }
 }

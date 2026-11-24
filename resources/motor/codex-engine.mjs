@@ -178,7 +178,7 @@ export async function runCodexSession({ cwd, model, effort, userPrompt, images =
         const operation = item.type === 'commandExecution' ? 'exec' : item.type === 'fileChange' ? 'edit' : 'other';
         onEvent({ type: 'tool_start', tool: { id: item.id, name, operation, target: item.command || filePath || item.query || '', input: item.arguments || (filePath ? {file_path:filePath} : {}) } });
       }
-      if (method === 'item/completed') onEvent({ type: 'tool_complete', toolId: item.id, output: item.aggregatedOutput || JSON.stringify(item.result || item.changes || '') });
+      if (method === 'item/completed') onEvent({ type: 'tool_complete', toolId: item.id, output: item.aggregatedOutput || JSON.stringify(item.result || item.error || item.changes || item.action || item.query || '') });
     }
     if (method === 'error' && !params.willRetry) failure = params.error?.message || 'Error de Codex';
     if (method === 'turn/completed') {
@@ -195,9 +195,23 @@ export async function runCodexSession({ cwd, model, effort, userPrompt, images =
     if (!selected) throw new Error('Este modelo no está disponible en el catálogo de tu cuenta. Actualiza los modelos en Ajustes.');
     if (images.length && selected.inputModalities.length && !selected.inputModalities.includes('image')) throw new Error('El modelo seleccionado no admite imágenes. Selecciona otro modelo.');
     const reasoning = selected.efforts.some(option => option.id === effort) ? effort : selected.defaultEffort;
-    // MCP extra del estilo (p. ej. navegador-trama): sus herramientas pueden tardar minutos (ensayar una escena).
-    const mcp = Object.fromEntries(mcpExtra.map(m => [m.name, { command: m.command, args: m.args || [], env: m.env || {}, startup_timeout_sec: 40, tool_timeout_sec: 900 }]));
-    const result = await rpc.request('thread/start', { cwd, model: selected.model, modelProvider: 'openai', sandbox: 'workspace-write', approvalPolicy: 'never', developerInstructions: instructions, ...(mcpExtra.length ? { config: { mcp_servers: mcp } } : {}) });
+    // MCP extra propios de TRAMA (creador-trama, voz-trama, sonido-trama, navegador-trama):
+    // sus herramientas locales se pre-aprueban explícitamente en la sesión para que approvalPolicy='never' no las rechace.
+    const mcp = Object.fromEntries(mcpExtra.map(m => [m.name, {
+      command: m.command,
+      args: m.args || [],
+      env: m.env || {},
+      startup_timeout_sec: 40,
+      tool_timeout_sec: 900,
+      default_tools_approval_mode: 'approve'
+    }]));
+    // Habilita red en workspace-write (servidor local de voz/assets) y búsqueda web en vivo (como Antigravity).
+    const config = {
+      web_search: 'live',
+      sandbox_workspace_write: { network_access: true },
+      ...(mcpExtra.length ? { mcp_servers: mcp } : {})
+    };
+    const result = await rpc.request('thread/start', { cwd, model: selected.model, modelProvider: 'openai', sandbox: 'workspace-write', approvalPolicy: 'never', developerInstructions: instructions, config });
     threadId = result.thread.id;
     const turn = await rpc.request('turn/start', { threadId, ...(reasoning ? { effort: reasoning } : {}), input: [{ type: 'text', text: userPrompt, text_elements: [] }, ...images.map(path => ({ type: 'localImage', path }))] });
     turnId = turn.turn.id;

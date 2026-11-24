@@ -16,6 +16,82 @@ import { escucharAudio } from '../oido.mjs'
 const execFileAsync = promisify(execFile)
 const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100
 
+/** Clasifica el arquetipo retórico del gancho a partir de la frase real hablada (0–5 s). */
+export function clasificarArquetipoGancho(frase = '') {
+  const t = String(frase || '').trim().toLowerCase()
+  if (!t) return 'sin-voz'
+  if (/(?:cuidado|peligro|alerta|te\s+roba|vas\s+a\s+perder|podr[ií]as\s+perder|nunca\s+hagas|deja\s+de|no\s+uses|no\s+hagas|si\s+le\s+diste|te\s+est[aá]n|grave\s+error)/i.test(t)) return 'alerta-riesgo'
+  if (/(?:gratis|gratuit[oa]|sin\s+pagar|sin\s+tarjeta|\$\s*0|0\s*(?:usd|d[oó]lares|euros|€)|te\s+regala|ahorra|vale\s+m[aá]s\s+de|desbloquear)/i.test(t)) return 'ahorro-gratis'
+  if (/(?:mentira|mito|falso|est[aá]s\s+haciendo\s+mal|te\s+engañ|nadie\s+te\s+dice|casi\s+nadie\s+sabe|el\s+error|por\s+qu[eé]\s+falla|est[aá]s\s+perdiendo|obsolet)/i.test(t)) return 'mito-roto'
+  if (/(?:prob[eé]|puse\s+a\s+prueba|mira\s+(?:lo\s+que|esto|c[oó]mo)|en\s+vivo|en\s+\d+\s*(?:segundos|clics|pasos)|f[ií]jate)/i.test(t)) return 'reto-visual'
+  if (/(?:\d+\s*%|millones|\d+x\s+m[aá]s|r[eé]cord|acaba\s+de\s+(?:lanzar|jubilar|filtrar|romper)|hoy\s+cambi[oó])/i.test(t)) return 'dato-choque'
+  if (/[¿?]/.test(t) || /^(?:c[oó]mo|por\s+qu[eé]|sab[ií]as|alguna\s+vez|harto\s+de|cansado\s+de|sigues\s+usando)/i.test(t)) return 'pregunta-directa'
+  if (/(?:as[ií]\s+naci[oó]|hace\s+\d+|un\s+d[ií]a|la\s+historia|cuando\s+empec[eé])/i.test(t)) return 'historia'
+  return 'explicacion-neutra'
+}
+
+/**
+ * Extrae el gancho hablado exacto (0–3 s / 0–5 s), su arquetipo, demora inicial de voz y ritmo de apertura
+ * a partir de una transcripción con timestamps y la radiografía de ritmo.
+ */
+export function extraerGancho({ transcripcion = null, ritmo = null, audio = null, frames = [], duracionSeg = 0, textoFallback = '' } = {}) {
+  const segs = Array.isArray(transcripcion?.segmentos)
+    ? transcripcion.segmentos.filter((s) => String(s?.text || '').trim())
+    : []
+  const textoCompleto = String(transcripcion?.textoCompleto || textoFallback || '').trim()
+  const inicioVozSeg = segs.length ? r2(Math.max(0, Number(segs[0].start) || 0)) : null
+
+  let frase0a3s = ''
+  let frase0a5s = ''
+  if (segs.length) {
+    const segs3 = segs.filter((s) => Number(s.start) <= 3.2)
+    const segs5 = segs.filter((s) => Number(s.start) <= 5.2)
+    frase0a3s = (segs3.length ? segs3 : [segs[0]]).map((s) => String(s.text || '').trim()).join(' ').trim()
+    frase0a5s = (segs5.length ? segs5 : [segs[0]]).map((s) => String(s.text || '').trim()).join(' ').trim()
+    // Si el primer segmento de Whisper cubre >5s (sin pausas), recortar a la primera oración / ~18 palabras para 0–3s
+    if (frase0a3s.split(/\s+/).length > 22) {
+      const mOracion = /^(.{18,160}?[.!?…])(?:\s|$)/.exec(frase0a3s)
+      frase0a3s = mOracion ? mOracion[1].trim() : frase0a3s.split(/\s+/).slice(0, 18).join(' ')
+    }
+  } else if (textoCompleto) {
+    const mOracion = /^(.{12,180}?[.!?…])(?:\s|$)/.exec(textoCompleto)
+    frase0a3s = mOracion ? mOracion[1].trim() : textoCompleto.split(/\s+/).slice(0, 18).join(' ')
+    frase0a5s = textoCompleto.split(/\s+/).slice(0, 30).join(' ')
+  }
+
+  const mPrimera = /^(.{10,200}?[.!?…])(?:\s|$)/.exec(textoCompleto || frase0a5s)
+  const primeraFrase = (mPrimera ? mPrimera[1] : (frase0a5s || frase0a3s)).trim()
+  const palabrasEnGancho = frase0a3s ? frase0a3s.split(/\s+/).filter(Boolean).length : 0
+  const totalPalabras = textoCompleto ? textoCompleto.split(/\s+/).filter(Boolean).length : 0
+  const dur = Number(duracionSeg || 0)
+  const palabrasPorSegundo = dur > 0 && totalPalabras > 0 ? r2(totalPalabras / dur) : 0
+  const arquetipoGancho = clasificarArquetipoGancho(frase0a5s || frase0a3s || primeraFrase)
+
+  const diagnosticoArranque = inicioVozSeg === null
+    ? (textoCompleto ? 'Gancho desde guion/texto local (sin medición de silences)' : 'Sin voz detectada en la apertura')
+    : inicioVozSeg <= 0.45
+      ? `Arranque inmediato (${inicioVozSeg} s)`
+      : inicioVozSeg <= 1.0
+        ? `Demora ligera al arrancar (${inicioVozSeg} s sin voz)`
+        : `Aire muerto inicial (${inicioVozSeg} s antes de la primera palabra)`
+
+  return {
+    disponible: Boolean(frase0a3s || primeraFrase),
+    frase0a3s: frase0a3s.slice(0, 220),
+    frase0a5s: frase0a5s.slice(0, 320),
+    primeraFrase: primeraFrase.slice(0, 220),
+    inicioVozSeg,
+    arquetipoGancho,
+    palabrasEnGancho,
+    palabrasPorSegundo,
+    cortesEnPrimeros3s: Number(ritmo?.cortesEnPrimeros3s ?? 0),
+    cortesPorMinuto: Number(ritmo?.cortesPorMinuto ?? 0),
+    densidadSonoraPct: Number(audio?.densidadSonoraPct ?? 0),
+    diagnosticoArranque,
+    framesGancho: (frames || []).filter((f) => Number(f.tiempoSeg) <= 3.2).map((f) => f.ruta)
+  }
+}
+
 async function probe(videoPath, ffprobePath) {
   const { stdout } = await execFileAsync(ffprobePath, [
     '-v', 'error', '-show_streams', '-show_format', '-of', 'json', videoPath
@@ -303,25 +379,30 @@ export async function analizarRitmoVideo(videoPath, carpetaSalida, { umbralEscen
         ? 'Ritmo narrativo moderado (cortes cada 4–7 s)'
         : 'Ritmo pausado / plano continuo (pocos cortes de cámara)'
 
+  const ritmo = {
+    totalCortes,
+    cortesPorMinuto,
+    duracionMediaPlanoSeg,
+    cortesEnPrimeros3s,
+    diagnosticoRitmo,
+    timestampsCortes: timestampsCortes.slice(0, 60),
+    planos: planos.slice(0, 40)
+  }
+  const audio = {
+    tieneAudio: info.hasAudio,
+    pausasDetectadas: silencios.length,
+    totalSilencioSeg,
+    densidadSonoraPct,
+    silencios: silencios.slice(0, 20)
+  }
+  const gancho = extraerGancho({ transcripcion, ritmo, audio, frames, duracionSeg: info.duration })
+
   return {
     videoPath: ruta,
     info,
-    ritmo: {
-      totalCortes,
-      cortesPorMinuto,
-      duracionMediaPlanoSeg,
-      cortesEnPrimeros3s,
-      diagnosticoRitmo,
-      timestampsCortes: timestampsCortes.slice(0, 60),
-      planos: planos.slice(0, 40)
-    },
-    audio: {
-      tieneAudio: info.hasAudio,
-      pausasDetectadas: silencios.length,
-      totalSilencioSeg,
-      densidadSonoraPct,
-      silencios: silencios.slice(0, 20)
-    },
+    ritmo,
+    audio,
+    gancho,
     transcripcion,
     frames,
     hojaPath
@@ -338,6 +419,10 @@ export async function descargarYDiseccionar(url, carpetaDestino, opciones = {}) 
     const cuerpo = [
       `URL: ${url}`,
       analisis.transcripcion.idioma ? `Idioma: ${analisis.transcripcion.idioma}` : '',
+      '',
+      '=== GANCHO DETECTADO (0–3 s) ===',
+      `Frase 0–3 s: ${analisis.gancho?.frase0a3s || '(sin detectar)'}`,
+      `Arquetipo: ${analisis.gancho?.arquetipoGancho || 'desconocido'} · Arranque: ${analisis.gancho?.diagnosticoArranque || '—'} · Cortes 0–3 s: ${analisis.gancho?.cortesEnPrimeros3s ?? 0}`,
       '',
       '=== TEXTO COMPLETO ===',
       analisis.transcripcion.textoCompleto || '(sin voz detectada)',

@@ -56,6 +56,7 @@ export const CONFIG_DEFECTO = {
     keywords: [],
     hashtags: [],
     watchlist: [],
+    watchlistFijos: [],
     umbralOutlier: 3.0,
     cadenciaPulso: 'diario'
   },
@@ -85,6 +86,8 @@ export function rutasCreador(appSupport) {
     snapshots: join(base, 'snapshots.json'),
     ultimoPulso: join(base, 'ultimo-pulso.json'),
     cuentaPropia: join(base, 'cuenta-propia.json'),
+    auditoriasPropias: join(base, 'auditorias-propias.json'),
+    dirAuditoriasPropias: join(base, 'auditorias-propias'),
     biblioteca: join(base, 'biblioteca-formulas.json'),
     perfilChrome: join(base, 'tiktok-chrome')
   }
@@ -167,6 +170,7 @@ export function leerConfigCreador(appSupport) {
       keywords: normalizarListaTexto(nichoRaw.keywords),
       hashtags: normalizarListaTexto(nichoRaw.hashtags, { prefijo: '#' }),
       watchlist: normalizarListaTexto(nichoRaw.watchlist, { prefijo: '@' }),
+      watchlistFijos: normalizarListaTexto(nichoRaw.watchlistFijos, { prefijo: '@' }),
       umbralOutlier: Number.isFinite(Number(nichoRaw.umbralOutlier))
         ? Math.min(20, Math.max(1.5, Number(nichoRaw.umbralOutlier)))
         : 3.0,
@@ -204,6 +208,11 @@ export function guardarConfigCreador(parcial = {}, appSupport) {
         ...(parcial.nicho.keywords !== undefined ? { keywords: normalizarListaTexto(parcial.nicho.keywords) } : {}),
         ...(parcial.nicho.hashtags !== undefined ? { hashtags: normalizarListaTexto(parcial.nicho.hashtags, { prefijo: '#' }) } : {}),
         ...(parcial.nicho.watchlist !== undefined ? { watchlist: normalizarListaTexto(parcial.nicho.watchlist, { prefijo: '@' }) } : {}),
+        ...(parcial.nicho.watchlistFijos !== undefined
+          ? { watchlistFijos: normalizarListaTexto(parcial.nicho.watchlistFijos, { prefijo: '@' }) }
+          : (parcial.nicho.watchlist !== undefined && !parcial._autoCuracion
+              ? { watchlistFijos: normalizarListaTexto(parcial.nicho.watchlist, { prefijo: '@' }) }
+              : {})),
         ...(parcial.nicho.umbralOutlier !== undefined && Number.isFinite(Number(parcial.nicho.umbralOutlier))
           ? { umbralOutlier: Math.min(20, Math.max(1.5, Number(parcial.nicho.umbralOutlier))) }
           : {}),
@@ -318,6 +327,15 @@ export function leerCuentaPropia(appSupport) {
 
 export function guardarCuentaPropia(datos, appSupport) {
   escribirJsonSeguro(rutasCreador(appSupport).cuentaPropia, datos)
+  return datos
+}
+
+export function leerAuditoriasPropias(appSupport) {
+  return leerJsonSeguro(rutasCreador(appSupport).auditoriasPropias, { porVideo: {} })
+}
+
+export function guardarAuditoriasPropias(datos, appSupport) {
+  escribirJsonSeguro(rutasCreador(appSupport).auditoriasPropias, datos)
   return datos
 }
 

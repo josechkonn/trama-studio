@@ -58,6 +58,7 @@ import { PanelGuion } from './panels/PanelGuion';
 import { PanelVoz } from './panels/PanelVoz';
 import { PanelEntrega } from './panels/PanelEntrega';
 import { FormattedChatMessage, parseSlothOpciones } from './FormattedChatMessage';
+import { EjemploVozEscenaPlayer } from './EjemploVozEscenaPlayer';
 
 // Canvas 3D Interactivo para la previsualización directa de Tripo 3D en el chat
 const ChatMessage3DCanvas: React.FC<{
@@ -708,6 +709,77 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
 
   // Estado en vivo del Modo Creador (nicho, cuenta de TikTok, tendencias y alertas de fatiga).
   const [creadorEstado, setCreadorEstado] = useState<CreadorEstadoPublico | null>(null);
+  const [generandoEjemploVoz, setGenerandoEjemploVoz] = useState(false);
+  const [errorEjemploVoz, setErrorEjemploVoz] = useState<string | null>(null);
+
+  const handleToggleEjemploVoz = () => {
+    setErrorEjemploVoz(null);
+    setProject((prev) => ({ ...prev, videoPropioEjemploVoz: !prev.videoPropioEjemploVoz }));
+  };
+
+  const handleGenerarEjemploVoz = async () => {
+    if (generandoEjemploVoz) return;
+    setGenerandoEjemploVoz(true);
+    setErrorEjemploVoz(null);
+    try {
+      const res = await fetch('http://localhost:4949/api/video-propio/generar-ejemplo-voz', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          projectId: project.id,
+          researchPath: project.researchPath || undefined,
+          voiceProvider: project.vozModo || 'ai-studio',
+          selectedVoice: project.vozSeleccionada || 'Charon',
+          elevenLabsVoiceId: project.elevenLabsVoiceId || '',
+          elevenLabsModel: project.elevenLabsModel || '',
+          voiceStudioVoiceId: project.voiceStudioVoiceId || '',
+          speed: 1.0,
+          forzar: true
+        })
+      });
+      const data = await res.json();
+      if (!res.ok || !data?.success || !data?.croquis) {
+        throw new Error(data?.error || 'No se pudo generar el ejemplo de voz por escena.');
+      }
+      const cr = data.croquis;
+      const porNum = new Map<number, any>();
+      (cr.escenas || []).forEach((e: any) => porNum.set(Number(e.numero), e));
+      setProject((prev) => ({
+        ...prev,
+        videoPropioEjemploVoz: true,
+        videoPropio: {
+          ...(prev.videoPropio || { fase: 'esperando_grabacion' }),
+          titulo: cr.titulo || prev.videoPropio?.titulo,
+          storyboardUrl: cr.storyboardUrl || prev.videoPropio?.storyboardUrl,
+          storyboardPath: cr.storyboardPath || prev.videoPropio?.storyboardPath,
+          audioEjemploCompletoUrl: cr.audioEjemploCompletoUrl,
+          audioEjemploCompletoPath: cr.audioEjemploCompletoPath,
+          audioEjemploMeta: cr.audioEjemploMeta || null,
+          croquis: cr.escenas || prev.videoPropio?.croquis
+        },
+        guionData: prev.guionData
+          ? {
+              ...prev.guionData,
+              escenas: prev.guionData.escenas.map((esc) => {
+                const match = porNum.get(Number(esc.numero));
+                if (!match) return esc;
+                return {
+                  ...esc,
+                  audioEjemploUrl: match.audioEjemploUrl || esc.audioEjemploUrl,
+                  audioEjemploPath: match.audioEjemploPath || esc.audioEjemploPath,
+                  audioEjemploDuracionSeg: match.audioEjemploDuracionSeg ?? esc.audioEjemploDuracionSeg,
+                  emocion: match.emocion || esc.emocion
+                };
+              })
+            }
+          : prev.guionData
+      }));
+    } catch (err: any) {
+      setErrorEjemploVoz(err?.message || 'Error al generar el ejemplo de voz.');
+    } finally {
+      setGenerandoEjemploVoz(false);
+    }
+  };
   useEffect(() => {
     const cargarCreador = () => {
       fetch('http://localhost:4949/api/creador/config')
@@ -1014,11 +1086,13 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
     for (const file of Array.from(files)) {
       const esVideo = file.type.startsWith('video/') || /\.(mp4|mov|m4v|mkv|avi)$/i.test(file.name);
       const esAudio = !esVideo && (file.type.startsWith('audio/') || /\.(mp3|wav|m4a|aac|ogg|opus|flac|aiff?|webm|amr)$/i.test(file.name));
+      const subirAudioPorStream = esAudio && (project.estilo === 'video-propio' || file.size > 4 * 1024 * 1024);
 
-      if (esVideo) {
+      if (esVideo || subirAudioPorStream) {
         setUploadingMedia(true);
         try {
-          const url = `http://localhost:4949/api/media/upload?projectId=${encodeURIComponent(project.id)}&fileName=${encodeURIComponent(file.name)}&kind=video`;
+          const kind = esVideo ? 'video' : 'audio';
+          const url = `http://localhost:4949/api/media/upload?projectId=${encodeURIComponent(project.id)}&fileName=${encodeURIComponent(file.name)}&kind=${kind}`;
           const resp = await fetch(url, {
             method: 'POST',
             headers: { 'Content-Type': 'application/octet-stream' },
@@ -1026,9 +1100,11 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
           });
           const d = await resp.json();
           if (!resp.ok || !d?.success || !d.media?.path) {
-            throw new Error(d?.error || 'No se pudo subir el video.');
+            throw new Error(d?.error || `No se pudo subir el ${kind}.`);
           }
-          const token = `video-path:${encodeURIComponent(d.media.path)}|${d.media.nombre}|${d.media.thumbUrl || ''}`;
+          const token = esVideo
+            ? `video-path:${encodeURIComponent(d.media.path)}|${d.media.nombre}|${d.media.thumbUrl || ''}`
+            : `audio-path:${encodeURIComponent(d.media.path)}|${d.media.nombre}|${d.media.mediaUrl || ''}`;
           setProject(prev => ({
             ...prev,
             imagenesAdjuntas: [...(prev.imagenesAdjuntas || []), token],
@@ -1038,7 +1114,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
             }
           }));
         } catch (err: any) {
-          setUploadMediaError(err?.message || 'Error subiendo video.');
+          setUploadMediaError(err?.message || 'Error subiendo archivo multimedia.');
         } finally {
           setUploadingMedia(false);
         }
@@ -1070,23 +1146,24 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
 
   const removeImage = (index: number) => {
     const item = project.imagenesAdjuntas?.[index];
-    let removedVideoPath: string | null = null;
-    if (typeof item === 'string' && item.startsWith('video-path:')) {
-      const encoded = item.slice('video-path:'.length).split('|')[0];
-      try { removedVideoPath = decodeURIComponent(encoded); } catch { removedVideoPath = encoded; }
+    let removedMediaPath: string | null = null;
+    if (typeof item === 'string' && (item.startsWith('video-path:') || item.startsWith('audio-path:'))) {
+      const prefix = item.startsWith('video-path:') ? 'video-path:' : 'audio-path:';
+      const encoded = item.slice(prefix.length).split('|')[0];
+      try { removedMediaPath = decodeURIComponent(encoded); } catch { removedMediaPath = encoded; }
     }
     setProject(prev => ({
       ...prev,
       imagenesAdjuntas: (prev.imagenesAdjuntas || []).filter((_, i) => i !== index),
-      ...(removedVideoPath && prev.videoPropio ? {
+      ...(removedMediaPath && prev.videoPropio ? {
         videoPropio: {
           ...prev.videoPropio,
-          grabaciones: (prev.videoPropio.grabaciones || []).filter((g) => g.path !== removedVideoPath)
+          grabaciones: (prev.videoPropio.grabaciones || []).filter((g) => g.path !== removedMediaPath)
         }
       } : {})
     }));
-    if (removedVideoPath) {
-      fetch(`http://localhost:4949/api/media/grabacion?projectId=${encodeURIComponent(project.id)}&path=${encodeURIComponent(removedVideoPath)}`, {
+    if (removedMediaPath) {
+      fetch(`http://localhost:4949/api/media/grabacion?projectId=${encodeURIComponent(project.id)}&path=${encodeURIComponent(removedMediaPath)}`, {
         method: 'DELETE'
       }).catch(() => {});
     }
@@ -1398,8 +1475,11 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
         <div className="flex items-center space-x-2 px-1 overflow-x-auto py-1">
           {project.imagenesAdjuntas.map((item, idx) => {
             const isVidPath = item.startsWith('video-path:');
+            const isAudPath = item.startsWith('audio-path:');
             const vidParts = isVidPath ? item.slice('video-path:'.length).split('|') : [];
+            const audParts = isAudPath ? item.slice('audio-path:'.length).split('|') : [];
             const vidNombre = vidParts[1] || 'Video';
+            const audNombre = audParts[1] || 'Audio PC';
             const vidThumb = vidParts[2] ? (vidParts[2].startsWith('/') ? `http://localhost:4949${vidParts[2]}` : vidParts[2]) : '';
             return (
             <div key={idx} className="relative h-9 rounded-xl overflow-hidden border border-slate-700/80 flex-shrink-0 group shadow-md flex items-center bg-[#0D121F] px-2.5 space-x-2">
@@ -1407,7 +1487,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                 <img src={item} alt="Adjunto" className="w-5 h-5 object-cover rounded flex-shrink-0" />
               ) : isVidPath && vidThumb ? (
                 <img src={vidThumb} alt={vidNombre} className="w-6 h-5 object-cover rounded flex-shrink-0 border border-slate-600" />
-              ) : item.startsWith('data:audio') ? (
+              ) : item.startsWith('data:audio') || isAudPath ? (
                 <div className="w-5 h-5 rounded bg-slate-800 text-amber-400 flex items-center justify-center flex-shrink-0">
                   <Mic className="w-3.5 h-3.5" />
                 </div>
@@ -1421,7 +1501,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                 </div>
               )}
               <span className="text-[11px] text-slate-200 max-w-[140px] truncate font-medium">
-                {isVidPath ? vidNombre : item.startsWith('video:') ? item.replace('video:', '') : item.startsWith('doc:') ? item.replace('doc:', '') : (item.startsWith('data:audio') ? `Audio ${idx + 1}` : item.startsWith('data:') ? `Imagen ${idx + 1}` : item)}
+                {isVidPath ? vidNombre : isAudPath ? audNombre : item.startsWith('video:') ? item.replace('video:', '') : item.startsWith('doc:') ? item.replace('doc:', '') : (item.startsWith('data:audio') ? `Audio ${idx + 1}` : item.startsWith('data:') ? `Imagen ${idx + 1}` : item)}
               </span>
               <button
                 type="button"
@@ -1678,12 +1758,45 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
           </select>
         </div>
 
-        {/* Voz (en Video Propio se usa la voz real del usuario con limpieza Estudio Pro) */}
+        {/* Voz (en Video Propio usa tu voz real en edición + toggle opcional de ejemplo de voz guía por escena en Idea/Croquis) */}
         {project.estilo === 'video-propio' ? (
-          <div className="flex items-center space-x-1.5 bg-[#111625] border border-slate-700 rounded-xl px-2.5 py-1 text-slate-300" title="Tu voz grabada en cámara/micrófono se limpia automáticamente con DeepFilterNet + Pedalboard a -16 LUFS">
-            <Mic className="w-3.5 h-3.5 text-emerald-400 flex-shrink-0" />
-            <span className="text-[11px] font-bold text-slate-200">Tu voz real · Estudio Pro</span>
-          </div>
+          <>
+            <div className="flex items-center space-x-1.5 bg-[#111625] border border-slate-700 rounded-xl px-2.5 py-1 text-slate-300" title="Tu voz grabada en cámara/micrófono se limpia automáticamente con DeepFilterNet + Pedalboard a -16 LUFS">
+              <Mic className="w-3.5 h-3.5 text-emerald-400 flex-shrink-0" />
+              <span className="text-[11px] font-bold text-slate-200">Tu voz real · Estudio Pro</span>
+            </div>
+            <button
+              type="button"
+              onClick={handleToggleEjemploVoz}
+              title="Activa o desactiva generar una voz guía con emoción e intensidad partida para cada escena en la fase de Idea/Croquis"
+              className={`flex items-center space-x-1.5 rounded-xl px-2.5 py-1 border text-[11px] font-bold transition-all cursor-pointer ${
+                project.videoPropioEjemploVoz
+                  ? 'bg-amber-500/20 border-amber-400/60 text-amber-200 shadow-sm shadow-amber-500/15'
+                  : 'bg-[#111625] border-slate-700 text-slate-400 hover:text-slate-200 hover:border-slate-500'
+              }`}
+            >
+              <Volume2 className={`w-3.5 h-3.5 flex-shrink-0 ${project.videoPropioEjemploVoz ? 'text-amber-400' : 'text-slate-500'}`} />
+              <span>Ejemplo voz</span>
+              <span className={`text-[9px] font-mono uppercase px-1.5 py-0.2 rounded ${
+                project.videoPropioEjemploVoz ? 'bg-amber-400/25 text-amber-300' : 'bg-slate-800 text-slate-500'
+              }`}>
+                {project.videoPropioEjemploVoz ? 'ON' : 'OFF'}
+              </span>
+            </button>
+            {project.videoPropioEjemploVoz && (
+              <VoiceSelectorPopover
+                project={project}
+                setProject={setProject}
+                elevenEstado={elevenEstado}
+                voiceStudioEstado={voiceStudioEstado}
+                aiStudioVoces={aiStudioVoces}
+                aiStudioConectado={aiStudioConectado}
+                onRefreshVoiceStudio={() => cargarVoiceStudio(true)}
+                onOpenVozSettings={onOpenVozSettings}
+                placement="input"
+              />
+            )}
+          </>
         ) : (
           <VoiceSelectorPopover
             project={project}
@@ -1782,7 +1895,11 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                   darkMode={darkMode} 
                   project={project} 
                   onNavigateToPanel={(s) => handleSelectSection(s as StageFase)} 
-                  onNavigateToChat={() => setIsChatCollapsed(false)} 
+                  onNavigateToChat={() => setIsChatCollapsed(false)}
+                  onToggleEjemploVoz={handleToggleEjemploVoz}
+                  onGenerarEjemploVoz={handleGenerarEjemploVoz}
+                  generandoEjemploVoz={generandoEjemploVoz}
+                  errorEjemploVoz={errorEjemploVoz}
                 />
               )}
               {activeSection === 'guion' && (
@@ -1793,6 +1910,10 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                   onNavigateToPanel={(s) => handleSelectSection(s as StageFase)} 
                   onNavigateToChat={() => setIsChatCollapsed(false)} 
                   onApproveGuion={onTriggerRender}
+                  onToggleEjemploVoz={handleToggleEjemploVoz}
+                  onGenerarEjemploVoz={handleGenerarEjemploVoz}
+                  generandoEjemploVoz={generandoEjemploVoz}
+                  errorEjemploVoz={errorEjemploVoz}
                 />
               )}
               {activeSection === 'voz' && (
@@ -1932,19 +2053,26 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                       <div className="mb-2.5 flex flex-wrap gap-2">
                         {msg.attachments.map((att, attIdx) => {
                           const isVidPath = att.startsWith('video-path:');
+                          const isAudPath = att.startsWith('audio-path:');
                           const vidParts = isVidPath ? att.slice('video-path:'.length).split('|') : [];
+                          const audParts = isAudPath ? att.slice('audio-path:'.length).split('|') : [];
                           const vidNombre = vidParts[1] || 'Video grabado';
+                          const audNombre = audParts[1] || 'Audio PC';
                           const vidThumb = vidParts[2] ? (vidParts[2].startsWith('/') ? `http://localhost:4949${vidParts[2]}` : vidParts[2]) : '';
+                          const audSrc = audParts[2] ? (audParts[2].startsWith('/') ? `http://localhost:4949${audParts[2]}` : audParts[2]) : '';
                           const isVid = att.startsWith('video:') || isVidPath;
                           const isDoc = att.startsWith('doc:');
-                          const isAudio = att.startsWith('data:audio');
+                          const isAudio = att.startsWith('data:audio') || isAudPath;
                           const isImg = !isVid && !isDoc && !isAudio;
 
                           if (isAudio) {
                             return (
-                              <div key={attIdx} className="flex items-center space-x-2 px-2 py-1.5 rounded-xl bg-slate-900/90 border border-slate-700">
+                              <div key={attIdx} className="flex items-center space-x-2 px-2.5 py-1.5 rounded-xl bg-slate-900/90 border border-slate-700">
                                 <Mic className="w-3.5 h-3.5 text-amber-400 flex-shrink-0" />
-                                <audio controls src={att} className="h-8 max-w-[260px]" />
+                                <div className="min-w-0">
+                                  {isAudPath && <div className="text-[10px] text-slate-300 font-medium truncate max-w-[220px]">{audNombre}</div>}
+                                  <audio controls src={isAudPath ? audSrc : att} className="h-8 max-w-[260px]" />
+                                </div>
                               </div>
                             );
                           }
@@ -2094,6 +2222,13 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                             </button>
                           );
                         })()}
+                        {msg.audioEjemploCompletoUrl && (
+                          <EjemploVozEscenaPlayer
+                            url={msg.audioEjemploCompletoUrl}
+                            label={`Locución guía completa${msg.audioEjemploMeta?.voz ? ` · ${msg.audioEjemploMeta.voz}` : ''}`}
+                            duracionSeg={msg.audioEjemploMeta?.duracionTotal}
+                          />
+                        )}
                         {msg.croquisImages && msg.croquisImages.length > 0 && (
                           <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                             {msg.croquisImages.map((c) => {
@@ -2109,10 +2244,21 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                                       <img src={fullImg} alt={`Croquis Escena ${c.numero}`} className="w-full h-32 object-contain block" />
                                     </button>
                                   )}
-                                  <div className="p-2 space-y-0.5 text-[10px]">
+                                  <div className="p-2 space-y-1 text-[10px]">
                                     <div className="font-bold text-slate-200 truncate">#{c.numero} · {c.nombre}</div>
                                     {c.plano && <div className="font-mono text-slate-400 uppercase">{c.plano}</div>}
                                     {c.queDecir && <div className="text-slate-300 line-clamp-2 italic">«{c.queDecir}»</div>}
+                                    {c.audioEjemploUrl && (
+                                      <div className="pt-1">
+                                        <EjemploVozEscenaPlayer
+                                          url={c.audioEjemploUrl}
+                                          label={`Escena ${c.numero}`}
+                                          emocion={c.emocion}
+                                          duracionSeg={c.audioEjemploDuracionSeg}
+                                          compact
+                                        />
+                                      </div>
+                                    )}
                                   </div>
                                 </div>
                               );

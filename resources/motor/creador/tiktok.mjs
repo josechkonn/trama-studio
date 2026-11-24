@@ -11,7 +11,8 @@
 //      - Scrape Creators (Search / Watchlist / Comments)
 //      - TikHub (respaldo)
 //      - Señales externas cross-platform gratuitas (Reddit + Google News RSS) siempre disponibles.
-import { spawn } from 'node:child_process'
+import { spawn, execFile } from 'node:child_process'
+import { promisify } from 'node:util'
 import { existsSync, mkdirSync, rmSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { chromium } from 'playwright-core'
@@ -21,16 +22,27 @@ import {
   rutasCreador,
   leerCuentaPropia,
   guardarCuentaPropia,
+  leerAuditoriasPropias,
+  guardarAuditoriasPropias,
   leerSnapshots,
   guardarSnapshots,
   guardarUltimoPulso,
-  normalizarHandle
+  normalizarHandle,
+  detectarBinariosLocales
 } from './config.mjs'
+
+const execFileAsync = promisify(execFile)
 import {
   puntuarVideos,
   agruparTendencias,
-  analizarCuentaPropia
+  analizarCuentaPropia,
+  compararGanchosPropios,
+  verificarAlineacionNicho
 } from './algoritmo.mjs'
+import {
+  descargarVideoReferencia,
+  analizarRitmoVideo
+} from './deconstructor.mjs'
 
 const PUERTO_CDP_TIKTOK = Number(process.env.TRAMA_TIKTOK_CDP_PORT || 9355)
 
@@ -52,8 +64,9 @@ export function leerHistorialTrama(workspaceRoot) {
   try {
     const archivo = join(workspaceRoot, 'trama-proyectos.json')
     if (existsSync(archivo)) {
-      const lista = JSON.parse(readFileSync(archivo, 'utf8'))
-      if (Array.isArray(lista)) {
+      const parsed = JSON.parse(readFileSync(archivo, 'utf8'))
+      const lista = Array.isArray(parsed) ? parsed : (Array.isArray(parsed?.proyectos) ? parsed.proyectos : [])
+      if (lista.length) {
         for (const p of lista.slice(0, 15)) {
           out.push({
             id: p.id,
@@ -61,7 +74,7 @@ export function leerHistorialTrama(workspaceRoot) {
             estilo: p.estilo || '',
             formato: p.formato || 'vertical',
             duracionSeg: Number(p.duracionSegundos || 0),
-            hook: p.ideaData?.hook || '',
+            hook: p.ideaData?.hook || p.creadorRecomendacion?.hookPropuesto || '',
             videoGenerado: Boolean(p.videoGenerado)
           })
         }
@@ -256,6 +269,48 @@ async function fetchTikHubPerfil(handle, token, fetchImpl = globalThis.fetch) {
   return lista.map((v) => normalizarVideoTikTok({ ...v, handle }, 'tikhub'))
 }
 
+/**
+ * Lee videos públicos recientes de un perfil de TikTok usando yt-dlp (--flat-playlist --dump-json).
+ * Gratuito, sin API key y sin abrir Chrome ni disparar CAPTCHAs de navegador.
+ */
+async function fetchYtDlpPerfil(handle, { maxVideos = 15 } = {}) {
+  const limpio = normalizarHandle(handle)
+  if (!limpio) return []
+  const ytDlp = detectarBinariosLocales().ytDlp
+  if (!ytDlp) return []
+  const url = `https://www.tiktok.com/${limpio}`
+  const { stdout } = await execFileAsync(ytDlp, [
+    '--flat-playlist',
+    '--playlist-end', String(maxVideos),
+    '--dump-json',
+    '--no-warnings',
+    url
+  ], { timeout: 35000, maxBuffer: 16 * 1024 * 1024 })
+  const out = []
+  for (const linea of String(stdout || '').split('\n')) {
+    const t = linea.trim()
+    if (!t || !t.startsWith('{')) continue
+    try {
+      const d = JSON.parse(t)
+      const vidId = String(d.id || '')
+      out.push(normalizarVideoTikTok({
+        id: vidId || d.url || d.webpage_url,
+        url: d.url || d.webpage_url || (vidId ? `https://www.tiktok.com/${limpio}/video/${vidId}` : ''),
+        handle: limpio,
+        desc: d.description || d.title || '',
+        createTime: Number(d.timestamp || 0) || undefined,
+        duration: Number(d.duration || 0),
+        vistas: Number(d.view_count || 0),
+        likes: Number(d.like_count || 0),
+        comentarios: Number(d.comment_count || 0),
+        compartidos: Number(d.repost_count || 0),
+        guardados: Number(d.save_count || 0)
+      }, 'yt-dlp'))
+    } catch {}
+  }
+  return out
+}
+
 async function fetchTikTokApiPropia(accessToken, fetchImpl = globalThis.fetch) {
   const r = await fetchImpl('https://open.tiktokapis.com/v2/video/list/?fields=id,title,video_description,duration,create_time,share_url,view_count,like_count,comment_count,share_count', {
     method: 'POST',
@@ -383,10 +438,100 @@ export function crearMotorCreador(appSupport, { workspaceRoot = () => '' } = {})
     throw new Error('No se pudo establecer conexión con Chrome para TikTok.')
   }
 
+  /** Cierra limpiamente el Chrome dedicado de TikTok (tanto oculto como visible) y espera a liberar el perfil. */
+  async function cerrarChromeTikTok(browser) {
+    if (!browser) return
+    try {
+      const cdp = await browser.newBrowserCDPSession().catch(() => null)
+      if (cdp) await cdp.send('Browser.close').catch(() => {})
+    } catch {}
+    try { await browser.close().catch(() => {}) } catch {}
+    for (let i = 0; i < 12; i++) {
+      if (!(await respondeCDP())) break
+      await espera(250)
+    }
+  }
+
+  /**
+   * Cuando TikTok pide CAPTCHA en modo oculto, cierra el Chrome oculto, abre la ventana visible
+   * directamente en TikTok para que el usuario complete la verificación manualmente y devuelve
+   * la sesión ya verificada junto con el perfil leído (luego el llamador cierra la ventana al terminar).
+   */
+  async function verificarCaptchaConUsuario(browserOculto, handle) {
+    const limpio = normalizarHandle(handle)
+    const urlObjetivo = limpio ? `https://www.tiktok.com/${limpio}` : 'https://www.tiktok.com/foryou'
+    await cerrarChromeTikTok(browserOculto)
+    const browserVisible = await abrirChromeTikTok(urlObjetivo, true)
+    const ctx = browserVisible.contexts()[0]
+    const page = ctx.pages().find((p) => p.url().includes('tiktok.com')) || ctx.pages()[0] || await ctx.newPage()
+    const capturados = []
+    const onResp = async (res) => {
+      if (!res.url().includes('/api/post/item_list')) return
+      try {
+        const j = await res.json()
+        if (Array.isArray(j?.itemList)) capturados.push(...j.itemList)
+      } catch {}
+    }
+    page.on('response', onResp)
+    try {
+      if (!page.url().includes('tiktok.com')) {
+        await page.goto(urlObjetivo, { waitUntil: 'domcontentloaded', timeout: 30000 }).catch(() => {})
+      }
+      // Esperar hasta 2 minutos a que el usuario complete el CAPTCHA manualmente en la ventana visible.
+      for (let i = 0; i < 80; i++) {
+        await espera(1500)
+        if (!browserVisible.isConnected() || page.isClosed()) {
+          return { browser: null, info: null, cancelado: true }
+        }
+        const domInfo = await extraerVideosDesdePagina(page, limpio).catch(() => null)
+        if (!domInfo) continue
+        if (domInfo.cuentaNoEncontrada && !domInfo.captchaDetectado) {
+          return {
+            browser: browserVisible,
+            info: { handle: limpio, nombrePerfil: '', seguidores: 0, videos: [], captchaDetectado: false, cuentaNoEncontrada: true }
+          }
+        }
+        if (!domInfo.captchaDetectado && (capturados.length > 0 || (domInfo.videos || []).length > 0 || i >= 4)) {
+          // Dar un breve respiro por si /api/post/item_list termina de llegar justo tras resolver el puzzle.
+          if (capturados.length === 0) await espera(2000)
+          const domFinal = await extraerVideosDesdePagina(page, limpio).catch(() => domInfo)
+          if (domFinal?.captchaDetectado && capturados.length === 0) continue
+          const videos = capturados.length
+            ? capturados.map((item) => normalizarVideoTikTok({
+                ...item,
+                handle: domFinal?.handle || limpio,
+                seguidores: domFinal?.seguidores || item?.authorStats?.followerCount || 0
+              }, 'chrome'))
+            : (domFinal?.videos || []).map((v) => normalizarVideoTikTok(v, 'chrome'))
+          return {
+            browser: browserVisible,
+            info: {
+              handle: normalizarHandle(domFinal?.handle || limpio),
+              nombrePerfil: domFinal?.nombrePerfil || limpio,
+              seguidores: Number(domFinal?.seguidores || 0),
+              videos,
+              captchaDetectado: false,
+              cuentaNoEncontrada: Boolean(domFinal?.cuentaNoEncontrada)
+            }
+          }
+        }
+      }
+      return { browser: browserVisible, info: { handle: limpio, videos: [], captchaDetectado: true }, timeout: true }
+    } finally {
+      try { page.off('response', onResp) } catch {}
+    }
+  }
+
   /** Extrae videos e info de perfil desde la página abierta de TikTok (hidratación JSON o DOM). */
   async function extraerVideosDesdePagina(page, handleFallback = '') {
     return page.evaluate((fallbackHandle) => {
-      const result = { handle: fallbackHandle || '', nombrePerfil: '', seguidores: 0, videos: [] }
+      const textoPag = (document.body?.innerText || '').slice(0, 1200)
+      const captchaDetectado = Boolean(
+        document.querySelector('[id*="captcha"], [class*="captcha"], iframe[src*="captcha"]') ||
+        /drag the slider|fit the puzzle|verify to continue|verifica para continuar/i.test(textoPag)
+      )
+      const cuentaNoEncontrada = /couldn['’]t find this account|no se pudo encontrar esta cuenta/i.test(`${document.title} ${textoPag}`)
+      const result = { handle: fallbackHandle || '', nombrePerfil: '', seguidores: 0, videos: [], captchaDetectado, cuentaNoEncontrada }
       try {
         const el = document.getElementById('__UNIVERSAL_DATA_FOR_REHYDRATION__')
         if (el?.textContent) {
@@ -483,7 +628,9 @@ export function crearMotorCreador(appSupport, { workspaceRoot = () => '' } = {})
         handle: normalizarHandle(domInfo.handle || limpio),
         nombrePerfil: domInfo.nombrePerfil || limpio,
         seguidores: Number(domInfo.seguidores || 0),
-        videos
+        videos,
+        captchaDetectado: Boolean(domInfo.captchaDetectado),
+        cuentaNoEncontrada: Boolean(domInfo.cuentaNoEncontrada)
       }
     } finally {
       page.off('response', onResp)
@@ -623,9 +770,16 @@ export function crearMotorCreador(appSupport, { workspaceRoot = () => '' } = {})
         if (videos.length) metodoUsado = 'tikhub'
       } catch (e) { errores.push(e.message) }
     }
-    if (!videos.length && existsSync(rutas().perfilChrome)) {
+    if (!videos.length && handle) {
       try {
-        const browser = await abrirChromeTikTok(handle ? `https://www.tiktok.com/${handle}` : 'https://www.tiktok.com/foryou', false)
+        videos = await fetchYtDlpPerfil(handle, { maxVideos: 25 })
+        if (videos.length) metodoUsado = 'yt-dlp'
+      } catch (e) { errores.push(`yt-dlp ${handle}: ${String(e.message || e).split('\n')[0].slice(0, 140)}`) }
+    }
+    if (!videos.length && existsSync(rutas().perfilChrome)) {
+      let browser = null
+      try {
+        browser = await abrirChromeTikTok(handle ? `https://www.tiktok.com/${handle}` : 'https://www.tiktok.com/foryou', false)
         const ctx = browser.contexts()[0]
         const page = ctx.pages().find((p) => p.url().includes('tiktok.com')) || ctx.pages()[0] || await ctx.newPage()
         let handleDetectado = handle
@@ -638,7 +792,14 @@ export function crearMotorCreador(appSupport, { workspaceRoot = () => '' } = {})
           if (det?.handle) handleDetectado = normalizarHandle(det.handle)
         }
         if (handleDetectado) {
-          const info = await leerPerfilConChrome(browser, handleDetectado)
+          let info = await leerPerfilConChrome(browser, handleDetectado)
+          if (info?.captchaDetectado && !info?.videos?.length) {
+            const verif = await verificarCaptchaConUsuario(browser, handleDetectado)
+            browser = verif.browser
+            info = verif.info
+            if (verif.cancelado) errores.push('Se cerró la ventana de verificación de TikTok antes de completarla.')
+            else if (verif.timeout) errores.push('Tiempo agotado esperando la verificación humana (CAPTCHA) de TikTok.')
+          }
           if (info?.videos?.length) {
             videos = info.videos
             metodoUsado = 'chrome'
@@ -652,6 +813,9 @@ export function crearMotorCreador(appSupport, { workspaceRoot = () => '' } = {})
           }
         }
       } catch (e) { errores.push(e.message) }
+      finally {
+        if (browser && !conectandoChrome) await cerrarChromeTikTok(browser)
+      }
     }
 
     const previo = leerCuentaPropia(appSupport)
@@ -815,22 +979,81 @@ export function crearMotorCreador(appSupport, { workspaceRoot = () => '' } = {})
       if (ok) fuentesUsadas.push('TikHub')
     }
 
-    // 3b. Sesión local autenticada de Chrome (respaldo gratuito para leer la Watchlist si no hay scraper pago)
+    // 3b. yt-dlp sobre la Watchlist (gratuito, sin API key y sin abrir Chrome ni disparar CAPTCHAs)
+    const handlesFallidos = []
+    const handlesActivos = []
+    if (!videosCrudos.length && watchlist.length) {
+      let ok = false
+      const resultados = await Promise.allSettled(
+        watchlist.slice(0, 14).map(async (cuenta) => ({ cuenta, items: await fetchYtDlpPerfil(cuenta, { maxVideos: 12 }) }))
+      )
+      for (let i = 0; i < resultados.length; i++) {
+        const cuenta = watchlist[i]
+        const r = resultados[i]
+        if (r.status === 'fulfilled' && r.value.items?.length) {
+          videosCrudos.push(...r.value.items)
+          handlesActivos.push(cuenta)
+          ok = true
+        } else {
+          const msg = r.status === 'rejected'
+            ? String(r.reason?.message || r.reason || '').split('\n')[0].slice(0, 140)
+            : '0 videos públicos devueltos'
+          handlesFallidos.push({ cuenta, motivo: msg })
+          if (msg) avisos.push(`yt-dlp watchlist (${cuenta}): ${msg}`)
+        }
+      }
+      if (ok) fuentesUsadas.push('TikTok Watchlist (yt-dlp)')
+    }
+
+    // 3c. Sesión local autenticada de Chrome (último respaldo solo si yt-dlp y APIs no trajeron videos)
     if (!videosCrudos.length && watchlist.length && existsSync(rutas().perfilChrome)) {
+      let browser = null
       try {
-        const browser = await abrirChromeTikTok(`https://www.tiktok.com/${watchlist[0]}`, false)
+        browser = await abrirChromeTikTok(`https://www.tiktok.com/${watchlist[0]}`, false)
         let ok = false
+        let yaPidioVerificacion = false
         for (const cuenta of watchlist.slice(0, 5)) {
           try {
-            const info = await leerPerfilConChrome(browser, cuenta)
+            let info = await leerPerfilConChrome(browser, cuenta)
+            if (info?.captchaDetectado && !info?.videos?.length) {
+              if (!yaPidioVerificacion) {
+                yaPidioVerificacion = true
+                const verif = await verificarCaptchaConUsuario(browser, cuenta)
+                browser = verif.browser
+                info = verif.info
+                if (verif.cancelado) {
+                  avisos.push('Se cerró la ventana de verificación de TikTok antes de completar el CAPTCHA.')
+                  break
+                }
+                if (verif.timeout || info?.captchaDetectado) {
+                  avisos.push('No se completó el CAPTCHA de TikTok a tiempo en la ventana visible. Puedes reintentar o configurar Apify ($5 gratis/mes sin tarjeta).')
+                  break
+                }
+              } else {
+                avisos.push(`TikTok volvió a pedir verificación en ${cuenta}.`)
+                break
+              }
+            }
+            if (info?.cuentaNoEncontrada) {
+              avisos.push(`Watchlist ${cuenta}: TikTok reportó que esa cuenta no existe.`)
+              continue
+            }
             if (info?.videos?.length) {
               videosCrudos.push(...info.videos)
               ok = true
             }
-          } catch (e) { avisos.push(`Chrome Watchlist ${cuenta}: ${e.message}`) }
+            await espera(1200)
+          } catch (e) {
+            const msg = String(e?.message || e)
+            avisos.push(`Chrome Watchlist ${cuenta}: ${msg.split('\n')[0]}`)
+            if (/ERR_HTTP_RESPONSE_CODE_FAILURE|403/i.test(msg)) break
+          }
         }
         if (ok) fuentesUsadas.push('TikTok Watchlist (Chrome)')
       } catch (e) { avisos.push(`Chrome sesión: ${e.message}`) }
+      finally {
+        if (browser && !conectandoChrome) await cerrarChromeTikTok(browser)
+      }
     }
 
     // 4. Señales externas cross-platform (Reddit + Google News RSS — gratis y sin API key)
@@ -880,11 +1103,58 @@ export function crearMotorCreador(appSupport, { workspaceRoot = () => '' } = {})
       historialPulsos: [{ fecha: ahoraIso, total: puntuados.length, confirmadas: tendencias.confirmadas.length, cisnes: tendencias.cisnesNegros.length }, ...(snaps.historialPulsos || [])].slice(0, 60)
     }, appSupport)
 
+    // Auto-curación automática de la watchlist:
+    //   - Elimina cuentas rotas/inexistentes si el resto sí respondió (evita borrar por caída de red)
+    //   - Añade automáticamente creadores nuevos con outliers del nicho descubiertos por búsqueda global (Apify/Scrape Creators)
+    const cambiosWatchlist = { agregados: [], eliminados: [] }
+    try {
+      const cfgActual = leerConfigCreador(appSupport)
+      const wlActual = [...(cfgActual.nicho.watchlist || [])]
+      const wlSet = new Set(wlActual.map((w) => w.toLowerCase()))
+      const propioHandle = String(cfgActual.tiktok?.handle || '').toLowerCase()
+      let cambio = false
+
+      // 1) Auto-eliminar cuentas rotas solo si al menos 2 cuentas funcionaron bien (confirma que hay internet y yt-dlp funciona)
+      if (handlesActivos.length >= 2 && handlesFallidos.length) {
+        for (const f of handlesFallidos) {
+          const key = f.cuenta.toLowerCase()
+          const idx = wlActual.findIndex((w) => w.toLowerCase() === key)
+          if (idx >= 0) {
+            wlActual.splice(idx, 1)
+            wlSet.delete(key)
+            cambiosWatchlist.eliminados.push({ handle: f.cuenta, motivo: f.motivo })
+            cambio = true
+          }
+        }
+      }
+
+      // 2) Auto-añadir creadores nuevos descubiertos en los outliers de este pulso si están alineados con el nicho
+      const candidatosOutliers = puntuados
+        .filter((v) => (v.esOutlier || v.scoreTotal >= 50) && v.autor && String(v.autor).startsWith('@'))
+        .slice(0, 12)
+      for (const v of candidatosOutliers) {
+        const h = normalizarHandle(v.autor)
+        if (!h || h.toLowerCase() === propioHandle || wlSet.has(h.toLowerCase())) continue
+        const alin = verificarAlineacionNicho(`${v.titulo || ''} ${v.descripcion || ''}`, cfgActual.nicho)
+        if (!alin.alineado) continue
+        wlActual.push(h)
+        wlSet.add(h.toLowerCase())
+        cambiosWatchlist.agregados.push({ handle: h, motivo: `Outlier ${v.outlier?.score || 0}× (${v.vistas} vistas)` })
+        cambio = true
+        if (wlActual.length >= 14) break
+      }
+
+      if (cambio) {
+        guardarConfigCreador({ _autoCuracion: true, nicho: { watchlist: wlActual.slice(0, Math.max(14, (cfgActual.nicho.watchlistFijos || []).length + 6)) } }, appSupport)
+      }
+    } catch {}
+
     const pulso = {
       fecha: ahoraIso,
       nicho: cfg.nicho.nombre || keywords[0] || 'General',
       fuentesUsadas,
       avisos,
+      cambiosWatchlist,
       totalAnalizados: puntuados.length,
       tendencias,
       topOutliers: puntuados.filter((v) => v.esOutlier).slice(0, 10),
@@ -894,6 +1164,239 @@ export function crearMotorCreador(appSupport, { workspaceRoot = () => '' } = {})
     return pulso
   }
 
+  /**
+   * Permite a la IA añadir y eliminar creadores automáticamente en la watchlist tras descubrirlos
+   * en búsquedas globales de TikTok/Web. Cada creador nuevo se valida en vivo con yt-dlp + alineación de nicho.
+   */
+  async function gestionarWatchlist({ agregar = [], eliminar = [], motivo = '', maxWatchlist = 14 } = {}) {
+    const cfg = leerConfigCreador(appSupport)
+    const propioHandle = String(cfg.tiktok?.handle || '').toLowerCase()
+    const wl = [...(cfg.nicho.watchlist || [])]
+    const fijosSet = new Set((cfg.nicho.watchlistFijos || []).map((w) => w.toLowerCase()))
+    const agregados = []
+    const rechazados = []
+    const eliminados = []
+    const videosDescubiertos = []
+
+    for (const raw of (Array.isArray(eliminar) ? eliminar : [])) {
+      const h = normalizarHandle(raw)
+      if (!h) continue
+      // Nunca eliminar creadores fijados manualmente por el usuario salvo que realmente no existan/no tengan videos.
+      if (fijosSet.has(h.toLowerCase())) {
+        try {
+          const check = await fetchYtDlpPerfil(h, { maxVideos: 2 })
+          if (check.length) {
+            rechazados.push({ handle: h, motivo: 'Protegido (añadido manualmente o referente principal del nicho)' })
+            continue
+          }
+        } catch {}
+      }
+      const idx = wl.findIndex((w) => w.toLowerCase() === h.toLowerCase())
+      if (idx >= 0) {
+        wl.splice(idx, 1)
+        eliminados.push(h)
+      }
+    }
+
+    for (const raw of (Array.isArray(agregar) ? agregar : [])) {
+      const h = normalizarHandle(raw)
+      if (!h || h.toLowerCase() === propioHandle) continue
+      if (wl.some((w) => w.toLowerCase() === h.toLowerCase())) continue
+      try {
+        const items = await fetchYtDlpPerfil(h, { maxVideos: 8 })
+        if (!items.length) {
+          rechazados.push({ handle: h, motivo: 'Sin videos públicos en TikTok' })
+          continue
+        }
+        const muestraTexto = items.slice(0, 6).map((v) => `${v.titulo || ''} ${v.descripcion || ''}`).join(' ')
+        const alin = verificarAlineacionNicho(muestraTexto, cfg.nicho)
+        if (!alin.alineado) {
+          rechazados.push({ handle: h, motivo: `Fuera del nicho (${alin.pilaresNicho})` })
+          continue
+        }
+        // Si ya llegó al límite, rotar SOLO creadores dinámicos (nunca los fijados por el usuario ni los referentes grandes)
+        while (wl.length >= maxWatchlist) {
+          const idxRotable = wl.findIndex((w) => !fijosSet.has(w.toLowerCase()))
+          if (idxRotable < 0) break
+          const [rotado] = wl.splice(idxRotable, 1)
+          if (rotado) eliminados.push(`${rotado} (rotado por límite ${maxWatchlist})`)
+        }
+        wl.push(h)
+        agregados.push({ handle: h, videosEncontrados: items.length, motivo: motivo || 'Validado en vivo con yt-dlp' })
+        videosDescubiertos.push(...items)
+      } catch (e) {
+        rechazados.push({ handle: h, motivo: String(e.message || e).split('\n')[0].slice(0, 120) })
+      }
+    }
+
+    if (agregados.length || eliminados.length) {
+      guardarConfigCreador({ _autoCuracion: true, nicho: { watchlist: wl } }, appSupport)
+    }
+
+    const puntuadosNuevos = videosDescubiertos.length
+      ? puntuarVideos(videosDescubiertos, { umbralOutlier: cfg.nicho.umbralOutlier || 3.0 })
+      : []
+
+    return {
+      ok: true,
+      watchlistActual: wl,
+      agregados,
+      eliminados,
+      rechazados,
+      topVideosNuevos: puntuadosNuevos.slice(0, 8).map((v) => ({
+        autor: v.autor,
+        titulo: v.titulo,
+        url: v.url,
+        vistas: v.vistas,
+        outlierScore: v.outlier?.score || 0,
+        duracionSeg: v.duracionSeg
+      }))
+    }
+  }
+
+  /**
+   * Busca si un video propio de TikTok coincide con un proyecto ya renderizado localmente en TRAMA
+   * para auditar su MP4 local en 0 s sin tener que volver a descargarlo.
+   */
+  function buscarMp4LocalDeVideo(videoTikTok) {
+    const ws = workspaceRoot()
+    if (!ws) return null
+    const archivo = join(ws, 'trama-proyectos.json')
+    if (!existsSync(archivo)) return null
+    const palabras = (s) => new Set(
+      String(s || '')
+        .toLowerCase()
+        .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+        .split(/[^a-z0-9ñ]+/)
+        .filter((w) => w.length >= 4)
+    )
+    const pVid = palabras(`${videoTikTok.titulo || ''} ${videoTikTok.descripcion || ''}`)
+    if (pVid.size < 2) return null
+    try {
+      const parsed = JSON.parse(readFileSync(archivo, 'utf8'))
+      const proyectos = Array.isArray(parsed) ? parsed : (Array.isArray(parsed?.proyectos) ? parsed.proyectos : [])
+      let mejor = null
+      let mejorScore = 0
+      for (const proj of proyectos) {
+        const candidatos = [
+          proj.renderPath,
+          proj.videoMetadata?.videoPath,
+          proj.researchPath ? join(proj.researchPath, 'libre-salida', 'video.mp4') : null,
+          proj.researchPath ? join(proj.researchPath, 'propio-salida', 'video.mp4') : null
+        ].filter((p) => p && existsSync(p))
+        if (!candidatos.length) continue
+        const pProj = palabras(`${proj.titulo || ''} ${proj.creadorRecomendacion?.temaRecomendado || ''} ${proj.creadorRecomendacion?.hookPropuesto || ''}`)
+        if (!pProj.size) continue
+        let comunes = 0
+        for (const w of pProj) if (pVid.has(w)) comunes++
+        const score = comunes / Math.min(pProj.size, pVid.size)
+        if (comunes >= 2 && score >= 0.4 && score > mejorScore) {
+          mejorScore = score
+          mejor = candidatos[0]
+        }
+      }
+      return mejor
+    } catch {
+      return null
+    }
+  }
+
+  /**
+   * Audita el gancho hablado real (0–3 s), ritmo de cortes y densidad sonora de tus Top N mejores videos propios
+   * y tus N videos más flojos (con caché persistente por videoId para analizar cada video una sola vez).
+   */
+  async function auditarVideosPropios({ topN = 3, bajosN = 3, forzar = false, maxNuevosPorLlamada = 6 } = {}) {
+    const cuenta = leerCuentaPropia(appSupport)
+    const videos = Array.isArray(cuenta?.videos) ? cuenta.videos.filter((v) => v && Number(v.vistas || 0) > 0) : []
+    if (!videos.length) {
+      return {
+        ok: false,
+        disponible: false,
+        motivo: 'Todavía no hay videos propios sincronizados para auditar.',
+        ganadores: [],
+        bajos: [],
+        causasProbables: []
+      }
+    }
+
+    const porVistasDesc = [...videos].sort((a, b) => Number(b.vistas || 0) - Number(a.vistas || 0))
+    const seleccionadosTop = porVistasDesc.slice(0, Math.max(1, topN))
+    const idsTop = new Set(seleccionadosTop.map((v) => v.id))
+
+    // Evitar tomar como "video bajo" un video recién publicado hace menos de 3 horas si existen videos más maduros.
+    const ahoraMs = Date.now()
+    const restantes = porVistasDesc.filter((v) => !idsTop.has(v.id))
+    const maduros = restantes.filter((v) => !v.publicadoEn || (ahoraMs - Date.parse(v.publicadoEn)) > 3 * 3600 * 1000)
+    const poolBajos = maduros.length >= bajosN ? maduros : restantes
+    const seleccionadosBajos = [...poolBajos].sort((a, b) => Number(a.vistas || 0) - Number(b.vistas || 0)).slice(0, Math.max(1, bajosN))
+
+    const objetivos = [...seleccionadosTop, ...seleccionadosBajos]
+    const cache = leerAuditoriasPropias(appSupport)
+    cache.porVideo = cache.porVideo || {}
+    const dirBase = rutas().dirAuditoriasPropias
+    mkdirSync(dirBase, { recursive: true })
+
+    let auditadosAhora = 0
+    const errores = []
+
+    for (const v of objetivos) {
+      if (!forzar && cache.porVideo[v.id]?.gancho?.disponible) continue
+      if (auditadosAhora >= maxNuevosPorLlamada) break
+      const slug = String(v.id || 'vid').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 40)
+      const carpeta = join(dirBase, slug)
+      try {
+        let videoPath = buscarMp4LocalDeVideo(v)
+        let origenMedia = videoPath ? 'local-trama' : 'tiktok-descarga'
+        if (!videoPath) {
+          if (!v.url) {
+            errores.push(`${v.titulo || v.id}: sin URL ni MP4 local`)
+            continue
+          }
+          const dl = await descargarVideoReferencia(v.url, carpeta)
+          videoPath = dl.videoPath
+        }
+        const analisis = await analizarRitmoVideo(videoPath, join(carpeta, 'frames'), {
+          maxFrames: 4,
+          transcribir: true
+        })
+        cache.porVideo[v.id] = {
+          id: v.id,
+          url: v.url || '',
+          titulo: v.titulo || '',
+          auditadoEn: new Date().toISOString(),
+          origenMedia,
+          gancho: analisis.gancho,
+          ritmo: {
+            totalCortes: analisis.ritmo.totalCortes,
+            cortesPorMinuto: analisis.ritmo.cortesPorMinuto,
+            cortesEnPrimeros3s: analisis.ritmo.cortesEnPrimeros3s,
+            duracionMediaPlanoSeg: analisis.ritmo.duracionMediaPlanoSeg,
+            diagnosticoRitmo: analisis.ritmo.diagnosticoRitmo
+          },
+          audio: {
+            densidadSonoraPct: analisis.audio.densidadSonoraPct,
+            totalSilencioSeg: analisis.audio.totalSilencioSeg,
+            pausasDetectadas: analisis.audio.pausasDetectadas
+          },
+          duracionRealSeg: analisis.info.duration,
+          transcripcionCompleta: String(analisis.transcripcion?.textoCompleto || '').slice(0, 1200)
+        }
+        auditadosAhora++
+        guardarAuditoriasPropias(cache, appSupport)
+      } catch (e) {
+        errores.push(`${v.titulo?.slice(0, 35) || v.id}: ${String(e.message || e).split('\n')[0].slice(0, 120)}`)
+      }
+    }
+
+    const comparativo = compararGanchosPropios(videos, cache.porVideo)
+    return {
+      ok: true,
+      auditadosAhora,
+      errores,
+      ...comparativo
+    }
+  }
+
   return {
     conectarConChrome,
     conectarHandle,
@@ -901,6 +1404,8 @@ export function crearMotorCreador(appSupport, { workspaceRoot = () => '' } = {})
     importarVideosPropios,
     desconectarTikTok,
     ejecutarPulsoTendencias,
+    auditarVideosPropios,
+    gestionarWatchlist,
     estaConectandoChrome: () => conectandoChrome
   }
 }

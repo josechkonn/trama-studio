@@ -22,29 +22,43 @@ const execFileAsync = promisify(execFile)
 const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100
 const ffprobeBin = () => ffmpegBin().replace(/ffmpeg$/, 'ffprobe')
 
-async function detectarSilencios(videoPath, minDur = 1.5) {
-  const { stderr } = await execFileAsync(ffmpegBin(), [
-    '-hide_banner', '-nostats', '-i', videoPath,
-    '-af', `silencedetect=noise=-42dB:d=${minDur}`,
-    '-f', 'null', '-'
-  ], { maxBuffer: 16 * 1024 * 1024, timeout: 60000 })
+export const POLITICA_SONORIDAD_FINAL = {
+  lufsObjetivo: -14,
+  lufsMin: -17.0,
+  lufsMax: -12.0,
+  truePeakMax: -1.0
+}
 
-  const silencios = []
-  let inicio = null
-  for (const linea of stderr.split('\n')) {
-    const ms = /silence_start:\s*([0-9.]+)/.exec(linea)
-    if (ms) inicio = Number(ms[1])
-    const me = /silence_end:\s*([0-9.]+)\s*\|\s*silence_duration:\s*([0-9.]+)/.exec(linea)
-    if (me) {
-      silencios.push({
-        inicio: r2(inicio ?? Math.max(0, Number(me[1]) - Number(me[2]))),
-        fin: r2(Number(me[1])),
-        duracionSeg: r2(Number(me[2]))
-      })
-      inicio = null
+export async function detectarSilenciosAudio(audioPath, { minDur = 0.35, noiseDb = -38, throwOnError = true } = {}) {
+  try {
+    const { stderr } = await execFileAsync(ffmpegBin(), [
+      '-hide_banner', '-nostats', '-i', audioPath,
+      '-af', `silencedetect=noise=${noiseDb}dB:d=${minDur}`,
+      '-f', 'null', '-'
+    ], { maxBuffer: 16 * 1024 * 1024, timeout: 60000 })
+
+    const silencios = []
+    let inicio = null
+    for (const linea of stderr.split('\n')) {
+      const ms = /silence_start:\s*([0-9.]+)/.exec(linea)
+      if (ms) inicio = Number(ms[1])
+      const me = /silence_end:\s*([0-9.]+)\s*\|\s*silence_duration:\s*([0-9.]+)/.exec(linea)
+      if (me) {
+        silencios.push({
+          inicio: r2(inicio ?? Math.max(0, Number(me[1]) - Number(me[2]))),
+          fin: r2(Number(me[1])),
+          duracionSeg: r2(Number(me[2]))
+        })
+        inicio = null
+      }
     }
+    return silencios
+  } catch (err) {
+    if (throwOnError) {
+      throw new Error(`Fallo en silencedetect sobre ${audioPath}: ${err.message}`)
+    }
+    return []
   }
-  return silencios
 }
 
 export async function generarHojaRevision(videoPath, hojaOut) {
@@ -71,7 +85,7 @@ export async function generarHojaRevision(videoPath, hojaOut) {
 
 export async function comprobarVideoPropio(
   videoPath,
-  { formato = 'vertical', quietoMax = 2.5, hojaOut = null, generarHoja = true, intencionales = [] } = {}
+  { formato = 'vertical', quietoMax = 2.5, hojaOut = null, generarHoja = true, intencionales = [], vozEditadaPath = null, maxSilencioVoz = 0.55 } = {}
 ) {
   const ruta = resolve(videoPath)
   if (!existsSync(ruta)) throw new Error(`No existe el video: ${ruta}`)
@@ -126,23 +140,38 @@ export async function comprobarVideoPropio(
     if (!loudness || !Number.isFinite(loudness.lufs)) {
       errores.push('No se pudo medir la sonoridad EBU R128 (¿audio completamente mudo?).')
     } else {
-      // Rango medido en TikToks tech con buen alcance (midudev -12.3, DotCSV -17.2…-19.6): ideal -14 LUFS.
-      if (loudness.lufs < -17.0 || loudness.lufs > -12.0) {
-        errores.push(`Sonoridad ${loudness.lufs.toFixed(1)} LUFS fuera del rango objetivo (-17 a -12 LUFS; ideal -14 LUFS).`)
+      // Rango medido en TikToks tech con buen alcance (ideal -14 LUFS, techo obligatorio <= -1.0 dBTP).
+      if (loudness.lufs < POLITICA_SONORIDAD_FINAL.lufsMin || loudness.lufs > POLITICA_SONORIDAD_FINAL.lufsMax) {
+        errores.push(`Sonoridad ${loudness.lufs.toFixed(1)} LUFS fuera del rango objetivo (${POLITICA_SONORIDAD_FINAL.lufsMin} a ${POLITICA_SONORIDAD_FINAL.lufsMax} LUFS; ideal ${POLITICA_SONORIDAD_FINAL.lufsObjetivo} LUFS).`)
       }
-      if (loudness.truePeak > 0) {
-        errores.push(`True Peak ${loudness.truePeak.toFixed(1)} dBTP satura (> 0 dBTP).`)
-      } else if (loudness.truePeak > -1.0) {
-        avisos.push(`True Peak ${loudness.truePeak.toFixed(1)} dBTP muy cerca de 0 (recomendado <= -1 dBTP para que la recompresión de TikTok no sature).`)
+      if (loudness.truePeak > POLITICA_SONORIDAD_FINAL.truePeakMax) {
+        errores.push(`True Peak ${loudness.truePeak.toFixed(1)} dBTP supera el techo obligatorio de ${POLITICA_SONORIDAD_FINAL.truePeakMax.toFixed(1)} dBTP.`)
       }
     }
-    silencios = await detectarSilencios(ruta, 1.5).catch(() => [])
+    try {
+      silencios = await detectarSilenciosAudio(ruta, { minDur: 1.5, noiseDb: -42, throwOnError: true })
+    } catch (err) {
+      errores.push(err.message)
+    }
     for (const s of silencios) {
       const enMedio = s.inicio > 0.4 && s.fin < duration - 0.4
       if (enMedio && s.duracionSeg > 2.5) {
         errores.push(`Silencio muerto de ${s.duracionSeg} s (${s.inicio}–${s.fin} s) en mitad del video.`)
       } else if (enMedio) {
         avisos.push(`Pausa silenciosa larga de ${s.duracionSeg} s (${s.inicio}–${s.fin} s).`)
+      }
+    }
+    if (vozEditadaPath && existsSync(vozEditadaPath)) {
+      try {
+        const silVoz = await detectarSilenciosAudio(vozEditadaPath, { minDur: maxSilencioVoz, noiseDb: -38, throwOnError: true })
+        for (const s of silVoz) {
+          const enMedio = s.inicio > 0.25 && s.fin < duration - 0.25
+          if (enMedio) {
+            errores.push(`Pausa sin audio de ${s.duracionSeg} s (${s.inicio}–${s.fin} s) en la pista de voz editada (máx ${maxSilencioVoz} s).`)
+          }
+        }
+      } catch (err) {
+        errores.push(err.message)
       }
     }
   }
@@ -176,23 +205,36 @@ export async function comprobarVideoPropio(
   }
 
   // Cuadros negros accidentales en medio del video y destellos
-  // Golpes que el motor de montaje pone a propósito (sacudida, palabra sobre negro, flash B/N): no son defectos.
-  const aProposito = (i) => intencionales.some(([a, z]) => i / fpsMed >= a - 0.1 && i / fpsMed <= z + 0.1)
+  // Golpes que el motor de montaje pone a propósito, tipados por efecto esperado.
+  const normalizadosInt = (Array.isArray(intencionales) ? intencionales : []).map((ev) => {
+    if (Array.isArray(ev)) return { t0: Number(ev[0]), t1: Number(ev[1]), tipo: 'generico' }
+    return { t0: Number(ev?.t0 ?? 0), t1: Number(ev?.t1 ?? 0), tipo: String(ev?.tipo || 'generico') }
+  })
+  const PERMISOS = {
+    negro: new Set(['generico', 'palabra', 'golpe-palabra', 'bn', 'golpe-bn']),
+    destello: new Set(['generico', 'bn', 'golpe-bn', 'sacudida', 'golpe-sacudida', 'palabra', 'golpe-palabra']),
+    roto: new Set(['generico', 'sacudida', 'golpe-sacudida', 'palabra', 'golpe-palabra', 'polaroid', 'golpe-polaroid'])
+  }
+  const aProposito = (i, clase) => {
+    const t = i / fpsMed
+    const permitidos = PERMISOS[clase] || PERMISOS.negro
+    return normalizadosInt.some((ev) => permitidos.has(ev.tipo) && t >= ev.t0 - 0.1 && t <= ev.t1 + 0.1)
+  }
   const margenFinal = Math.max(2, Math.round(fpsMed * 0.6))
   for (let i = 3; i < n - margenFinal; i++) {
-    if (luz[i] < 6 && luz[i - 3] > 28 && !aProposito(i)) {
+    if (luz[i] < 6 && luz[i - 3] > 28 && !aProposito(i, 'negro')) {
       errores.push(`Cuadro negro accidental en ${(i / fpsMed).toFixed(2)} s.`)
       break
     }
   }
   for (let i = 1; i + 2 < n; i++) {
-    if (luz[i] - luz[i - 1] > 70 && luz[i] - luz[i + 2] > 70 && !aProposito(i)) {
+    if (luz[i] - luz[i - 1] > 70 && luz[i] - luz[i + 2] > 70 && !aProposito(i, 'destello')) {
       errores.push(`Destello brusco en ${(i / fpsMed).toFixed(2)} s.`)
       break
     }
   }
   for (const r of cuadrosRotos(m)) {
-    if (aProposito(r.desde)) continue
+    if (aProposito(r.desde, 'roto')) continue
     errores.push(`Cuadro roto detectado en ${(r.desde / fpsMed).toFixed(2)} s.`)
   }
   // En grabación real, manos que gesticulan, cortes cada 1–2 s y subtítulos palabra por palabra
@@ -264,20 +306,32 @@ if (esMain) {
   let formato = 'vertical'
   let quietoMax = 2.5
   let hojaOut = null
+  let vozEditadaPath = null
+  let intencionales = []
   let json = false
   for (let i = 0; i < args.length; i++) {
     const a = args[i]
     if (a === '--formato' && args[i + 1]) formato = args[++i]
     else if (a === '--quieto' && args[i + 1]) quietoMax = Number(args[++i])
     else if (a === '--hoja' && args[i + 1]) hojaOut = args[++i]
+    else if (a === '--voz' && args[i + 1]) vozEditadaPath = args[++i]
+    else if (a === '--intencionales' && args[i + 1]) {
+      const val = args[++i]
+      if (existsSync(val)) {
+        const parsed = JSON.parse(await fs.readFile(val, 'utf8'))
+        intencionales = Array.isArray(parsed) ? parsed : (parsed.intencionales || [])
+      } else {
+        intencionales = JSON.parse(val)
+      }
+    }
     else if (a === '--json') json = true
     else if (!a.startsWith('--')) pos.push(a)
   }
   if (!pos[0]) {
-    console.error('Uso: node comprobar-video-propio.mjs <video.mp4> [--formato vertical|horizontal] [--quieto 2.5] [--hoja <ruta.png>] [--json]')
+    console.error('Uso: node comprobar-video-propio.mjs <video.mp4> [--formato vertical|horizontal] [--quieto 2.5] [--hoja <ruta.png>] [--voz <voz-editada.wav>] [--intencionales <json|archivo>] [--json]')
     process.exit(2)
   }
-  comprobarVideoPropio(pos[0], { formato, quietoMax, hojaOut })
+  comprobarVideoPropio(pos[0], { formato, quietoMax, hojaOut, vozEditadaPath, intencionales })
     .then((res) => {
       if (json) {
         console.log(JSON.stringify(res, null, 2))

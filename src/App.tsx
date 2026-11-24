@@ -6,6 +6,7 @@ import { StudioDirector } from './components/StudioDirector';
 import { GalleryView } from './components/GalleryView';
 import { Models3DView } from './components/Models3DView';
 import { MemoriaUniverse } from './components/memoria/MemoriaUniverse';
+import { Laboratorio } from './components/laboratorio/Laboratorio';
 import { SettingsModal, type SettingsSection } from './components/SettingsModal';
 import { VideoProject, ChatMessage, Stage, RenderedVideo, GalleryImage, Model3DItem, ToolCall, WorkTimeEntry, CreadorRecomendacion } from './types';
 
@@ -77,8 +78,22 @@ export const App: React.FC = () => {
     setSettingsInitialSection(sec);
     setIsSettingsOpen(true);
   };
-  const abortControllerRef = React.useRef<AbortController | null>(null);
-  const stoppedByUserRef = React.useRef<boolean>(false);
+  // Control por proyecto para permitir múltiples chats/generaciones simultáneas y navegar libremente por la app.
+  const abortControllersRef = React.useRef<Map<string, AbortController>>(new Map());
+  const stoppedProjectsRef = React.useRef<Set<string>>(new Set());
+  const startProjectController = (projectId: string) => {
+    abortControllersRef.current.get(projectId)?.abort();
+    const controller = new AbortController();
+    abortControllersRef.current.set(projectId, controller);
+    stoppedProjectsRef.current.delete(projectId);
+    return controller;
+  };
+  const clearProjectController = (projectId: string, controller: AbortController) => {
+    if (abortControllersRef.current.get(projectId) === controller) {
+      abortControllersRef.current.delete(projectId);
+    }
+  };
+  const isProjectStopped = (projectId: string) => stoppedProjectsRef.current.has(projectId);
   const [selectedModel, setSelectedModel] = useState(() => {
     try {
       return localStorage.getItem('trama_selected_model') || 'gemini-3.8-flash';
@@ -302,6 +317,18 @@ export const App: React.FC = () => {
 
   const handleDeleteProject = (id: string) => {
     if (projects.length <= 1) return;
+    const ctrl = abortControllersRef.current.get(id);
+    if (ctrl) {
+      stoppedProjectsRef.current.add(id);
+      ctrl.abort();
+      abortControllersRef.current.delete(id);
+      setIsGeneratingFor(id, false);
+      fetch('http://localhost:4949/api/ai/stop', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ projectId: id, id })
+      }).catch(() => {});
+    }
     setProjects(prev => prev.filter(p => p.id !== id));
     if (activeProjectId === id) {
       const remaining = projects.filter(p => p.id !== id);
@@ -360,35 +387,35 @@ export const App: React.FC = () => {
       stability?: number;
       similarityBoost?: number;
       style?: number;
+      projectId?: string;
     }
   ): Promise<{ ok: boolean; error?: string }> => {
-    const targetProjectId = activeProject.id;
+    const requestedProjId = voiceOpts?.projectId || activeProject.id;
+    const targetProject = projectsRef.current.find((p) => p.id === requestedProjId) || activeProject;
+    const targetProjectId = targetProject.id;
     const effectiveProvider: 'ai-studio' | 'elevenlabs' | 'voicestudio' =
       voiceOpts?.provider ||
-      (activeProject.vozModo === 'voicestudio' || activeProject.vozOrigen === 'voicestudio'
+      (targetProject.vozModo === 'voicestudio' || targetProject.vozOrigen === 'voicestudio'
         ? 'voicestudio'
-        : activeProject.vozModo === 'elevenlabs' || activeProject.vozOrigen === 'elevenlabs'
+        : targetProject.vozModo === 'elevenlabs' || targetProject.vozOrigen === 'elevenlabs'
           ? 'elevenlabs'
           : 'ai-studio');
     const isElevenLabs = effectiveProvider === 'elevenlabs';
     const isVoiceStudio = effectiveProvider === 'voicestudio';
-    const voice = voiceName || activeProject.vozSeleccionada || 'Achird';
+    const voice = voiceName || targetProject.vozSeleccionada || 'Achird';
     const effectiveVoiceId = isElevenLabs
-      ? (voiceOpts?.voiceId || activeProject.elevenLabsVoiceId || '')
+      ? (voiceOpts?.voiceId || targetProject.elevenLabsVoiceId || '')
       : isVoiceStudio
-        ? (voiceOpts?.voiceId || activeProject.voiceStudioVoiceId || '')
+        ? (voiceOpts?.voiceId || targetProject.voiceStudioVoiceId || '')
         : '';
-    const effectiveModelId = isElevenLabs ? (voiceOpts?.modelId || activeProject.elevenLabsModel || 'eleven_v4') : undefined;
+    const effectiveModelId = isElevenLabs ? (voiceOpts?.modelId || targetProject.elevenLabsModel || 'eleven_v4') : undefined;
     const effectiveStyle =
       styleInstructions ??
-      activeProject.vozEstilo ??
+      targetProject.vozEstilo ??
       'Lee en español neutro con tono cálido, natural, cercano y dicción clara';
-    const effectiveSpeed = speed ?? activeProject.vozVelocidad ?? 1.0;
+    const effectiveSpeed = speed ?? targetProject.vozVelocidad ?? 1.0;
 
-    abortControllerRef.current?.abort();
-    const controller = new AbortController();
-    abortControllerRef.current = controller;
-    stoppedByUserRef.current = false;
+    const controller = startProjectController(targetProjectId);
 
     setLiveToolsFor(targetProjectId, []);
     setLiveThinkingFor(targetProjectId, '');
@@ -468,15 +495,15 @@ export const App: React.FC = () => {
       let accumulatedThinking = '';
       let finalTurnEnd: any = undefined;
 
-      while (!stoppedByUserRef.current) {
+      while (!isProjectStopped(targetProjectId)) {
         const { done, value } = await reader.read();
-        if (done || stoppedByUserRef.current) break;
+        if (done || isProjectStopped(targetProjectId)) break;
         buffer += decoder.decode(value, { stream: true });
         const lines = buffer.split('\n');
         buffer = lines.pop() || '';
 
         for (const line of lines) {
-          if (stoppedByUserRef.current) break;
+          if (isProjectStopped(targetProjectId)) break;
           const trimmed = line.trim();
           if (!trimmed.startsWith('data:')) continue;
           const jsonStr = trimmed.slice(5).trim();
@@ -490,7 +517,7 @@ export const App: React.FC = () => {
           }
 
           if (ev.type === 'stopped') {
-            stoppedByUserRef.current = true;
+            stoppedProjectsRef.current.add(targetProjectId);
             break;
           } else if (ev.type === 'thinking_delta' && ev.delta) {
             accumulatedThinking += ev.delta;
@@ -622,7 +649,7 @@ export const App: React.FC = () => {
 
             if (autoChainToVideo && ev.audioPath) {
               setTimeout(() => {
-                handleStartPipeline(finalVoice);
+                handleStartPipeline(finalVoice, { projectId: targetProjectId });
               }, 500);
             }
           }
@@ -630,7 +657,7 @@ export const App: React.FC = () => {
       }
       return { ok: workOk };
     } catch (err: any) {
-      if (err?.name === 'AbortError' || stoppedByUserRef.current) {
+      if (err?.name === 'AbortError' || isProjectStopped(targetProjectId)) {
         return { ok: false, error: 'Síntesis cancelada.' };
       }
       console.error('Error en síntesis de voz:', err);
@@ -669,9 +696,12 @@ export const App: React.FC = () => {
       return { ok: false, error: err.message || 'Error al sintetizar la voz' };
     } finally {
       finishProjectWork(targetProjectId, work, workOk);
-      setLiveToolsFor(targetProjectId, []);
-      setLiveThinkingFor(targetProjectId, '');
-      setIsGeneratingFor(targetProjectId, false);
+      if (abortControllersRef.current.get(targetProjectId) === controller) {
+        clearProjectController(targetProjectId, controller);
+        setLiveToolsFor(targetProjectId, []);
+        setLiveThinkingFor(targetProjectId, '');
+        setIsGeneratingFor(targetProjectId, false);
+      }
     }
   };
 
@@ -900,7 +930,7 @@ export const App: React.FC = () => {
       || /^(?:m[aá]s ritmo|cambiar la paleta|hacer el gancho|ampliar el guion|ajustar el ritmo|modificar la direcci[oó]n visual)/i.test(cleanText)
       || /\b(?:haz(?:lo)?\s+m[aá]s\s+(?:corto|largo|directo|din[aá]mico)|que\s+dure\s+\d+\s*(?:segundos|s|minutos|min))\b/i.test(cleanText)
     );
-    const hasNewMediaAttachment = attachmentsToSave.some((a) => a.startsWith('video-path:') || a.startsWith('data:audio'));
+    const hasNewMediaAttachment = attachmentsToSave.some((a) => a.startsWith('video-path:') || a.startsWith('audio-path:') || a.startsWith('data:audio'));
     const pideIterarVideoLibre = hasNewMediaAttachment || pideEditarVideo || (
       !pideCopyOPregunta && (
         /\b(?:renderiz\w*|rehacer|rehace|regenera\w*|genera\w*|crea\w*|haz|vuelve\s+a\s+hacer|volver\s+a\s+hacer)\b[\s\S]{0,40}\b(?:el\s+video|otro\s+video|un\s+video|el\s+mp4|libre-salida|propio-salida)\b/i.test(cleanText)
@@ -916,14 +946,27 @@ export const App: React.FC = () => {
       ? 'editar'
       : undefined;
 
-    // Determinar si en Modo Creador el usuario ya aprobó la recomendación pre-video o pide más alternativas
-    const pideMasTemas = /\b(?:otros?\s+\d*\s*temas?|m[aá]s\s+ideas|otra\s+opci[oó]n|dame\s+otras?|explorar\s+otros)\b/i.test(cleanText);
+    // Determinar si en Modo Creador el usuario aprobó EXPLÍCITAMENTE pasar a producción.
+    // Cualquier negación, pregunta, objeción o pedido de revisar/ajustar mantiene la fase de estrategia sin generar video.
     const pideSaltarRec = /\b(?:sin\s+recomendaci[oó]n|genera(?:lo)?\s+directo|ignora(?:r)?\s+(?:la\s+)?recomendaci[oó]n)\b/i.test(cleanText);
+    const esObjecionOConsultaCreador = (
+      /^(?:no\b|nop\b|nel\b|nah\b|espera\b|aguanta\b|para\b|alto\b|det[eé]n\w*\b|todav[ií]a\s+no\b|a[uú]n\s+no\b)/i.test(cleanText)
+      || /\b(?:no\s+(?:generes|hagas|produzcas|crees|empieces|arranques|lances|lo\s+hagas|me\s+gusta|me\s+convence|quiero|apruebo|sigas)|todav[ií]a\s+no|a[uú]n\s+no|antes\s+de\s+(?:decidir|generar|producir|empezar|hacer))\b/i.test(cleanText)
+      || /[?¿]/.test(cleanText)
+      || /\b(?:por\s*qu[eé]|qu[eé]\s+pas[oó]|no\s+pudiste|expl[ií]ca(?:me)?|dime\s+(?:por\s*qu[eé]|qu[eé]|c[oó]mo)|tienes\s+que\s+revisar|revisa(?:r)?\s+(?:tiktok|mi\s+cuenta|el\s+[uú]ltimo|las\s+m[eé]tricas|tendencias)|verifica(?:r)?|comprueba|sincroniza(?:r)?)\b/i.test(cleanText)
+      || /\b(?:otros?\s+(?:\d+|dos|tres|cuatro)?\s*(?:temas?|[aá]ngulos?|ideas?|enfoques?|opciones?)|m[aá]s\s+ideas|otra\s+opci[oó]n|dame\s+otras?|explorar\s+otros|ver\s+otros?|(?:cambia(?:r)?|ajusta(?:r)?)\s+(?:el\s+tema|la\s+idea|el\s+enfoque|el\s+gancho)|prefiero\s+otr[oa]|mejor\s+(?:otro|hazlo\s+sobre|cambia))\b/i.test(cleanText)
+    );
+    const apruebaCreadorExplicitamente = !esObjecionOConsultaCreador && (
+      /\b(?:aplicar|aplica|aprobar|aprueba|apruebo|aceptar|acepta|acepto)\b[\s\S]{0,45}\b(?:recomendaci[oó]n|estrategia|enfoque|propuesta|demo|plan|idea|video|guion|gu[ií]a|ahora|generar|producir)\b/i.test(cleanText)
+      || /\b(?:mantener\s+mi\s+tema(?:\s+original)?\s+(?:pero|con)|producir\s+mi\s+idea\s+original)\b/i.test(cleanText)
+      || /\b(?:genera(?:r|lo|la)?|hazlo|haz\s+el\s+video|hacer\s+el\s+video|prod[uú]ce(?:lo|la)?|producir|crea(?:r|lo)?\s+(?:el\s+video|ahora)|vamos\s+con\s+(?:es[ea]|est[ea]|(?:tu|la)\s+recomendaci[oó]n)|usa(?:r)?\s+(?:es[ea]|(?:tu|la)\s+recomendaci[oó]n)|adelante|procede|aprobado|apruebo|aprobar|luz\s+verde)\b/i.test(cleanText)
+      || /^(?:s[ií]\b|dale\b|va\b|vale\b|ok\b|okay\b|okey\b|listo\b|perfecto\b|genial\b|de\s+acuerdo\b|me\s+parece\s+bien\b|me\s+gusta\b|empieza\b|empezar\b|arranca\b|arrancar\b)/i.test(cleanText)
+    );
     const creadorAprobado = Boolean(
       activeProject.modoCreador && (
         activeProject.creadorRecomendacionAprobada ||
         pideSaltarRec ||
-        (activeProject.creadorRecomendacion && !pideMasTemas)
+        (activeProject.creadorRecomendacion && apruebaCreadorExplicitamente)
       )
     );
 
@@ -940,10 +983,7 @@ export const App: React.FC = () => {
       };
     });
 
-    abortControllerRef.current?.abort();
-    const controller = new AbortController();
-    abortControllerRef.current = controller;
-    stoppedByUserRef.current = false;
+    const controller = startProjectController(targetProjectId);
 
     setLiveToolsFor(targetProjectId, []);
     setLiveThinkingFor(targetProjectId, '');
@@ -952,8 +992,8 @@ export const App: React.FC = () => {
     const workLabel = (activeProject.modoCreador && !creadorAprobado && !hasExistingGuion && !hasExistingVideo && !(isVideoPropioStyle && activeProject.videoPropio?.croquis?.length))
       ? 'Modo Creador · Análisis de tendencias y recomendación'
       : isVideoPropioStyle && !isChatOnlyFollowUp
-        ? (activeProject.videoPropio?.grabaciones?.length || attachmentsToSave.some((a) => a.startsWith('video-path:'))
-            ? 'Video Propio · Voz Estudio + Edición Dinámica'
+        ? (activeProject.videoPropio?.grabaciones?.length || attachmentsToSave.some((a) => a.startsWith('video-path:') || a.startsWith('audio-path:'))
+            ? 'Video Propio · Sincronización + Voz Estudio + Edición Dinámica'
             : 'Video Propio · Croquis B/N y Guía de Rodaje')
         : isLibreStyle && !isChatOnlyFollowUp
           ? (hasExistingVideo ? 'Modo Libre · Iteración de video por IA' : 'Modo Libre · Generación autónoma de video')
@@ -995,6 +1035,7 @@ export const App: React.FC = () => {
           grabacionesUsuario: isVideoPropioStyle ? (activeProject.videoPropio?.grabaciones || []) : undefined,
           grabacionesExplicitas: isVideoPropioStyle ? Array.isArray(activeProject.videoPropio?.grabaciones) : undefined,
           videoPropioAccion,
+          videoPropioEjemploVoz: isVideoPropioStyle ? Boolean(activeProject.videoPropioEjemploVoz) : undefined,
           projectContext: {
             etapaActual: activeProject.etapaActual,
             seccionActiva: activeProject.seccionActiva,
@@ -1040,16 +1081,16 @@ export const App: React.FC = () => {
       let wasStopped = false;
       let streamError: string | undefined;
 
-      while (!wasStopped && !stoppedByUserRef.current) {
+      while (!wasStopped && !isProjectStopped(targetProjectId)) {
         const { value, done } = await reader.read();
-        if (done || wasStopped || stoppedByUserRef.current) break;
+        if (done || wasStopped || isProjectStopped(targetProjectId)) break;
 
         buffer += decoder.decode(value, { stream: true });
         const lines = buffer.split('\n');
         buffer = lines.pop() || '';
 
         for (const line of lines) {
-          if (wasStopped || stoppedByUserRef.current) break;
+          if (wasStopped || isProjectStopped(targetProjectId)) break;
           const trimmed = line.trim();
           if (!trimmed.startsWith('data:')) continue;
           const jsonStr = trimmed.slice(5).trim();
@@ -1179,7 +1220,7 @@ export const App: React.FC = () => {
         }
       }
 
-      if (wasStopped || stoppedByUserRef.current) {
+      if (wasStopped || isProjectStopped(targetProjectId)) {
         return;
       }
 
@@ -1201,6 +1242,8 @@ export const App: React.FC = () => {
           text: finalChatText || 'Listo.',
           ...(finalVideoPropioCroquis?.escenas?.length ? { croquisImages: finalVideoPropioCroquis.escenas } : {}),
           ...(finalVideoPropioCroquis?.storyboardUrl ? { storyboardUrl: finalVideoPropioCroquis.storyboardUrl } : {}),
+          ...(finalVideoPropioCroquis?.audioEjemploCompletoUrl ? { audioEjemploCompletoUrl: finalVideoPropioCroquis.audioEjemploCompletoUrl } : {}),
+          ...(finalVideoPropioCroquis?.audioEjemploMeta ? { audioEjemploMeta: finalVideoPropioCroquis.audioEjemploMeta } : {}),
           ...(finalPedirGrabacion ? { pedirGrabacion: true } : {})
         };
         updateProjectById(targetProjectId, prev => {
@@ -1250,6 +1293,9 @@ export const App: React.FC = () => {
                   titulo: finalVideoPropioCroquis.titulo,
                   storyboardUrl: finalVideoPropioCroquis.storyboardUrl,
                   storyboardPath: finalVideoPropioCroquis.storyboardPath,
+                  audioEjemploCompletoUrl: finalVideoPropioCroquis.audioEjemploCompletoUrl,
+                  audioEjemploCompletoPath: finalVideoPropioCroquis.audioEjemploCompletoPath,
+                  audioEjemploMeta: finalVideoPropioCroquis.audioEjemploMeta || null,
                   croquis: finalVideoPropioCroquis.escenas,
                   referenciaViral: finalVideoPropioCroquis.referenciaViral
                 } : {})
@@ -1381,12 +1427,12 @@ Puedes revisar el desglose en el panel central o elegir una opción rápida para
       const isContinuousPipeline = /\b(?:de\s+corrido|sin\s+pausa\w*|autom[aá]ticamente\s+todo|guion\s+voz\s+y\s+video|hazlo\s+todo\s+completo)\b/i.test(text);
       if (isContinuousPipeline) {
         setTimeout(() => {
-          handleSynthesizeVoice(activeProject.vozSeleccionada, false, undefined, undefined, true);
+          handleSynthesizeVoice(activeProject.vozSeleccionada, false, undefined, undefined, true, false, { projectId: targetProjectId });
         }, 600);
       }
 
     } catch (err: any) {
-      if (err?.name === 'AbortError' || stoppedByUserRef.current) {
+      if (err?.name === 'AbortError' || isProjectStopped(targetProjectId)) {
         return;
       }
       console.error('Error al generar:', err);
@@ -1414,7 +1460,10 @@ Puedes revisar el desglose en el panel central o elegir una opción rápida para
       setLiveThinkingFor(targetProjectId, '');
     } finally {
       finishProjectWork(targetProjectId, work, workOk);
-      setIsGeneratingFor(targetProjectId, false);
+      if (abortControllersRef.current.get(targetProjectId) === controller) {
+        clearProjectController(targetProjectId, controller);
+        setIsGeneratingFor(targetProjectId, false);
+      }
     }
   };
 
@@ -1442,13 +1491,14 @@ Puedes revisar el desglose en el panel central o elegir una opción rápida para
     }
   };
 
-  // Stop: Detener respuesta en curso inmediatamente (botón ■ de Sloth)
+  // Stop: Detener respuesta en curso solo en el proyecto activo (sin afectar otros chats simultáneos)
   const handleStopGeneration = async () => {
     const targetProjectId = activeProject.id;
-    stoppedByUserRef.current = true;
-    if (abortControllerRef.current) {
-      abortControllerRef.current.abort();
-      abortControllerRef.current = null;
+    stoppedProjectsRef.current.add(targetProjectId);
+    const activeController = abortControllersRef.current.get(targetProjectId);
+    if (activeController) {
+      activeController.abort();
+      abortControllersRef.current.delete(targetProjectId);
     }
 
     const currentLiveTools = liveToolsByProject[targetProjectId] || [];
@@ -1495,9 +1545,10 @@ Puedes revisar el desglose en el panel central o elegir una opción rápida para
     }
   };
 
-  const handleStartPipeline = async (_voiceName?: string, opts?: { resume?: boolean; auto?: boolean; regenerate?: boolean; visualNote?: string }) => {
+  const handleStartPipeline = async (_voiceName?: string, opts?: { resume?: boolean; auto?: boolean; regenerate?: boolean; visualNote?: string; projectId?: string }) => {
     const currentProjects = projectsRef.current;
-    const project = currentProjects.find(p => p.id === activeProjectId) || activeProject;
+    const requestedId = opts?.projectId || activeProjectId;
+    const project = currentProjects.find(p => p.id === requestedId) || activeProject;
     const targetProjectId = project.id;
     const update = (fn: (p: VideoProject) => VideoProject) => updateProjectById(targetProjectId, fn);
 
@@ -1511,10 +1562,7 @@ Puedes revisar el desglose en el panel central o elegir una opción rápida para
       }]}));
       return;
     }
-    abortControllerRef.current?.abort();
-    const controller = new AbortController();
-    abortControllerRef.current = controller;
-    stoppedByUserRef.current = false;
+    const controller = startProjectController(targetProjectId);
     setIsGeneratingFor(targetProjectId, true);
     const work = beginProjectWork(targetProjectId, 'Preparación y render del video');
     let workOk = false;
@@ -1868,7 +1916,8 @@ Puedes revisar el desglose en el panel central o elegir una opción rápida para
         text:`No se pudo completar la producción del video: ${error instanceof Error ? error.message : String(error)}`}]}));
     } finally {
       finishProjectWork(targetProjectId, work, workOk);
-      if (abortControllerRef.current === controller) {
+      if (abortControllersRef.current.get(targetProjectId) === controller) {
+        clearProjectController(targetProjectId, controller);
         setIsGeneratingFor(targetProjectId, false);
         setLiveThinkingFor(targetProjectId, '');
         setLiveToolsFor(targetProjectId, []);
@@ -1877,7 +1926,7 @@ Puedes revisar el desglose en el panel central o elegir una opción rápida para
     if (reintentoAuto) {
       // projectsRef se actualiza tras el render de React: se espera un ciclo para leer videoFase = 'preparado'.
       await new Promise(r => setTimeout(r, 300));
-      if (!stoppedByUserRef.current) await handleStartPipeline(_voiceName, { resume: true, auto: true });
+      if (!isProjectStopped(targetProjectId)) await handleStartPipeline(_voiceName, { resume: true, auto: true, projectId: targetProjectId });
     }
   };
 
@@ -1970,6 +2019,7 @@ Puedes revisar el desglose en el panel central o elegir una opción rápida para
           memoriaCount={memoriaCount}
           projects={projects}
           activeProjectId={activeProjectId}
+          generatingProjectIds={generatingProjectIds}
           onSelectProject={(id) => {
             setActiveProjectId(id);
             setActiveTab('director');
@@ -2030,6 +2080,13 @@ Puedes revisar el desglose en el panel central o elegir una opción rápida para
                 setIsDirectorMonitorOpen(true);
               }}
               onNavigateToDirector={() => setActiveTab('director')}
+            />
+          )}
+
+          {activeTab === 'laboratorio' && (
+            <Laboratorio
+              selectedModel={selectedModel}
+              onOpenMemoria={() => { syncMemoriaCount(); setActiveTab('memoria'); }}
             />
           )}
 

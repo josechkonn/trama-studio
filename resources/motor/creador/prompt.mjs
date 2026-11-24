@@ -5,6 +5,45 @@
 //      propia dentro de cualquier estilo de TRAMA (incluido el estilo LIBRE).
 
 /**
+ * Decide si un mensaje del usuario en el Chat Director aprueba explícitamente pasar de la
+ * asesoría del Modo Creador a la producción del video/guion.
+ * Regla conservadora: cualquier negación, objeción, pregunta o pedido de revisar/cambiar algo
+ * mantiene al chat en la fase de estrategia y NUNCA lanza la generación del video sin orden expresa.
+ */
+export function evaluarAprobacionCreador(texto = '', { yaAprobada = false, tieneRecomendacion = false } = {}) {
+  if (yaAprobada) return { aprobada: true, saltarRecomendacion: false, motivo: 'ya_aprobada' }
+  const clean = String(texto || '').trim()
+  if (!clean) return { aprobada: false, saltarRecomendacion: false, motivo: 'vacio' }
+
+  const saltarRecomendacion = /\b(?:sin\s+recomendaci[oó]n|genera(?:lo)?\s+directo|ignora(?:r)?\s+(?:la\s+)?recomendaci[oó]n)\b/i.test(clean)
+  if (saltarRecomendacion) return { aprobada: true, saltarRecomendacion: true, motivo: 'saltar_recomendacion' }
+  if (!tieneRecomendacion) return { aprobada: false, saltarRecomendacion: false, motivo: 'sin_recomendacion_previa' }
+
+  const empiezaConNegacion = /^(?:no\b|nop\b|nel\b|nah\b|espera\b|aguanta\b|para\b|alto\b|det[eé]n\w*\b|todav[ií]a\s+no\b|a[uú]n\s+no\b)/i.test(clean)
+  const contieneNegacionOBloqueo = /\b(?:no\s+(?:generes|hagas|produzcas|crees|empieces|arranques|lances|lo\s+hagas|me\s+gusta|me\s+convence|quiero|apruebo|sigas)|todav[ií]a\s+no|a[uú]n\s+no|antes\s+de\s+(?:decidir|generar|producir|empezar|hacer))\b/i.test(clean)
+  const esPreguntaODiagnostico = /[?¿]/.test(clean)
+    || /\b(?:por\s*qu[eé]|qu[eé]\s+pas[oó]|no\s+pudiste|expl[ií]ca(?:me)?|dime\s+(?:por\s*qu[eé]|qu[eé]|c[oó]mo)|tienes\s+que\s+revisar|revisa(?:r)?\s+(?:tiktok|mi\s+cuenta|el\s+[uú]ltimo|las\s+m[eé]tricas|tendencias)|verifica(?:r)?|comprueba|sincroniza(?:r)?)\b/i.test(clean)
+  const pideMasOpcionesOCambio = /\b(?:otros?\s+(?:\d+|dos|tres|cuatro)?\s*(?:temas?|[aá]ngulos?|ideas?|enfoques?|opciones?)|m[aá]s\s+ideas|otra\s+opci[oó]n|dame\s+otras?|explorar\s+otros|ver\s+otros?|(?:cambia(?:r)?|ajusta(?:r)?)\s+(?:el\s+tema|la\s+idea|el\s+enfoque|el\s+gancho)|prefiero\s+otr[oa]|mejor\s+(?:otro|hazlo\s+sobre|cambia))\b/i.test(clean)
+
+  if (empiezaConNegacion || contieneNegacionOBloqueo || esPreguntaODiagnostico || pideMasOpcionesOCambio) {
+    return { aprobada: false, saltarRecomendacion: false, motivo: 'objecion_o_consulta' }
+  }
+
+  const aprobacionExplicita = (
+    /\b(?:aplicar|aplica|aprobar|aprueba|apruebo|aceptar|acepta|acepto)\b[\s\S]{0,45}\b(?:recomendaci[oó]n|estrategia|enfoque|propuesta|demo|plan|idea|video|guion|gu[ií]a|ahora|generar|producir)\b/i.test(clean)
+    || /\b(?:mantener\s+mi\s+tema(?:\s+original)?\s+(?:pero|con)|producir\s+mi\s+idea\s+original)\b/i.test(clean)
+    || /\b(?:genera(?:r|lo|la)?|hazlo|haz\s+el\s+video|hacer\s+el\s+video|prod[uú]ce(?:lo|la)?|producir|crea(?:r|lo)?\s+(?:el\s+video|ahora)|vamos\s+con\s+(?:es[ea]|est[ea]|(?:tu|la)\s+recomendaci[oó]n)|usa(?:r)?\s+(?:es[ea]|(?:tu|la)\s+recomendaci[oó]n)|adelante|procede|aprobado|apruebo|aprobar|luz\s+verde)\b/i.test(clean)
+    || /^(?:s[ií]\b|dale\b|va\b|vale\b|ok\b|okay\b|okey\b|listo\b|perfecto\b|genial\b|de\s+acuerdo\b|me\s+parece\s+bien\b|me\s+gusta\b|empieza\b|empezar\b|arranca\b|arrancar\b)/i.test(clean)
+  )
+
+  return {
+    aprobada: aprobacionExplicita,
+    saltarRecomendacion: false,
+    motivo: aprobacionExplicita ? 'aprobacion_explicita' : 'sin_aprobacion_explicita'
+  }
+}
+
+/**
  * Prompt de Asesoría Estratégica Pre-Video:
  * se ejecuta cuando Modo Creador está ON antes de producir el guion o el video.
  */
@@ -16,7 +55,9 @@ export function buildCreadorRecomendacionPrompt({
   durationSeconds,
   estadoCreador,
   dictamenPrevio = null,
-  memoriaGrafo = null
+  memoriaGrafo = null,
+  recomendacionPrevia = null,
+  mensajeSeguimiento = ''
 }) {
   const nicho = estadoCreador?.nicho || {}
   const tiktok = estadoCreador?.tiktok || {}
@@ -32,10 +73,11 @@ export function buildCreadorRecomendacionPrompt({
     ? `CUENTA PROPIA DE TIKTOK (${tiktok.handle}, ${tiktok.seguidores || 0} seguidores):
 ${propio.resumenEjecutivo}
 - Top videos propios: ${(propio.outliersPropios || []).slice(0, 3).map((v) => `«${v.titulo}» (${v.vistas.toLocaleString('es')} vistas, ${v.ratioVsMediana}x mediana, fórmula ${v.formula}, guardados ${v.tasaGuardadosPct}%)`).join(' | ') || 'ninguno aún'}
-- Alertas de fatiga de fórmula: ${(propio.alertasFatiga || []).map((a) => a.mensaje).join(' | ') || 'ninguna alerta crítica'}`
+- Fórmulas ganadoras en racha (siguen funcionando): ${(propio.formulasEnRacha || []).map((f) => `${f.formula} (${f.ratioReciente}x mediana, ${f.repeticionesRecientes} usos recientes${f.sugerirExperimento ? ' · conviene intercalar mejora/experimento' : ''})`).join(' | ') || 'ninguna en racha'}
+- Alertas de fatiga / caída real: ${(propio.alertasFatiga || []).map((a) => a.mensaje).join(' | ') || 'ninguna alerta crítica'}`
     : tiktok.conectado
       ? `Cuenta de TikTok conectada (${tiktok.handle}), pero todavía sin videos sincronizados. Llama a analizar_cuenta_tiktok si procede.`
-      : 'Sin cuenta de TikTok propia conectada todavía (analiza igual las tendencias del nicho y los últimos proyectos de TRAMA para evitar repetir fórmulas).'
+      : 'Sin cuenta de TikTok propia conectada todavía (analiza igual las tendencias del nicho y los últimos proyectos de TRAMA para elegir la mejor fórmula y buscar mejora continua).'
 
   const resumenGrafo = grafo
     ? `\nGRAFO DE MEMORIA ANTI-REPETICIÓN (${grafo.totalVideosMemorizados || 0} videos indexados entre TikTok y TRAMA):
@@ -57,6 +99,28 @@ ${propio.resumenEjecutivo}
 - Tu recomendación DEBE localizar e incluir en \`referencias\` al menos **1 a 3 URLs reales de TikTok** de outliers frescos (que NO estén en «Referencias virales YA USADAS») listos para descargar, capturar cuadro a cuadro y transcribir palabra por palabra en la Fase 2.\n`
     : ''
 
+  const seccionSeguimiento = recomendacionPrevia && mensajeSeguimiento
+    ? `\n====================================================================
+SEGUIMIENTO DE ESTRATEGIA (EL USUARIO NO APROBÓ PRODUCIR EL VIDEO TODAVÍA)
+====================================================================
+Ya presentaste una recomendación previa para el concepto original («${recomendacionPrevia.conceptoOriginal || topic}»):
+${JSON.stringify({
+  veredicto: recomendacionPrevia.veredicto,
+  titular: recomendacionPrevia.titular,
+  temaRecomendado: recomendacionPrevia.temaRecomendado,
+  formulaRecomendada: recomendacionPrevia.formulaRecomendada,
+  hookPropuesto: recomendacionPrevia.hookPropuesto
+}, null, 2)}
+
+RESPUESTA / PREGUNTA / OBJECIÓN ACTUAL DEL USUARIO:
+«${mensajeSeguimiento}»
+
+REGLAS OBLIGATORIAS PARA ESTE TURNO DE SEGUIMIENTO:
+- El usuario **NO** te ordenó generar el video ni el guion todavía. **PROHIBIDO** crear scripts de render, generar MP4 o empezar la producción.
+- Responde PRIMERO y de forma directa, honesta y concreta a lo que el usuario acaba de preguntar, corregir o pedir (por ejemplo: si pidió revisar TikTok, llama ahora a \`analizar_cuenta_tiktok\` con \`sincronizar: true\` si hace falta y \`ejecutar_pulso_tendencias\`, y muestra datos reales verificados).
+- Después, actualiza o reafirma tu recomendación estratégica en base a lo revisado y vuelve a pedir su visto bueno explícito con \`<opciones>\` antes de producir.\n`
+    : ''
+
   return `<focal>
 ${instrucciones}
 </focal>
@@ -65,8 +129,8 @@ MODO CREADOR DE CONTENIDO — FASE DE ANÁLISIS Y RECOMENDACIÓN ESTRATÉGICA (A
 
 Eres el **Estratega Jefe de Tendencias y Retención** de TRAMA Studio.
 El usuario quiere crear un video con este concepto inicial:
-«${topic}»
-Configuración elegida: estilo «${style}», formato ${format === 'vertical' ? '9:16 vertical (TikTok/Reels/Shorts)' : '16:9 horizontal'}, duración objetivo ~${durationSeconds} s.${seccionVideoPropio}
+«${recomendacionPrevia?.conceptoOriginal || topic}»
+Configuración elegida: estilo «${style}», formato ${format === 'vertical' ? '9:16 vertical (TikTok/Reels/Shorts)' : '16:9 horizontal'}, duración objetivo ~${durationSeconds} s.${seccionVideoPropio}${seccionSeguimiento}
 
 CONTEXTO DEL CREADOR:
 - ${resumenNicho}
@@ -75,27 +139,35 @@ CONTEXTO DEL CREADOR:
 
 TU TRABAJO OBLIGATORIO EN ESTE TURNO (NO GENERES EL GUION NI EL VIDEO TODAVÍA):
 1. **Usa el MCP \`creador-trama\`** ahora mismo:
-   - Llama a \`perfil_creador\`, \`consultar_grafo_memoria\` y \`analizar_cuenta_tiktok\` para revisar qué videos, temas, entidades, ganchos y referencias YA produjo o publicó el creador y qué fórmulas muestran fatiga.
-   - Si no hay pulso reciente (o tiene más de 12 horas, o el tema introduce palabras nuevas), llama a \`ejecutar_pulso_tendencias\` pasando palabras clave relevantes en \`keywordsExtra\`. Si no hay scrapers de pago configurados, complementa con búsqueda web real sobre qué está explotando AHORA MISMO en TikTok/Reels/Shorts dentro de este nicho.
+   - Llama a \`perfil_creador\`, \`consultar_grafo_memoria\`, \`analizar_cuenta_tiktok\` (pasa \`sincronizar: true\` si la última sincronización tiene más de 6 horas) y \`auditar_ganchos_propios\` (usa caché por video, así que es rápido) para conocer los **ganchos hablados reales (0–3 s)**, arranque de voz y ritmo de tus mejores videos frente a los más flojos y diagnosticar si el cuello de botella está en el gancho, el ritmo, el audio o el tema.
+   - **Búsqueda global en todo TikTok + auto-gestión de watchlist:** además de \`ejecutar_pulso_tendencias\`, usa búsqueda web en vivo (\`WebSearch\` / \`search_web\`) para explorar **todo TikTok** en tu nicho (nuevos creadores virales, hashtags y videos recientes fuera de tu watchlist actual). Cuando descubras nuevos creadores reales de TikTok relevantes en este nicho (o detectes cuentas rotas/inactivas), **llama a \`gestionar_watchlist\`** para añadirlos y limpiar automáticamente la lista — TRAMA valida cada cuenta con \`yt-dlp\`, protege siempre los creadores fijados manualmente por el usuario y los referentes más grandes del nicho (\`watchlistFijos\`), y te devuelve sus top videos al instante.
    - Llama a \`evaluar_concepto\` con el tema del usuario para cruzarlo matemáticamente contra las tendencias, su cuenta propia y el grafo de memoria anti-repetición.
    - Si propones un tema alternativo, **verifica primero con \`consultar_grafo_memoria\`** que tu propuesta NO repita ningún video/recurso/referencia ya existente en el grafo.
-   - Si aparece un video viral de referencia (outlier) NUEVO (que NO esté en «Referencias virales YA USADAS») y conviene estudiar su ritmo, puedes llamar a \`descargar_y_diseccionar_video\`.
-2. **REGLA ANTI-REPETICIÓN ESTRICTA + HONESTIDAD BRUTAL:**
-   - **PROHIBIDO** recomendar un tema, recurso gratuito o video viral de referencia que ya figure en el Grafo de Memoria reciente del creador. Si el concepto pedido por el usuario repite algo ya hecho, dilo directamente (*"Ya hiciste un video casi igual sobre X hace N días..."*) y propón un pivote hacia un territorio virgen o un ángulo genuinamente nuevo.
+   - **Descarga y disección visual + transcripción obligatoria del mejor video de referencia:** si \`ejecutar_pulso_tendencias\` (o tu búsqueda) devuelve al menos un video viral de TikTok (outlier) NUEVO que NO esté en «Referencias virales YA USADAS», **llama SIEMPRE a \`descargar_y_diseccionar_video\` (con \`forzar: true\`)** sobre el video de referencia más relevante para descargar el MP4 completo, obtener su **gancho hablado literal (0–3 s)** (\`gancho.frase0a3s\`, \`arquetipoGancho\`, \`inicioVozSeg\`), cortes/ritmo/transcripción y hoja de capturas; **inspecciona visualmente esas capturas** para decirle al usuario con precisión **qué gancho literal usa y qué elementos exactos conviene clonar** (primeros 3 s, encuadre, ritmo de cortes, recursos visuales o remate).
+2. **CANDADO ESTRICTO DE NICHO + REPETICIÓN INTELIGENTE + JUSTIFICACIÓN DE CREADORES:**
+   - **CANDADO ESTRICTO DE NICHO (NO NEGOCIABLE):** Todo tema o ángulo que propongas DEBE pertenecer de lleno al nicho configurado del creador (\`${nicho.nombre || 'el nicho del usuario'}\`, keywords: \`${(nicho.keywords || []).join(', ') || 'las del pedido'}\`, audiencia: \`${nicho.audiencia || 'su audiencia objetivo'}\`). **PROHIBIDO** salirse del nicho (por ejemplo inventar trucos de ofimática/Excel genérico, cocina o temas ajenos en un canal de programación, software, IA, nube y ciberseguridad) solo para conseguir "0 % de solapamiento".
+   - **TEMAS Y REFERENCIAS (guía flexible, NO prohibición rígida):** Evitar repetición es una medida orientativa para no copiar en piloto automático, **NO un bloqueo obligatorio**. **SÍ puedes repetir o retomar un tema (o una referencia) si hay una lógica estratégica clara detrás**: por ejemplo, una parte 2 o actualización de un tema que rindió bien, un relanzamiento con gancho y prueba visual mucho más potentes, o un ángulo complementario. Si no aporta nada nuevo, entonces sí pivota a otro subtema o territorio virgen **DENTRO del mismo nicho**.
+   - **USO JUSTIFICADO DE CREADORES DE REFERENCIA:**
+     * **SÍ puedes repetir creadores** de la watchlist que ya tienen una fórmula ganadora probada, siempre que **justifiques explícitamente la lógica detrás**: por qué ese creador y ese video concretos merecen usarse hoy (ratio outlier, gancho 0–3 s, ritmo o encuadre a clonar) en vez de elegirlo por pura inercia.
+     * Revisa \`creadoresReferenciaRecientes\` en el grafo de memoria para saber a quién vienes usando y, cuando haya otros creadores de la watchlist o de búsqueda web en vivo con mejores outliers del nicho, incorpóralos también.
+   - **FÓRMULAS (explotar lo que funciona hasta que deje de funcionar, buscando siempre mejora):**
+     * **Si una fórmula ESTÁ FUNCIONANDO bien** en la cuenta (rinde sobre la mediana y no está cayendo): **NO prohíbas repetirla**. Al contrario, recomiéndale **exprimir esa fórmula ganadora mientras siga rindiendo**, pero **metiendo siempre al menos una mejora concreta** (gancho más afilado, prueba visual más potente, mejor ritmo o un giro nuevo) en vez de copiarla en piloto automático.
+     * **No repetir indefinidamente sin evolucionar:** si una fórmula ya lleva 3–4+ videos seguidos en racha, propón además de vez en cuando (~1 de cada 4 videos) **probar una evolución o fórmula más ambiciosa** buscando un techo todavía mejor antes de que la actual se agote.
+     * **Corte rápido cuando deja de funcionar:** si los datos muestran que una fórmula empezó a caer o perdió fuerza en sus últimos videos (caída en cadena o bajo la mediana), ahí SÍ dilo sin rodeos (*"Esta fórmula ya dejó de funcionar porque..."*) y pivota a una fórmula sustituta.
    - Si hay un tema o ángulo del nicho claramente más potente que la idea inicial, dilo directo: *"Este tema/ángulo es más interesante ahora porque..."* con datos reales (outlier, velocidad, preguntas en comentarios).
-   - Si el usuario está repitiendo una fórmula o estilo que ya perdió fuerza en sus propios videos de TikTok o en sus últimos proyectos de TRAMA, dilo sin rodeos: *"No recomiendo usar la fórmula que has estado usando porque..."* y propón la fórmula sustituta exacta.
-   - Si su idea ya es fuerte, explica qué gancho (0–3 s), ritmo de cortes y giro la convierten en un outlier replicable.
+   - Si su idea ya es fuerte, explica qué gancho (0–3 s), ritmo de cortes y mejora concreta la convierten en un outlier replicable.
+   - **1 VIDEO CORTO = 1 SOLA TESIS (PROHIBIDO TEMAS FRANKENSTEIN):** en videos de ≤ 60 s propón **UN solo tema y UNA sola explicación principal** (por ejemplo: explicar qué es CUDA y cómo explica el rebote de NVIDIA, SIN meter además otra arquitectura de hardware nueva al final). **PROHIBIDO** apilar con «+» varios conceptos técnicos independientes en \`temaRecomendado\` (si hay otro ángulo fuerte, guárdalo para un segundo video aparte). Además, el \`hookPropuesto\` debe ser **100% coherente** (jamás afirmes una causa «porque X» y enseguida la niegues sin puente «y no es por...» en la misma frase).
 3. **Guarda tu dictamen** llamando a \`guardar_estrategia_creador\` con el resumen estructurado (\`veredicto\`, \`temaRecomendado\`, \`formulaRecomendada\`, \`formulasAEvitar\`, \`ritmoObjetivo\`, \`hookPropuesto\`, \`referencias\`).
 4. **NO escribas el guion completo ni generes el archivo de video aún.** El usuario debe aprobar o ajustar la estrategia primero.
 
 FORMATO DE RESPUESTA AL USUARIO (en español, claro, directo y fácil de escanear en 20 segundos):
 - **Veredicto rápido** (1 línea con el diagnóstico claro: Pivotar tema / Cambiar fórmula / Potenciar ángulo / Luz verde).
-- **Qué está pasando en tu nicho ahora** (2–3 puntos con tendencias reales, outliers o señales detectadas).
-- **Qué dice tu cuenta / historial** (qué te funcionó mejor y qué fórmula NO conviene repetir hoy).
+- **Qué está pasando en tu nicho ahora** (2–3 puntos con tendencias reales, outliers o señales detectadas **dentro del nicho configurado**). **OBLIGATORIO:** siempre que \`ejecutar_pulso_tendencias\` devuelva videos/outliers de TikTok con URL real, muéstralos con **enlaces Markdown clicables** (\`[@autor · Título breve (vistas · ratio×)](https://www.tiktok.com/@.../video/...)\`) y, para el video viral diseccionado, cita su **gancho hablado literal (0–3 s)**, su ritmo de cortes, **por qué elegiste justificadamente a ese creador/video** (métrica/fórmula que lo hace superior hoy) y **qué clonar exactamente**.
+- **Qué dice tu cuenta / auditoría de ganchos propios** (qué ganchos hablados reales de tus mejores videos funcionaron vs. qué falló en tus videos más flojos —gancho, arranque de voz, cortes/min o tema— incluyendo enlaces clicables a tus videos clave de TikTok).
 - **Mi recomendación concreta antes de producir:**
   - **Tema / Ángulo propuesto**
   - **Fórmula y Gancho (0–3 s)**
-  - **Ritmo y duración sugeridos** (cortes, pacing, referencia si existe)
+  - **Ritmo y duración sugeridos** (cortes, pacing, referencia clicable si existe)
 - Termina SIEMPRE con un bloque \`<opciones>\` con exactamente 3 o 4 decisiones claras para que el usuario elija con un clic, por ejemplo:
 <opciones>
 Aplicar tu recomendación completa y generar ahora
@@ -104,7 +176,7 @@ Producir mi idea original tal cual sin cambios
 Dame otros 2 temas en tendencia de mi nicho antes de decidir
 </opciones>
 
-Además, incluye al final (antes del bloque \`<opciones>\`) un bloque compacto \`<recomendacion_creador>\` con JSON válido para que la interfaz lo muestre como tarjeta estratégica:
+Además, incluye al final (antes del bloque \`<opciones>\`) un bloque compacto \`<recomendacion_creador>\` con JSON válido para que la interfaz lo muestre como tarjeta estratégica (en \`referencias\` incluye **siempre** las URLs reales de los 1–3 videos de TikTok más relevantes del pulso/watchlist, no solo documentación web):
 \`\`\`
 <recomendacion_creador>
 {
@@ -159,8 +231,12 @@ export function seccionModoCreador({ estadoCreador, recomendacion = null, decisi
   }
   if (propio?.tieneDatos) {
     lineas.push(`- Rendimiento propio de TikTok (${estadoCreador?.tiktok?.handle || ''}): ${propio.resumenEjecutivo}`)
-    if (propio.alertasFatiga?.length) {
-      lineas.push(`- ANTI-FATIGA OBLIGATORIO: ${propio.alertasFatiga.map((a) => a.mensaje).join(' ')}`)
+    if (propio.formulasEnRacha?.length) {
+      lineas.push(`- FÓRMULA GANADORA ACTIVA (explotar hasta que deje de funcionar, siempre metiendo una mejora concreta): ${propio.formulasEnRacha.map((f) => f.mensaje).join(' ')}`)
+    }
+    const fatigasReales = (propio.alertasFatiga || []).filter((a) => a.caidaReal !== false)
+    if (fatigasReales.length) {
+      lineas.push(`- ANTI-FATIGA OBLIGATORIO (fórmula en caída real): ${fatigasReales.map((a) => a.mensaje).join(' ')}`)
     }
   }
   if (memoriaGrafo) {
@@ -186,6 +262,7 @@ export function seccionModoCreador({ estadoCreador, recomendacion = null, decisi
   if (decisionUsuario) {
     lineas.push(`- Decisión explícita del usuario para ejecutar ahora: «${decisionUsuario}»`)
   }
+  lineas.push('- REGLA DE FOCO NARRATIVO (OBLIGATORIA): este video desarrolla UNA sola tesis de principio a fin (sin apilar subtemas o productos secundarios desconectados), con puente causal explícito entre la noticia y la explicación, y definiendo en lenguaje sencillo cualquier sigla técnica la primera vez que aparece.')
   lineas.push(
     permitirClonacionCreativa
       ? '- Tienes disponible el MCP `creador-trama`: si hay un video de referencia con URL y aún no se ha diseccionado su ritmo y transcripción en `fuentes/referencias/radiografia-ritmo.json`, llama a `descargar_y_diseccionar_video` (con `forzar: true`). Puedes replicar fielmente la estructura, el ritmo de cortes, los planos, el gancho y los beats hablados del video viral de referencia, añadiendo un toque creativo y naturalidad propia del usuario.'

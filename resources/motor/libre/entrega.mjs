@@ -12,6 +12,9 @@ import { existsSync, statSync, readdirSync } from 'node:fs'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { join, resolve, extname, relative, isAbsolute } from 'node:path'
+import { auditarGuion, extraerContenidoProyectoParaAuditoria } from '../verificar-guion.mjs'
+import { auditarAudioProyecto } from '../verificar-audio.mjs'
+import { auditarParpadeoVideo } from '../verificar-parpadeo.mjs'
 
 const execFileAsync = promisify(execFile)
 
@@ -152,6 +155,26 @@ export async function recolectarEntregaLibre({
     } catch {}
   }
 
+  // 6. Auditoría automática de coherencia narrativa, cortes de audio y parpadeos
+  let auditoriaGuion = null
+  let auditoriaAudio = null
+  let auditoriaParpadeo = null
+  try {
+    const contenido = extraerContenidoProyectoParaAuditoria(cwd)
+    if (contenido.texto || (Array.isArray(contenido.escenas) && contenido.escenas.length)) {
+      auditoriaGuion = auditarGuion({ ...contenido, duracionSegundos: medido.duration })
+    }
+  } catch {}
+  try {
+    const audioCheck = auditarAudioProyecto(cwd)
+    if (audioCheck.archivosRevisados > 0 || audioCheck.errores.length > 0 || audioCheck.advertencias.length > 0) {
+      auditoriaAudio = audioCheck
+    }
+  } catch {}
+  try {
+    auditoriaParpadeo = await auditarParpadeoVideo(finalVideo, { fps: medido.fps || 30 })
+  } catch {}
+
   const entrega = {
     titulo: String(meta.titulo || tituloFallback).trim().slice(0, 100),
     resumen: String(meta.resumen || '').trim(),
@@ -168,6 +191,9 @@ export async function recolectarEntregaLibre({
     duration: medido.duration,
     hasAudio: medido.hasAudio,
     sizeBytes: medido.sizeBytes,
+    auditoriaGuion,
+    auditoriaAudio,
+    auditoriaParpadeo,
     revision,
     engine: 'libre',
     exportedAt: new Date().toISOString()

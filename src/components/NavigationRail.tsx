@@ -9,7 +9,8 @@ import {
   Film,
   Layers,
   Box,
-  Orbit
+  Orbit,
+  FlaskConical
 } from 'lucide-react';
 import { VideoProject } from '../types';
 import { TramaLogo } from './TramaLogo';
@@ -39,7 +40,7 @@ export function grupoDe(ts: number, ahora = new Date()): typeof GRUPOS[number] {
   return 'Otros';
 }
 
-export type TabId = 'director' | 'gallery' | 'models3d' | 'memoria';
+export type TabId = 'director' | 'gallery' | 'models3d' | 'memoria' | 'laboratorio';
 
 interface NavigationRailProps {
   darkMode: boolean;
@@ -50,6 +51,7 @@ interface NavigationRailProps {
   memoriaCount?: number;
   projects: VideoProject[];
   activeProjectId: string;
+  generatingProjectIds?: Record<string, boolean>;
   onSelectProject: (id: string) => void;
   onNewProject: () => void;
   onDeleteProject?: (id: string) => void;
@@ -65,11 +67,13 @@ export const NavigationRail: React.FC<NavigationRailProps> = ({
   memoriaCount = 0,
   projects,
   activeProjectId,
+  generatingProjectIds = {},
   onSelectProject,
   onNewProject,
   onDeleteProject,
   onOpenSettings
 }) => {
+  const runningCount = Object.values(generatingProjectIds).filter(Boolean).length;
   const grupos = React.useMemo(() => {
     const ahora = new Date();
     const mapa = new Map<string, { proj: VideoProject; ts: number }[]>();
@@ -90,7 +94,8 @@ export const NavigationRail: React.FC<NavigationRailProps> = ({
       id: 'director' as TabId,
       label: 'Studio Director',
       subtext: 'Dirección, Voces & Monitor',
-      icon: Sparkles
+      icon: Sparkles,
+      badge: runningCount > 0 ? `${runningCount} activo${runningCount > 1 ? 's' : ''}` : null
     },
     {
       id: 'gallery' as TabId,
@@ -105,6 +110,13 @@ export const NavigationRail: React.FC<NavigationRailProps> = ({
       subtext: 'Vitrina & Shaders Metal',
       icon: Box,
       badge: modelsCount > 0 ? `${modelsCount}` : null
+    },
+    {
+      id: 'laboratorio' as TabId,
+      label: 'Laboratorio',
+      subtext: 'Evalúa, mejora & decide',
+      icon: FlaskConical,
+      badge: null
     },
     {
       id: 'memoria' as TabId,
@@ -214,6 +226,7 @@ export const NavigationRail: React.FC<NavigationRailProps> = ({
                 </div>
                 {grupo.items.map((proj) => {
                   const isSelected = activeProjectId === proj.id;
+                  const isRunning = Boolean(generatingProjectIds[proj.id]);
                   return (
                     <div
                       key={proj.id}
@@ -221,12 +234,21 @@ export const NavigationRail: React.FC<NavigationRailProps> = ({
                       className={`group w-full px-3 py-2.5 rounded-xl text-left flex items-center justify-between cursor-pointer border transition-all ${
                         isSelected
                           ? 'bg-slate-800/90 border-slate-700 text-amber-400 shadow-sm'
-                          : 'text-slate-400 hover:bg-slate-800/40 hover:text-slate-200 border-transparent'
+                          : isRunning
+                            ? 'bg-amber-500/5 border-amber-500/25 text-amber-200 hover:bg-amber-500/10'
+                            : 'text-slate-400 hover:bg-slate-800/40 hover:text-slate-200 border-transparent'
                       }`}
                     >
                       <div className="flex items-center space-x-2.5 truncate min-w-0">
-                        <MessageSquare className={`w-4 h-4 flex-shrink-0 ${isSelected ? 'text-amber-400' : 'text-slate-500'}`} />
-                        <span className="text-sm font-medium truncate" title={proj.titulo}>{proj.titulo}</span>
+                        {isRunning ? (
+                          <span className="relative flex h-2.5 w-2.5 flex-shrink-0" title="Ejecutándose en segundo plano">
+                            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-400 opacity-75" />
+                            <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-amber-400" />
+                          </span>
+                        ) : (
+                          <MessageSquare className={`w-4 h-4 flex-shrink-0 ${isSelected ? 'text-amber-400' : 'text-slate-500'}`} />
+                        )}
+                        <span className="text-sm font-medium truncate" title={isRunning ? `${proj.titulo} (ejecutándose)` : proj.titulo}>{proj.titulo}</span>
                       </div>
 
                       {projects.length > 1 && onDeleteProject && (

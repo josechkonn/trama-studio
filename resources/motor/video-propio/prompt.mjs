@@ -37,7 +37,8 @@ export function buildVideoPropioFaseRodajePrompt({
   modoCreadorSeccion = '',
   referenciaUrls = [],
   marca = null,
-  steeredNotes = []
+  steeredNotes = [],
+  incluirEjemploVoz = false
 }) {
   const vertical = format !== 'horizontal'
   const croquisScript = join(motorDir, 'video-propio', 'croquis.mjs')
@@ -94,7 +95,8 @@ TAREAS OBLIGATORIAS EN ESTE TURNO (FASES 2 Y 3):
            "movimientoCamara": "fija | push-in | zoom-rapido | paneo-izq | paneo-der | handheld",
            "sujeto": { "posicion": "centro | izquierda | derecha | abajo | ninguno", "gesto": "senalar-arriba | senalar-frente | manos-abiertas | sostener-objeto | escribir-pc | sorpresa | neutro" },
            "overlays": [{ "tipo": "imagen | pantalla | texto | flecha", "posicion": "arriba | centro | abajo | esquina-der | esquina-izq", "etiqueta": "Qué se pondrá en edición aquí" }],
-           "queDecir": "Frase exacta que el usuario debe decir a cámara",
+           "emocion": "Emoción e intensidad vocal exacta (ej. 'Energía alta · gancho intrigante', 'Cercano · explicativo ágil', 'Suspenso · pausa dramática', 'Remate seguro · entusiasmo')",
+           "queDecir": "Frase exacta que el usuario debe decir a cámara (natural y lista para leerse en voz alta)",
            "queHacer": "Indicaciones físicas concretas: mirada, gesto, objeto, tono",
            "enEdicion": "Qué recursos (imágenes/capturas/grabación de pantalla) se agregarán encima en Fase 4"
          }
@@ -108,7 +110,7 @@ TAREAS OBLIGATORIAS EN ESTE TURNO (FASES 2 Y 3):
    - Guarda también un resumen legible en \`guiones/guion.md\`. (Si necesitas buscar ejemplos de qué imágenes o webs usaremos luego, puedes anotarlo, aunque la descarga pesada se hace en Fase 4; \`buscar-recursos.mjs\` está en \`${buscarScript}\`).
 
 3. **PROHIBICIONES ESTRICTAS EN ESTA FASE:**
-   - **NO** sintetices voz con IA (el audio será la voz real del usuario cuando grabe).
+   - **NO** sintetices voz con IA a mano (el audio final será la voz real del usuario cuando grabe${incluirEjemploVoz ? '; además, al terminar este turno TRAMA Studio generará y partirá automáticamente una locución guía de ejemplo por escena a partir de tus campos «queDecir» y «emocion», así que escríbelos naturales y expresivos' : ''}).
    - **NO** renderices ni entregues todavía un video final MP4.
    - Debes **DETENERTE aquí** pidiendo al usuario que grabe su video (y opcionalmente un audio aparte si usa otro micrófono) siguiendo los croquis y la guía.
 
@@ -163,6 +165,7 @@ export function buildVideoPropioFaseEdicionPrompt({
   const alto = vertical ? 1920 : 1080
   const skillPath = join(motorDir, '..', 'skills', 'video-propio', 'SKILL.md')
   const limpiarVozScript = join(motorDir, 'video-propio', 'limpiar-voz.mjs')
+  const sincronizarScript = join(motorDir, 'video-propio', 'sincronizar.mjs')
   const comprobarScript = join(motorDir, 'video-propio', 'comprobar-video-propio.mjs')
   const montajeScript = join(motorDir, 'video-propio', 'montaje.mjs')
   const buscarScript = join(motorDir, '..', 'skills', 'video-flujo', 'scripts', 'buscar-recursos.mjs')
@@ -173,13 +176,20 @@ export function buildVideoPropioFaseEdicionPrompt({
   const portadaSalida = join(salidaDir, 'portada.png')
   const resultadoJson = join(salidaDir, 'resultado.json')
 
+  const clipsVideo = grabaciones.filter((g) => (g.kind || 'video') === 'video')
+  const audiosExternos = grabaciones.filter((g) => g.kind === 'audio')
+  const requiereSincroMulti = clipsVideo.length > 1 || (clipsVideo.length >= 1 && audiosExternos.length >= 1)
+
   const bloqueGrabaciones = grabaciones.length
-    ? grabaciones.map((g, idx) => [
-        `${idx + 1}. Archivo: "${g.path}" (tipo: ${g.kind || 'video'})`,
-        g.width && g.height ? `   · Resolución: ${g.width}×${g.height} · FPS: ${g.fps || '?'} · Duración: ${g.duration || '?'} s` : `   · Duración: ${g.duration || '?'} s`,
-        g.framesPreview?.length ? `   · Capturas de la grabación del usuario para revisar visualmente: ${g.framesPreview.join(', ')}` : '',
-        g.transcripcionTexto ? `   · Lo que dice el usuario en esta grabación:\n${g.transcripcionTexto}` : ''
-      ].filter(Boolean).join('\n')).join('\n\n')
+    ? [
+        `Resumen detectado: ${clipsVideo.length} clip(s) de video · ${audiosExternos.length} archivo(s) de audio externo de PC.`,
+        ...grabaciones.map((g, idx) => [
+          `${idx + 1}. Archivo: "${g.path}" (tipo: ${g.kind || 'video'})`,
+          g.width && g.height ? `   · Resolución: ${g.width}×${g.height} · FPS: ${g.fps || '?'} · Duración: ${g.duration || '?'} s` : `   · Duración: ${g.duration || '?'} s`,
+          g.framesPreview?.length ? `   · Capturas de la grabación del usuario para revisar visualmente: ${g.framesPreview.join(', ')}` : '',
+          g.transcripcionTexto ? `   · Lo que dice el usuario en esta grabación:\n${g.transcripcionTexto}` : ''
+        ].filter(Boolean).join('\n'))
+      ].join('\n\n')
     : '(No se listaron metadatos previos; inspecciona `fuentes/grabaciones/` y `fuentes/adjuntos/` dentro del proyecto.)'
 
   const bloqueCroquis = croquisActual
@@ -222,7 +232,10 @@ GRABACIONES REALES DEL USUARIO:
 ${bloqueGrabaciones}
 ${bloqueCroquis}
 CAJA DE HERRAMIENTAS EN ESTA MÁQUINA:
-- Limpieza y mejora de voz Estudio Pro (DeepFilterNet3 / Noisereduce + Spotify Pedalboard + Pyloudnorm):
+- **Sincronización y unión multi-clip + audios separados de PC (OBLIGATORIO cuando hay varios clips y/o audios aparte):** empareja automáticamente qué audio de PC corresponde a cada clip del móvil con precisión sub-milisegundo (GCC-PHAT + compensación de deriva de reloj), silencia al 100% el audio del móvil, limpia la voz a Estudio Pro y genera \`edicion/master-camara-30fps.mp4\` + \`edicion/master-voz-estudio.wav\` + \`edicion/sincronizacion.json\`:
+  \`node "${sincronizarScript}" "${cwd}" --formato ${vertical ? 'vertical' : 'horizontal'} --json\`
+  (También acepta \`--clips c1.mp4,c2.mp4 --audios a1.wav,a2.wav\` explícitos, \`--orden entrada\` para conservar el orden de los clips, o \`--no-estricto\` si algún clip extra no tiene audio de PC y debe conservar su audio integrado.)
+- Limpieza y mejora de voz Estudio Pro (DeepFilterNet3 / Noisereduce + Spotify Pedalboard + Pyloudnorm) para toma única sin audio externo:
   \`node "${limpiarVozScript}" "<archivo_grabado>" "audio/voz-estudio.wav" --modo estudio --lufs -16 --pico -1.5 --json\`
 - Buscador de imágenes, íconos, logos, recortes PNG, texturas y clips reales de internet:
   \`node "${buscarScript}" foto|icono|logo|clip|recorte|textura|captura ...\`
@@ -237,37 +250,49 @@ CAJA DE HERRAMIENTAS EN ESTA MÁQUINA:
 ${mcps}
 
 FLUJO OBLIGATORIO DE EDICIÓN (FASE 4):
-1. **INSPECCIÓN INICIAL:** Mira las capturas de la grabación del usuario (\`framesPreview\`) para conocer su encuadre, iluminación y posición en pantalla (para no taparle la cara con overlays ni subtítulos). Si subió tanto video como audio aparte, prioriza el audio dedicado para la voz.
-2. **LIMPIEZA Y MEJORA DE VOZ (OBLIGATORIO):**
-   - Ejecuta \`limpiar-voz.mjs\` sobre la pista de voz del usuario para eliminar ruido ambiental/ventilador/eco de cuarto, aplicar EQ vocal broadcast, compresión y normalización a \`-16 LUFS\` / \`<= -1.5 dBTP\` en \`audio/voz-estudio.wav\` (es la pista de voz; la mezcla final va a \`-14 LUFS\`).
-   - Conserva el JSON de métricas (\`antes\` vs \`despues\`, \`mejoraSnrDb\`) para reportarlo al usuario.
+1. **INSPECCIÓN INICIAL:** Mira las capturas de la grabación del usuario (\`framesPreview\`) para conocer su encuadre, iluminación y posición en pantalla (para no taparle la cara con overlays ni subtítulos).
+2. **SINCRONIZACIÓN MULTI-CLIP / AUDIO EXTERNO DE PC Y LIMPIEZA DE VOZ (OBLIGATORIO):**
+   - ${requiereSincroMulti ? '**SE DETECTARON MÚLTIPLES CLIPS Y/O AUDIOS EXTERNOS DE PC:** ' : ''}Siempre que el usuario haya subido **varios clips de video** y/o **archivos de audio separados grabados en PC** (1 audio largo continuo o varios audios sueltos), ejecuta PRIMERO:
+     \`node "${sincronizarScript}" "${cwd}" --formato ${vertical ? 'vertical' : 'horizontal'} --json\`
+     * Este script analiza automáticamente qué audio de PC corresponde a cada clip de video (GCC-PHAT < 1 ms + compensación de deriva de reloj), **silencia al 100% el audio del móvil**, limpia la voz maestra a Estudio Pro (\`-16 LUFS / <= -1.5 dBTP\`) y deja todo ensamblado y bloqueado muestra a muestra en \`edicion/master-camara-30fps.mp4\` y \`edicion/master-voz-estudio.wav\` (más el reporte \`edicion/sincronizacion.json\`).
+     * Usa luego \`"video": "edicion/master-camara-30fps.mp4"\` y \`"voz": "edicion/master-voz-estudio.wav"\` en \`edicion/plan-montaje.json\` y transcribe \`edicion/master-voz-estudio.wav\`.
+     * Si el usuario subió varios clips **sin** audios externos, \`sincronizar.mjs\` toma el audio integrado de cada clip, lo limpia y une todo sin desfase.
+     * Si el usuario subió solo **1 video con su audio integrado** (sin audio externo), ejecuta \`limpiar-voz.mjs\` sobre ese video para obtener \`audio/voz-estudio.wav\`.
+   - Conserva las métricas de sincronización (offset ms, deriva ppm, PSR) y limpieza de voz (\`antes\` vs \`despues\`, \`mejoraSnrDb\`) para reportarlas al usuario.
 3. **TRANSCRIPCIÓN Y LIMPIEZA DE TIEMPO MUERTO:**
    - Antes de cortar, normaliza la grabación a \`fps=30\` CFR constante (los celulares graban VFR y se desfasa el audio).
-   - Obtén tiempos palabra por palabra sobre \`audio/voz-estudio.wav\` (\`transcribir.py\` o \`faster_whisper\` con \`word_timestamps\`) y guárdalos en \`edicion/palabras.json\` como \`{ "words": [{ "text", "start", "end" }] }\`, en tiempos de la grabación original.
-   - **Toda pausa > 0.25 s** se corta (colchón de 70 ms antes y 100 ms después, fundido de 15 ms): eso lo hace el motor de montaje a partir de \`palabras.json\`. Tú decides qué se queda fuera: muletillas sueltas («eh», «este», «o sea»), repeticiones y tomas falsas (si repite una frase, quédate con la última toma completa) se excluyen dejándolas fuera de los tramos.
-   - Meta medible: en el video final **no queda ninguna pausa > 0.35 s** (los TikToks de referencia medidos tienen cero).
+   - Obtén tiempos palabra por palabra sobre \`audio/voz-estudio.wav\` (\`transcribir.py\` o \`faster_whisper\` con \`word_timestamps\`) y guárdalos en \`edicion/palabras.json\` como \`{ "words": [{ "text", "start", "end" }] }\`, en tiempos de la grabación limpia.
+   - Si el audio viene de un **micrófono externo**, \`montaje.mjs\` alinea automáticamente su desfase contra el audio de la cámara (o usa \`fuente.offsetVozSeg\` si la cámara no tiene audio guía).
+   - **Toda pausa > 0.35 s** se corta automáticamente respetando palabras completas (colchón 90 ms antes / 160 ms después y 300 ms al cierre del video para no cortar jamás consonantes finales ni palabras cortas, con fundidos de 15 ms solo en cortes reales de silencio). Tú decides qué muletillas o tomas falsas quedan fuera de los tramos, y pones \`desde\`/\`hasta\` entre palabras completas (nunca en mitad de una palabra).
+   - Meta medible: \`comprobar-video-propio.mjs\` audita \`edicion/voz-editada.wav\` antes de mezclar música para garantizar que **no queda ninguna pausa > 0.55 s**.
 4. **RECURSOS DE INTERNET + GRABACIÓN DE PANTALLA:**
    - Descarga con \`buscar-recursos.mjs\` imágenes, íconos SVG, logos de marcas, recortes PNG sin fondo y clips de B-roll para cada concepto concreto que el usuario nombra. **MIRA** cada recurso descargado antes de montarlo.
    - **Si lo que explica o pide el video involucra una web, app, repo o interfaz:** usa el MCP \`navegador-trama\` (o Playwright) para grabar pantalla real en \`recursos/pantallas/\`, con cursor visible.
-5. **MONTAJE: REGLAS MEDIDAS EN TIKTOKS TECH QUE FUNCIONAN (130k–620k vistas):**
-   a) **Gancho (0–3 s):** el primer cuadro NUNCA es solo la cara. Lleva un título gancho grande (2–5 palabras, ~70% del ancho) o el resultado/visual que se promete (B-roll, captura, logo). La voz arranca en el cuadro 0 (sin respiración ni saludo). Primer cambio visual antes de 1.5 s y 2–4 cambios en los primeros 3 s.
-   b) **Jump-cuts con cambio de encuadre:** en cada corte alterna entre plano base (escala 1.0) y plano cerrado (escala 1.20–1.30, centrado en la cara, ojos en el tercio superior). Nunca dos tramos seguidos con el mismo encuadre: así el corte no se nota como salto. Punch-in instantáneo (sin easing) en palabras de énfasis; zoom lento 1.0 → 1.06 solo dentro de tramos de más de 3 s.
-   c) **Cadencia:** un cambio visual cada **1.5–2.5 s** (encuadre, composición, tarjeta, B-roll o golpe). Ningún tramo de más de 3 s sin cambio. Cada sustantivo concreto (marca, herramienta, número, objeto) se ve en pantalla a ≤ 0.3 s de decirlo.
-   d) **Composiciones** (altérnalas; ninguna más de 4 s seguidas salvo CAM con cambios de encuadre):
+5. **MONTAJE: REGLAS DE RITMO DINÁMICO Y LEGIBLE:**
+   a) **Gancho (0–3 s):** el primer cuadro NUNCA es solo la cara. Lleva un título gancho grande (2–5 palabras, ~70% del ancho) o el resultado/visual que se promete (B-roll, captura, logo). La voz arranca en el cuadro 0 (sin respiración ni saludo). Primer cambio visual antes de 2.2 s.
+   b) **Jump-cuts y zooms con criterio (NUNCA marear):** en cada corte de cámara, \`montaje.mjs\` alterna limpiamente entre plano base (escala 1.0) y plano cerrado (escala 1.16–1.20, centrado en la cara) **sin movimiento continuo**. **NO pongas \`movimientoCamara\` en todos los tramos** ni sobre tarjetas/stickers: reserva \`"movimientoCamara": "zoom-in"\` o \`"zoom-out"\` únicamente para 2–3 momentos clave de énfasis real por minuto.
+   c) **Cadencia legible (NUNCA imágenes de 1 segundo):** un cambio visual cada **2.2–4.0 s** (máximo 5 s sin cambio). Todo elemento con texto o detalle visual necesita tiempo real para leerse y apreciarse:
+      - \`CAM+TARJETA\` (listas, código): mínimo **2.5–4.5 s** · (número, etiqueta, sello): mínimo **2.2–3.5 s**.
+      - \`PANTALLA\`: mínimo **2.5–4.5 s**.
+      - \`STICKER\` y \`BROLL\`: mínimo **1.8–3.5 s** (jamás 1 segundo).
+   d) **Composiciones** (altérnalas con intención; ninguna sin cara más de 5 s seguidos):
       - \`CAM\`: cámara completa.
-      - \`CAM+TARJETA\`: ${vertical ? 'cara en la mitad superior (recorte 1080×960 centrado en la cara) y tarjeta/pantalla en la mitad inferior' : 'cara a la izquierda (40% del ancho) y tarjeta/pantalla a la derecha (60%)'}.
-      - \`BROLL\`: B-roll o captura a pantalla completa con subtítulos encima (máx. 2.5 s, luego vuelve a la cara).
-      - \`PANTALLA\`: grabación de pantalla con zoom y recuadro sobre la zona que se nombra; nunca una web entera ilegible.
-      - \`STICKER\`: logo, ícono o sticker que entra con pop sobre CAM, en la zona libre junto a la cabeza.
-   e) **Tarjetas propias, no solo stock:** para datos, listas, comparaciones, código, precios o pasos, genera tarjetas animadas con los colores de la marca (HTML/Canvas/Remotion en el runtime): panel de código, checklist que se va marcando, número o precio que cuenta, sello («OPEN SOURCE», «GRATIS»), etiqueta de sección («EL PROBLEMA»). Entran en 6–10 cuadros con easing de salida y se van por corte.
+      - \`CAM+TARJETA\`: ${vertical ? 'cara en la mitad superior (recorte 1080×960 centrado en la cara, cámara fija 1.0) y tarjeta/pantalla en la mitad inferior' : 'cara a la izquierda (40% del ancho, cámara fija 1.0) y tarjeta/pantalla a la derecha (60%)'}.
+      - \`BROLL\`: B-roll o captura a pantalla completa con subtítulos encima (1.8–4.5 s, luego vuelve a la cara).
+      - \`PANTALLA\`: grabación de pantalla con zoom y recuadro sobre la zona que se nombra (mín. 2.5 s); nunca una web entera ilegible.
+      - \`STICKER\`: logo, ícono o sticker que entra con pop sobre CAM (cámara fija 1.0), en la zona libre junto a la cabeza (mín. 1.8 s).
+   e) **Tarjetas propias, no solo stock:** para datos, listas, comparaciones, código, precios o pasos, genera tarjetas animadas con los colores de la marca (HTML/Canvas/Remotion en el runtime): panel de código, checklist que se va marcando, número o precio que cuenta, sello («OPEN SOURCE», «GRATIS»), etiqueta de sección («EL PROBLEMA»). Dales mínimo 2.2–4.5 s para que el espectador pueda leerlas completas.
    f) **Subtítulos (en todo el video):**
       - 2–4 palabras por bloque, cortando por sentido; máximo 2 líneas.
       - Palabra activa resaltada (color de acento de la marca o caja de color) sincronizada con la transcripción; el resto en blanco.
       - Fuente de la marca (o sans/mono gruesa), ${vertical ? '64–80 px' : '54–68 px'}, con contorno o sombra para leerse sobre cualquier fondo.
       - Posición: centro del bloque al ${vertical ? '62–68% de la altura (por encima de la interfaz de TikTok/Reels; en CAM+TARJETA, justo sobre la línea de división)' : '78–84% de la altura'}. Nunca tapan ojos ni boca; se ocultan mientras está el título gancho.
-   g) **Golpes de atención** (uno cada 6–10 s, distintos entre sí): palabra clave sola a pantalla completa, flash a blanco y negro de 0.3–0.5 s, foto tipo polaroid que entra girada, sacudida corta, ✗/tachado sobre lo incorrecto, flecha o círculo dibujado sobre la pantalla.
-   h) **Sonido:** \`whoosh\` en cambios de composición, \`pop\` en cada sticker/tarjeta, \`golpe\` en punch-ins del gancho y remates, \`clic\` en pantalla; máximo un efecto por segundo. Cama musical a \`-21 dB\` bajo la voz con ducking. Mezcla final normalizada a **\`-14 LUFS\`** (aceptado \`-17\` a \`-12\`) con pico \`<= -1 dBTP\`.
-   i) **Cierre:** termina 0.3 s después de la última palabra útil; sin despedida larga ni fundido a negro.
+   g) **Golpes de atención (OPCIONALES, solo si la frase lo justifica):** NO los metas por cuota ni de forma aleatoria.
+      - \`bn\` (blanco y negro): solo para dramatizar un tramo COMPLETO con sentido claro (un error, frustración, sarcasmo o "el antes"); se mantiene durante todo el tramo, nunca como flash raro de medio segundo.
+      - \`tachado\`: úsalo sobre un \`STICKER\` (tacha el logo/concepto, nunca la cara).
+      - \`palabra\`, \`polaroid\`, \`sacudida\`: solo en remates o énfasis reales, nunca repetidos seguidos.
+   h) **Sonido:** \`whoosh\` en cambios de composición, \`pop\` en cada sticker/tarjeta, \`golpe\` en remates, \`clic\` en pantalla; máximo un efecto cada 1.2 s. Cama musical a \`-21 dB\` bajo la voz con ducking. Mezcla final normalizada a **\`-14 LUFS\`** (aceptado \`-17\` a \`-12\`) con pico \`<= -1 dBTP\`.
+   i) **Cierre:** termina 0.30 s después de la última palabra útil (sin cortar consonantes finales ni despedida larga).
    j) **MOTOR DE MONTAJE (OBLIGATORIO, no edites a mano con ffmpeg):** escribe \`edicion/plan-montaje.json\` y renderiza con \`montaje.mjs\`. Tiempos \`desde\`/\`hasta\` en segundos de la grabación ORIGINAL, en orden; rutas relativas al proyecto:
 \`\`\`json
 {
@@ -290,7 +315,8 @@ FLUJO OBLIGATORIO DE EDICIÓN (FASE 4):
       - \`cara\`: centro de la cara en la grabación (0–1), mirado en las capturas: el encuadre cerrado y los recortes se centran ahí.
       - Tarjetas: \`lista {items}\` · \`codigo {titulo, lineas}\` · \`numero {valor, prefijo, sufijo, decimales, texto}\` · \`sello {texto}\` · \`etiqueta {etiqueta, texto}\`; todas aceptan \`etiqueta\` (rótulo de sección).
       - Golpes: \`bn\` · \`palabra\` (con \`palabraGolpe\`) · \`sacudida\` · \`polaroid\` (con \`recurso\`, la foto) · \`tachado\`. Efectos: el motor los pone solos; fuerza uno con \`"sfx": "whoosh|pop|golpe|clic|riser"\`.
-      - El motor alterna solo el encuadre base/cerrado en cada jump-cut y mete punch-ins en planos largos; tú eliges composición, recurso y golpe por tramo.
+      - Transiciones (\`"transicion": "auto" | "corte" | "deslizar" | "zoom" | "fundido"\`): en \`auto\` (por defecto), los jump-cuts \`CAM ↔ CAM\` hacen corte seco moderno, mientras los elementos generados (\`CAM+TARJETA\`, \`PANTALLA\`, \`STICKER\`, \`BROLL\`) entran y salen con animaciones fluidas tipo TikTok tech (panel deslizante con spring, pop con micro-blur, ventana flotante). Usa \`"transicion": "corte"\` solo si quieres un corte brusco deliberado sobre un recurso.
+      - El motor alterna solo el encuadre base/cerrado en cada jump-cut y mete punch-ins en planos largos; tú eliges composición, recurso, transición y golpe por tramo.
       - Ejecuta primero \`--validar\`: corrige todos los \`✘\` (gancho, cadencia > 3 s sin cambio, recursos que faltan) y atiende los \`⚠\` antes de renderizar. Luego renderiza sin \`--validar\`; deja \`edicion/voz-editada.wav\`, \`edicion/informe-montaje.json\` y \`propio-salida/hoja-revision.png\`.
 6. **AUDITORÍA OBLIGATORIA ANTES DE ENTREGAR:**
    - \`montaje.mjs\` ya ejecuta \`comprobar-video-propio.mjs\` y guarda el resultado en \`edicion/informe-montaje.json\`; si cambias algo a mano, vuelve a ejecutarlo sobre \`${videoSalida}\`.
