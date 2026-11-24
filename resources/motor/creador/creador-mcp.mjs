@@ -15,13 +15,16 @@ import {
   leerConfigCreador,
   estadoPublicoCreador,
   leerCuentaPropia,
+  leerAuditoriasPropias,
   leerUltimoPulso,
   leerBibliotecaFormulas,
   guardarBibliotecaFormulas
 } from './config.mjs'
 import {
   evaluarConceptoYRecomendar,
-  analizarCuentaPropia
+  analizarCuentaPropia,
+  compararGanchosPropios,
+  verificarAlineacionNicho
 } from './algoritmo.mjs'
 import {
   crearMotorCreador,
@@ -42,6 +45,20 @@ const WORKSPACE = process.env.TRAMA_WORKSPACE ? resolve(process.env.TRAMA_WORKSP
 
 const motor = crearMotorCreador(APP_SUPPORT, { workspaceRoot: () => WORKSPACE })
 const texto = (t) => [{ type: 'text', text: typeof t === 'string' ? t : JSON.stringify(t, null, 2) }]
+
+/** Cuenta cuántas veces aparece cada @creador en las URLs de referencia ya usadas en el grafo. */
+function resumirCreadoresReferencia(urls = []) {
+  const conteo = {}
+  for (const u of (Array.isArray(urls) ? urls : [])) {
+    const m = /tiktok\.com\/(@[^/?#]+)/i.exec(String(u || ''))
+    if (!m) continue
+    const h = m[1].toLowerCase()
+    conteo[h] = (conteo[h] || 0) + 1
+  }
+  return Object.entries(conteo)
+    .sort((a, b) => b[1] - a[1])
+    .map(([creador, usos]) => ({ creador, usos }))
+}
 
 export const HERRAMIENTAS_CREADOR = [
   {
@@ -65,14 +82,30 @@ export const HERRAMIENTAS_CREADOR = [
   },
   {
     name: 'analizar_cuenta_tiktok',
-    description: 'Devuelve el análisis completo de la cuenta de TikTok propia conectada: mediana de vistas, tasa de guardados y compartidos, videos outliers propios que mejor rindieron, duración óptima y alertas de fatiga de fórmulas repetidas (cruzado con los últimos proyectos de TRAMA).',
+    description: 'Devuelve el análisis completo de la cuenta de TikTok propia conectada: mediana de vistas, tasa de guardados y compartidos, videos outliers propios, alertas de fatiga y el comparativo de ganchos/ritmo propios si ya fueron auditados.',
     inputSchema: {
       type: 'object',
       properties: {
         sincronizar: {
           type: 'boolean',
-          description: 'Si es true, intenta refrescar primero los videos desde TikTok/scraper antes de devolver el análisis.'
+          description: 'Si es true, intenta refrescar primero los videos desde TikTok/yt-dlp antes de devolver el análisis.'
+        },
+        auditarGanchos: {
+          type: 'boolean',
+          description: 'Si es true, ejecuta también la auditoría de gancho hablado (0–3 s) y ritmo sobre los Top 3 ganadores y 3 bajos (usa caché local por video).'
         }
+      }
+    }
+  },
+  {
+    name: 'auditar_ganchos_propios',
+    description: 'Transcribe y audita los Top 3 mejores videos propios de TikTok frente a los 3 más flojos (con caché por videoId; reutiliza MP4 locales de TRAMA en 0 s si existen). Extrae el gancho hablado exacto (0–3 s), demora de arranque, arquetipo, cortes/min y densidad sonora, y devuelve un diagnóstico comparativo para determinar si el cuello de botella está en el gancho, el ritmo, el audio o el tema.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        topN: { type: 'number', description: 'Cantidad de mejores videos propios a auditar (por defecto 3).' },
+        bajosN: { type: 'number', description: 'Cantidad de videos propios más flojos a auditar (por defecto 3).' },
+        forzar: { type: 'boolean', description: 'Si es true, re-audita ignorando la caché.' }
       }
     }
   },
@@ -129,6 +162,29 @@ export const HERRAMIENTAS_CREADOR = [
     }
   },
   {
+    name: 'gestionar_watchlist',
+    description: 'Añade automáticamente nuevos creadores virales de TikTok descubiertos en búsquedas globales (validándolos en vivo con yt-dlp + alineación con el nicho y devolviendo sus top videos) y elimina cuentas inactivas, rotas o que ya no aportan.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        agregar: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'Handles de TikTok (@creador) descubiertos en todo TikTok para validar y sumar a la watchlist.'
+        },
+        eliminar: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'Handles de TikTok (@creador) rotos, inactivos o fuera de nicho para eliminar.'
+        },
+        motivo: {
+          type: 'string',
+          description: 'Motivo breve del ajuste automático.'
+        }
+      }
+    }
+  },
+  {
     name: 'registrar_en_grafo_memoria',
     description: 'Registra manualmente un video producido o estrategia aprobada como nodo en el Grafo de Memoria Anti-Repetición junto con sus temas, entidades, fórmula, gancho y referencias usadas.',
     inputSchema: {
@@ -163,6 +219,7 @@ const LLAMADAS = {
         temasEnEnfriamiento: grafoResumen.temasEnEnfriamiento,
         territoriosVirgenes: grafoResumen.territoriosVirgenes,
         referenciasUsadas: grafoResumen.referenciasUsadas,
+        creadoresReferenciaRecientes: resumirCreadoresReferencia(grafoResumen.referenciasUsadas),
         ultimosVideos: grafoResumen.ultimosVideos.slice(0, 8),
         totalNodos: grafo.nodos.length
       }
@@ -174,7 +231,7 @@ const LLAMADAS = {
     return texto(pulso)
   },
 
-  async analizar_cuenta_tiktok({ sincronizar = false } = {}) {
+  async analizar_cuenta_tiktok({ sincronizar = false, auditarGanchos = false } = {}) {
     let syncResultado = null
     if (sincronizar) {
       try { syncResultado = await motor.sincronizarCuentaPropia() }
@@ -186,6 +243,16 @@ const LLAMADAS = {
     const analisis = cuenta?.videos?.length
       ? analizarCuentaPropia(cuenta.videos, historial)
       : analizarCuentaPropia([], historial)
+    let comparativoGanchos = null
+    if (auditarGanchos) {
+      try { comparativoGanchos = await motor.auditarVideosPropios({ topN: 3, bajosN: 3 }) }
+      catch (e) { comparativoGanchos = { disponible: false, error: e.message } }
+    } else if (cuenta?.videos?.length) {
+      const cacheAud = leerAuditoriasPropias(APP_SUPPORT)
+      if (Object.keys(cacheAud?.porVideo || {}).length >= 2) {
+        comparativoGanchos = compararGanchosPropios(cuenta.videos, cacheAud.porVideo)
+      }
+    }
     return texto({
       cuentaConectada: cfg.tiktok.conectado,
       handle: cfg.tiktok.handle,
@@ -193,9 +260,19 @@ const LLAMADAS = {
       ultimaSincronizacion: cfg.tiktok.ultimaSincronizacion,
       syncResultado,
       analisis,
+      comparativoGanchos,
       ultimosVideosPropios: (cuenta?.videos || []).slice(0, 10),
       ultimosProyectosTrama: historial.slice(0, 8)
     })
+  },
+
+  async auditar_ganchos_propios({ topN = 3, bajosN = 3, forzar = false } = {}) {
+    const res = await motor.auditarVideosPropios({
+      topN: Math.min(5, Math.max(1, Number(topN) || 3)),
+      bajosN: Math.min(5, Math.max(1, Number(bajosN) || 3)),
+      forzar: Boolean(forzar)
+    })
+    return texto(res)
   },
 
   async evaluar_concepto({ concepto, estilo = '', formato = 'vertical', duracionSeg = 60 } = {}) {
@@ -283,7 +360,18 @@ const LLAMADAS = {
         referencias: estrategia.referencias || []
       }, APP_SUPPORT)
     } catch {}
-    return texto({ ok: true, rutaProyecto, guardadaEnBiblioteca: Boolean(guardarEnBiblioteca), nodoGrafo })
+    const cfg = leerConfigCreador(APP_SUPPORT)
+    const alineacionNicho = verificarAlineacionNicho(estrategia.temaRecomendado || estrategia.titular || '', cfg.nicho)
+    return texto({
+      ok: true,
+      rutaProyecto,
+      guardadaEnBiblioteca: Boolean(guardarEnBiblioteca),
+      nodoGrafo,
+      alineacionNicho,
+      ...(alineacionNicho.alineado ? {} : {
+        alertaFueraDeNicho: `⚠️ Atención: «${estrategia.temaRecomendado || estrategia.titular}» parece salirse del nicho configurado (${alineacionNicho.pilaresNicho}). Reconsidera y elige un tema estrictamente dentro del nicho.`
+      })
+    })
   },
 
   async consultar_grafo_memoria({ concepto = '', formula = '', gancho = '', referenciaUrl = '', sincronizar = false } = {}) {
@@ -300,7 +388,16 @@ const LLAMADAS = {
       nicho: cfg.nicho,
       excluirProyectoId: projActualId
     })
-    return texto(diagnostico)
+    return texto({
+      ...diagnostico,
+      alineacionNicho: verificarAlineacionNicho(concepto, cfg.nicho),
+      creadoresReferenciaRecientes: resumirCreadoresReferencia(diagnostico.referenciasTotalesEnGrafo)
+    })
+  },
+
+  async gestionar_watchlist({ agregar = [], eliminar = [], motivo = '' } = {}) {
+    const res = await motor.gestionarWatchlist({ agregar, eliminar, motivo })
+    return texto(res)
   },
 
   async registrar_en_grafo_memoria({ titulo, tema = '', entidades = [], formula = '', gancho = '', referenciaUrl = '', estiloVisual = '' } = {}) {

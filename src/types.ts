@@ -24,12 +24,16 @@ export interface CroquisEscena {
   plano?: string;
   duracionSeg?: number;
   movimientoCamara?: string;
+  emocion?: string;
   queDecir?: string;
   queHacer?: string;
   enEdicion?: string;
   pngPath?: string | null;
   svgPath?: string | null;
   croquisUrl?: string;
+  audioEjemploPath?: string | null;
+  audioEjemploUrl?: string;
+  audioEjemploDuracionSeg?: number;
 }
 
 export interface VideoPropioEstado {
@@ -37,6 +41,14 @@ export interface VideoPropioEstado {
   titulo?: string;
   storyboardUrl?: string;
   storyboardPath?: string | null;
+  audioEjemploCompletoUrl?: string;
+  audioEjemploCompletoPath?: string | null;
+  audioEjemploMeta?: {
+    voz?: string;
+    proveedor?: string;
+    duracionTotal?: number;
+    metodoAlineacion?: string;
+  } | null;
   croquis?: CroquisEscena[];
   grabaciones?: GrabacionUsuario[];
   referenciaViral?: { url?: string; cortesPorMinuto?: number; notas?: string } | null;
@@ -335,6 +347,10 @@ export interface ProjectScene {
   fondo?: { descripcion?: string; luminancia?: 'claro' | 'oscuro'; paleta?: string[]; movimiento?: number; sombra?: boolean; foco?: { x: number; y: number }; motivo?: string; tipo?: string; variante?: string };
   captionHighlights?: { text: string; effect: 'etiqueta' | 'subrayado' | 'brillo' | 'temblor' }[];
   croquisUrl?: string;
+  audioEjemploUrl?: string;
+  audioEjemploPath?: string | null;
+  audioEjemploDuracionSeg?: number;
+  emocion?: string;
   plano?: string;
   queHacer?: string;
   enEdicion?: string;
@@ -655,6 +671,8 @@ export interface VideoProject {
   creadorRecomendacionAprobada?: boolean;
   /** Estado del flujo de 5 fases para Video Propio (croquis B/N, grabaciones subidas y fase actual). */
   videoPropio?: VideoPropioEstado;
+  /** En estilo Video Propio: activa la generación de una locución guía con emoción e intensidad partida por escena en la fase de Idea/Croquis. */
+  videoPropioEjemploVoz?: boolean;
 }
 
 export interface RenderedVideo {
@@ -781,6 +799,8 @@ export interface ChatMessage {
   isStreaming?: boolean;
   croquisImages?: CroquisEscena[];
   storyboardUrl?: string;
+  audioEjemploCompletoUrl?: string;
+  audioEjemploMeta?: { voz?: string; proveedor?: string; duracionTotal?: number; metodoAlineacion?: string } | null;
   pedirGrabacion?: boolean;
 }
 

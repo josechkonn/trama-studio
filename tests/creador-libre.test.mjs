@@ -16,7 +16,9 @@ import {
   puntuarVideos,
   agruparTendencias,
   analizarCuentaPropia,
-  evaluarConceptoYRecomendar
+  evaluarConceptoYRecomendar,
+  compararGanchosPropios,
+  verificarAlineacionNicho
 } from '../resources/motor/creador/algoritmo.mjs'
 import {
   guardarConfigCreador,
@@ -25,10 +27,11 @@ import {
   rutasCreador,
   detectarBinariosLocales
 } from '../resources/motor/creador/config.mjs'
-import { parsearVideosImportados } from '../resources/motor/creador/tiktok.mjs'
-import { analizarRitmoVideo } from '../resources/motor/creador/deconstructor.mjs'
-import { buildCreadorRecomendacionPrompt, parseRecomendacionCreador, seccionModoCreador } from '../resources/motor/creador/prompt.mjs'
+import { parsearVideosImportados, leerHistorialTrama } from '../resources/motor/creador/tiktok.mjs'
+import { analizarRitmoVideo, extraerGancho, clasificarArquetipoGancho } from '../resources/motor/creador/deconstructor.mjs'
+import { buildCreadorRecomendacionPrompt, evaluarAprobacionCreador, parseRecomendacionCreador, seccionModoCreador } from '../resources/motor/creador/prompt.mjs'
 import { buildLibrePrompt, parseEntregaLibre } from '../resources/motor/libre/prompt.mjs'
+import { mcpVoz } from '../resources/motor/voz-mcp.mjs'
 import { recolectarEntregaLibre } from '../resources/motor/libre/entrega.mjs'
 
 const execFileAsync = promisify(execFile)
@@ -126,6 +129,50 @@ test('algoritmo: clustering separa Tendencias Confirmadas de Cisnes Negros y det
   assert.ok(dictamen.recomendaciones.some((r) => r.tipo === 'evitar_formula'))
   assert.ok(dictamen.recomendaciones.some((r) => r.tipo === 'tema_mas_interesante'))
   assert.ok(dictamen.recomendaciones.some((r) => r.tipo === 'usar_formula_propia'))
+})
+
+test('algoritmo: fórmula ganadora que sigue funcionando se explota buscando mejora (sin bloquearla) y tras 4+ seguidas sugiere intercalar experimento', () => {
+  // 2 videos recientes con 'experimento-en-vivo' rindiendo muy por encima de la mediana (no caen)
+  const propiosActiva = [
+    { id: 'w5', titulo: 'Probé un flujo nuevo con IA en vivo', vistas: 55000, guardados: 2100, compartidos: 700, duracionSeg: 45, publicadoEn: '2026-11-21T12:00:00Z' },
+    { id: 'w4', titulo: 'Puse a prueba este editor en tiempo real', vistas: 48000, guardados: 1800, compartidos: 600, duracionSeg: 48, publicadoEn: '2026-11-19T12:00:00Z' },
+    { id: 'w3', titulo: 'Noticias de tecnología hoy', vistas: 12000, guardados: 100, compartidos: 30, duracionSeg: 50, publicadoEn: '2026-11-15T12:00:00Z' },
+    { id: 'w2', titulo: 'Resumen semanal de software', vistas: 11000, guardados: 90, compartidos: 25, duracionSeg: 52, publicadoEn: '2026-11-12T12:00:00Z' },
+    { id: 'w1', titulo: 'Novedades de programación', vistas: 10000, guardados: 80, compartidos: 20, duracionSeg: 50, publicadoEn: '2026-11-08T12:00:00Z' }
+  ]
+  const anActiva = analizarCuentaPropia(propiosActiva)
+  assert.equal(anActiva.alertasFatiga.length, 0)
+  assert.ok(anActiva.formulasEnRacha.some((f) => f.formula === 'experimento-en-vivo' && !f.sugerirExperimento))
+
+  const dictActiva = evaluarConceptoYRecomendar({
+    concepto: 'Probé automatizar mis deploys con un agente IA',
+    formato: 'vertical',
+    duracion: 48,
+    analisisPropio: anActiva
+  })
+  assert.notEqual(dictActiva.veredicto, 'cambiar_formula')
+  assert.ok(dictActiva.recomendaciones.some((r) => r.tipo === 'explotar_y_mejorar_formula'))
+
+  // 4 videos seguidos con 'experimento-en-vivo' aún rindiendo alto -> NO cambia veredicto a cambiar_formula, pero sugiere mejorar o intercalar experimento
+  const propiosLarga = [
+    { id: 'l7', titulo: 'Probé generar una app en vivo en 60s', vistas: 62000, guardados: 2400, compartidos: 800, duracionSeg: 46, publicadoEn: '2026-11-22T12:00:00Z' },
+    { id: 'l6', titulo: 'Puse a prueba un agente de soporte real', vistas: 58000, guardados: 2200, compartidos: 720, duracionSeg: 46, publicadoEn: '2026-11-20T12:00:00Z' },
+    { id: 'l5', titulo: 'Probé reemplazar mi calendario con IA', vistas: 54000, guardados: 1900, compartidos: 610, duracionSeg: 48, publicadoEn: '2026-11-18T12:00:00Z' },
+    { id: 'l4', titulo: 'Puse a prueba un editor de código nuevo', vistas: 50000, guardados: 1700, compartidos: 550, duracionSeg: 48, publicadoEn: '2026-11-16T12:00:00Z' },
+    { id: 'l3', titulo: 'Noticias del sector', vistas: 11000, guardados: 90, compartidos: 25, duracionSeg: 50, publicadoEn: '2026-11-10T12:00:00Z' },
+    { id: 'l2', titulo: 'Resumen tech', vistas: 10000, guardados: 80, compartidos: 20, duracionSeg: 50, publicadoEn: '2026-11-08T12:00:00Z' },
+    { id: 'l1', titulo: 'Novedades', vistas: 9500, guardados: 70, compartidos: 18, duracionSeg: 50, publicadoEn: '2026-11-05T12:00:00Z' }
+  ]
+  const anLarga = analizarCuentaPropia(propiosLarga)
+  assert.ok(anLarga.formulasEnRacha.some((f) => f.formula === 'experimento-en-vivo' && f.sugerirExperimento === true))
+  const dictLarga = evaluarConceptoYRecomendar({
+    concepto: 'Probé un nuevo flujo de IA en vivo',
+    formato: 'vertical',
+    duracion: 48,
+    analisisPropio: anLarga
+  })
+  assert.notEqual(dictLarga.veredicto, 'cambiar_formula')
+  assert.ok(dictLarga.recomendaciones.some((r) => r.tipo === 'iterar_o_explorar'))
 })
 
 test('config: guarda con permisos 600, enmascara claves y parsea CSV de TikTok Studio', async () => {
@@ -229,6 +276,7 @@ test('MCP creador-trama habla JSON-RPC por stdio y expone herramientas de tenden
   }
 })
 
+
 test('prompts de Modo Creador y Estilo LIBRE + parsers + deconstructor y recolectarEntregaLibre con MP4 real', async () => {
   // 1. Prompt Modo Creador Recomendación y parser
   const pRec = buildCreadorRecomendacionPrompt({
@@ -315,6 +363,198 @@ test('prompts de Modo Creador y Estilo LIBRE + parsers + deconstructor y recolec
     assert.ok(entrega.duration >= 3.4)
     assert.ok(existsSync(entrega.videoPath))
     assert.ok(entrega.portadaPath && existsSync(entrega.portadaPath))
+  } finally {
+    await fs.rm(tmp, { recursive: true, force: true })
+  }
+})
+
+
+test('Modo Creador: objeciones o preguntas NUNCA aprueban generación de video; seguimiento conserva concepto original', () => {
+  const noDebeAprobar = [
+    'no, pero tienes que revisar tiktok por que no pudiste?',
+    'espera, revisa mi cuenta de tiktok primero',
+    '¿por qué no conectaste con tiktok?',
+    'no generes el video todavía',
+    'Dame otros 2 temas en tendencia de mi nicho antes de decidir',
+    'Ver otros dos ángulos antes de decidir',
+    'Ver otros dos ángulos para Jev',
+    'Ajustar el gancho antes de producir',
+    'Mantener Jev, pero cambiar el gancho',
+    'Mantener el tema y ajustar el gancho',
+    'cambia el tema mejor',
+    'todavía no, explícame por qué elegiste ese ángulo'
+  ]
+  for (const msg of noDebeAprobar) {
+    const r = evaluarAprobacionCreador(msg, { tieneRecomendacion: true })
+    assert.equal(r.aprobada, false, `NO debía aprobar: "${msg}" (motivo=${r.motivo})`)
+  }
+
+  const debeAprobar = [
+    'Aplicar tu recomendación completa y generar ahora',
+    'Aplicar la recomendación y generar ahora',
+    'Aprobar esta estrategia y generar ahora',
+    'Aprobar la demo del ticket y generar',
+    'Aprobar y generar con Bity normal',
+    'Mantener mi tema con la fórmula recomendada',
+    'Mantener mi tema original pero usar la fórmula y ritmo recomendados',
+    'Producir mi idea original tal cual sin cambios',
+    'sí, dale haz el video',
+    'perfecto, adelante',
+    'ok hazlo así'
+  ]
+  for (const msg of debeAprobar) {
+    const r = evaluarAprobacionCreador(msg, { tieneRecomendacion: true })
+    assert.equal(r.aprobada, true, `Debía aprobar: "${msg}" (motivo=${r.motivo})`)
+  }
+
+  assert.equal(evaluarAprobacionCreador('sin recomendación, genéralo directo', { tieneRecomendacion: false }).aprobada, true)
+  assert.equal(evaluarAprobacionCreador('ok dale', { tieneRecomendacion: false }).aprobada, false)
+
+  const promptSeguimiento = buildCreadorRecomendacionPrompt({
+    instrucciones: 'Base',
+    topic: 'Hazme un video con Bity normal',
+    style: 'libre',
+    format: 'vertical',
+    durationSeconds: 30,
+    estadoCreador: { nicho: { nombre: 'Tech' }, tiktok: { conectado: true, handle: '@academiabitalier' } },
+    recomendacionPrevia: {
+      veredicto: 'potenciar_angulo',
+      titular: 'Bity centra un botón',
+      temaRecomendado: 'Flexbox',
+      conceptoOriginal: 'Hazme un video con Bity normal'
+    },
+    mensajeSeguimiento: 'no, pero tienes que revisar tiktok por que no pudiste?'
+  })
+  assert.match(promptSeguimiento, /SEGUIMIENTO DE ESTRATEGIA/)
+  assert.match(promptSeguimiento, /Hazme un video con Bity normal/)
+  assert.match(promptSeguimiento, /no, pero tienes que revisar tiktok por que no pudiste\?/)
+  assert.match(promptSeguimiento, /PROHIBIDO.*generar MP4/i)
+})
+
+test('Estilo Libre + voz-trama MCP: voz asignada VoiceStudio es obligatoria y leerHistorialTrama soporta { proyectos }', async () => {
+  const promptLibre = buildLibrePrompt({
+    instrucciones: 'Base',
+    topic: 'Video con Bity',
+    format: 'vertical',
+    durationSeconds: 30,
+    selectedVoice: 'Bity',
+    voiceProvider: 'voicestudio',
+    voiceStudioVoiceId: 'b0dcf34f',
+    cwd: '/tmp/proj-test',
+    tieneCreadorMcp: true,
+    tieneVozMcp: true,
+    serverPort: 4949
+  })
+  assert.match(promptLibre, /MCP `voz-trama`/)
+  assert.match(promptLibre, /generar_voz/)
+  assert.match(promptLibre, /"voiceId":"b0dcf34f"/)
+  assert.match(promptLibre, /OBLIGATORIA/)
+  assert.match(promptLibre, /PROHIBIDO omitir esta voz asignada/)
+
+  const mcps = mcpVoz({ serverUrl: 'http://127.0.0.1:4949' })
+  assert.equal(mcps.length, 1)
+  assert.equal(mcps[0].name, 'voz-trama')
+  assert.equal(mcps[0].env.SLOTH_URL, 'http://127.0.0.1:4949')
+
+  const tmp = await fs.mkdtemp(join(os.tmpdir(), 'trama-hist-'))
+  try {
+    await fs.writeFile(join(tmp, 'trama-proyectos.json'), JSON.stringify({
+      guardado: new Date().toISOString(),
+      proyectos: [{ id: 'p1', titulo: 'ItsFree.dev', estilo: 'libre', formato: 'vertical', duracionSegundos: 30, videoGenerado: true }]
+    }))
+    const hist = leerHistorialTrama(tmp)
+    assert.equal(hist.length, 1)
+    assert.equal(hist[0].titulo, 'ItsFree.dev')
+  } finally {
+    await fs.rm(tmp, { recursive: true, force: true })
+  }
+})
+
+test('extraerGancho y compararGanchosPropios: detectan arquetipo, aire muerto y diagnostican ganadores vs bajos', () => {
+  assert.equal(clasificarArquetipoGancho('¡Cuidado! Si le diste tu API Key a una IA puedes perder tu cuenta'), 'alerta-riesgo')
+  assert.equal(clasificarArquetipoGancho('Tu correo estudiantil vale más de $540 y te sale gratis'), 'ahorro-gratis')
+  assert.equal(clasificarArquetipoGancho('¿Sigues usando piensa paso a paso en tus prompts?'), 'pregunta-directa')
+
+  const gRapido = extraerGancho({
+    transcripcion: {
+      textoCompleto: '¡Cuidado! Si usas Claude desde Venezuela podrías perder tus proyectos. Te explico cómo respaldarlos.',
+      segmentos: [
+        { start: 0.12, end: 2.8, text: '¡Cuidado! Si usas Claude desde Venezuela podrías perder tus proyectos.' },
+        { start: 2.9, end: 5.1, text: 'Te explico cómo respaldarlos.' }
+      ]
+    },
+    ritmo: { cortesEnPrimeros3s: 2, cortesPorMinuto: 26 },
+    audio: { densidadSonoraPct: 94 },
+    duracionSeg: 38
+  })
+  assert.equal(gRapido.disponible, true)
+  assert.equal(gRapido.arquetipoGancho, 'alerta-riesgo')
+  assert.equal(gRapido.inicioVozSeg, 0.12)
+  assert.match(gRapido.frase0a3s, /Cuidado/)
+
+  const gLento = extraerGancho({
+    transcripcion: {
+      textoCompleto: '¿Sabías que puedes ordenar un arreglo? Hoy vamos a verlo paso a paso.',
+      segmentos: [
+        { start: 1.4, end: 4.5, text: '¿Sabías que puedes ordenar un arreglo?' },
+        { start: 4.8, end: 8.0, text: 'Hoy vamos a verlo paso a paso.' }
+      ]
+    },
+    ritmo: { cortesEnPrimeros3s: 0, cortesPorMinuto: 10 },
+    audio: { densidadSonoraPct: 78 },
+    duracionSeg: 42
+  })
+  assert.equal(gLento.arquetipoGancho, 'pregunta-directa')
+  assert.equal(gLento.inicioVozSeg, 1.4)
+
+  const comp = compararGanchosPropios(
+    [
+      { id: 'v1', titulo: 'Claude alerta', vistas: 1057, guardados: 20, duracionSeg: 38, url: 'https://tiktok.com/@a/video/1' },
+      { id: 'v2', titulo: 'Google gratis', vistas: 502, guardados: 11, duracionSeg: 37, url: 'https://tiktok.com/@a/video/2' },
+      { id: 'v3', titulo: 'Arreglo lento', vistas: 63, guardados: 0, duracionSeg: 42, url: 'https://tiktok.com/@a/video/3' },
+      { id: 'v4', titulo: 'Otro lento', vistas: 87, guardados: 1, duracionSeg: 41, url: 'https://tiktok.com/@a/video/4' }
+    ],
+    {
+      v1: { gancho: gRapido, ritmo: { cortesEnPrimeros3s: 2, cortesPorMinuto: 26 }, audio: { densidadSonoraPct: 94 }, duracionRealSeg: 38 },
+      v2: { gancho: gRapido, ritmo: { cortesEnPrimeros3s: 2, cortesPorMinuto: 24 }, audio: { densidadSonoraPct: 92 }, duracionRealSeg: 37 },
+      v3: { gancho: gLento, ritmo: { cortesEnPrimeros3s: 0, cortesPorMinuto: 10 }, audio: { densidadSonoraPct: 78 }, duracionRealSeg: 42 },
+      v4: { gancho: gLento, ritmo: { cortesEnPrimeros3s: 0, cortesPorMinuto: 12 }, audio: { densidadSonoraPct: 80 }, duracionRealSeg: 41 }
+    }
+  )
+  assert.equal(comp.disponible, true)
+  assert.equal(comp.ganadores.length, 2)
+  assert.equal(comp.bajos.length, 2)
+  assert.ok(comp.causasProbables.some((c) => c.eje === 'gancho'))
+  assert.ok(comp.causasProbables.some((c) => c.eje === 'ritmo'))
+  assert.ok(comp.resumenDiagnostico.length > 20)
+})
+
+test('verificarAlineacionNicho: bloquea temas fuera de nicho (Excel) y aprueba temas tech o pedidos abiertos', () => {
+  const nichoTech = {
+    nombre: 'Educación Tech: Programación, Software, Nube, IA y Ciberseguridad',
+    keywords: ['inteligencia artificial', 'desarrollo de software', 'ciberseguridad', 'cloud computing']
+  }
+  assert.equal(verificarAlineacionNicho('Importar el código postal 08001 de un CSV sin perder el cero inicial en Excel', nichoTech).alineado, false)
+  assert.equal(verificarAlineacionNicho('Receta rápida de pasta carbonara en 5 minutos', nichoTech).alineado, false)
+  assert.equal(verificarAlineacionNicho('Cómo Vibe Coding está cambiando equipos de software y código en producción', nichoTech).alineado, true)
+  assert.equal(verificarAlineacionNicho('Ok porfavor hazme un nuevo video usando a bity eso no se te olvide', nichoTech).alineado, true)
+})
+
+test('gestionarWatchlist: elimina handles rotos automáticamente y conserva lista limpia', async () => {
+  const { crearMotorCreador } = await import('../resources/motor/creador/tiktok.mjs')
+  const { HERRAMIENTAS_CREADOR } = await import('../resources/motor/creador/creador-mcp.mjs')
+  assert.ok(HERRAMIENTAS_CREADOR.some((h) => h.name === 'gestionar_watchlist'))
+  assert.ok(HERRAMIENTAS_CREADOR.some((h) => h.name === 'auditar_ganchos_propios'))
+
+  const tmp = await fs.mkdtemp(join(os.tmpdir(), 'trama-wl-'))
+  try {
+    guardarConfigCreador({ nicho: { nombre: 'Programación e IA', watchlist: ['@midudev', '@cuenta_rota_xyz'] } }, tmp)
+    const motor = crearMotorCreador(tmp)
+    const r = await motor.gestionarWatchlist({ eliminar: ['@cuenta_rota_xyz'], motivo: 'Cuenta inexistente' })
+    assert.equal(r.ok, true)
+    assert.deepEqual(r.eliminados, ['@cuenta_rota_xyz'])
+    assert.deepEqual(r.watchlistActual, ['@midudev'])
+    assert.deepEqual(leerConfigCreador(tmp).nicho.watchlist, ['@midudev'])
   } finally {
     await fs.rm(tmp, { recursive: true, force: true })
   }

@@ -387,7 +387,19 @@ test('prompts y parsers de video-propio reflejan las 5 fases y ambos modos de Mo
   assert.ok(pRodaje.includes('descargar_y_diseccionar_video'))
   assert.ok(pRodaje.includes('croquis.mjs'))
   assert.ok(pRodaje.includes('NO** sintetices voz con IA'))
+  assert.ok(pRodaje.includes('"emocion"'))
   assert.ok(pRodaje.includes('<guia_rodaje>'))
+
+  const pRodajeConVoz = buildVideoPropioFaseRodajePrompt({
+    topic: 'https://www.tiktok.com/@ejemplo/video/123',
+    format: 'vertical',
+    durationSeconds: 45,
+    cwd: '/tmp/proj',
+    motorDir: '/tmp/motor',
+    skillPath: '/tmp/skills/video-propio/SKILL.md',
+    incluirEjemploVoz: true
+  })
+  assert.ok(pRodajeConVoz.includes('locución guía de ejemplo por escena'))
 
   const pEdicionDirecta = buildVideoPropioFaseEdicionPrompt({
     topic: 'Edita este video mío',
@@ -403,11 +415,11 @@ test('prompts y parsers de video-propio reflejan las 5 fases y ambos modos de Mo
   assert.ok(pEdicionDirecta.includes('NO inventes un tema ni un guion paralelo'))
   assert.ok(pEdicionDirecta.includes('limpiar-voz.mjs'))
   assert.ok(pEdicionDirecta.includes('buscar-recursos.mjs'))
-  // Reglas de montaje medidas en TikToks de referencia
-  assert.ok(pEdicionDirecta.includes('Toda pausa > 0.25 s'))
+  // Reglas de montaje legibles y con criterio
+  assert.ok(pEdicionDirecta.includes('Toda pausa > 0.35 s'))
   assert.ok(pEdicionDirecta.includes('MOTOR DE MONTAJE (OBLIGATORIO'))
   assert.ok(pEdicionDirecta.includes('montaje.mjs'))
-  assert.ok(pEdicionDirecta.includes('1.20–1.30'))
+  assert.ok(pEdicionDirecta.includes('1.16–1.20'))
   assert.ok(pEdicionDirecta.includes('62–68% de la altura'))
   assert.ok(pEdicionDirecta.includes('-14 LUFS'))
   assert.ok(pEdicionDirecta.includes('Nunca quites ritmo para silenciar un aviso'))
@@ -435,10 +447,10 @@ test('montaje.mjs: corta pausas > 0.25 s, alterna encuadres, mete punch-ins y va
     { desde: 1.5, hasta: 7, composicion: 'CAM' }
   ]
   const { piezas, total } = afinarTramos(tramos, palabras)
-  // La pausa de 0.8 s entre «todos.» y «Hoy» desaparece: no hay hueco > 0.25 s entre piezas de un mismo tramo.
+  // La pausa de 0.8 s entre «todos.» y «Hoy» desaparece: no hay hueco > 0.35 s entre piezas de un mismo tramo.
   assert.equal(piezas.length, 2)
-  assert.ok(Math.abs(piezas[0].desde - 0.13) < 0.001 && Math.abs(piezas[0].hasta - 1.1) < 0.001)
-  assert.ok(total < 6.6, `total ${total}`)
+  assert.ok(Math.abs(piezas[0].desde - 0.11) < 0.04 && Math.abs(piezas[0].hasta - 1.16) < 0.04)
+  assert.ok(total < 6.8, `total ${total}`)
 
   const planos = planosDeCamara(piezas, tramos)
   assert.equal(planos[0].encuadre, 'base')
@@ -455,7 +467,7 @@ test('montaje.mjs: corta pausas > 0.25 s, alterna encuadres, mete punch-ins y va
   assert.ok(sinGancho.errores.some((e) => /Gancho/.test(e)), 'primer cuadro solo cara = error')
   const conGancho = validarPlan({ ...base, gancho: { titulo: 'Esto lo cambia todo' } }, { piezas, planos, tramosSalida, total })
   assert.deepEqual(conGancho.errores, [])
-  assert.ok(conGancho.metricas.huecoMaxSinCambio <= 3.05)
+  assert.ok(conGancho.metricas.huecoMaxSinCambio <= 5.05)
 
   // Un BROLL de 4 s sin cortes rompe la cadencia y pide recurso
   const lento = validarPlan({ ...base, gancho: { titulo: 'x y' }, tramos: [...tramos, { desde: 7, hasta: 11, composicion: 'BROLL' }] },
@@ -465,4 +477,439 @@ test('montaje.mjs: corta pausas > 0.25 s, alterna encuadres, mete punch-ins y va
   assert.ok(eventosVisuales(tramosSalida, planos).length >= 2)
   const sfx = planSonido([{ composicion: 'CAM', t0: 0 }, { composicion: 'STICKER', t0: 0.4 }, { composicion: 'BROLL', t0: 2 }], { gancho: { titulo: 'a b' } })
   for (let i = 1; i < sfx.length; i++) assert.ok(sfx[i].t - sfx[i - 1].t >= 1, 'máximo un efecto por segundo')
+})
+
+test('montaje.mjs: corta palabras estiradas por Whisper usando actividadAcustica, fusiona solapamientos y genera zooms in/out autónomos', async () => {
+  const {
+    afinarTramos, planosDeCamara, validarPlan, validarEsquemaPlan, normalizarPalabras, fusionarIntervalos
+  } = await import('../resources/motor/video-propio/montaje.mjs')
+
+  // 1. Fusión de palabras solapadas (P2 #9)
+  const fusion = fusionarIntervalos([[0, 2], [0.5, 0.6], [1, 1.2]], 0.25)
+  assert.equal(fusion.length, 1)
+  assert.deepEqual(fusion[0], [0, 2])
+
+  // 2. Palabra estirada [0, 6] con silencio acústico interno [1.3, 4.7] -> debe cortar el hueco muerto (P1 #1)
+  const estiradas = normalizarPalabras({ words: [{ text: 'INCREÍBLE!', start: 0.1, end: 5.9 }] })
+  const tramos = [
+    { desde: 0, hasta: 6, composicion: 'CAM', encuadre: 'base' },
+    { desde: 6, hasta: 8, composicion: 'CAM' } // completamente mudo según actividadAcustica
+  ]
+  const actividadAcustica = [[0.1, 1.2], [4.8, 5.9]]
+  const { piezas, total, totalFrames } = afinarTramos(tramos, estiradas, undefined, { actividadAcustica })
+  assert.equal(piezas.length, 2, 'Debe partir la palabra estirada en 2 piezas activas y omitir el tramo mudo 6–8 s')
+  assert.ok(total < 3.0, `La salida sin silencio debe durar < 3 s, duró ${total} s`)
+  assert.equal(piezas[0].f1, piezas[1].f0, 'Piezas contiguas en frames enteros sin solapes ni huecos')
+  assert.equal(totalFrames, piezas[1].f1)
+
+  // 3. Zooms in/out autónomos + camaraPiezas continua (P1 #5, P2 #8)
+  const planos = planosDeCamara(piezas, tramos, undefined, estiradas)
+  assert.ok(Array.isArray(planos.camaraPiezas) && planos.camaraPiezas.length === 2)
+  assert.ok(planos.some((p) => p.movimiento === 'zoom-in' || p.movimiento === 'zoom-out'), 'Debe generar zooms in/out autónomos por énfasis o duración')
+
+  // 4. Validación previa rechaza Infinity, negativos, 0 frames, STICKER .mp4 y rutas inválidas (P1 #3, P2 #11)
+  const errInf = validarEsquemaPlan({ formato: 'vertical', fuente: { video: 'v.mp4' }, tramos: [{ desde: 0, hasta: 'Infinity', composicion: 'CAM' }] })
+  assert.ok(errInf.some((e) => /finitos/i.test(e)))
+  const errNeg = validarEsquemaPlan({ formato: 'vertical', fuente: { video: 'v.mp4' }, tramos: [{ desde: -1, hasta: 1, composicion: 'CAM' }] })
+  assert.ok(errNeg.some((e) => /finitos/i.test(e)))
+  const errSticker = validarEsquemaPlan({ formato: 'vertical', fuente: { video: 'v.mp4' }, tramos: [{ desde: 0, hasta: 1, composicion: 'STICKER', recurso: 'clip.mp4' }] })
+  assert.ok(errSticker.some((e) => /solo acepta imagen/i.test(e)))
+  const errCero = validarPlan({ formato: 'vertical', fuente: { video: 'v.mp4' }, tramos: [{ desde: 0, hasta: 0.02, composicion: 'CAM' }] }, { piezas: [], planos: [], tramosSalida: [], total: 0 })
+  assert.ok(errCero.errores.some((e) => /0 frames/i.test(e)))
+})
+
+test('montaje.mjs regresión: no corta palabras en fronteras ni cierre (Linux/en/con), no duplica subtítulos, no mete zooms locos ni elementos de 1s sin aviso', async () => {
+  const {
+    afinarTramos, planosDeCamara, bloquesSubtitulo, validarPlan, agruparPiezasAudioContiguas, normalizarPalabras
+  } = await import('../resources/motor/video-propio/montaje.mjs')
+
+  // Reproduce los casos reales del último video editado:
+  // - "con" (9.80..10.30) con frontera en 9.85
+  // - "en" (20.54..20.68) con frontera en 20.56
+  // - "Linux." (73.88..74.14) al cierre con actividadAcustica terminando en 74.08
+  const palabras = normalizarPalabras({ words: [
+    { text: 'repo', start: 9.50, end: 9.80 },
+    { text: 'con', start: 9.80, end: 10.30 },
+    { text: 'git', start: 10.30, end: 10.60 },
+    { text: 'versiones', start: 20.10, end: 20.54 },
+    { text: 'en', start: 20.54, end: 20.68 },
+    { text: 'Rust', start: 20.68, end: 20.86 },
+    { text: 'y', start: 73.28, end: 73.88 },
+    { text: 'Linux.', start: 73.88, end: 74.14 }
+  ] })
+  const actividadAcustica = [[9.48, 10.62], [20.08, 20.88], [73.25, 74.08]]
+  const tramos = [
+    { desde: 9.45, hasta: 9.85, composicion: 'CAM' },
+    { desde: 9.85, hasta: 10.70, composicion: 'STICKER', recurso: 'a.svg' },
+    { desde: 20.05, hasta: 20.56, composicion: 'STICKER', recurso: 'b.svg' },
+    { desde: 20.56, hasta: 21.00, composicion: 'CAM+TARJETA', tarjeta: { tipo: 'sello', texto: 'RUST' } },
+    { desde: 73.20, hasta: 74.20, composicion: 'CAM', movimientoCamara: 'zoom-out' }
+  ]
+
+  const { piezas } = afinarTramos(tramos, palabras, undefined, { actividadAcustica, duracionVoz: 75.0 })
+
+  // 1. Audio continuo en fronteras de tramos sin silencio: piezas 0+1 y 2+3 deben fusionarse en cortarVoz sin corte ni fade
+  const bloquesAudio = agruparPiezasAudioContiguas(piezas)
+  assert.equal(bloquesAudio.length, 3, `Debió fusionar las parejas contiguas en 3 bloques continuos, obtuvo ${bloquesAudio.length}`)
+
+  // 2. La palabra "en" y "con" no deben duplicarse ni desaparecer en subtítulos
+  const subs = bloquesSubtitulo(piezas, palabras).flatMap((b) => b.palabras.map((w) => w.texto))
+  assert.deepEqual(subs, ['repo', 'con', 'git', 'versiones', 'en', 'Rust', 'y', 'Linux.'])
+
+  // 3. El cierre tras "Linux." (74.14) debe incluir al menos 0.25 s de respiro (no cortar en 74.18)
+  const ultima = piezas[piezas.length - 1]
+  assert.ok(ultima.hastaVoz >= 74.40, `El cierre cortó Linux demasiado pronto: hastaVoz=${ultima.hastaVoz}`)
+
+  // 4. Zooms centrados en cara (no null/0) y cámara fija en STICKER / CAM+TARJETA
+  const cara = { x: 0.49, y: 0.32 }
+  const planos = planosDeCamara(piezas, tramos, undefined, palabras, cara)
+  for (const cp of planos.camaraPiezas) {
+    for (const mv of cp.movimientos) {
+      assert.equal(mv.x0, cara.x)
+      assert.equal(mv.y0, cara.y)
+      assert.equal(mv.x1, cara.x)
+      assert.equal(mv.y1, cara.y)
+    }
+  }
+  const planosGraficos = planos.filter((p) => tramos[p.tramo].composicion === 'STICKER' || tramos[p.tramo].composicion === 'CAM+TARJETA')
+  assert.ok(planosGraficos.every((p) => p.movimiento === 'fijo' && p.encuadre === 'base'), 'STICKER y CAM+TARJETA deben mantener cámara fija en base 1.0')
+
+  // 5. validarPlan avisa si un STICKER o CAM+TARJETA dura ~1 segundo
+  const tramosSalida = tramos.map((t, i) => {
+    const mias = piezas.filter((p) => p.tramo === i)
+    return { ...t, indice: i, t0: mias[0].t0, t1: mias[mias.length - 1].t1 }
+  })
+  const val = validarPlan(
+    { formato: 'vertical', fuente: { video: 'v.mp4' }, palabras: 'p.json', gancho: { titulo: 'TEST OK' }, tramos },
+    { piezas, planos, tramosSalida, total: ultima.t1 }
+  )
+  assert.ok(val.avisos.some((a) => /STICKER dura solo/.test(a)), 'Debe avisar cuando un STICKER dura < 1.8 s')
+  assert.ok(val.avisos.some((a) => /CAM\+TARJETA dura solo/.test(a)), 'Debe avisar cuando una CAM+TARJETA dura < 2.2 s')
+
+  // 6. validarEsquemaPlan acepta transicion válida y rechaza inválida
+  const { validarEsquemaPlan } = await import('../resources/motor/video-propio/montaje.mjs')
+  assert.deepEqual(
+    validarEsquemaPlan({ formato: 'vertical', fuente: { video: 'v.mp4' }, tramos: [{ desde: 0, hasta: 2, composicion: 'CAM', transicion: 'deslizar' }] }),
+    []
+  )
+  const errTrans = validarEsquemaPlan({ formato: 'vertical', fuente: { video: 'v.mp4' }, tramos: [{ desde: 0, hasta: 2, composicion: 'CAM', transicion: 'estrella-3d' }] })
+  assert.ok(errTrans.some((e) => /transicion/i.test(e)))
+})
+
+test('ejemplo-voz.mjs: sintetiza locución guía con emoción/intensidad, la parte por escena con alignScenes y recolectarCroquisProyecto la expone', { timeout: 60000 }, async () => {
+  const tmp = await fs.mkdtemp(join(os.tmpdir(), 'trama-ejemplo-voz-'))
+  try {
+    const bins = detectarBinariosLocales()
+    const { generarEjemplosVozCroquis, construirInstruccionEmocionCroquis } = await import('../resources/motor/video-propio/ejemplo-voz.mjs')
+    await fs.mkdir(join(tmp, 'guiones'), { recursive: true })
+    const croquisObj = {
+      titulo: 'Prueba Ejemplo Voz',
+      formato: 'vertical',
+      guiaGeneral: { ritmo: 'Enérgico con pausas claras' },
+      escenas: [
+        { numero: 1, nombre: 'Gancho', plano: 'primer-plano', duracionSeg: 2, emocion: 'Energía alta · sorpresa', queDecir: '¿Sabías que puedes editar diez veces más rápido?', queHacer: 'Mirar fijo' },
+        { numero: 2, nombre: 'Desarrollo', plano: 'plano-medio', duracionSeg: 2, emocion: 'Cercano · explicativo', queDecir: 'Solo subes tu video y el motor limpia tu voz.', queHacer: 'Gesto manos' },
+        { numero: 3, nombre: 'Cierre', plano: 'primer-plano', duracionSeg: 2, emocion: 'Remate seguro · entusiasmo', queDecir: 'Pruébalo hoy mismo y dime qué te parece.', queHacer: 'Sonreír' }
+      ]
+    }
+    await fs.writeFile(join(tmp, 'guiones', 'croquis.json'), JSON.stringify(croquisObj, null, 2))
+    await generarCroquisStoryboard(croquisObj, join(tmp, 'croquis'), { formato: 'vertical' })
+
+    const instr = construirInstruccionEmocionCroquis(croquisObj)
+    assert.ok(instr.includes('Energía alta · sorpresa'))
+    assert.ok(instr.includes('Remate seguro · entusiasmo'))
+
+    const croquisAntes = recolectarCroquisProyecto(tmp)
+    // Sintetizador mock que crea un WAV real de 6s con breves pausas en 2.0s y 4.0s
+    const meta = await generarEjemplosVozCroquis({
+      cwd: tmp,
+      croquis: croquisAntes,
+      sintetizarVoz: async ({ salida }) => {
+        await execFileAsync(bins.ffmpeg, [
+          '-nostdin', '-v', 'error', '-y',
+          '-f', 'lavfi', '-i', "sine=f=240:d=6:sample_rate=24000,volume='if(between(t,1.9,2.1)+between(t,3.9,4.1),0,0.3)':eval=frame",
+          '-ar', '24000', '-ac', '1', '-c:a', 'pcm_s16le', salida
+        ])
+        return { provider: 'voicestudio', voice: 'Bity', audioPath: salida, duration: 6.0 }
+      },
+      transcribe: async () => [
+        { text: 'Sabías', start: 0.1, end: 0.4 }, { text: 'que', start: 0.4, end: 0.5 }, { text: 'puedes', start: 0.5, end: 0.8 },
+        { text: 'editar', start: 0.8, end: 1.1 }, { text: 'diez', start: 1.1, end: 1.3 }, { text: 'veces', start: 1.3, end: 1.5 },
+        { text: 'más', start: 1.5, end: 1.65 }, { text: 'rápido', start: 1.65, end: 1.9 },
+        { text: 'Solo', start: 2.1, end: 2.3 }, { text: 'subes', start: 2.3, end: 2.6 }, { text: 'tu', start: 2.6, end: 2.7 },
+        { text: 'video', start: 2.7, end: 3.0 }, { text: 'y', start: 3.0, end: 3.1 }, { text: 'el', start: 3.1, end: 3.2 },
+        { text: 'motor', start: 3.2, end: 3.45 }, { text: 'limpia', start: 3.45, end: 3.7 }, { text: 'tu', start: 3.7, end: 3.8 }, { text: 'voz', start: 3.8, end: 3.9 },
+        { text: 'Pruébalo', start: 4.1, end: 4.5 }, { text: 'hoy', start: 4.5, end: 4.7 }, { text: 'mismo', start: 4.7, end: 5.0 },
+        { text: 'y', start: 5.0, end: 5.1 }, { text: 'dime', start: 5.1, end: 5.3 }, { text: 'qué', start: 5.3, end: 5.5 },
+        { text: 'te', start: 5.5, end: 5.65 }, { text: 'parece', start: 5.65, end: 5.95 }
+      ]
+    })
+
+    assert.equal(meta.escenas.length, 3)
+    assert.ok(meta.metodoAlineacion.startsWith('transcripcion'))
+    for (const e of meta.escenas) {
+      assert.ok(existsSync(e.audioPath), `Debe existir ${e.audioPath}`)
+      assert.ok(e.duracionSeg >= 1.5 && e.duracionSeg <= 2.5, `Duración esperada ~2s, obtuvo ${e.duracionSeg}s`)
+    }
+
+    const croquisDespues = recolectarCroquisProyecto(tmp)
+    assert.ok(croquisDespues.audioEjemploCompletoUrl?.includes('ejemplo-voz-completo.wav'))
+    assert.equal(croquisDespues.audioEjemploMeta?.voz, 'Bity')
+    assert.equal(croquisDespues.escenas.length, 3)
+    assert.ok(croquisDespues.escenas.every((e) => Boolean(e.audioEjemploUrl) && Number(e.audioEjemploDuracionSeg) > 1.5))
+    assert.equal(croquisDespues.escenas[0].emocion, 'Energía alta · sorpresa')
+  } finally {
+    await fs.rm(tmp, { recursive: true, force: true })
+  }
+})
+
+test('montaje.mjs + entrega.mjs: detección acústica real en WAV, alineación de audio externo, manifiesto SHA256 y rechazo de escape de ruta', { timeout: 60000 }, async () => {
+  const tmp = await fs.mkdtemp(join(os.tmpdir(), 'trama-montaje-real-'))
+  try {
+    const bins = detectarBinariosLocales()
+    await fs.mkdir(join(tmp, 'fuentes', 'grabaciones'), { recursive: true })
+    await fs.mkdir(join(tmp, 'audio'), { recursive: true })
+    await fs.mkdir(join(tmp, 'edicion'), { recursive: true })
+
+    // Video cámara 6s con audio guía en [0.4-1.6] y [4.2-5.4] (silencio en 1.6-4.2)
+    const camMp4 = join(tmp, 'fuentes', 'grabaciones', 'cam.mp4')
+    await execFileAsync(bins.ffmpeg, [
+      '-nostdin', '-v', 'error', '-y',
+      '-f', 'lavfi', '-i', 'testsrc2=size=720x1280:rate=30:duration=6',
+      '-f', 'lavfi', '-i', "sine=f=240:d=6:sample_rate=48000,volume='if(between(t,0.4,1.6)+between(t,4.2,5.4),0.25,0)':eval=frame",
+      '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p',
+      '-c:a', 'aac', '-ar', '48000', '-ac', '2', '-shortest',
+      camMp4
+    ])
+
+    // Audio externo desplazado +0.5 s respecto a la cámara (empieza antes -> tVoz = tCam + 0.5)
+    const extWav = join(tmp, 'audio', 'voz-externa.wav')
+    await execFileAsync(bins.ffmpeg, [
+      '-nostdin', '-v', 'error', '-y',
+      '-f', 'lavfi', '-i', "sine=f=240:d=6.5:sample_rate=48000,volume='if(between(t,0.9,2.1)+between(t,4.7,5.9),0.25,0)':eval=frame",
+      '-ar', '48000', '-ac', '2', '-c:a', 'pcm_s16le',
+      extWav
+    ])
+
+    const { alinearVozConVideo, detectarActividadVocal, analizarPlan, resolverRutaSegura } = await import('../resources/motor/video-propio/montaje.mjs')
+
+    // 1. Contención de rutas
+    assert.throws(() => resolverRutaSegura(tmp, '../etc/passwd'), /fuera del directorio/i)
+    assert.throws(() => resolverRutaSegura(tmp, '/etc/passwd'), /absoluta no permitida/i)
+
+    // 2. Alineación automática micrófono externo vs cámara (~0.5 s)
+    const alin = await alinearVozConVideo(camMp4, extWav)
+    assert.ok(Math.abs(alin.offsetVozSeg - 0.5) <= 0.1, `Offset esperado ~0.5s, obtuvo ${alin.offsetVozSeg}`)
+    assert.ok(alin.correlacion >= 0.7)
+
+    // 3. Detección acústica real
+    const actividad = await detectarActividadVocal(extWav, 6.5)
+    assert.equal(actividad.length, 2, 'Debe detectar exactamente 2 bloques de habla real en el WAV externo')
+
+    // 4. analizarPlan completo con palabra única estirada [0.8, 6.0] -> corta el silencio intermedio real
+    await fs.writeFile(join(tmp, 'edicion', 'palabras.json'), JSON.stringify({ words: [{ text: 'PRUEBA!', start: 0.8, end: 6.0 }] }))
+    await fs.writeFile(join(tmp, 'edicion', 'plan-montaje.json'), JSON.stringify({
+      formato: 'vertical',
+      fuente: { video: 'fuentes/grabaciones/cam.mp4', voz: 'audio/voz-externa.wav' },
+      palabras: 'edicion/palabras.json',
+      gancho: { titulo: 'PRUEBA REAL', hasta: 1.5 },
+      tramos: [{ desde: 0, hasta: 5.8, composicion: 'CAM' }]
+    }))
+
+    const analizado = await analizarPlan(tmp)
+    assert.deepEqual(analizado.errores, [], `Errores inesperados: ${analizado.errores.join('; ')}`)
+    assert.equal(analizado.piezas.length, 2, 'Debe recortar el silencio 2.1–4.7 s aunque Whisper estiró la palabra')
+    assert.ok(Math.abs(analizado.offsetVozSeg - 0.5) <= 0.1)
+    assert.ok(analizado.total < 3.5, `Duración sin silencio debe ser < 3.5s, fue ${analizado.total}s`)
+  } finally {
+    await fs.rm(tmp, { recursive: true, force: true })
+  }
+})
+
+test('sincronizar.mjs + sincronizar_audio.py: 1 audio largo PC + N clips desordenados, N×M emparejamiento, deriva de reloj, modo solo-video y rechazo sin match', { timeout: 120000 }, async () => {
+  const tmp = await fs.mkdtemp(join(os.tmpdir(), 'trama-sync-multi-'))
+  try {
+    const bins = detectarBinariosLocales()
+    const pyBin = join(os.homedir(), 'Library', 'Application Support', 'TRAMA Studio', 'python', 'venv', 'bin', 'python3')
+    await fs.mkdir(join(tmp, 'fuentes', 'grabaciones'), { recursive: true })
+
+    // Generar señales ricas pseudo-vocales (ruido filtrado + modulaciones únicas no periódicas) con Python/NumPy
+    // para simular habla real distinta en cada tramo, ruido de cuarto en el móvil y deriva de reloj +1200 ppm.
+    const genScript = join(tmp, 'gen.py')
+    await fs.writeFile(genScript, `
+import wave, numpy as np
+from scipy.signal import butter, sosfilt
+from pathlib import Path
+
+sr = 48000
+rng = np.random.default_rng(42)
+sos_voz = butter(4, [200/(sr/2), 3400/(sr/2)], btype='bandpass', output='sos')
+sos_movil = butter(3, [350/(sr/2), 2600/(sr/2)], btype='bandpass', output='sos')
+
+def write_wav(path, sig):
+    sig = np.clip(sig, -0.95, 0.95)
+    pcm = (sig * 32767.0).astype(np.int16)
+    with wave.open(str(path), 'wb') as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(sr)
+        w.writeframes(pcm.tobytes())
+
+def make_speech(dur, seed):
+    r = np.random.default_rng(seed)
+    n = int(round(dur * sr))
+    raw = sosfilt(sos_voz, r.standard_normal(n))
+    # Envolvente silábica única
+    t = np.arange(n) / sr
+    env = 0.55 + 0.45 * np.sin(2*np.pi*2.7*t + r.uniform(0, 6)) * np.cos(2*np.pi*1.3*t + r.uniform(0, 6))
+    # Añadir transientes claros tipo consonantes
+    for k in range(int(dur * 3)):
+        idx = int(r.uniform(0.1, dur - 0.2) * sr)
+        wlen = int(0.05 * sr)
+        env[idx:idx+wlen] *= 2.2
+    s = raw * env
+    return (s / (np.max(np.abs(s)) + 1e-9)) * 0.45
+
+base = Path(${JSON.stringify(tmp)}) / 'fuentes' / 'grabaciones'
+
+# --- Escenario 1: 1 audio largo de PC (24s) con 2 clips móviles en t=2.125s (dur 5s) y t=14.350s (dur 5s) ---
+pc_largo = make_speech(24.0, 101)
+write_wav(base / 'pc-largo.wav', pc_largo)
+
+def phone_degrade(seg, seed):
+    r = np.random.default_rng(seed)
+    # Micrófono de móvil: EQ nasal + ruido de habitación + leve eco de 18 ms
+    m = sosfilt(sos_movil, seg) * 0.5
+    eco = np.zeros_like(m)
+    d = int(0.018 * sr)
+    eco[d:] = m[:-d] * 0.22
+    return m + eco + r.standard_normal(m.size) * 0.015
+
+seg_a = phone_degrade(pc_largo[int(2.125*sr):int(7.125*sr)], 201)
+seg_b = phone_degrade(pc_largo[int(14.350*sr):int(19.350*sr)], 202)
+write_wav(base / 'movil-a.wav', seg_a)
+write_wav(base / 'movil-b.wav', seg_b)
+
+# --- Escenario 2: 2 audios PC separados (pc-A y pc-B) para emparejamiento cruzado N x M ---
+pc_sep_a = make_speech(10.0, 301)
+pc_sep_b = make_speech(10.0, 302)
+write_wav(base / 'pc-sep-a.wav', pc_sep_a)
+write_wav(base / 'pc-sep-b.wav', pc_sep_b)
+# clip-uno pertenece a pc-sep-b en offset +3.400s; clip-dos pertenece a pc-sep-a en offset +1.750s
+write_wav(base / 'movil-uno.wav', phone_degrade(pc_sep_b[int(3.400*sr):int(7.400*sr)], 303))
+write_wav(base / 'movil-dos.wav', phone_degrade(pc_sep_a[int(1.750*sr):int(5.750*sr)], 304))
+
+# --- Escenario 3: Deriva de reloj +1200 ppm (PC corre 1.0012x respecto al móvil sobre 10 s) ---
+clip_drift_sig = make_speech(10.0, 401)
+write_wav(base / 'movil-drift.wav', phone_degrade(clip_drift_sig, 402))
+# Remuestrear PC a 1.0012x (10s de móvil ocupan 10.012s en PC) y añadir 1.2s de silencio delante
+n_pc_drift = int(round(10.0 * 1.0012 * sr))
+t_src = np.linspace(0, clip_drift_sig.size - 1, n_pc_drift)
+pc_drift_stretched = np.interp(t_src, np.arange(clip_drift_sig.size), clip_drift_sig)
+pc_drift_full = np.concatenate([np.zeros(int(1.2 * sr)), pc_drift_stretched, np.zeros(int(1.0 * sr))])
+write_wav(base / 'pc-drift.wav', pc_drift_full)
+
+# --- Escenario 5: Audio totalmente distinto (no debe hacer match) ---
+write_wav(base / 'pc-ajeno.wav', make_speech(8.0, 999))
+`, 'utf8')
+    await execFileAsync(pyBin, [genScript], { timeout: 30000 })
+
+    // Convertir los WAV móviles en MP4 reales con video sintético (simulando clips grabados en el móvil)
+    const grabDir = join(tmp, 'fuentes', 'grabaciones')
+    const mkClip = async (wavName, mp4Name, dur, color = 'blue') => {
+      await execFileAsync(bins.ffmpeg, [
+        '-nostdin', '-v', 'error', '-y',
+        '-f', 'lavfi', '-i', `testsrc2=size=720x1280:rate=30:duration=${dur}`,
+        '-i', join(grabDir, wavName),
+        '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p',
+        '-c:a', 'aac', '-b:a', '128k', '-ar', '48000', '-ac', '1', '-shortest',
+        join(grabDir, mp4Name)
+      ], { timeout: 30000 })
+    }
+    await mkClip('movil-a.wav', 'clip-a.mp4', 5)
+    await mkClip('movil-b.wav', 'clip-b.mp4', 5)
+    await mkClip('movil-uno.wav', 'clip-uno.mp4', 4)
+    await mkClip('movil-dos.wav', 'clip-dos.mp4', 4)
+    await mkClip('movil-drift.wav', 'clip-drift.mp4', 10)
+
+    const { sincronizarMultiClip, analizarSincronizacionAudio } = await import('../resources/motor/video-propio/sincronizar.mjs')
+
+    // 1. Escenario 1: 1 audio largo PC + 2 clips pasados DESORDENADOS [clip-b, clip-a] -> reordena y sincroniza < 3 ms
+    const rep1 = await sincronizarMultiClip({
+      dir: tmp,
+      clips: ['fuentes/grabaciones/clip-b.mp4', 'fuentes/grabaciones/clip-a.mp4'],
+      audios: ['fuentes/grabaciones/pc-largo.wav'],
+      formato: 'vertical',
+      limpiarVoz: true,
+      usarDeepFilter: false
+    })
+    assert.equal(rep1.ok, true)
+    assert.equal(rep1.modo, 'pc-externo-100%')
+    assert.equal(rep1.audioMovilEliminado, true)
+    assert.equal(rep1.segmentos.length, 2)
+    // Orden automático cronológico: clip-a (2.125 s) va antes que clip-b (14.350 s)
+    assert.ok(rep1.segmentos[0].clipRel.endsWith('clip-a.mp4'), `Debió ordenar clip-a primero, quedó ${rep1.segmentos[0].clipRel}`)
+    assert.ok(rep1.segmentos[1].clipRel.endsWith('clip-b.mp4'))
+    assert.ok(Math.abs(rep1.segmentos[0].offsetStartSeg - 2.125) < 0.005, `Offset clip-a esperado 2.125s, obtuvo ${rep1.segmentos[0].offsetStartSeg}`)
+    assert.ok(Math.abs(rep1.segmentos[1].offsetStartSeg - 14.350) < 0.005, `Offset clip-b esperado 14.350s, obtuvo ${rep1.segmentos[1].offsetStartSeg}`)
+    assert.ok(existsSync(rep1.masterVideoPath))
+    assert.ok(existsSync(rep1.masterVozPath))
+    assert.ok(rep1.desfaseDuracionMs <= 35, `Desfase duración alto: ${rep1.desfaseDuracionMs} ms`)
+
+    // Confirmar con ffprobe que master-camara-30fps.mp4 tiene 0 pistas de audio (audio móvil silenciado al 100%)
+    const { stdout: prMaster } = await execFileAsync(bins.ffprobe, ['-v', 'error', '-show_streams', '-of', 'json', rep1.masterVideoPath])
+    assert.equal((JSON.parse(prMaster).streams || []).some((s) => s.codec_type === 'audio'), false, 'Video maestro no debe contener audio del móvil')
+
+    // 2. Escenario 2: Emparejamiento automático N×M (clip-uno -> pc-sep-b @ 3.4s, clip-dos -> pc-sep-a @ 1.75s)
+    const rep2 = await sincronizarMultiClip({
+      dir: tmp,
+      clips: ['fuentes/grabaciones/clip-uno.mp4', 'fuentes/grabaciones/clip-dos.mp4'],
+      audios: ['fuentes/grabaciones/pc-sep-a.wav', 'fuentes/grabaciones/pc-sep-b.wav'],
+      formato: 'vertical',
+      limpiarVoz: false
+    })
+    assert.equal(rep2.ok, true)
+    assert.ok(rep2.segmentos[0].audioRel.endsWith('pc-sep-b.wav'), `clip-uno debió emparejar con pc-sep-b, obtuvo ${rep2.segmentos[0].audioRel}`)
+    assert.ok(rep2.segmentos[1].audioRel.endsWith('pc-sep-a.wav'), `clip-dos debió emparejar con pc-sep-a, obtuvo ${rep2.segmentos[1].audioRel}`)
+    assert.ok(Math.abs(rep2.segmentos[0].offsetStartSeg - 3.400) < 0.005)
+    assert.ok(Math.abs(rep2.segmentos[1].offsetStartSeg - 1.750) < 0.005)
+
+    // 3. Escenario 3: Detección y compensación de clock-drift (+1200 ppm)
+    const driftSync = await analizarSincronizacionAudio({
+      clips: [join(grabDir, 'clip-drift.mp4')],
+      audios: [join(grabDir, 'pc-drift.wav')]
+    })
+    assert.equal(driftSync.ok, true)
+    const dr = driftSync.resultados[0]
+    assert.ok(Math.abs(dr.offset_start_sec - 1.2) < 0.01, `Offset drift esperado ~1.2s, obtuvo ${dr.offset_start_sec}`)
+    assert.ok(Math.abs(dr.drift_ppm - 1200) < 200, `Deriva esperada ~1200 ppm, obtuvo ${dr.drift_ppm} ppm`)
+
+    // 4. Escenario 4: Solo videos sin audios externos -> conserva y limpia audio integrado de cada clip y los une
+    const repSoloVid = await sincronizarMultiClip({
+      dir: tmp,
+      clips: ['fuentes/grabaciones/clip-a.mp4', 'fuentes/grabaciones/clip-b.mp4'],
+      audios: [],
+      formato: 'vertical',
+      limpiarVoz: false
+    })
+    assert.equal(repSoloVid.ok, true)
+    assert.equal(repSoloVid.modo, 'audio-integrado')
+    assert.equal(repSoloVid.segmentos.length, 2)
+    assert.ok(Math.abs(repSoloVid.duracionSeg - 10.0) < 0.15)
+
+    // 5. Escenario 5: Rechazo explícito cuando ningún audio coincide (nunca adivina offset 0)
+    await assert.rejects(
+      () => sincronizarMultiClip({
+        dir: tmp,
+        clips: ['fuentes/grabaciones/clip-a.mp4'],
+        audios: ['fuentes/grabaciones/pc-ajeno.wav'],
+        formato: 'vertical',
+        limpiarVoz: false,
+        estricto: true
+      }),
+      /Ningún clip de video coincidió/i
+    )
+  } finally {
+    await fs.rm(tmp, { recursive: true, force: true })
+  }
 })

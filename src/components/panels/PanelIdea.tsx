@@ -18,7 +18,10 @@ import {
   Sparkle,
   Compass,
   Flame,
-  AlertTriangle
+  AlertTriangle,
+  Volume2,
+  Loader2,
+  Video
 } from 'lucide-react';
 import { 
   VideoProject, 
@@ -26,6 +29,7 @@ import {
   RecursosInvestigacion, 
   CapturaInvestigacion 
 } from '../../types';
+import { EjemploVozEscenaPlayer } from '../EjemploVozEscenaPlayer';
 
 const API = 'http://localhost:4949';
 
@@ -45,13 +49,21 @@ interface PanelIdeaProps {
   project: VideoProject;
   onNavigateToPanel: (panel: StudioPanelId) => void;
   onNavigateToChat: () => void;
+  onToggleEjemploVoz?: () => void;
+  onGenerarEjemploVoz?: () => void;
+  generandoEjemploVoz?: boolean;
+  errorEjemploVoz?: string | null;
 }
 
 export const PanelIdea: React.FC<PanelIdeaProps> = ({
   darkMode,
   project,
   onNavigateToPanel,
-  onNavigateToChat
+  onNavigateToChat,
+  onToggleEjemploVoz,
+  onGenerarEjemploVoz,
+  generandoEjemploVoz = false,
+  errorEjemploVoz = null
 }) => {
   const idea = project.ideaData;
   const liveIdeaDraft = project.drafts
@@ -285,8 +297,159 @@ export const PanelIdea: React.FC<PanelIdeaProps> = ({
           );
         })()}
 
+        {/* Control y ejemplos de voz por escena (emoción e intensidad) para Video Propio */}
+        {project.estilo === 'video-propio' && (() => {
+          const croquisEscenas = project.videoPropio?.croquis || [];
+          const tieneAudios = croquisEscenas.some((e) => Boolean(e.audioEjemploUrl));
+          return (
+            <div className={`p-5 rounded-3xl border space-y-4 shadow-lg animate-fadeIn ${
+              darkMode ? 'bg-slate-900/75 border-amber-500/30' : 'bg-white border-amber-300'
+            }`}>
+              <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-800/80">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="p-2 rounded-xl bg-amber-500/20 text-amber-400 flex-shrink-0">
+                    <Volume2 className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-[10px] font-black uppercase tracking-widest text-amber-400">
+                      Video Propio · Guía de Emoción e Intensidad
+                    </div>
+                    <h3 className="text-sm font-bold text-slate-100 truncate">
+                      Ejemplo de voz partido por escena
+                    </h3>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2 flex-wrap">
+                  {onToggleEjemploVoz && (
+                    <button
+                      type="button"
+                      onClick={onToggleEjemploVoz}
+                      className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-all flex items-center gap-1.5 ${
+                        project.videoPropioEjemploVoz
+                          ? 'bg-amber-500/20 border-amber-400/60 text-amber-200'
+                          : 'bg-slate-800/80 border-slate-700 text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      <span>Incluir ejemplo de audio</span>
+                      <span className={`text-[10px] font-mono px-1.5 py-0.5 rounded ${
+                        project.videoPropioEjemploVoz ? 'bg-amber-400/25 text-amber-300' : 'bg-slate-900 text-slate-500'
+                      }`}>
+                        {project.videoPropioEjemploVoz ? 'ON' : 'OFF'}
+                      </span>
+                    </button>
+                  )}
+
+                  {croquisEscenas.length > 0 && onGenerarEjemploVoz && (
+                    <button
+                      type="button"
+                      onClick={onGenerarEjemploVoz}
+                      disabled={generandoEjemploVoz}
+                      className="px-3.5 py-1.5 rounded-xl text-xs font-bold bg-amber-500 hover:bg-amber-400 text-slate-950 flex items-center gap-1.5 shadow-md shadow-amber-500/20 active:scale-95 transition-all disabled:opacity-50"
+                    >
+                      {generandoEjemploVoz ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Sparkles className="w-3.5 h-3.5" />
+                      )}
+                      <span>
+                        {generandoEjemploVoz
+                          ? 'Generando y partiendo voz…'
+                          : (tieneAudios ? 'Regenerar ejemplo de voz' : 'Generar ejemplo de voz ahora')}
+                      </span>
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {errorEjemploVoz && (
+                <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/30 text-xs text-red-300">
+                  {errorEjemploVoz}
+                </div>
+              )}
+
+              {project.videoPropio?.audioEjemploCompletoUrl && (
+                <EjemploVozEscenaPlayer
+                  url={project.videoPropio.audioEjemploCompletoUrl}
+                  label={`Locución guía completa${project.videoPropio.audioEjemploMeta?.voz ? ` · ${project.videoPropio.audioEjemploMeta.voz}` : ''}`}
+                  duracionSeg={project.videoPropio.audioEjemploMeta?.duracionTotal}
+                />
+              )}
+
+              {croquisEscenas.length > 0 ? (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  {croquisEscenas.map((esc) => (
+                    <div
+                      key={esc.numero}
+                      className={`p-3.5 rounded-2xl border space-y-2.5 ${
+                        darkMode ? 'bg-slate-950/70 border-slate-800' : 'bg-slate-50 border-slate-200'
+                      }`}
+                    >
+                      <div className="flex items-start gap-3">
+                        {esc.croquisUrl && (
+                          <img
+                            src={toMediaUrl(esc.croquisUrl)}
+                            alt={`Escena ${esc.numero}`}
+                            className="w-16 h-20 object-contain rounded-lg border border-slate-700 bg-white flex-shrink-0"
+                          />
+                        )}
+                        <div className="flex-1 min-w-0 space-y-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-bold text-slate-100 truncate">
+                              #{esc.numero} · {esc.nombre}
+                            </span>
+                            {esc.plano && (
+                              <span className="text-[10px] font-mono text-slate-400 uppercase flex-shrink-0">
+                                {esc.plano}
+                              </span>
+                            )}
+                          </div>
+                          {esc.emocion && (
+                            <span className="inline-block text-[10px] font-semibold px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-300 border border-amber-500/30">
+                              {esc.emocion}
+                            </span>
+                          )}
+                          {esc.queDecir && (
+                            <p className="text-xs text-slate-300 italic leading-snug line-clamp-3">
+                              «{esc.queDecir}»
+                            </p>
+                          )}
+                        </div>
+                      </div>
+
+                      {esc.audioEjemploUrl ? (
+                        <EjemploVozEscenaPlayer
+                          url={esc.audioEjemploUrl}
+                          label={`Audio guía · Escena ${esc.numero}`}
+                          duracionSeg={esc.audioEjemploDuracionSeg}
+                          compact
+                        />
+                      ) : (
+                        <div className="text-[11px] text-slate-500 flex items-center gap-1.5 pt-0.5">
+                          <Video className="w-3 h-3" />
+                          <span>
+                            {project.videoPropioEjemploVoz
+                              ? 'Pulsa «Generar ejemplo de voz ahora» para crear el audio de esta escena.'
+                              : 'Activa «Incluir ejemplo de audio» para escuchar cómo entonar esta escena.'}
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-xs text-slate-400 leading-relaxed">
+                  {project.videoPropioEjemploVoz
+                    ? 'Activado: cuando el Director genere los croquis de tu idea, sintetizará automáticamente una locución con emoción e intensidad y la partirá para cada escena.'
+                    : 'Desactivado: solo se generarán los croquis B/N y la guía de texto. Actívalo si quieres escuchar un ejemplo de voz por escena como referencia antes de grabarte.'}
+                </p>
+              )}
+            </div>
+          );
+        })()}
+
         {/* Sin datos de idea ni recursos */}
-        {!idea && !tieneRecursos && !project.creadorRecomendacion ? (
+        {!idea && !tieneRecursos && !project.creadorRecomendacion && !(project.estilo === 'video-propio' && project.videoPropio?.croquis?.length) ? (
           <div className={`p-10 rounded-3xl border text-center space-y-4 ${
             darkMode ? 'bg-slate-900/40 border-slate-800' : 'bg-white border-slate-200'
           }`}>

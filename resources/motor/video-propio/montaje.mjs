@@ -40,39 +40,51 @@
  *   node montaje.mjs <proyecto> [--plan edicion/plan-montaje.json] [--runtime <video-runtime>] [--validar] [--json]
  */
 import fs from 'node:fs/promises'
-import { existsSync } from 'node:fs'
+import { existsSync, realpathSync, statSync } from 'node:fs'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { createRequire } from 'node:module'
-import { basename, dirname, extname, isAbsolute, join, resolve } from 'node:path'
+import { createHash } from 'node:crypto'
+import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import os from 'node:os'
-import { ffmpegBin, masterVideo } from '../medicion.mjs'
-import { comprobarVideoPropio } from './comprobar-video-propio.mjs'
+import { ffmpegBin, masterVideo, measureLoudness } from '../medicion.mjs'
+import { repararCuadrosRotos } from '../flujo/reparar-cuadros.mjs'
+import { comprobarVideoPropio, detectarSilenciosAudio, POLITICA_SONORIDAD_FINAL } from './comprobar-video-propio.mjs'
+import { analizarSincronizacionAudio } from './sincronizar.mjs'
 
 const exec = promisify(execFile)
 const MOTOR_DIR = dirname(fileURLToPath(import.meta.url)).replace(/app\.asar(?=\/|$)/, 'app.asar.unpacked')
 const FPS = 30
+const SR_AUDIO = 48000
+const MUESTRAS_POR_FRAME = SR_AUDIO / FPS // 1600 muestras exactas por frame
 const r3 = (v) => Math.round(v * 1000) / 1000
 
 export const REGLAS = {
-  pausaMax: 0.25, // toda pausa mayor se corta
-  colchonAntes: 0.07,
-  colchonDespues: 0.1,
-  sinCambioMax: 3.0, // ningún tramo de más de 3 s sin cambio visual
-  punchCada: 2.2, // en planos largos de cámara, punch-in sin cortar el audio
-  escalaCerrado: 1.25,
-  brollMax: 2.5,
-  ganchoCambiosMin: 2, // en 0–3 s
-  primerCambioMax: 1.5,
-  sfxSeparacion: 1.0,
-  lufs: -14,
-  pico: -1.5 // el limitador de loudnorm deja ~0.1 dB por encima: así queda <= -1 dBTP
+  pausaMax: 0.35, // toda pausa mayor se corta (respetando pausas naturales breves)
+  colchonAntes: 0.09, // protege consonantes iniciales suaves (m, s, f, h)
+  colchonDespues: 0.16, // protege finales de palabra (s, x, z, t)
+  colchonCierre: 0.30, // respiro al final de la última palabra del video
+  sinCambioMax: 5.0, // ningún tramo de más de 5 s sin cambio visual
+  punchCada: 3.8, // en planos largos de cámara, cambio de encuadre sin marear
+  escalaCerrado: 1.18,
+  escalaZoomMax: 1.22,
+  brollMax: 4.5,
+  duracionMinVisual: { 'CAM+TARJETA': 2.2, PANTALLA: 2.4, BROLL: 1.8, STICKER: 1.8 },
+  ganchoCambiosMin: 1, // en 0–3 s
+  primerCambioMax: 2.2,
+  sfxSeparacion: 1.2,
+  lufs: POLITICA_SONORIDAD_FINAL.lufsObjetivo,
+  pico: -1.5, // margen para que AAC quede <= -1.0 dBTP
+  truePeakMax: POLITICA_SONORIDAD_FINAL.truePeakMax
 }
 export const COMPOSICIONES = ['CAM', 'CAM+TARJETA', 'BROLL', 'PANTALLA', 'STICKER']
 const CON_CAMARA = new Set(['CAM', 'CAM+TARJETA', 'STICKER'])
 const TARJETAS = ['lista', 'codigo', 'numero', 'sello', 'etiqueta']
 const GOLPES = ['bn', 'palabra', 'sacudida', 'polaroid', 'tachado']
+export const TRANSICIONES = ['auto', 'corte', 'deslizar', 'zoom', 'fundido']
+const EXTS_IMAGEN = new Set(['.png', '.jpg', '.jpeg', '.webp', '.svg', '.gif'])
+const EXTS_VIDEO = new Set(['.mp4', '.mov', '.m4v', '.webm', '.mkv'])
 const KIT = {
   whoosh: ['video-flujo', 'whoosh.wav', 0.42],
   pop: ['video-flujo', 'pop.wav', 0.34],
@@ -83,87 +95,520 @@ const KIT = {
 
 // ───────────────────────── Lógica pura (probada en tests) ─────────────────────────
 
-/** Acepta {"words":[...]}, una lista, y claves text/word/palabra · start/inicio · end/fin. */
+/** Acepta {"words":[...]}, una lista, y claves text/word/palabra · start/inicio · end/fin. Descarta inválidos/invertidos. */
 export function normalizarPalabras(datos) {
   const lista = Array.isArray(datos) ? datos : datos?.words || datos?.palabras || []
+  if (!Array.isArray(lista)) return []
   return lista
-    .map((w) => ({ texto: String(w.text ?? w.word ?? w.palabra ?? w.texto ?? '').trim(), inicio: Number(w.start ?? w.inicio), fin: Number(w.end ?? w.fin) }))
-    .filter((w) => w.texto && Number.isFinite(w.inicio) && Number.isFinite(w.fin))
-    .sort((a, b) => a.inicio - b.inicio)
+    .map((w) => ({
+      texto: String(w?.text ?? w?.word ?? w?.palabra ?? w?.texto ?? '').trim(),
+      inicio: Number(w?.start ?? w?.inicio),
+      fin: Number(w?.end ?? w?.fin)
+    }))
+    .filter((w) => w.texto && Number.isFinite(w.inicio) && Number.isFinite(w.fin) && w.inicio >= 0 && w.fin > w.inicio)
+    .sort((a, b) => a.inicio - b.inicio || a.fin - b.fin)
 }
 
-/**
- * Parte cada tramo del plan en piezas de cámara sin pausas > pausaMax y les da tiempo de salida.
- * Devuelve las piezas en orden, con `tramo` (índice del tramo del plan), `desde`/`hasta` (grabación) y `t0`/`t1` (salida).
- */
-export function afinarTramos(tramos, palabras = [], reglas = REGLAS) {
-  const piezas = []
-  const avisos = []
-  let t = 0
-  tramos.forEach((tr, i) => {
-    const dentro = palabras.filter((w) => w.fin > tr.desde && w.inicio < tr.hasta)
-    let trozos
-    if (!dentro.length) {
-      trozos = [[tr.desde, tr.hasta]]
-      if (palabras.length) avisos.push(`Tramo ${i + 1} (${tr.desde}–${tr.hasta} s) no tiene palabras: se deja entero.`)
+/** Fusiona intervalos solapados o contiguos manteniendo finGrupo = max(finGrupo, it.fin). */
+export function fusionarIntervalos(intervalos = [], gapMax = 0) {
+  const limpios = intervalos
+    .map((x) => Array.isArray(x) ? [Number(x[0]), Number(x[1])] : [Number(x.inicio), Number(x.fin)])
+    .filter(([a, b]) => Number.isFinite(a) && Number.isFinite(b) && b > a)
+    .sort((a, b) => a[0] - b[0] || a[1] - b[1])
+  if (!limpios.length) return []
+  const out = [[limpios[0][0], limpios[0][1]]]
+  for (let i = 1; i < limpios.length; i++) {
+    const [a, b] = limpios[i]
+    const ult = out[out.length - 1]
+    if (a <= ult[1] + gapMax) {
+      ult[1] = Math.max(ult[1], b)
     } else {
-      trozos = []
-      let ini = dentro[0]
-      for (let k = 1; k <= dentro.length; k++) {
-        const prev = dentro[k - 1]
-        const sig = dentro[k]
-        if (!sig || sig.inicio - prev.fin > reglas.pausaMax) {
-          trozos.push([Math.max(tr.desde, ini.inicio - reglas.colchonAntes), Math.min(tr.hasta, prev.fin + reglas.colchonDespues)])
-          ini = sig
+      out.push([a, b])
+    }
+  }
+  return out
+}
+
+/** Intersecta dos listas ordenadas de intervalos [a, b]. */
+export function intersectarIntervalos(listaA, listaB) {
+  const A = fusionarIntervalos(listaA, 0)
+  const B = fusionarIntervalos(listaB, 0)
+  const res = []
+  let i = 0
+  let j = 0
+  while (i < A.length && j < B.length) {
+    const ini = Math.max(A[i][0], B[j][0])
+    const fin = Math.min(A[i][1], B[j][1])
+    if (fin > ini) res.push([ini, fin])
+    if (A[i][1] < B[j][1]) i++
+    else j++
+  }
+  return res
+}
+
+/** Validación estructural estricta ANTES de cualquier cálculo de piezas/planos. */
+export function validarEsquemaPlan(plan, { duracionVideo = null, duracionVoz = null, existe = () => true, esArchivoValido = null, offsetVozSeg = 0, speedRatio = 1 } = {}) {
+  const errores = []
+  if (!plan || typeof plan !== 'object' || Array.isArray(plan)) {
+    return ['El plan de montaje debe ser un objeto JSON válido.']
+  }
+  const formato = plan.formato || 'vertical'
+  if (!['vertical', 'horizontal'].includes(formato)) {
+    errores.push(`formato «${plan.formato}» no es vertical ni horizontal.`)
+  }
+  if (!plan.fuente?.video || typeof plan.fuente.video !== 'string') {
+    errores.push('Falta fuente.video (la grabación del usuario).')
+  } else if (!existe(plan.fuente.video)) {
+    errores.push(`No existe la grabación ${plan.fuente.video}.`)
+  }
+  if (plan.fuente?.voz != null) {
+    if (typeof plan.fuente.voz !== 'string' || !plan.fuente.voz.trim()) {
+      errores.push('fuente.voz debe ser una ruta relativa válida.')
+    } else if (!existe(plan.fuente.voz)) {
+      errores.push(`No existe la voz limpia ${plan.fuente.voz}.`)
+    }
+  }
+  if (plan.fuente?.cara != null) {
+    const cx = Number(plan.fuente.cara.x)
+    const cy = Number(plan.fuente.cara.y)
+    if (!Number.isFinite(cx) || !Number.isFinite(cy) || cx < 0 || cx > 1 || cy < 0 || cy > 1) {
+      errores.push('fuente.cara debe tener coordenadas finitas x, y entre 0 y 1.')
+    }
+  }
+  if (plan.fuente?.offsetVozSeg != null && !Number.isFinite(Number(plan.fuente.offsetVozSeg))) {
+    errores.push('fuente.offsetVozSeg debe ser un número finito.')
+  }
+  if (plan.gancho?.hasta != null && (!Number.isFinite(Number(plan.gancho.hasta)) || Number(plan.gancho.hasta) <= 0)) {
+    errores.push('gancho.hasta debe ser un número finito positivo.')
+  }
+  if (!Array.isArray(plan.tramos) || !plan.tramos.length) {
+    errores.push('El plan no tiene tramos.')
+    return errores
+  }
+  if (plan.tramos.length > 200) {
+    errores.push(`Demasiados tramos (${plan.tramos.length}, máximo 200).`)
+    return errores
+  }
+
+  for (let i = 0; i < plan.tramos.length; i++) {
+    const tr = plan.tramos[i]
+    const n = `Tramo ${i + 1}`
+    if (!tr || typeof tr !== 'object') {
+      errores.push(`${n}: debe ser un objeto.`)
+      continue
+    }
+    const desde = Number(tr.desde)
+    const hasta = Number(tr.hasta)
+    if (!Number.isFinite(desde) || !Number.isFinite(hasta) || desde < 0 || !(hasta > desde)) {
+      errores.push(`${n}: exige números finitos con 0 <= desde < hasta (recibido ${tr.desde}..${tr.hasta}).`)
+    } else {
+      if (Number.isFinite(duracionVideo) && duracionVideo > 0 && hasta > duracionVideo + 0.05) {
+        errores.push(`${n}: hasta=${hasta} s excede la duración del video (${duracionVideo.toFixed(2)} s).`)
+      }
+      const vozDesde = offsetVozSeg + desde * speedRatio
+      const vozHasta = offsetVozSeg + hasta * speedRatio
+      if (Number.isFinite(duracionVoz) && duracionVoz > 0 && vozHasta > duracionVoz + 0.05) {
+        errores.push(`${n}: hasta=${vozHasta.toFixed(2)} s excede la duración de la voz (${duracionVoz.toFixed(2)} s).`)
+      }
+      if (Number.isFinite(duracionVoz) && duracionVoz > 0 && vozDesde < -0.05) {
+        errores.push(`${n}: desde con offset (${vozDesde.toFixed(2)} s) queda antes del inicio de la voz.`)
+      }
+    }
+    if (!COMPOSICIONES.includes(tr.composicion)) {
+      errores.push(`${n}: composición «${tr.composicion}» no existe (${COMPOSICIONES.join(', ')}).`)
+    }
+    if (['BROLL', 'PANTALLA', 'STICKER'].includes(tr.composicion) && !tr.recurso) {
+      errores.push(`${n}: ${tr.composicion} necesita «recurso».`)
+    }
+    if (tr.composicion === 'CAM+TARJETA' && !tr.tarjeta && !tr.recurso) {
+      errores.push(`${n}: CAM+TARJETA necesita «tarjeta» o «recurso».`)
+    }
+    if (tr.recurso) {
+      if (typeof tr.recurso !== 'string' || !existe(tr.recurso)) {
+        errores.push(`${n}: no existe el recurso ${tr.recurso}.`)
+      } else {
+        const ext = extname(tr.recurso).toLowerCase()
+        if ((tr.composicion === 'STICKER' || tr.golpe === 'polaroid') && !EXTS_IMAGEN.has(ext)) {
+          errores.push(`${n}: ${tr.composicion === 'STICKER' ? 'STICKER' : 'golpe polaroid'} solo acepta imagen (${[...EXTS_IMAGEN].join(', ')}), no «${tr.recurso}».`)
+        }
+        if (['BROLL', 'PANTALLA', 'CAM+TARJETA'].includes(tr.composicion) && !EXTS_IMAGEN.has(ext) && !EXTS_VIDEO.has(ext)) {
+          errores.push(`${n}: formato de recurso no soportado «${tr.recurso}».`)
+        }
+        if (esArchivoValido && !esArchivoValido(tr.recurso)) {
+          errores.push(`${n}: recurso inválido o ilegible «${tr.recurso}».`)
         }
       }
     }
-    for (const [desde, hasta] of trozos) {
-      if (hasta - desde < 1 / FPS) continue
-      const dur = hasta - desde
-      piezas.push({ tramo: i, desde: r3(desde), hasta: r3(hasta), t0: r3(t), t1: r3(t + dur) })
-      t += dur
+    if (tr.tarjeta != null) {
+      if (typeof tr.tarjeta !== 'object' || !TARJETAS.includes(tr.tarjeta.tipo)) {
+        errores.push(`${n}: tarjeta «${tr.tarjeta?.tipo}» no existe (${TARJETAS.join(', ')}).`)
+      } else {
+        if (tr.tarjeta.tipo === 'lista' && (!Array.isArray(tr.tarjeta.items) || !tr.tarjeta.items.length)) {
+          errores.push(`${n}: tarjeta «lista» requiere items[] no vacío.`)
+        }
+        if (tr.tarjeta.tipo === 'codigo' && (!Array.isArray(tr.tarjeta.lineas) || !tr.tarjeta.lineas.length)) {
+          errores.push(`${n}: tarjeta «codigo» requiere lineas[] no vacío.`)
+        }
+        if (tr.tarjeta.tipo === 'numero' && !Number.isFinite(Number(tr.tarjeta.valor))) {
+          errores.push(`${n}: tarjeta «numero» requiere valor numérico finito.`)
+        }
+        if (tr.tarjeta.tipo === 'sello' && !String(tr.tarjeta.texto || '').trim()) {
+          errores.push(`${n}: tarjeta «sello» requiere texto.`)
+        }
+        if (tr.tarjeta.tipo === 'etiqueta' && !String(tr.tarjeta.texto || tr.tarjeta.etiqueta || '').trim()) {
+          errores.push(`${n}: tarjeta «etiqueta» requiere texto o etiqueta.`)
+        }
+      }
     }
-  })
-  return { piezas, total: r3(t), avisos }
+    if (tr.zoom != null) {
+      const zx = Number(tr.zoom.x)
+      const zy = Number(tr.zoom.y)
+      const zs = tr.zoom.escala != null ? Number(tr.zoom.escala) : 1.7
+      if (!Number.isFinite(zx) || !Number.isFinite(zy) || zx < 0 || zx > 1 || zy < 0 || zy > 1 || !Number.isFinite(zs) || zs < 1 || zs > 4) {
+        errores.push(`${n}: zoom inválido (x,y en [0,1], escala en [1,4]).`)
+      }
+    }
+    if (tr.golpe && !GOLPES.includes(tr.golpe)) {
+      errores.push(`${n}: golpe «${tr.golpe}» no existe (${GOLPES.join(', ')}).`)
+    }
+    if (tr.transicion != null && !TRANSICIONES.includes(tr.transicion)) {
+      errores.push(`${n}: transicion «${tr.transicion}» no existe (${TRANSICIONES.join(', ')}).`)
+    }
+    if (tr.golpe === 'palabra' && !String(tr.palabraGolpe || '').trim()) {
+      errores.push(`${n}: el golpe «palabra» necesita «palabraGolpe».`)
+    }
+    if (tr.golpe === 'polaroid' && !tr.recurso) {
+      errores.push(`${n}: el golpe «polaroid» necesita «recurso» (la foto).`)
+    }
+  }
+  return errores
 }
 
 /**
- * Encuadre de cada plano de cámara. Cada jump-cut alterna base ↔ cerrado; los planos de más de 2.6 s se parten
- * con un punch-in (sin cortar el audio) cada punchCada segundos. Devuelve los planos visuales en tiempo de salida.
+ * Ajusta los límites `desde`/`hasta` de cada tramo (en reloj de voz) para que NUNCA caigan en medio de una palabra.
+ * Si dos tramos consecutivos son contiguos, ambos comparten la misma frontera limpia.
  */
-export function planosDeCamara(piezas, tramos, reglas = REGLAS) {
+function ajustarFronterasAPalabras(tramos, palabrasNorm, offsetVozSeg, speedRatio) {
+  const limites = tramos.map((tr) => [offsetVozSeg + tr.desde * speedRatio, offsetVozSeg + tr.hasta * speedRatio])
+  if (!palabrasNorm.length) return limites
+  const palabrasNormales = palabrasNorm.filter((w) => (w.fin - w.inicio) <= 1.2)
+  const snap = (t) => {
+    for (const w of palabrasNormales) {
+      if (t > w.inicio + 0.015 && t < w.fin - 0.015) {
+        return (t - w.inicio) <= (w.fin - t) ? w.inicio : w.fin
+      }
+    }
+    return t
+  }
+  const out = limites.map(([a, b]) => [a, b])
+  for (let i = 0; i < out.length; i++) {
+    const aSnapped = snap(out[i][0])
+    const bSnapped = snap(out[i][1])
+    if (bSnapped > aSnapped + 0.02) {
+      out[i][0] = aSnapped
+      out[i][1] = bSnapped
+    }
+    if (i > 0 && Math.abs(limites[i][0] - limites[i - 1][1]) < 0.05) {
+      const comun = snap(limites[i][0])
+      if (comun > out[i - 1][0] + 0.02 && comun < out[i][1] - 0.02) {
+        out[i - 1][1] = comun
+        out[i][0] = comun
+      }
+    }
+  }
+  return out
+}
+
+/**
+ * Parte cada tramo del plan en piezas sin pausas > pausaMax, protegiendo siempre palabras completas
+ * (nunca corta una palabra en fronteras de tramo ni amputa consonantes finales), cruzando palabras estiradas
+ * con actividad acústica real y cuantizando a frames enteros de 30 fps.
+ */
+export function afinarTramos(tramos, palabras = [], reglas = REGLAS, opts = {}) {
+  const fps = Number(opts.fps) || FPS
+  const offsetVozSeg = Number(opts.offsetVozSeg) || 0
+  const speedRatio = Number(opts.speedRatio) > 0 ? Number(opts.speedRatio) : 1
+  const actividadAcustica = Array.isArray(opts.actividadAcustica) ? opts.actividadAcustica : null
+  const duracionVozMax = Number.isFinite(Number(opts.duracionVoz)) && Number(opts.duracionVoz) > 0 ? Number(opts.duracionVoz) : null
+  const palabrasNorm = normalizarPalabras(palabras)
+  const fronteras = ajustarFronterasAPalabras(tramos, palabrasNorm, offsetVozSeg, speedRatio)
+  const colchonCierre = reglas.colchonCierre ?? Math.max(0.28, reglas.colchonDespues)
+  const piezas = []
+  const avisos = []
+  let frameCursor = 0
+
+  tramos.forEach((tr, i) => {
+    const [trIniVoz, trFinVoz] = fronteras[i]
+    const esUltimoTramo = i === tramos.length - 1
+    const contiguoAnt = i > 0 && Math.abs(trIniVoz - fronteras[i - 1][1]) < 0.03
+    const contiguoSig = i < tramos.length - 1 && Math.abs(fronteras[i + 1][0] - trFinVoz) < 0.03
+    // Incluir palabras cuyo centro cae dentro del tramo (evita duplicar una palabra en dos tramos contiguos)
+    const dentro = palabrasNorm.filter((w) => {
+      if (w.fin <= trIniVoz || w.inicio >= trFinVoz) return false
+      if ((w.fin - w.inicio) <= 1.2) {
+        const mid = (w.inicio + w.fin) / 2
+        return mid >= trIniVoz && mid <= trFinVoz
+      }
+      return true
+    })
+
+    // 1. Actividad acústica del tramo (si está disponible)
+    let actConColchon = null
+    if (actividadAcustica) {
+      const limFinAct = esUltimoTramo && duracionVozMax ? Math.min(duracionVozMax, trFinVoz + colchonCierre) : trFinVoz
+      const actEnTramo = intersectarIntervalos(actividadAcustica, [[trIniVoz, limFinAct]])
+      if (actEnTramo.length) {
+        actConColchon = fusionarIntervalos(
+          actEnTramo.map(([a, b]) => [
+            Math.max(trIniVoz, a - reglas.colchonAntes),
+            Math.min(limFinAct, b + reglas.colchonDespues)
+          ]),
+          reglas.pausaMax
+        )
+      }
+    }
+
+    // 2. Intervalos de habla: las palabras normales (<= 1.2 s) nunca se amputan por los bordes;
+    //    solo las palabras anómalamente estiradas por Whisper (> 1.2 s) se recortan con actividadAcustica.
+    let trozosFinalesVoz
+    if (actividadAcustica && !actConColchon) {
+      if (tr.permitirSilencio === true && ['BROLL', 'PANTALLA'].includes(tr.composicion)) {
+        trozosFinalesVoz = [[trIniVoz, trFinVoz]]
+      } else {
+        avisos.push(`Tramo ${i + 1} (${tr.desde}–${tr.hasta} s) es completamente mudo: eliminado automáticamente.`)
+        trozosFinalesVoz = []
+      }
+    } else if (!dentro.length) {
+      trozosFinalesVoz = actConColchon || [[trIniVoz, trFinVoz]]
+      if (palabrasNorm.length && !actividadAcustica) {
+        avisos.push(`Tramo ${i + 1} (${tr.desde}–${tr.hasta} s) no tiene palabras: se deja entero.`)
+      }
+    } else {
+      const intervalosPalabras = []
+      for (const w of dentro) {
+        const wA = Math.max(trIniVoz, w.inicio)
+        const wB = Math.min(trFinVoz, w.fin)
+        if (wB <= wA) continue
+        if (actConColchon && (w.fin - w.inicio) > 1.2) {
+          // Palabra estirada por Whisper: intersectar con actividad vocal real para cortar silencios internos
+          for (const seg of intersectarIntervalos([[wA, wB]], actConColchon)) {
+            intervalosPalabras.push(seg)
+          }
+        } else if (actConColchon) {
+          // Palabra normal: verificar que tenga actividad vocal cerca, pero respetar sus bordes completos
+          const tieneVoz = actConColchon.some(([a, b]) => b >= wA - 0.15 && a <= wB + 0.15)
+          if (tieneVoz) intervalosPalabras.push([wA, wB])
+        } else {
+          intervalosPalabras.push([wA, wB])
+        }
+      }
+      if (!intervalosPalabras.length) {
+        if (tr.permitirSilencio === true && ['BROLL', 'PANTALLA'].includes(tr.composicion)) {
+          trozosFinalesVoz = [[trIniVoz, trFinVoz]]
+        } else {
+          avisos.push(`Tramo ${i + 1} (${tr.desde}–${tr.hasta} s) sin actividad vocal útil tras recorte: eliminado.`)
+          trozosFinalesVoz = []
+        }
+      } else {
+        const fusionadas = fusionarIntervalos(intervalosPalabras, reglas.pausaMax)
+        trozosFinalesVoz = fusionadas.map(([a, b], idxTrozo) => {
+          const esUltimoTrozo = esUltimoTramo && idxTrozo === fusionadas.length - 1
+          const padAntes = contiguoAnt && idxTrozo === 0 && (a - trIniVoz) <= reglas.colchonAntes + 0.05 ? (a - trIniVoz) : reglas.colchonAntes
+          const padDespues = esUltimoTrozo ? colchonCierre : (contiguoSig && idxTrozo === fusionadas.length - 1 && (trFinVoz - b) <= reglas.colchonDespues + 0.05 ? (trFinVoz - b) : reglas.colchonDespues)
+          const techo = esUltimoTrozo
+            ? (duracionVozMax != null ? Math.min(duracionVozMax, Math.max(trFinVoz, b + padDespues)) : Math.max(trFinVoz, b + padDespues))
+            : trFinVoz
+          return [
+            Math.max(trIniVoz, a - padAntes),
+            Math.min(techo, b + padDespues)
+          ]
+        })
+        trozosFinalesVoz = fusionarIntervalos(trozosFinalesVoz, 0.02)
+      }
+    }
+
+    for (const [vozA, vozB] of trozosFinalesVoz) {
+      const prev = piezas[piezas.length - 1]
+      const esContigua = prev && Math.abs(vozA - prev.hastaVoz) < 0.045
+      const vozAExact = esContigua ? prev.hastaVoz : vozA
+      if (vozB <= vozAExact + 1 / (fps * 2)) continue
+      const durCamSec = (vozB - vozAExact) / speedRatio
+      const durFrames = Math.round(durCamSec * fps)
+      if (durFrames < 1) continue
+      const f0 = frameCursor
+      const f1 = f0 + durFrames
+      const durExact = durFrames / fps
+      const camA = esContigua ? prev.hasta : Math.max(0, (vozAExact - offsetVozSeg) / speedRatio)
+      const desdeFrame = esContigua ? Math.round(prev.hasta * fps) : Math.max(0, Math.round(camA * fps))
+      const camDesdeExact = desdeFrame / fps
+      const vozDesdeExact = esContigua ? prev.hastaVoz : Math.max(0, offsetVozSeg + camDesdeExact * speedRatio)
+      piezas.push({
+        indice: piezas.length,
+        tramo: i,
+        desde: r3(camDesdeExact),
+        hasta: r3(camDesdeExact + durExact),
+        desdeFrame,
+        desdeVoz: r3(vozDesdeExact),
+        hastaVoz: r3(vozDesdeExact + durExact * speedRatio),
+        f0,
+        f1,
+        durFrames,
+        t0: r3(f0 / fps),
+        t1: r3(f1 / fps)
+      })
+      frameCursor = f1
+    }
+  })
+
+  return { piezas, totalFrames: frameCursor, total: r3(frameCursor / fps), avisos }
+}
+
+const ES_ENFASIS_RE = /[!¡]|^\p{Lu}{4,}$/u
+
+/**
+ * Genera planos visuales (para cadencia/métricas) Y movimientos de cámara (`camaraPiezas`) limpios y naturales:
+ * - Por defecto alterna encuadre base ↔ cerrado FIJO en jump-cuts reales (sin marear con zooms continuos).
+ * - En CAM+TARJETA y STICKER mantiene cámara estable (base 1.0) para priorizar la lectura.
+ * - Solo aplica zoom-in/zoom-out continuo sutil cuando el plan lo pide explícitamente (una vez por pieza,
+ *   sin reiniciarlo en mitad del plano) o en énfasis fuerte aislado en CAM.
+ */
+export function planosDeCamara(piezas, tramos, reglas = REGLAS, palabras = [], cara = { x: 0.5, y: 0.38 }) {
   const planos = []
   let anterior = null
-  for (const p of piezas) {
+  let ultimaPiezaConZoom = -2
+  const palabrasNorm = normalizarPalabras(palabras)
+  const camaraPiezas = []
+  const cx = Number.isFinite(Number(cara?.x)) ? Number(cara.x) : 0.5
+  const cy = Number.isFinite(Number(cara?.y)) ? Number(cara.y) : 0.38
+
+  piezas.forEach((p, idxPieza) => {
     const tr = tramos[p.tramo]
     const primeraDelTramo = !planos.length || planos[planos.length - 1].tramo !== p.tramo
+    const esConGrafico = tr.composicion === 'CAM+TARJETA' || tr.composicion === 'STICKER'
     const alterno = anterior === 'cerrado' ? 'base' : 'cerrado'
-    // El encuadre pedido se respeta al entrar al tramo, salvo que repita el anterior (sería un salto sin cambio).
-    let encuadre = primeraDelTramo && tr.encuadre && tr.encuadre !== anterior ? tr.encuadre : alterno
+    const encuadrePedido = tr.encuadre === 'base' || tr.encuadre === 'cerrado' ? tr.encuadre : null
+    let encuadre = esConGrafico
+      ? 'base'
+      : (primeraDelTramo && encuadrePedido && encuadrePedido !== anterior ? encuadrePedido : alterno)
+
     const dur = p.t1 - p.t0
-    const partes = dur > reglas.sinCambioMax - 0.4 ? Math.ceil(dur / reglas.punchCada) : 1
+    const durFrames = Math.max(1, p.durFrames ?? Math.round(dur * FPS))
+    const movExplicit = (tr.movimientoCamara === 'zoom-in' || tr.encuadre === 'zoom-in')
+      ? 'zoom-in'
+      : ((tr.movimientoCamara === 'zoom-out' || tr.encuadre === 'zoom-out') ? 'zoom-out' : null)
+
+    // Si hay movimiento explícito o es CAM+TARJETA/STICKER, NO partir en subpiezas con saltos bruscos de zoom
+    const partes = (!esConGrafico && !movExplicit && dur > reglas.sinCambioMax - 0.5)
+      ? Math.ceil(dur / reglas.punchCada)
+      : 1
+
+    const movimientos = []
+    const fBase = p.f0 ?? Math.round(p.t0 * FPS)
+    const desdeFrameBase = p.desdeFrame ?? Math.round(p.desde * FPS)
+
+    const vA = p.desdeVoz ?? p.desde
+    const vB = p.hastaVoz ?? p.hasta
+    const palabrasPieza = palabrasNorm.filter((w) => w.fin > vA && w.inicio < vB)
+    const palabraEnfasis = palabrasPieza.find((w) => ES_ENFASIS_RE.test(w.texto.replace(/[.,;:]+$/, '')))
+
+    const escalaBase = 1.0
+    const escalaCerr = reglas.escalaCerrado
+
     for (let k = 0; k < partes; k++) {
-      const a = p.t0 + (dur * k) / partes
-      const b = p.t0 + (dur * (k + 1)) / partes
-      planos.push({ tramo: p.tramo, pieza: piezas.indexOf(p), t0: r3(a), t1: r3(b), desde: r3(p.desde + (a - p.t0)), encuadre, punch: k > 0 })
+      const fA = Math.round((durFrames * k) / partes)
+      const fB = Math.round((durFrames * (k + 1)) / partes)
+      if (fB <= fA) continue
+      const a = p.t0 + fA / FPS
+      const b = p.t0 + fB / FPS
+      const segDur = (fB - fA) / FPS
+
+      let tipoMov = 'fijo'
+      let esc0 = encuadre === 'cerrado' ? escalaCerr : escalaBase
+      let esc1 = esc0
+      let easing = 'linear'
+
+      if (movExplicit === 'zoom-in' && k === 0) {
+        tipoMov = 'zoom-in'
+        esc0 = escalaBase
+        esc1 = Math.min(reglas.escalaZoomMax, 1.10)
+        easing = 'easeInOut'
+        ultimaPiezaConZoom = idxPieza
+      } else if (movExplicit === 'zoom-out' && k === 0) {
+        tipoMov = 'zoom-out'
+        esc0 = Math.min(reglas.escalaZoomMax, 1.10)
+        esc1 = escalaBase
+        easing = 'easeInOut'
+        ultimaPiezaConZoom = idxPieza
+      } else if (k > 0) {
+        // Cambio limpio de encuadre en planos largos (corte seco limpio, sin rebote raro)
+        tipoMov = encuadre === 'cerrado' ? 'punch-in' : 'punch-out'
+        esc0 = encuadre === 'cerrado' ? escalaCerr : escalaBase
+        esc1 = esc0
+        easing = 'linear'
+      } else if (!esConGrafico && tr.composicion === 'CAM' && palabraEnfasis && segDur >= 0.9 && idxPieza - ultimaPiezaConZoom >= 2) {
+        // Zoom-in sutil y aislado solo en énfasis claro (!) cuando no hubo zoom reciente
+        tipoMov = 'zoom-in'
+        esc0 = escalaBase
+        esc1 = Math.min(reglas.escalaZoomMax, 1.08)
+        easing = 'easeOut'
+        ultimaPiezaConZoom = idxPieza
+      }
+
+      movimientos.push({ f0: fA, f1: fB, escala0: esc0, escala1: esc1, x0: cx, y0: cy, x1: cx, y1: cy, easing, tipo: tipoMov })
+
+      planos.push({
+        tramo: p.tramo,
+        pieza: idxPieza,
+        t0: r3(a),
+        t1: r3(b),
+        f0: fBase + fA,
+        f1: fBase + fB,
+        desde: r3(p.desde + fA / FPS),
+        encuadre,
+        punch: k > 0,
+        movimiento: tipoMov
+      })
       anterior = encuadre
       encuadre = encuadre === 'cerrado' ? 'base' : 'cerrado'
     }
-  }
+
+    camaraPiezas.push({
+      pieza: idxPieza,
+      tramo: p.tramo,
+      f0: fBase,
+      f1: fBase + durFrames,
+      desdeFrame: desdeFrameBase,
+      movimientos
+    })
+  })
+
+  planos.camaraPiezas = camaraPiezas
   return planos
 }
 
-/** Bloques de subtítulo de 2–4 palabras en tiempo de salida, cortando por puntuación y por pausas. */
+/** Bloques de subtítulo de 2–4 palabras en tiempo de salida, remapeados sin duplicados sobre el reloj de voz de cada pieza. */
 export function bloquesSubtitulo(piezas, palabras, { max = 4 } = {}) {
+  const palabrasNorm = normalizarPalabras(palabras)
   const enSalida = []
+  const vistas = new Set()
   for (const p of piezas) {
-    for (const w of palabras) {
-      if (w.fin <= p.desde || w.inicio >= p.hasta) continue
-      const ini = Math.max(w.inicio, p.desde)
-      const fin = Math.min(w.fin, p.hasta)
-      enSalida.push({ texto: w.texto, inicio: r3(p.t0 + ini - p.desde), fin: r3(p.t0 + fin - p.desde) })
-    }
+    const vA = p.desdeVoz ?? p.desde
+    const vB = p.hastaVoz ?? p.hasta
+    const escala = (vB > vA && p.t1 > p.t0) ? ((p.t1 - p.t0) / (vB - vA)) : 1
+    palabrasNorm.forEach((w, idxW) => {
+      if (vistas.has(idxW)) return
+      if (w.fin <= vA || w.inicio >= vB) return
+      // Si la palabra es normal, asignarla a la pieza que contiene su punto medio (nunca duplicar entre piezas contiguas)
+      if ((w.fin - w.inicio) <= 1.2) {
+        const mid = (w.inicio + w.fin) / 2
+        if (mid < vA || mid > vB) return
+      }
+      const ini = Math.max(w.inicio, vA)
+      const fin = Math.min(w.fin, vB)
+      if (fin <= ini) return
+      vistas.add(idxW)
+      enSalida.push({ texto: w.texto, inicio: r3(p.t0 + (ini - vA) * escala), fin: r3(p.t0 + (fin - vA) * escala) })
+    })
   }
   const bloques = []
   let actual = []
@@ -176,7 +621,6 @@ export function bloquesSubtitulo(piezas, palabras, { max = 4 } = {}) {
     if (actual.length >= max || hueco || (puntuacion && actual.length >= 2) || (puntuacion && /[.!?…]$/.test(w.texto))) cerrar()
   })
   cerrar()
-  // Que cada bloque dure hasta que entra el siguiente (sin parpadeos de subtítulo vacío entre palabras).
   for (let i = 0; i < bloques.length - 1; i++) if (bloques[i + 1].inicio - bloques[i].fin < 0.35) bloques[i].fin = bloques[i + 1].inicio
   return bloques
 }
@@ -185,36 +629,26 @@ export function bloquesSubtitulo(piezas, palabras, { max = 4 } = {}) {
 export function eventosVisuales(tramosSalida, planos) {
   const ev = []
   tramosSalida.forEach((tr, i) => { if (i > 0) ev.push({ t: tr.t0, tipo: 'composicion', tramo: i }); if (tr.golpe) ev.push({ t: tr.t0, tipo: 'golpe', tramo: i }) })
-  // Un jump-cut o punch-in solo es cambio visual si la cámara se ve en ese tramo.
   const conCamara = new Set(tramosSalida.filter((t) => CON_CAMARA.has(t.composicion)).map((t) => t.indice))
   planos.forEach((pl, i) => { if (i > 0 && planos[i - 1].tramo === pl.tramo && conCamara.has(pl.tramo)) ev.push({ t: pl.t0, tipo: pl.punch ? 'punch' : 'jumpcut', tramo: pl.tramo }) })
   return ev.sort((a, b) => a.t - b.t)
 }
 
-/** Valida el plan ya afinado. Devuelve { errores, avisos, metricas }. */
-export function validarPlan(plan, { piezas, planos, tramosSalida, total, existe = () => true }, reglas = REGLAS) {
-  const errores = []
+/** Valida el plan ya afinado (y corre antes validarEsquemaPlan para evitar entradas imposibles). */
+export function validarPlan(plan, { piezas = [], planos = [], tramosSalida = [], total = 0, duracionVideo = null, duracionVoz = null, offsetVozSeg = 0, speedRatio = 1, existe = () => true, esArchivoValido = null }, reglas = REGLAS) {
+  const errores = validarEsquemaPlan(plan, { duracionVideo, duracionVoz, existe, esArchivoValido, offsetVozSeg, speedRatio })
   const avisos = []
-  if (!['vertical', 'horizontal'].includes(plan.formato || 'vertical')) errores.push(`formato «${plan.formato}» no es vertical ni horizontal.`)
-  if (!plan.fuente?.video) errores.push('Falta fuente.video (la grabación del usuario).')
-  else if (!existe(plan.fuente.video)) errores.push(`No existe la grabación ${plan.fuente.video}.`)
-  if (plan.fuente?.voz && !existe(plan.fuente.voz)) errores.push(`No existe la voz limpia ${plan.fuente.voz}.`)
-  if (!plan.palabras) avisos.push('Sin transcripción (palabras): no se cortan pausas ni hay subtítulos. Transcribe la voz limpia y pásala en "palabras".')
-  if (!Array.isArray(plan.tramos) || !plan.tramos.length) errores.push('El plan no tiene tramos.')
-  ;(plan.tramos || []).forEach((tr, i) => {
-    const n = `Tramo ${i + 1}`
-    if (!(Number(tr.hasta) > Number(tr.desde))) errores.push(`${n}: «hasta» debe ser mayor que «desde».`)
-    if (!COMPOSICIONES.includes(tr.composicion)) errores.push(`${n}: composición «${tr.composicion}» no existe (${COMPOSICIONES.join(', ')}).`)
-    if (['BROLL', 'PANTALLA', 'STICKER'].includes(tr.composicion) && !tr.recurso) errores.push(`${n}: ${tr.composicion} necesita «recurso».`)
-    if (tr.composicion === 'CAM+TARJETA' && !tr.tarjeta && !tr.recurso) errores.push(`${n}: CAM+TARJETA necesita «tarjeta» o «recurso».`)
-    if (tr.recurso && !existe(tr.recurso)) errores.push(`${n}: no existe el recurso ${tr.recurso}.`)
-    if (tr.tarjeta && !TARJETAS.includes(tr.tarjeta.tipo)) errores.push(`${n}: tarjeta «${tr.tarjeta.tipo}» no existe (${TARJETAS.join(', ')}).`)
-    if (tr.golpe && !GOLPES.includes(tr.golpe)) errores.push(`${n}: golpe «${tr.golpe}» no existe (${GOLPES.join(', ')}).`)
-    if (tr.golpe === 'palabra' && !tr.palabraGolpe) errores.push(`${n}: el golpe «palabra» necesita «palabraGolpe».`)
-    if (tr.golpe === 'polaroid' && !tr.recurso) errores.push(`${n}: el golpe «polaroid» necesita «recurso» (la foto).`)
-    if (i > 0 && Number(tr.desde) < Number(plan.tramos[i - 1].hasta) - 0.01) avisos.push(`${n} empieza antes de que termine el anterior: se repetirá audio.`)
+  if (!plan?.palabras) avisos.push('Sin transcripción (palabras): no se generan subtítulos. Se usa detección acústica para cortar silencios.')
+  ;(plan?.tramos || []).forEach((tr, i) => {
+    if (i > 0 && Number(tr.desde) < Number(plan.tramos[i - 1].hasta) - 0.01) {
+      avisos.push(`Tramo ${i + 1} empieza antes de que termine el anterior: se repetirá audio.`)
+    }
   })
   if (errores.length) return { errores, avisos, metricas: {} }
+  if (!piezas.length || !(total > 0)) {
+    errores.push('La salida útil quedó en 0 frames tras cortar silencios (todo el audio está mudo o los tramos no tienen voz).')
+    return { errores, avisos, metricas: {} }
+  }
 
   // Gancho
   const primero = plan.tramos[0]
@@ -238,11 +672,14 @@ export function validarPlan(plan, { piezas, planos, tramosSalida, total, existe 
   if (huecoMax > reglas.sinCambioMax + 0.05) errores.push(`Cadencia: ${huecoMax.toFixed(2)} s sin cambio visual desde ${huecoEn.toFixed(2)} s (máx ${reglas.sinCambioMax} s). Parte ese tramo.`)
   tramosSalida.forEach((tr, i) => {
     const d = tr.t1 - tr.t0
+    const minVis = reglas.duracionMinVisual?.[tr.composicion]
+    if (minVis && d < minVis - 0.05) {
+      avisos.push(`Tramo ${i + 1}: ${tr.composicion} dura solo ${d.toFixed(2)} s (mínimo recomendado ${minVis.toFixed(1)} s para apreciarlo y leerlo bien).`)
+    }
     if (tr.composicion === 'BROLL' && d > reglas.brollMax + 0.05) avisos.push(`Tramo ${i + 1}: BROLL de ${d.toFixed(1)} s (máx ${reglas.brollMax} s; vuelve a la cara).`)
-    if (!CON_CAMARA.has(tr.composicion) && d > 4.05) avisos.push(`Tramo ${i + 1}: ${tr.composicion} de ${d.toFixed(1)} s sin la cara (máx 4 s).`)
+    if (!CON_CAMARA.has(tr.composicion) && d > 5.05) avisos.push(`Tramo ${i + 1}: ${tr.composicion} de ${d.toFixed(1)} s sin la cara (máx 5 s).`)
   })
   const golpes = tramosSalida.filter((t) => t.golpe).length
-  if (total > 12 && golpes < Math.floor(total / 10)) avisos.push(`${golpes} golpe(s) de atención en ${total.toFixed(0)} s (meta: uno cada 6–10 s).`)
   for (let i = 1; i < tramosSalida.length; i++) if (tramosSalida[i].golpe && tramosSalida[i].golpe === tramosSalida[i - 1].golpe) avisos.push(`Tramos ${i} y ${i + 1} repiten el golpe «${tramosSalida[i].golpe}».`)
 
   return {
@@ -252,6 +689,7 @@ export function validarPlan(plan, { piezas, planos, tramosSalida, total, existe 
       duracion: r3(total),
       piezas: piezas.length,
       planos: planos.length,
+      zooms: planos.filter((p) => p.movimiento && p.movimiento !== 'fijo').length,
       cambios: ev.length,
       cambioCadaSeg: r3(total / Math.max(1, ev.length + 1)),
       huecoMaxSinCambio: r3(huecoMax),
@@ -283,19 +721,181 @@ export function planSonido(tramosSalida, plan, reglas = REGLAS) {
 
 // ───────────────────────── Preparar (ffmpeg + datos) ─────────────────────────
 
-const ruta = (dir, p) => (p ? (isAbsolute(p) ? p : join(dir, p)) : null)
-async function duracion(p) {
-  const { stdout } = await exec(ffmpegBin().replace(/ffmpeg$/, 'ffprobe'), ['-v', 'error', '-show_entries', 'format=duration', '-of', 'default=nw=1:nk=1', p])
-  return Number(stdout.trim())
+/**
+ * Contención estricta de rutas dentro de `raiz`: rechaza rutas absolutas, `..` y escapes vía symlinks.
+ */
+export function resolverRutaSegura(raiz, p, { permitirCrear = false } = {}) {
+  if (!p || typeof p !== 'string') return null
+  if (isAbsolute(p)) throw new Error(`Ruta absoluta no permitida en el plan (usa ruta relativa al proyecto): ${p}`)
+  const raizReal = realpathSync(resolve(raiz))
+  const objetivo = resolve(raizReal, p)
+  const rel = relative(raizReal, objetivo)
+  if (!rel || rel === '.' || rel.startsWith('..') || isAbsolute(rel)) {
+    throw new Error(`Ruta fuera del directorio del proyecto: ${p}`)
+  }
+  if (existsSync(objetivo)) {
+    const objReal = realpathSync(objetivo)
+    if (objReal !== raizReal && !objReal.startsWith(raizReal + sep)) {
+      throw new Error(`Symlink fuera del directorio del proyecto: ${p}`)
+    }
+    return objReal
+  }
+  if (!permitirCrear) return objetivo
+  let padre = dirname(objetivo)
+  while (!existsSync(padre)) {
+    const sig = dirname(padre)
+    if (sig === padre) break
+    padre = sig
+  }
+  if (existsSync(padre)) {
+    const padreReal = realpathSync(padre)
+    if (padreReal !== raizReal && !padreReal.startsWith(raizReal + sep)) {
+      throw new Error(`Directorio destino fuera del proyecto: ${p}`)
+    }
+  }
+  return objetivo
 }
-const esVideo = (p) => ['.mp4', '.mov', '.m4v', '.webm', '.mkv'].includes(extname(p).toLowerCase())
 
-/** Copia un archivo del usuario a public/ con prefijo propio (nunca enlaces: el disco no distingue mayúsculas). */
-async function copiarAPublic(dir, origen, i) {
-  const destino = join(dir, 'montaje', 'public', 'rec', `rec-${String(i).padStart(2, '0')}-${basename(origen).replace(/[^\w.-]+/g, '_')}`)
-  await fs.mkdir(dirname(destino), { recursive: true })
-  if (resolve(origen) === resolve(destino)) return destino
-  await fs.copyFile(origen, destino)
+const esArchivoRegular = (p) => {
+  try { return existsSync(p) && statSync(p).isFile() } catch { return false }
+}
+
+async function probeInfo(p) {
+  const { stdout } = await exec(ffmpegBin().replace(/ffmpeg$/, 'ffprobe'), [
+    '-v', 'error', '-show_entries', 'format=duration:stream=codec_type,width,height', '-of', 'json', p
+  ])
+  const j = JSON.parse(stdout)
+  const streams = j.streams || []
+  return {
+    duration: Number(j.format?.duration || 0),
+    hasVideo: streams.some((s) => s.codec_type === 'video'),
+    hasAudio: streams.some((s) => s.codec_type === 'audio')
+  }
+}
+
+const esVideo = (p) => EXTS_VIDEO.has(extname(p).toLowerCase())
+
+async function calcularSha256(p) {
+  const buf = await fs.readFile(p)
+  return createHash('sha256').update(buf).digest('hex')
+}
+
+/**
+ * Invierte los intervalos de silencio detectados por FFmpeg para obtener los tramos de voz activa reales.
+ * Si FFmpeg falla, lanza error en lugar de devolver vacío silenciosamente.
+ */
+export async function detectarActividadVocal(audioPath, duracionTotal, { minSilencio = REGLAS.pausaMax, noiseDb = -46 } = {}) {
+  const silencios = await detectarSilenciosAudio(audioPath, { minDur: minSilencio, noiseDb, throwOnError: true })
+  const activos = []
+  let cursor = 0
+  for (const s of silencios) {
+    const ini = Math.max(0, s.inicio)
+    const fin = Math.min(duracionTotal, s.fin)
+    if (ini > cursor + 0.01) activos.push([cursor, ini])
+    cursor = Math.max(cursor, fin)
+  }
+  if (duracionTotal > cursor + 0.01) activos.push([cursor, duracionTotal])
+  return activos
+}
+
+/**
+ * Alinea automáticamente un audio externo (`vozPath`) con el audio de referencia de cámara (`videoPath`).
+ * Motor principal: GCC-PHAT sub-milisegundo + deriva de reloj multi-ventana (`sincronizar_audio.py`, sin límite de ±10 s).
+ * Respaldo si faltara Python: correlación cruzada RMS a 100 Hz.
+ * Convención: `tVoz = offsetVozSeg + speedRatio * tVideo`.
+ */
+export async function alinearVozConVideo(videoPath, vozPath, { maxDesfaseSeg = 10 } = {}) {
+  try {
+    const pyRes = await analizarSincronizacionAudio({ clips: [videoPath], audios: [vozPath] })
+    const r = pyRes?.resultados?.[0]
+    if (r) {
+      if (!r.matched) {
+        throw new Error(r.error || 'El audio externo no coincide acústicamente con la grabación de cámara. Especifica fuente.offsetVozSeg.')
+      }
+      return {
+        offsetVozSeg: r.offset_start_sec,
+        speedRatio: r.speed_ratio ?? 1,
+        driftPpm: r.drift_ppm ?? 0,
+        correlacion: r.env_corr ?? 1,
+        psr: r.psr ?? 0,
+        motor: 'gcc-phat-py'
+      }
+    }
+  } catch (err) {
+    // Si sincronizar_audio.py corrió y rechazó explícitamente el match, propagar el error (no adivinar)
+    if (/coincid|audio guía|mudo|cobertura|offsetVozSeg/i.test(String(err?.message || ''))) {
+      throw err
+    }
+  }
+
+  const extraerEnv = async (p) => {
+    const { stdout } = await exec(ffmpegBin(), [
+      '-v', 'error', '-nostdin', '-t', '45', '-i', p, '-vn', '-ac', '1', '-ar', '8000', '-f', 'f32le', 'pipe:1'
+    ], { encoding: 'buffer', maxBuffer: 16 * 1024 * 1024, timeout: 30000 })
+    const f32 = new Float32Array(stdout.buffer, stdout.byteOffset, Math.floor(stdout.byteLength / 4))
+    const step = 80 // 100 Hz (10 ms/bin)
+    const bins = Math.floor(f32.length / step)
+    const env = new Float32Array(bins)
+    for (let i = 0; i < bins; i++) {
+      let s = 0
+      const base = i * step
+      for (let k = 0; k < step; k++) s += f32[base + k] * f32[base + k]
+      env[i] = Math.sqrt(s / step)
+    }
+    return env
+  }
+
+  const [envCam, envVoz] = await Promise.all([extraerEnv(videoPath), extraerEnv(vozPath)])
+  if (envCam.length < 50 || envVoz.length < 50) {
+    throw new Error('No hay suficiente señal de audio para alinear el micrófono externo con la cámara. Especifica fuente.offsetVozSeg.')
+  }
+  let energiaTotalCam = 0
+  for (let i = 0; i < envCam.length; i++) energiaTotalCam += envCam[i] * envCam[i]
+  let energiaTotalVoz = 0
+  for (let i = 0; i < envVoz.length; i++) energiaTotalVoz += envVoz[i] * envVoz[i]
+  if (energiaTotalCam <= 1e-8 || energiaTotalVoz <= 1e-8) {
+    throw new Error('No hay suficiente energía de audio para alinear el micrófono externo con la cámara. Especifica fuente.offsetVozSeg.')
+  }
+  const denomGlobal = Math.sqrt(energiaTotalCam * energiaTotalVoz)
+  const maxLag = Math.min(maxDesfaseSeg * 100, Math.floor(Math.min(envCam.length, envVoz.length) * 0.6))
+  let mejorLag = 0
+  let mejorScore = -1
+  let mejorCorr = 0
+  for (let lag = -maxLag; lag <= maxLag; lag++) {
+    let dot = 0
+    const start = Math.max(0, -lag)
+    const end = Math.min(envCam.length, envVoz.length - lag)
+    if (end - start < 40) continue
+    for (let i = start; i < end; i++) {
+      dot += envCam[i] * envVoz[i + lag]
+    }
+    const corr = dot / denomGlobal
+    // Desempate sutil hacia desfases más pequeños si hay empates exactos
+    const score = corr - Math.abs(lag) * 1e-5
+    if (score > mejorScore) {
+      mejorScore = score
+      mejorCorr = corr
+      mejorLag = lag
+    }
+  }
+  if (mejorCorr < 0.28) {
+    throw new Error(`Alineación de audio externo poco fiable (correlación ${mejorCorr.toFixed(2)} < 0.28). Indica fuente.offsetVozSeg explícito en el plan.`)
+  }
+  return { offsetVozSeg: r3(mejorLag / 100), correlacion: Math.round(mejorCorr * 100) / 100 }
+}
+
+/** Copia un archivo del usuario a public/ con prefijo propio (validando contención dentro de public/). */
+async function copiarAPublic(dir, origenReal, i) {
+  const pubRoot = join(dir, 'montaje', 'public')
+  await fs.mkdir(join(pubRoot, 'rec'), { recursive: true })
+  const destino = join(pubRoot, 'rec', `rec-${String(i).padStart(2, '0')}-${basename(origenReal).replace(/[^\w.-]+/g, '_')}`)
+  const pubReal = realpathSync(pubRoot)
+  const destPadreReal = realpathSync(dirname(destino))
+  if (!destPadreReal.startsWith(pubReal + sep) && destPadreReal !== pubReal) {
+    throw new Error(`Destino fuera de public/: ${destino}`)
+  }
+  if (resolve(origenReal) === resolve(destino)) return destino
+  await fs.copyFile(origenReal, destino)
   return destino
 }
 
@@ -307,7 +907,6 @@ async function prepararCarpeta(dir, runtime) {
   await fs.mkdir(fuentesDir, { recursive: true })
   for (const f of await fs.readdir(join(MOTOR_DIR, '..', 'flujo', 'fuentes'))) if (f.endsWith('.woff2')) await fs.copyFile(join(MOTOR_DIR, '..', 'flujo', 'fuentes', f), join(fuentesDir, f))
   await fs.writeFile(join(dir, 'montaje', 'package.json'), JSON.stringify({ name: 'trama-video-propio', private: true, type: 'module' }))
-  // node_modules del runtime: enlace de solo lectura a una carpeta de dependencias, nunca a archivos del usuario.
   const deps = join(runtime, 'node_modules')
   const enlace = join(dir, 'montaje', 'node_modules')
   let rehacer = true
@@ -315,62 +914,240 @@ async function prepararCarpeta(dir, runtime) {
   if (rehacer) { await fs.rm(enlace, { force: true }).catch(() => {}); await fs.symlink(deps, enlace, 'dir') }
 }
 
-/** Lee el plan, lo afina y valida. No toca disco. */
+/** Lee el plan, valida esquema/rutas/duraciones/alineación, detecta actividad acústica real y afina en frames enteros. */
 export async function analizarPlan(dir, planPath = 'edicion/plan-montaje.json') {
-  const plan = JSON.parse(await fs.readFile(ruta(dir, planPath), 'utf8'))
+  const dirReal = realpathSync(resolve(dir))
+  const planFile = resolverRutaSegura(dirReal, planPath)
+  const plan = JSON.parse(await fs.readFile(planFile, 'utf8'))
   plan.formato = plan.formato || 'vertical'
-  plan.tramos = (plan.tramos || []).map((t) => ({ ...t, desde: Number(t.desde), hasta: Number(t.hasta) }))
+
+  const existeSeguro = (relPath) => {
+    try {
+      const abs = resolverRutaSegura(dirReal, relPath)
+      return esArchivoRegular(abs)
+    } catch {
+      return false
+    }
+  }
+  const rutaSeguro = (relPath) => resolverRutaSegura(dirReal, relPath)
+
+  // Medir fuentes reales si existen
+  let infoVideo = null
+  let infoVoz = null
+  let videoReal = null
+  let vozReal = null
+  const erroresRuta = []
+  try {
+    if (plan.fuente?.video) {
+      videoReal = rutaSeguro(plan.fuente.video)
+      if (esArchivoRegular(videoReal)) infoVideo = await probeInfo(videoReal)
+    }
+  } catch (err) { erroresRuta.push(err.message) }
+  try {
+    if (plan.fuente?.voz) {
+      vozReal = rutaSeguro(plan.fuente.voz)
+      if (esArchivoRegular(vozReal)) infoVoz = await probeInfo(vozReal)
+    }
+  } catch (err) { erroresRuta.push(err.message) }
+
+  // Alineación de audio externo vs cámara
+  let offsetVozSeg = 0
+  let alineacionInfo = null
+  if (!erroresRuta.length && videoReal && vozReal && resolve(videoReal) !== resolve(vozReal)) {
+    if (plan.fuente?.offsetVozSeg != null && Number.isFinite(Number(plan.fuente.offsetVozSeg))) {
+      offsetVozSeg = Number(plan.fuente.offsetVozSeg)
+      alineacionInfo = { offsetVozSeg, modo: 'explicito' }
+    } else if (infoVideo?.hasAudio && infoVoz?.hasAudio) {
+      try {
+        alineacionInfo = await alinearVozConVideo(videoReal, vozReal)
+        offsetVozSeg = alineacionInfo.offsetVozSeg
+      } catch (err) {
+        erroresRuta.push(err.message)
+      }
+    } else if (infoVideo && infoVoz && Math.abs(infoVideo.duration - infoVoz.duration) > 0.5) {
+      erroresRuta.push(`La cámara (${infoVideo.duration.toFixed(2)} s) y el audio externo (${infoVoz.duration.toFixed(2)} s) difieren y la cámara no tiene audio guía para alinear. Especifica fuente.offsetVozSeg.`)
+    }
+  }
+
+  // Validar recursos referenciados contra symlinks externos antes de seguir
+  for (let i = 0; i < (plan.tramos || []).length; i++) {
+    const rec = plan.tramos[i]?.recurso
+    if (rec) {
+      try { rutaSeguro(rec) } catch (err) { erroresRuta.push(`Tramo ${i + 1}: ${err.message}`) }
+    }
+  }
+  if (plan.marca?.fuente) {
+    try { rutaSeguro(plan.marca.fuente) } catch (err) { erroresRuta.push(`marca.fuente: ${err.message}`) }
+  }
+  if (plan.musica?.src) {
+    try { rutaSeguro(plan.musica.src) } catch (err) { erroresRuta.push(`musica.src: ${err.message}`) }
+  }
+
+  const duracionVideo = infoVideo?.duration ?? null
+  const duracionVoz = infoVoz?.duration ?? duracionVideo
+
+  // Validación previa ANTES de afinarTramos/planosDeCamara (previene hangs con Infinity, negativos o fuera de rango)
+  const speedRatioPrev = Number(alineacionInfo?.speedRatio) > 0 ? Number(alineacionInfo.speedRatio) : 1
+  const erroresPrevios = [...erroresRuta, ...validarEsquemaPlan(plan, {
+    duracionVideo,
+    duracionVoz,
+    offsetVozSeg,
+    speedRatio: speedRatioPrev,
+    existe: existeSeguro,
+    esArchivoValido: existeSeguro
+  })]
+
+  if (erroresPrevios.length) {
+    return { plan, palabras: [], piezas: [], planos: [], camaraPiezas: [], tramosSalida: [], total: 0, totalFrames: 0, offsetVozSeg, alineacionInfo, errores: erroresPrevios, avisos: [], metricas: {} }
+  }
+
+  plan.tramos = plan.tramos.map((t) => ({ ...t, desde: Number(t.desde), hasta: Number(t.hasta) }))
+
   let palabras = []
   if (plan.palabras) {
-    const p = ruta(dir, plan.palabras)
-    if (existsSync(p)) palabras = normalizarPalabras(JSON.parse(await fs.readFile(p, 'utf8')))
+    const p = rutaSeguro(plan.palabras)
+    if (esArchivoRegular(p)) palabras = normalizarPalabras(JSON.parse(await fs.readFile(p, 'utf8')))
   }
-  const { piezas, total, avisos: avisosAfinado } = afinarTramos(plan.tramos, palabras)
-  const planos = planosDeCamara(piezas, plan.tramos)
+
+  // Detección acústica obligatoria sobre la fuente de voz
+  const audioParaActividad = vozReal || (infoVideo?.hasAudio ? videoReal : null)
+  let actividadAcustica = null
+  if (audioParaActividad && duracionVoz > 0) {
+    actividadAcustica = await detectarActividadVocal(audioParaActividad, duracionVoz)
+  }
+
+  const speedRatio = Number(alineacionInfo?.speedRatio) > 0 ? Number(alineacionInfo.speedRatio) : 1
+  const driftPpm = Number(alineacionInfo?.driftPpm || 0)
+  const { piezas, totalFrames, total, avisos: avisosAfinado } = afinarTramos(plan.tramos, palabras, REGLAS, { actividadAcustica, offsetVozSeg, speedRatio, duracionVoz, fps: FPS })
+  const planos = planosDeCamara(piezas, plan.tramos, REGLAS, palabras, plan.fuente?.cara)
+  const camaraPiezas = planos.camaraPiezas || []
   const tramosSalida = plan.tramos.map((tr, i) => {
     const mias = piezas.filter((p) => p.tramo === i)
-    return mias.length ? { ...tr, indice: i, t0: mias[0].t0, t1: mias[mias.length - 1].t1 } : null
+    return mias.length ? { ...tr, indice: i, t0: mias[0].t0, t1: mias[mias.length - 1].t1, f0: mias[0].f0, f1: mias[mias.length - 1].f1 } : null
   }).filter(Boolean)
-  const v = validarPlan(plan, { piezas, planos, tramosSalida, total, existe: (p) => existsSync(ruta(dir, p)) })
+
+  const v = validarPlan(plan, {
+    piezas,
+    planos,
+    tramosSalida,
+    total,
+    duracionVideo,
+    duracionVoz,
+    offsetVozSeg,
+    speedRatio,
+    existe: existeSeguro,
+    esArchivoValido: existeSeguro
+  })
   if (plan.palabras && !palabras.length) v.avisos.unshift(`No se pudieron leer palabras de ${plan.palabras}.`)
-  return { plan, palabras, piezas, planos, tramosSalida, total, errores: v.errores, avisos: [...avisosAfinado, ...v.avisos], metricas: v.metricas }
+
+  return {
+    plan,
+    palabras,
+    piezas,
+    planos,
+    camaraPiezas,
+    tramosSalida,
+    total,
+    totalFrames,
+    offsetVozSeg,
+    alineacionInfo,
+    errores: v.errores,
+    avisos: [...avisosAfinado, ...v.avisos],
+    metricas: v.metricas
+  }
 }
 
-/** Corta la voz por piezas con fundidos de 15 ms y la deja en edicion/voz-editada.wav (48 kHz estéreo). */
-async function cortarVoz(origen, piezas, salida) {
+/**
+ * Agrupa piezas contiguas en el audio fuente (cambios visuales sin corte de silencio) en un solo bloque continuo
+ * para evitar aplicar fade-out/fade-in artificiales en mitad de una palabra o frase.
+ */
+export function agruparPiezasAudioContiguas(piezas, speedRatio = 1) {
+  const bloques = []
+  for (const p of piezas) {
+    const durFrames = Math.max(1, p.durFrames ?? Math.round((p.t1 - p.t0) * FPS))
+    const desdeVoz = Math.max(0, Number(p.desdeVoz ?? p.desde))
+    const hastaVoz = desdeVoz + (durFrames / FPS) * speedRatio
+    const prev = bloques[bloques.length - 1]
+    if (prev && Math.abs(desdeVoz - prev.hastaVoz) < 0.035) {
+      prev.durFrames += durFrames
+      prev.hastaVoz = prev.desdeVoz + (prev.durFrames / FPS) * speedRatio
+    } else {
+      bloques.push({ desdeVoz, hastaVoz, durFrames })
+    }
+  }
+  return bloques
+}
+
+/** Corta la voz por bloques continuos en muestras exactas (1600/frame a 48 kHz) con compensación opcional de deriva y fundidos de 15 ms solo en cortes reales. */
+async function cortarVoz(origen, piezas, salida, { speedRatio = 1, driftPpm = 0 } = {}) {
   const f = 0.015
-  const partes = piezas.map((p, i) => {
-    const d = p.hasta - p.desde
-    return `[0:a]atrim=${p.desde}:${p.hasta},asetpts=PTS-STARTPTS,afade=t=in:d=${f},afade=t=out:st=${r3(Math.max(0, d - f))}:d=${f}[a${i}]`
+  const corregirDeriva = Math.abs(driftPpm) >= 15 && Math.abs(speedRatio - 1) > 1e-6
+  const bloques = agruparPiezasAudioContiguas(piezas, speedRatio)
+  const partes = bloques.map((b, i) => {
+    const durSamples = Math.max(MUESTRAS_POR_FRAME, b.durFrames * MUESTRAS_POR_FRAME)
+    const d = durSamples / SR_AUDIO
+    const fadeDur = Math.min(f, d * 0.45)
+    if (corregirDeriva) {
+      const startSec = Math.max(0, b.desdeVoz)
+      const endSec = startSec + d * speedRatio + 0.05
+      const rateAdj = (SR_AUDIO * speedRatio).toFixed(6)
+      return `[0:a]aresample=${SR_AUDIO},aformat=channel_layouts=stereo,atrim=start=${startSec.toFixed(6)}:end=${endSec.toFixed(6)},asetpts=PTS-STARTPTS,asetrate=${rateAdj},aresample=${SR_AUDIO}:resampler=soxr,apad=whole_len=${durSamples},atrim=start_sample=0:end_sample=${durSamples},asetpts=PTS-STARTPTS,afade=t=in:d=${r3(fadeDur)},afade=t=out:st=${r3(Math.max(0, d - fadeDur))}:d=${r3(fadeDur)}[a${i}]`
+    }
+    const startSample = Math.max(0, Math.round(b.desdeVoz * SR_AUDIO))
+    const endSample = startSample + durSamples
+    return `[0:a]aresample=${SR_AUDIO},aformat=channel_layouts=stereo,atrim=start_sample=${startSample}:end_sample=${endSample},asetpts=PTS-STARTPTS,apad=whole_len=${durSamples},atrim=start_sample=0:end_sample=${durSamples},asetpts=PTS-STARTPTS,afade=t=in:d=${r3(fadeDur)},afade=t=out:st=${r3(Math.max(0, d - fadeDur))}:d=${r3(fadeDur)}[a${i}]`
   })
-  const filtro = `${partes.join(';')};${piezas.map((_, i) => `[a${i}]`).join('')}concat=n=${piezas.length}:v=0:a=1,aresample=48000,aformat=channel_layouts=stereo[out]`
-  await exec(ffmpegBin(), ['-v', 'error', '-y', '-i', origen, '-filter_complex', filtro, '-map', '[out]', '-c:a', 'pcm_s16le', salida], { maxBuffer: 32 * 1024 * 1024 })
+  const filtro = `${partes.join(';')};${bloques.map((_, i) => `[a${i}]`).join('')}concat=n=${bloques.length}:v=0:a=1[out]`
+  if (bloques.length > 25) {
+    const tmpScript = join(os.tmpdir(), `trama-cortar-voz-${process.pid}-${Date.now()}.txt`)
+    await fs.writeFile(tmpScript, filtro, 'utf8')
+    try {
+      await exec(ffmpegBin(), ['-v', 'error', '-y', '-i', origen, '-filter_complex_script', tmpScript, '-map', '[out]', '-c:a', 'pcm_s16le', salida], { maxBuffer: 32 * 1024 * 1024 })
+    } finally {
+      await fs.rm(tmpScript, { force: true }).catch(() => {})
+    }
+  } else {
+    await exec(ffmpegBin(), ['-v', 'error', '-y', '-i', origen, '-filter_complex', filtro, '-map', '[out]', '-c:a', 'pcm_s16le', salida], { maxBuffer: 32 * 1024 * 1024 })
+  }
 }
 
 export async function prepararMontaje({ dir, planPath = 'edicion/plan-montaje.json', runtime, log = () => {} }) {
-  const a = await analizarPlan(dir, planPath)
+  const dirReal = realpathSync(resolve(dir))
+  const a = await analizarPlan(dirReal, planPath)
   if (a.errores.length) throw Object.assign(new Error(`El plan de montaje no pasa:\n- ${a.errores.join('\n- ')}`), { analisis: a })
-  await prepararCarpeta(dir, runtime)
-  const pub = join(dir, 'montaje', 'public')
+  await prepararCarpeta(dirReal, runtime)
+  const pub = join(dirReal, 'montaje', 'public')
   const { plan } = a
   const vertical = plan.formato !== 'horizontal'
 
   log('Cámara a 30 fps CFR…')
   const camara = join(pub, 'rec', 'rec-camara-30fps.mp4')
   await fs.mkdir(dirname(camara), { recursive: true })
-  await exec(ffmpegBin(), ['-v', 'error', '-y', '-i', ruta(dir, plan.fuente.video), '-an', '-vf', 'fps=30,format=yuv420p', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '16', '-g', '15', camara], { maxBuffer: 32 * 1024 * 1024 })
+  const videoFuenteReal = resolverRutaSegura(dirReal, plan.fuente.video)
+  await exec(ffmpegBin(), ['-v', 'error', '-y', '-i', videoFuenteReal, '-an', '-vf', 'fps=30,format=yuv420p', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '16', '-g', '15', camara], { maxBuffer: 32 * 1024 * 1024 })
 
-  log('Voz cortada sin pausas…')
-  await fs.mkdir(join(dir, 'edicion'), { recursive: true })
-  const voz = join(dir, 'edicion', 'voz-editada.wav')
-  await cortarVoz(ruta(dir, plan.fuente.voz || plan.fuente.video), a.piezas, voz)
+  log('Voz cortada sin pausas (exacto por muestras)…')
+  await fs.mkdir(join(dirReal, 'edicion'), { recursive: true })
+  const voz = join(dirReal, 'edicion', 'voz-editada.wav')
+  const vozFuenteReal = resolverRutaSegura(dirReal, plan.fuente.voz || plan.fuente.video)
+  await cortarVoz(vozFuenteReal, a.piezas, voz, {
+    speedRatio: a.alineacionInfo?.speedRatio ?? 1,
+    driftPpm: a.alineacionInfo?.driftPpm ?? 0
+  })
 
-  // Recursos → public/rec con nombre propio
+  // Recursos -> public/rec con nombre propio y contención verificada
   const mapa = {}
   let n = 0
-  for (const tr of plan.tramos) if (tr.recurso && !mapa[tr.recurso]) mapa[tr.recurso] = await copiarAPublic(dir, ruta(dir, tr.recurso), ++n)
+  for (const tr of plan.tramos) {
+    if (tr.recurso && !mapa[tr.recurso]) {
+      mapa[tr.recurso] = await copiarAPublic(dirReal, resolverRutaSegura(dirReal, tr.recurso), ++n)
+    }
+  }
   let fuenteMarca = null
-  if (plan.marca?.fuente && existsSync(ruta(dir, plan.marca.fuente))) fuenteMarca = await copiarAPublic(dir, ruta(dir, plan.marca.fuente), ++n)
+  if (plan.marca?.fuente) {
+    const fm = resolverRutaSegura(dirReal, plan.marca.fuente)
+    if (esArchivoRegular(fm)) fuenteMarca = await copiarAPublic(dirReal, fm, ++n)
+  }
   const rel = (p) => p.slice(pub.length + 1)
 
   const datos = {
@@ -385,14 +1162,16 @@ export async function prepararMontaje({ dir, planPath = 'edicion/plan-montaje.js
     marca: { acento: plan.marca?.acento || '#FFD400', fuente: fuenteMarca ? rel(fuenteMarca) : null },
     gancho: plan.gancho?.titulo ? { titulo: plan.gancho.titulo, hasta: Math.min(Number(plan.gancho.hasta) || 2.2, a.total) } : null,
     planos: a.planos,
+    camaraPiezas: a.camaraPiezas,
     tramos: a.tramosSalida.map((t) => ({
-      indice: t.indice, composicion: t.composicion, t0: t.t0, t1: t.t1, golpe: t.golpe || null, palabraGolpe: t.palabraGolpe || null,
+      indice: t.indice, composicion: t.composicion, t0: t.t0, t1: t.t1, f0: t.f0, f1: t.f1, golpe: t.golpe || null, palabraGolpe: t.palabraGolpe || null,
+      transicion: t.transicion || 'auto',
       tarjeta: t.tarjeta || null, zoom: t.zoom || null, posicion: t.posicion || null,
       recurso: t.recurso ? { src: rel(mapa[t.recurso]), video: esVideo(t.recurso) } : null
     })),
     subtitulos: bloquesSubtitulo(a.piezas, a.palabras)
   }
-  await fs.writeFile(join(dir, 'montaje', 'src', 'datos', 'montaje.json'), JSON.stringify(datos, null, 2))
+  await fs.writeFile(join(dirReal, 'montaje', 'src', 'datos', 'montaje.json'), JSON.stringify(datos, null, 2))
   return { ...a, datos, voz }
 }
 
@@ -400,7 +1179,7 @@ export async function prepararMontaje({ dir, planPath = 'edicion/plan-montaje.js
 
 const CHROME = ['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/Volumes/Externo/Applications/Google Chrome.app/Contents/MacOS/Google Chrome']
 
-async function mezclar({ dir, voz, efectos, musica, total, salida }) {
+async function mezclar({ voz, efectos, musica, total, salida }) {
   const entradas = ['-i', voz]
   const filtros = ['[0:a]aformat=sample_rates=48000:channel_layouts=stereo[voz]']
   const mezcla = ['[vozm]']
@@ -433,18 +1212,19 @@ async function mezclar({ dir, voz, efectos, musica, total, salida }) {
 }
 
 export async function renderizarMontaje({ dir, preparado, runtime, salida = join(dir, 'propio-salida', 'video.mp4'), log = () => {} }) {
+  const dirReal = realpathSync(resolve(dir))
   const req = createRequire(join(runtime, 'package.json'))
   const { bundle } = req('@remotion/bundler')
-  const { renderMedia, selectComposition, openBrowser } = req('@remotion/renderer')
+  const { renderMedia, renderStill, selectComposition, openBrowser } = req('@remotion/renderer')
   const browserExecutable = CHROME.find(existsSync)
   if (!browserExecutable) throw new Error('Se requiere Google Chrome instalado para renderizar.')
-  const trabajo = join(dir, 'montaje', 'trabajo')
+  const trabajo = join(dirReal, 'montaje', 'trabajo')
   await fs.rm(trabajo, { recursive: true, force: true })
   await fs.mkdir(trabajo, { recursive: true })
   await fs.mkdir(dirname(salida), { recursive: true })
 
   log('Compilando composición…')
-  const raiz = join(dir, 'montaje')
+  const raiz = join(dirReal, 'montaje')
   const serveUrl = await bundle({ entryPoint: join(raiz, 'src', 'index.tsx'), rootDir: raiz, publicDir: join(raiz, 'public'), outDir: join(trabajo, 'bundle') })
   const chromiumOptions = { gl: 'angle' }
   const navegador = await openBrowser('chrome', { browserExecutable, chromiumOptions, logLevel: 'error' })
@@ -458,6 +1238,18 @@ export async function renderizarMontaje({ dir, preparado, runtime, salida = join
       pixelFormat: 'yuv420p', colorSpace: 'bt709', x264Preset: 'medium', muted: true, outputLocation: soloVideo, concurrency,
       timeoutInMilliseconds: 120000, logLevel: 'error'
     })
+    log('Comprobando y reparando cuadros rotos de GPU…')
+    const rotos = await repararCuadrosRotos({
+      video: soloVideo,
+      trabajo,
+      renderCuadro: (frame, output) => renderStill({
+        serveUrl, composition, browserExecutable, chromiumOptions, puppeteerInstance: navegador,
+        output, frame, imageFormat: 'png', overwrite: true
+      })
+    })
+    if (rotos.reparados.length) {
+      log(`Reparados ${rotos.reparados.length} cuadro(s) roto(s) automáticamente.`)
+    }
   } finally {
     await navegador.close({ silent: true }).catch(() => {})
   }
@@ -466,17 +1258,55 @@ export async function renderizarMontaje({ dir, preparado, runtime, salida = join
   const { plan, total } = preparado
   const efectos = planSonido(preparado.tramosSalida, plan)
   const mezcla = join(trabajo, 'mezcla.wav')
-  const musica = plan.musica?.src ? { src: ruta(dir, plan.musica.src), db: plan.musica.db } : null
-  const usados = await mezclar({ dir, voz: preparado.voz, efectos, musica, total, salida: mezcla })
+  const musica = plan.musica?.src ? { src: resolverRutaSegura(dirReal, plan.musica.src), db: plan.musica.db } : null
+  const usados = await mezclar({ voz: preparado.voz, efectos, musica, total, salida: mezcla })
   const crudo = join(trabajo, 'video-crudo.mp4')
   await exec(ffmpegBin(), ['-v', 'error', '-y', '-i', soloVideo, '-i', mezcla, '-map', '0:v:0', '-map', '1:a:0', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-ar', '48000', '-shortest', crudo])
-  log('Masterizando a -14 LUFS…')
-  const sonoridad = await masterVideo(crudo, salida, { lufs: REGLAS.lufs, peak: REGLAS.pico })
 
-  log('Auditando…')
-  const DURA_GOLPE = { palabra: 0.55, sacudida: 0.35, bn: 0.5, tachado: 0.5, polaroid: 0.4 }
-  const intencionales = preparado.tramosSalida.filter((t) => t.golpe).map((t) => [t.t0, t.t0 + (DURA_GOLPE[t.golpe] || 0.4)])
-  const auditoria = await comprobarVideoPropio(salida, { formato: plan.formato, hojaOut: join(dirname(salida), 'hoja-revision.png'), intencionales })
+  log('Masterizando a -14 LUFS (techo <= -1.0 dBTP)…')
+  const tmpFinal = join(dirname(salida), `.video-final-${Date.now()}.tmp.mp4`)
+  let sonoridad = await masterVideo(crudo, tmpFinal, { lufs: REGLAS.lufs, peak: REGLAS.pico })
+  if (sonoridad.truePeak > REGLAS.truePeakMax) {
+    const tmpRe = join(dirname(salida), `.video-final-re-${Date.now()}.tmp.mp4`)
+    sonoridad = await masterVideo(crudo, tmpRe, { lufs: REGLAS.lufs, peak: -2.0 })
+    await fs.rename(tmpRe, tmpFinal)
+  }
+
+  log('Auditando video final y pista de voz editada…')
+  const DURA_GOLPE = { palabra: 0.9, sacudida: 0.35, tachado: 0.5, polaroid: 0.4 }
+  const intencionales = preparado.tramosSalida
+    .filter((t) => t.golpe)
+    .map((t) => ({
+      t0: t.t0,
+      t1: t.golpe === 'bn' ? t.t1 : r3(Math.min(t.t1, t.t0 + (DURA_GOLPE[t.golpe] || 0.4))),
+      tipo: `golpe-${t.golpe}`
+    }))
+
+  const auditoria = await comprobarVideoPropio(tmpFinal, {
+    formato: plan.formato,
+    hojaOut: join(dirname(salida), 'hoja-revision.png'),
+    intencionales,
+    vozEditadaPath: preparado.voz
+  })
+
+  if (!auditoria.ok) {
+    await fs.rm(tmpFinal, { force: true }).catch(() => {})
+  } else {
+    await fs.rename(tmpFinal, salida)
+    const sha256 = await calcularSha256(salida)
+    const st = statSync(salida)
+    await fs.writeFile(join(dirname(salida), 'manifiesto.json'), JSON.stringify({
+      version: 1,
+      videoPath: salida,
+      sha256,
+      sizeBytes: st.size,
+      mtimeMs: st.mtimeMs,
+      intencionales,
+      sonoridad,
+      createdAt: new Date().toISOString()
+    }, null, 2))
+  }
+
   const informe = {
     videoPath: salida,
     duracion: total,
@@ -484,9 +1314,10 @@ export async function renderizarMontaje({ dir, preparado, runtime, salida = join
     avisosPlan: preparado.avisos,
     efectos: usados,
     sonoridad,
+    intencionales,
     auditoria: { ok: auditoria.ok, errores: auditoria.errores, avisos: auditoria.avisos, hoja: auditoria.hojaPath }
   }
-  await fs.writeFile(join(dir, 'edicion', 'informe-montaje.json'), JSON.stringify(informe, null, 2))
+  await fs.writeFile(join(dirReal, 'edicion', 'informe-montaje.json'), JSON.stringify(informe, null, 2))
   return informe
 }
 

@@ -2,6 +2,7 @@
 // el guion con la fórmula de la skill, copia la plantilla del puente y escribe el corto (story.ts y lo que haga falta
 // del mundo y del reparto), lo audita con comprobar-historia, lo mira en fotos y entrega el JSON de TRAMA.
 import { fileURLToPath } from 'node:url'
+import { REGLAS_COHERENCIA_GUION_COMPACTAS } from '../verificar-guion.mjs'
 
 /** Palabras por segundo de la voz (la referencia: 3,7 en inglés, rápida y pareja; en español ~3). */
 export const PALABRAS_POR_SEGUNDO_CARTOON = 3.0
@@ -52,6 +53,7 @@ LEE PRIMERO (en este orden): ${skillPath}, ${skillDir}/HISTORIA.md, y mira los e
 FLUJO OBLIGATORIO DE ESTE TURNO
 1. TEMA Y DATOS: una historia real y sorprendente con causa y efecto físicos (que se vea) y una analogía cotidiana que la explique. Los datos con su fuente arriba de fuentes/investigacion.md.
 2. GUION en guiones/guion.md (solo la locución, una frase por línea): la fórmula de arriba; nunca describas lo que ya se ve.
+${REGLAS_COHERENCIA_GUION_COMPACTAS}
 3. EL CORTO: copia la plantilla (cp -R ${motor}plantilla cartoon) y escribe cartoon/story.ts con la historia (SHOTS, XFADE, FLASH_AT, CAMS, KICKS, DOF, FOREGROUND), todo anclado a las palabras con pal("palabra") / seg("palabra") de palabras.ts (nunca cuadros a mano; ancla a palabras, no a cifras).
    EL SITIO Y LA GENTE SON LIBRES: la historia puede pasar donde sea y con quien sea. Si no es el pueblo del puente, escribe cartoon/escena.ts (construir / animar / reparto) y cambia world.ts por el escenario genérico; inventa los personajes con Outfit (+ sombrero / encima) o con un dibujo propio en Pen. El look (lights, shade, ink, lensblur, grade, cardshade, escenario) no se toca. Detalles y lo aprendido en HISTORIA.md.
    Además cartoon/sonido.json (música por secciones, efectos y ambientes anclados a palabras) y cartoon/portada.json ({"titulo": 2–5 palabras, "destacado": una de ellas, "en": la palabra del cuadro de portada}).

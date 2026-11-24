@@ -54,9 +54,31 @@ test('routes exact model and reasoning, streams isolated events and real tokens'
   assert.equal(events.filter(e=>e.type==='text_delta').length,1);
   const start=rpc.calls.find(c=>c.method==='thread/start').params;
   assert.equal(start.model,'test-model');assert.equal(start.sandbox,'workspace-write');assert.equal(start.approvalPolicy,'never');
+  assert.equal(start.config?.web_search,'live');
+  assert.deepEqual(start.config?.sandbox_workspace_write,{network_access:true});
   const turn=rpc.calls.find(c=>c.method==='turn/start').params;
   assert.equal(turn.effort,'xhigh');assert.deepEqual(turn.input[0].text_elements,[]);
   assert.equal(turn.input[1].type,'localImage');assert.equal(rpc.closed,true);
+});
+test('pre-approves TRAMA MCP servers and surfaces MCP tool errors',async()=>{
+  const rpc=new FakeRpc();const events=[];
+  const origRequest=rpc.request.bind(rpc);
+  rpc.request=async(method,params)=>{
+    if(method==='turn/start'){
+      rpc.emit('item/started',{threadId:'thread',item:{type:'mcpToolCall',id:'mcp-1',tool:'analizar_cuenta_tiktok',arguments:{sincronizar:true}}});
+      rpc.emit('item/completed',{threadId:'thread',item:{type:'mcpToolCall',id:'mcp-1',tool:'analizar_cuenta_tiktok',result:null,error:{message:'timeout'}}});
+    }
+    return origRequest(method,params);
+  };
+  await run(rpc,{
+    onEvent:event=>events.push(event),
+    mcpExtra:[{name:'creador-trama',command:'node',args:['/tmp/creador-mcp.mjs'],env:{TRAMA_PROYECTO:'/tmp'}}]
+  });
+  const start=rpc.calls.find(c=>c.method==='thread/start').params;
+  assert.equal(start.config.mcp_servers['creador-trama'].default_tools_approval_mode,'approve');
+  assert.deepEqual(start.config.sandbox_workspace_write,{network_access:true});
+  const mcpDone=events.find(e=>e.type==='tool_complete'&&e.toolId==='mcp-1');
+  assert.ok(mcpDone && mcpDone.output.includes('timeout'));
 });
 test('unsupported effort uses catalog default, never invents capacity',async()=>{
   const rpc=new FakeRpc();await run(rpc,{effort:'impossible'});
