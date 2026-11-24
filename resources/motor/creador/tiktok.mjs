@@ -13,7 +13,7 @@
 //      - Señales externas cross-platform gratuitas (Reddit + Google News RSS) siempre disponibles.
 import { spawn, execFile } from 'node:child_process'
 import { promisify } from 'node:util'
-import { existsSync, mkdirSync, rmSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, rmSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { chromium } from 'playwright-core'
 import {
@@ -1480,28 +1480,69 @@ export function crearMotorCreador(appSupport, { workspaceRoot = () => '' } = {})
     }
   }
 
-  /** Abre Chrome visible en el inicio de sesión de TikTok Studio y, en cuanto hay sesión, lee Analytics. */
+  // Chrome del perfil dedicado que esté corriendo (con o sin depuración remota).
+  const pidsChromePerfil = async () => {
+    const { stdout } = await execFileAsync('pgrep', ['-f', `user-data-dir=${rutas().perfilChrome}`]).catch(() => ({ stdout: '' }))
+    return stdout.split('\n').map((x) => Number(x.trim())).filter(Boolean)
+  }
+
+  /** ¿Hay cookie de sesión de TikTok en el perfil? Lee solo los nombres (no los valores) de una copia de la base. */
+  async function sesionEnPerfil() {
+    const origen = join(rutas().perfilChrome, 'Default', 'Cookies')
+    if (!existsSync(origen)) return false
+    const copia = join(rutas().base, '.cookies-copia.sqlite')
+    try {
+      copyFileSync(origen, copia)
+      const { stdout } = await execFileAsync('sqlite3', [copia, "select count(*) from cookies where host_key like '%tiktok.com' and name in ('sessionid','sessionid_ss','sid_tt') and expires_utc > 0"])
+      return Number(stdout.trim()) > 0
+    } catch { return false } finally { try { rmSync(copia, { force: true }) } catch {} }
+  }
+
+  /**
+   * Inicio de sesión en TikTok Studio con un Chrome NORMAL (sin depuración remota ni nada conectado): TikTok
+   * desconfía de los navegadores controlados y bloquea el login («demasiados intentos»). Cuando aparece la cookie
+   * de sesión (o el usuario cierra Chrome), se cierra la ventana y Analytics se lee después en segundo plano.
+   */
   function conectarStudio({ onFin = () => {} } = {}) {
     if (conectandoStudio) return { conectando: true }
     conectandoStudio = true
     ;(async () => {
-      let browser = null
       let resultado = null
       try {
-        if (await respondeCDP()) { try { const b = await chromium.connectOverCDP(`http://127.0.0.1:${PUERTO_CDP_TIKTOK}`); await cerrarChromeTikTok(b) } catch {} }
-        browser = await abrirChromeTikTok('https://www.tiktok.com/login?redirect_url=https%3A%2F%2Fwww.tiktok.com%2Ftiktokstudio%2Fanalytics', true)
-        const ctx = browser.contexts()[0]
-        for (let i = 0; i < 150 && !(await tieneSesion(ctx)); i++) {
-          await espera(2000)
-          if (!browser.isConnected()) throw new Error('Se cerró la ventana antes de iniciar sesión.')
+        const exe = NAVEGADORES.find((p) => existsSync(p))
+        if (!exe) throw new Error('No se encontró Google Chrome instalado.')
+        // Si quedó abierto un Chrome de este perfil (p. ej. el controlado de antes), se cierra para liberar el perfil.
+        for (const pid of await pidsChromePerfil()) { try { process.kill(pid, 'SIGTERM') } catch {} }
+        for (let i = 0; i < 20 && (await pidsChromePerfil()).length; i++) await espera(300)
+        const perfil = rutas().perfilChrome
+        mkdirSync(perfil, { recursive: true })
+        for (const lock of ['SingletonLock', 'SingletonCookie', 'SingletonSocket']) { try { rmSync(join(perfil, lock), { force: true }) } catch {} }
+        const url = 'https://www.tiktok.com/login?redirect_url=https%3A%2F%2Fwww.tiktok.com%2Ftiktokstudio%2Fanalytics'
+        const args = [`--user-data-dir=${perfil}`, '--no-first-run', '--no-default-browser-check', url]
+        if (process.platform === 'darwin') spawn('open', ['-na', exe.replace(/\/Contents\/MacOS\/.*$/, ''), '--args', ...args], { detached: true, stdio: 'ignore' }).unref()
+        else spawn(exe, args, { detached: true, stdio: 'ignore' }).unref()
+
+        let abierto = false
+        let sesion = false
+        for (let i = 0; i < 200; i++) { // hasta ~10 min
+          await espera(3000)
+          const pids = await pidsChromePerfil()
+          if (pids.length) abierto = true
+          if (await sesionEnPerfil()) { sesion = true; break }
+          if (abierto && !pids.length) break // lo cerró el usuario
+          if (!abierto && i > 10) throw new Error('No se pudo abrir Chrome.')
         }
-        if (!(await tieneSesion(ctx))) throw new Error('No se inició sesión en TikTok a tiempo (5 min).')
-        await espera(2500)
-        resultado = await leerPanelesStudio(browser)
+        if (sesion) await espera(4000) // deja que TikTok termine de guardar la sesión antes de cerrar
+        for (const pid of await pidsChromePerfil()) { try { process.kill(pid, 'SIGTERM') } catch {} }
+        for (let i = 0; i < 30 && (await pidsChromePerfil()).length; i++) await espera(300)
+        if (!sesion && !(await sesionEnPerfil())) throw new Error('No se detectó el inicio de sesión en TikTok.')
+        conectandoStudio = false
+        resultado = await sincronizarAnalyticsStudio()
+        if (resultado?.necesitaLogin) resultado = { error: 'TikTok no dejó usar la sesión iniciada; vuelve a intentarlo en un rato.' }
+        if (resultado?.necesitaVerificacion) resultado = { error: 'TikTok pidió una verificación al leer Analytics; inténtalo de nuevo más tarde.' }
       } catch (e) {
         resultado = { error: e.message }
       } finally {
-        if (browser) await cerrarChromeTikTok(browser)
         conectandoStudio = false
         try { onFin(resultado) } catch {}
       }
