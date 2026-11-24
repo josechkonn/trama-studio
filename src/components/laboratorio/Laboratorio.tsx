@@ -5,9 +5,11 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   FlaskConical, Plus, Send, Loader2, Trash2, Landmark, Mic, Image as ImageIcon, Film, Star, Paperclip, X,
-  BookmarkCheck, ChevronDown, ChevronRight, Sparkles, Orbit, Undo2, FileText, Check
+  BookmarkCheck, ChevronDown, ChevronRight, Sparkles, Orbit, Undo2, FileText, Check, Cpu, RotateCcw
 } from 'lucide-react';
 import { FormattedChatMessage } from '../FormattedChatMessage';
+import { useCodex, useAntigravity } from '../../hooks/useCodex';
+import { useClaudeCode } from '../../hooks/useClaudeCode';
 
 const SERVER = 'http://localhost:4949';
 const API = `${SERVER}/api/laboratorio`;
@@ -22,11 +24,13 @@ interface Veredicto { coinciden?: string; chocan?: string; puntos_ciegos?: strin
 interface Mensaje {
   id: string; rol: 'usuario' | 'ia' | 'council'; texto: string; fecha: string; confianza?: string;
   demos?: Demo[]; demosGeneradas?: Record<string, string>; sugerirCouncil?: boolean; preguntaCouncil?: string;
-  decision?: Decision | null; vaultIds?: string[];
+  decision?: Decision | null; vaultIds?: string[]; modelo?: string;
+  error?: boolean; reintento?: { tipo: 'mensaje' | 'council'; texto: string };
   council?: { asesores: Asesor[]; revisiones: string[]; mapaAnonimo: { letra: string; nombre: string }[]; fallidos?: string[]; veredicto: Veredicto; vaultId?: string };
 }
-interface Conversacion { id: string; titulo: string; creada: string; actualizada: string; mensajes: Mensaje[] }
-interface ResumenConv { id: string; titulo: string; actualizada: string; mensajes: number }
+interface Trabajo { tipo: 'mensaje' | 'council'; fase: string; mensaje?: string; listos: string[]; modelo?: string; desde: string }
+interface Conversacion { id: string; titulo: string; creada: string; actualizada: string; mensajes: Mensaje[]; trabajo?: Trabajo | null; demosEnCurso?: string[] }
+interface ResumenConv { id: string; titulo: string; actualizada: string; mensajes: number; trabajando?: boolean }
 interface ItemVault { id: string; tipo: TipoDemo | 'council'; titulo: string; descripcion?: string; archivo: string; creado: string; favorito?: boolean; parametros?: Record<string, any>; analisis?: string; resumen?: string; conversacionId?: string; demo?: Demo }
 
 const IDEAS = [
@@ -48,6 +52,33 @@ async function pedir<T = any>(url: string, init?: RequestInit): Promise<T> {
   const data = await res.json().catch(() => ({}));
   if (!res.ok || data.success === false) throw new Error(data.error || `Error ${res.status}`);
   return data;
+}
+
+/** Motor de IA del Laboratorio: independiente del Director y recordado entre sesiones. */
+function SelectorModelo({ valor, onCambiar, deshabilitado }: { valor: string; onCambiar: (m: string) => void; deshabilitado?: boolean }) {
+  const { status: codex } = useCodex();
+  const { status: claude } = useClaudeCode();
+  const { status: agy } = useAntigravity();
+  const grupos = [
+    { titulo: 'Claude', modelos: claude?.models || [] },
+    { titulo: 'ChatGPT · Codex', modelos: codex?.models || [] },
+    { titulo: 'Antigravity', modelos: agy?.models || [] }
+  ].filter((g) => g.modelos.length);
+  const conocido = grupos.some((g) => g.modelos.some((m) => m.id === valor));
+  return (
+    <label className="flex items-center gap-1.5 text-[11px] text-slate-400" title="Motor de IA que responde en el Laboratorio y en el council">
+      <Cpu className="w-3.5 h-3.5 text-amber-400 flex-shrink-0" />
+      <select value={valor} disabled={deshabilitado} onChange={(e) => onCambiar(e.target.value)}
+        className="max-w-[210px] bg-slate-900 border border-slate-700 rounded-md text-[11.5px] text-slate-200 px-1.5 py-1 disabled:opacity-50">
+        {!conocido ? <option value={valor}>{valor.replace(/^(claude-code|codex):/, '')}</option> : null}
+        {grupos.map((g) => (
+          <optgroup key={g.titulo} label={g.titulo}>
+            {g.modelos.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+          </optgroup>
+        ))}
+      </select>
+    </label>
+  );
 }
 
 /** Reproduce o muestra un elemento del vault. */
@@ -175,8 +206,9 @@ export const Laboratorio: React.FC<{ selectedModel?: string; onOpenMemoria?: () 
   const [filtro, setFiltro] = useState<'todo' | ItemVault['tipo'] | 'favoritos'>('todo');
   const [texto, setTexto] = useState('');
   const [adjuntos, setAdjuntos] = useState<string[]>([]);
-  const [pensando, setPensando] = useState(false);
-  const [council, setCouncil] = useState<{ fase: string; mensaje?: string; listos: string[] } | null>(null);
+  const [enviando, setEnviando] = useState(false);
+  const [modelo, setModelo] = useState(() => { try { return localStorage.getItem('trama_lab_model') || selectedModel || ''; } catch { return selectedModel || ''; } });
+  const cambiarModelo = (m: string) => { setModelo(m); try { localStorage.setItem('trama_lab_model', m); } catch {} };
   const [generando, setGenerando] = useState<Record<string, boolean>>({});
   const [error, setError] = useState('');
   const [transcript, setTranscript] = useState<string | null>(null);
@@ -199,7 +231,21 @@ export const Laboratorio: React.FC<{ selectedModel?: string; onOpenMemoria?: () 
   }, []);
 
   useEffect(() => { cargarListas().then((lista) => { if (lista[0]) abrir(lista[0].id); }); }, [cargarListas, abrir]);
-  useEffect(() => { finRef.current?.scrollIntoView({ behavior: 'smooth' }); }, [conv?.mensajes.length, pensando, council?.listos.length]);
+  const trabajo = conv?.trabajo || null;
+  const demosServidor = conv?.demosEnCurso?.length || 0;
+  useEffect(() => {
+    if (!conv?.id || (!trabajo && !demosServidor)) return;
+    const id = conv.id;
+    const t = window.setInterval(async () => {
+      try {
+        const { conversacion } = await pedir<{ conversacion: Conversacion }>(`${API}/conversaciones/${id}`);
+        setConv((c) => (c?.id === id ? conversacion : c));
+        if (!conversacion.trabajo && !conversacion.demosEnCurso?.length) cargarListas();
+      } catch {}
+    }, 1500);
+    return () => window.clearInterval(t);
+  }, [conv?.id, Boolean(trabajo), demosServidor, cargarListas]);
+  useEffect(() => { finRef.current?.scrollIntoView({ behavior: 'smooth' }); }, [conv?.mensajes.length, trabajo?.fase, trabajo?.listos.length]);
 
   const nueva = async () => {
     const { conversacion } = await pedir<{ conversacion: Conversacion }>(`${API}/conversaciones`, { method: 'POST', body: '{}' });
@@ -208,55 +254,26 @@ export const Laboratorio: React.FC<{ selectedModel?: string; onOpenMemoria?: () 
 
   const asegurarConv = async () => conv || (await pedir<{ conversacion: Conversacion }>(`${API}/conversaciones`, { method: 'POST', body: '{}' })).conversacion;
 
-  const enviar = async (contenido?: string) => {
-    const mensaje = (contenido ?? texto).trim();
-    if (!mensaje || pensando || council) return;
-    setError(''); setTexto(''); setPensando(true);
-    const actual = await asegurarConv();
-    setConv({ ...actual, mensajes: [...actual.mensajes, { id: 'tmp', rol: 'usuario', texto: mensaje, fecha: new Date().toISOString(), vaultIds: adjuntos }] });
+  const lanzar = async (tipo: 'mensaje' | 'council', mensaje: string, reintento = false) => {
+    if (!mensaje || enviando || trabajo) return;
+    setError(''); setEnviando(true);
+    if (!reintento) setTexto('');
     try {
-      const { conversacion } = await pedir<{ conversacion: Conversacion }>(`${API}/conversaciones/${actual.id}/mensaje`, {
-        method: 'POST', body: JSON.stringify({ texto: mensaje, vaultIds: adjuntos, model: selectedModel })
-      });
+      const actual = await asegurarConv();
+      if (tipo === 'mensaje' && !reintento) {
+        setConv({ ...actual, mensajes: [...actual.mensajes, { id: 'tmp', rol: 'usuario', texto: mensaje, fecha: new Date().toISOString(), vaultIds: adjuntos }], trabajo: { tipo, fase: 'pensando', listos: [], desde: '' } });
+      }
+      const ruta = tipo === 'mensaje' ? 'mensaje' : 'council';
+      const cuerpo = tipo === 'mensaje' ? { texto: mensaje, vaultIds: adjuntos, model: modelo, reintento } : { pregunta: mensaje, model: modelo, reintento };
+      const { conversacion } = await pedir<{ conversacion: Conversacion }>(`${API}/conversaciones/${actual.id}/${ruta}`, { method: 'POST', body: JSON.stringify(cuerpo) });
       setConv(conversacion); setAdjuntos([]); cargarListas();
     } catch (e: any) {
-      setError(e.message); setConv(actual); setTexto(mensaje);
-    } finally { setPensando(false); }
+      setError(e.message); if (!reintento) setTexto(mensaje);
+      if (conv) abrir(conv.id);
+    } finally { setEnviando(false); }
   };
-
-  const convocar = async (preguntaInicial?: string) => {
-    const pregunta = (preguntaInicial ?? texto).trim();
-    if (!pregunta || pensando || council) return;
-    setError(''); setTexto('');
-    const actual = await asegurarConv();
-    setConv(actual);
-    setCouncil({ fase: 'asesores', mensaje: 'Convocando al council…', listos: [] });
-    try {
-      const res = await fetch(`${API}/conversaciones/${actual.id}/council`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pregunta, model: selectedModel })
-      });
-      if (!res.ok || !res.body) throw new Error((await res.json().catch(() => ({}))).error || `Error ${res.status}`);
-      const lector = res.body.getReader();
-      const dec = new TextDecoder();
-      let buffer = '';
-      for (;;) {
-        const { value, done } = await lector.read();
-        if (done) break;
-        buffer += dec.decode(value, { stream: true });
-        const lineas = buffer.split('\n');
-        buffer = lineas.pop() || '';
-        for (const l of lineas) {
-          if (!l.trim()) continue;
-          const e = JSON.parse(l);
-          if (e.fase === 'error') throw new Error(e.error);
-          if (e.fase === 'listo') { setConv(e.conversacion); cargarListas(); continue; }
-          setCouncil((c) => ({ fase: e.fase, mensaje: e.mensaje || c?.mensaje, listos: e.fase === 'asesor' ? [...(c?.listos || []), e.nombre] : (c?.listos || []) }));
-        }
-      }
-    } catch (e: any) {
-      setError(`El council no terminó: ${e.message}`); setTexto(pregunta);
-    } finally { setCouncil(null); }
-  };
+  const enviar = (contenido?: string) => lanzar('mensaje', (contenido ?? texto).trim());
+  const convocar = (preguntaInicial?: string) => lanzar('council', (preguntaInicial ?? texto).trim());
 
   const generarDemo = async (m: Mensaje, i: number, demo: Demo) => {
     if (!conv) return;
@@ -302,7 +319,8 @@ export const Laboratorio: React.FC<{ selectedModel?: string; onOpenMemoria?: () 
 
   const decisionYaGuardada = (d: Decision) => decisiones.some((x) => x.titulo === d.titulo && x.regla === d.regla);
   const vaultFiltrado = vault.filter((x) => filtro === 'todo' || (filtro === 'favoritos' ? x.favorito : x.tipo === filtro));
-  const ocupado = pensando || Boolean(council);
+  const ocupado = enviando || Boolean(trabajo);
+  const demoEnCurso = (m: Mensaje, i: number) => Boolean(generando[`${m.id}:${i}`]) || Boolean(conv?.demosEnCurso?.includes(`${m.id}:${i}`));
 
   return (
     <div className="flex-1 flex min-h-0 relative bg-[#0B0D14] text-slate-200">
@@ -319,7 +337,7 @@ export const Laboratorio: React.FC<{ selectedModel?: string; onOpenMemoria?: () 
             <div key={c.id} className={`group flex items-center rounded-lg border ${conv?.id === c.id ? 'bg-amber-500/10 border-amber-500/30' : 'border-transparent hover:bg-slate-800/60'}`}>
               <button type="button" onClick={() => abrir(c.id)} className="flex-1 min-w-0 text-left px-2.5 py-2">
                 <p className="text-[12px] font-semibold truncate">{c.titulo}</p>
-                <p className="text-[10.5px] text-slate-500">{new Date(c.actualizada).toLocaleDateString('es')} · {c.mensajes} mensajes</p>
+                <p className="text-[10.5px] text-slate-500 flex items-center gap-1">{c.trabajando ? <Loader2 className="w-3 h-3 animate-spin text-amber-400" /> : null}{new Date(c.actualizada).toLocaleDateString('es')} · {c.mensajes} mensajes</p>
               </button>
               <button type="button" onClick={() => borrarConv(c.id)} className="p-1.5 mr-1 text-slate-600 opacity-0 group-hover:opacity-100 hover:text-red-300" title="Borrar"><Trash2 className="w-3.5 h-3.5" /></button>
             </div>
@@ -329,14 +347,15 @@ export const Laboratorio: React.FC<{ selectedModel?: string; onOpenMemoria?: () 
 
       {/* Chat */}
       <div className="flex-1 min-w-0 flex flex-col">
-        <div className="xl:hidden flex items-center gap-2 px-3 py-2 border-b border-slate-800">
-          <FlaskConical className="w-4 h-4 text-amber-400 flex-shrink-0" />
+        <div className="flex items-center gap-2 px-3 py-2 border-b border-slate-800">
+          <SelectorModelo valor={modelo} onCambiar={cambiarModelo} deshabilitado={ocupado} />
+          <div className="flex-1" />
           <select value={conv?.id || ''} onChange={(e) => e.target.value && abrir(e.target.value)}
-            className="min-w-0 flex-1 bg-slate-900 border border-slate-700 rounded-md text-[12px] text-slate-200 px-2 py-1">
+            className="xl:hidden min-w-0 max-w-[240px] bg-slate-900 border border-slate-700 rounded-md text-[12px] text-slate-200 px-2 py-1">
             {!conv ? <option value="">Nueva evaluación</option> : null}
             {convs.map((c) => <option key={c.id} value={c.id}>{c.titulo}</option>)}
           </select>
-          <button type="button" onClick={nueva} className="p-1.5 rounded-md bg-amber-500 text-slate-950" title="Nueva evaluación"><Plus className="w-3.5 h-3.5" /></button>
+          <button type="button" onClick={nueva} className="xl:hidden p-1.5 rounded-md bg-amber-500 text-slate-950" title="Nueva evaluación"><Plus className="w-3.5 h-3.5" /></button>
           <button type="button" onClick={() => setPanelAbierto((v) => !v)} className="lg:hidden px-2 py-1 rounded-md border border-slate-700 text-[11px] text-slate-300">
             {panelAbierto ? 'Cerrar vault' : `Vault · ${vault.length}`}
           </button>
@@ -361,16 +380,17 @@ export const Laboratorio: React.FC<{ selectedModel?: string; onOpenMemoria?: () 
                   {m.vaultIds?.length ? <div className="mt-1 text-[10.5px] text-amber-200/70 flex items-center gap-1"><Paperclip className="w-3 h-3" /> {m.vaultIds.map((id) => vault.find((x) => x.id === id)?.titulo || 'elemento borrado').join(', ')}</div> : null}
                 </div>
               ) : (
-                <div className={`max-w-[88%] rounded-xl px-4 py-3 border space-y-3 ${m.rol === 'council' ? 'bg-[#11131c] border-amber-500/30' : 'bg-slate-800/50 border-slate-700'}`}>
+                <div className={`max-w-[88%] rounded-xl px-4 py-3 border space-y-3 ${m.error ? 'bg-red-500/10 border-red-500/40' : m.rol === 'council' ? 'bg-[#11131c] border-amber-500/30' : 'bg-slate-800/50 border-slate-700'}`}>
                   <div className="flex items-center gap-2 text-[10.5px] uppercase tracking-wider font-bold text-slate-500">
                     {m.rol === 'council' ? <><Landmark className="w-3.5 h-3.5 text-amber-400" /> Veredicto del council</> : <><FlaskConical className="w-3.5 h-3.5 text-amber-400" /> Laboratorio</>}
+                    {m.modelo ? <span className="normal-case font-medium text-slate-600">· {m.modelo.replace(/^(claude-code|codex):/, '')}</span> : null}
                     {m.confianza ? <span className="ml-auto normal-case font-semibold">confianza {m.confianza}</span> : null}
                   </div>
                   {m.council ? <CouncilVista council={m.council} /> : <div className="text-[12.5px]"><FormattedChatMessage text={m.texto} darkMode /></div>}
                   {m.demos?.length ? (
                     <div className="grid gap-2 grid-cols-[repeat(auto-fill,minmax(230px,1fr))]">
                       {m.demos.map((d, i) => (
-                        <DemoCard key={i} demo={d} generando={Boolean(generando[`${m.id}:${i}`])}
+                        <DemoCard key={i} demo={d} generando={demoEnCurso(m, i)}
                           item={vault.find((x) => x.id === m.demosGeneradas?.[String(i)])} onGenerar={() => generarDemo(m, i, d)} />
                       ))}
                     </div>
@@ -381,22 +401,43 @@ export const Laboratorio: React.FC<{ selectedModel?: string; onOpenMemoria?: () 
                       <Landmark className="w-3.5 h-3.5" /> Llevarlo al council{m.preguntaCouncil ? `: «${m.preguntaCouncil.slice(0, 80)}»` : ''}
                     </button>
                   ) : null}
+                  {m.error && m.reintento && m === conv.mensajes[conv.mensajes.length - 1] ? (
+                    <button type="button" disabled={ocupado} onClick={() => lanzar(m.reintento!.tipo, m.reintento!.texto, true)}
+                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-500 text-slate-950 text-[11.5px] font-bold hover:bg-amber-400 disabled:opacity-40">
+                      <RotateCcw className="w-3.5 h-3.5" /> Reintentar con {modelo.replace(/^(claude-code|codex):/, '')}
+                    </button>
+                  ) : null}
                   {m.decision ? <DecisionCard propuesta={m.decision} guardada={decisionYaGuardada(m.decision)} onGuardar={(d) => guardarDecision(d, m)} /> : null}
                 </div>
               )}
             </div>
           ))}
 
-          {pensando ? <div className="flex items-center gap-2 text-[12px] text-slate-400"><Loader2 className="w-3.5 h-3.5 animate-spin" /> Revisando tus métricas y pensando…</div> : null}
-          {council ? (
+          {(() => {
+            // Pregunta sin respuesta y sin nada en curso (p. ej. se cerró la app mientras pensaba): se puede reintentar.
+            const ultimo = conv?.mensajes[conv.mensajes.length - 1];
+            if (!ultimo || ultimo.rol !== 'usuario' || ultimo.id === 'tmp' || ocupado) return null;
+            const esCouncil = ultimo.texto.startsWith('🏛️ Al council: ');
+            return (
+              <div className="flex items-center gap-2 text-[12px] text-slate-400">
+                Esta pregunta se quedó sin respuesta.
+                <button type="button" onClick={() => lanzar(esCouncil ? 'council' : 'mensaje', esCouncil ? ultimo.texto.replace('🏛️ Al council: ', '') : ultimo.texto, true)}
+                  className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-500 text-slate-950 text-[11.5px] font-bold hover:bg-amber-400">
+                  <RotateCcw className="w-3.5 h-3.5" /> Reintentar
+                </button>
+              </div>
+            );
+          })()}
+          {trabajo?.tipo === 'mensaje' ? <div className="flex items-center gap-2 text-[12px] text-slate-400"><Loader2 className="w-3.5 h-3.5 animate-spin" /> {trabajo.mensaje || 'Revisando tus métricas y pensando…'} <span className="text-slate-600">Puedes cambiar de pestaña: sigue trabajando.</span></div> : null}
+          {trabajo?.tipo === 'council' ? (
             <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-3 space-y-2 max-w-[88%]">
-              <div className="flex items-center gap-2 text-[12px] font-bold text-amber-200"><Loader2 className="w-3.5 h-3.5 animate-spin" /> {council.mensaje}</div>
+              <div className="flex items-center gap-2 text-[12px] font-bold text-amber-200"><Loader2 className="w-3.5 h-3.5 animate-spin" /> {trabajo.mensaje}</div>
               <div className="flex flex-wrap gap-1.5">
                 {['El Contrario', 'Primeros Principios', 'El Expansionista', 'El Espectador', 'El Ejecutor'].map((n) => (
-                  <span key={n} className={`text-[10.5px] px-2 py-0.5 rounded-full border ${council.listos.includes(n) ? 'border-emerald-500/40 text-emerald-300' : 'border-slate-700 text-slate-500'}`}>{council.listos.includes(n) ? '✓ ' : ''}{n}</span>
+                  <span key={n} className={`text-[10.5px] px-2 py-0.5 rounded-full border ${trabajo.listos.includes(n) ? 'border-emerald-500/40 text-emerald-300' : 'border-slate-700 text-slate-500'}`}>{trabajo.listos.includes(n) ? '✓ ' : ''}{n}</span>
                 ))}
               </div>
-              <p className="text-[10.5px] text-slate-500">5 opiniones independientes → revisión por pares anónima → veredicto. Tarda unos minutos.</p>
+              <p className="text-[10.5px] text-slate-500">5 opiniones independientes → revisión por pares anónima → veredicto. Tarda unos minutos y sigue aunque cambies de pestaña.</p>
             </div>
           ) : null}
           {error ? <div className="rounded-lg border border-red-500/40 bg-red-500/10 text-red-200 text-[12px] px-3 py-2">{error}</div> : null}
