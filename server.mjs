@@ -6491,6 +6491,8 @@ app.post('/api/ai/generate-stream',(req,res)=>generarConAcp(req,res,true));
 
 // ───── Laboratorio: chat de autoevaluación con métricas, council de 5 asesores, vault de demos y decisiones al grafo.
 registrarLaboratorio(app, {
+  motorCreador,
+  sincronizarGrafo: () => { try { sincronizarGrafoMemoria({ appSupportDir: APP_SUPPORT, workspaceRoot: workspaceConfig.rootPath || getDefaultWorkspace() }); } catch {} },
   raiz: (req) => req.body?.customWorkspacePath || req.query?.workspace || workspaceConfig.rootPath,
   appSupport: APP_SUPPORT,
   marcaPorDefecto: join(process.cwd(), 'marca.json'),

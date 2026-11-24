@@ -3,7 +3,7 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { analizarCuentaPropia } from '../creador/algoritmo.mjs';
-import { leerCuentaPropia } from '../creador/config.mjs';
+import { leerConfigCreador, leerCuentaPropia } from '../creador/config.mjs';
 import { AMBITOS, cambiarEstadoDecision, guardarDecision, listarDecisiones } from './decisiones.mjs';
 import { generarImagenDemo, listarPersonajes, montarVideoDemo, referenciasDePersonaje } from './demos.mjs';
 import {
@@ -84,7 +84,18 @@ export function registrarLaboratorio(app, deps) {
         l.push(`  - «${String(v.titulo || '').slice(0, 70)}» ${fmt(v.vistas)} · ${fmt(v.guardados)} · ${fmt(v.compartidos)} · ${v.duracionSeg || '?'}s${v.publicadoEn ? ` · ${v.publicadoEn.slice(0, 10)}` : ''}`);
       }
     } else {
-      l.push('', '## Métricas', '- Todavía no hay videos de TikTok sincronizados (Opciones → Modo Creador → conectar cuenta). Sin ellas, tus opiniones son hipótesis: dilo.');
+      l.push('', '## Métricas', '- Todavía no hay videos de TikTok sincronizados. Pídele que pulse «Sincronizar TikTok» arriba del chat (o que conecte su cuenta en Opciones → Modo Creador). Sin ellas, tus opiniones son hipótesis: dilo.');
+    }
+
+    const studio = deps.motorCreador?.leerAnalyticsStudio?.();
+    if (studio?.paneles || studio?.videos?.length) {
+      l.push('', `## TikTok Studio Analytics (texto de sus paneles privados, leído el ${String(studio.actualizadoEn).slice(0, 16).replace('T', ' ')})`);
+      l.push('- Aquí están la retención, el tiempo medio de visualización, el % que ve el video completo, las fuentes de tráfico y la audiencia. Úsalos: son la mejor señal de por qué un video se viraliza o no.');
+      const titulos = { general: 'Resumen general', contenido: 'Contenido', espectadores: 'Espectadores', seguidores: 'Seguidores' };
+      for (const [k, t] of Object.entries(studio.paneles || {})) l.push('', `### ${titulos[k] || k}`, String(t).slice(0, 1800));
+      for (const v of studio.videos || []) l.push('', `### Analytics del video «${v.titulo}»${v.publicadoEn ? ` (${String(v.publicadoEn).slice(0, 10)})` : ''}`, String(v.texto).slice(0, 1500));
+    } else if (videos.length) {
+      l.push('- (Solo métricas públicas: aún no se leyó TikTok Studio Analytics, que trae retención y tiempo de visualización. Si hace falta para responder, pídele pulsar «Conectar TikTok Studio» arriba del chat.)');
     }
 
     const filas = rendimientoPorProduccion(ws, videos);
@@ -144,6 +155,59 @@ export function registrarLaboratorio(app, deps) {
     return { conversacion: conTrabajo(conversacion) };
   }));
   app.delete('/api/laboratorio/conversaciones/:id', (req, res) => responder(res, () => ({ eliminado: eliminarConversacion(raiz(req), req.params.id) })));
+
+  // ───── TikTok: sincronización desde el Laboratorio (la misma del Modo Creador + TikTok Studio Analytics) ─────
+  const sync = { activo: false, fase: '', error: '', aviso: '', terminado: null };
+  const estadoTikTok = () => {
+    const cfg = leerConfigCreador(appSupport);
+    const cuenta = leerCuentaPropia(appSupport);
+    const studio = deps.motorCreador?.leerAnalyticsStudio?.();
+    const st = deps.motorCreador?.estadoStudio?.() || {};
+    return {
+      conectado: Boolean(cfg.tiktok?.conectado), handle: cfg.tiktok?.handle || '', metodo: cfg.tiktok?.metodo || null,
+      ultimaSincronizacion: cfg.tiktok?.ultimaSincronizacion || null, totalVideos: cuenta?.videos?.length || 0,
+      analytics: studio ? { actualizadoEn: studio.actualizadoEn, videos: studio.videos?.length || 0, paneles: Object.keys(studio.paneles || {}) } : null,
+      conectandoStudio: Boolean(st.conectando),
+      sync: { ...sync }
+    };
+  };
+  async function sincronizarTodo({ conAnalytics = true } = {}) {
+    if (sync.activo) return;
+    Object.assign(sync, { activo: true, fase: 'Leyendo tus videos de TikTok…', error: '', aviso: '' });
+    try {
+      try {
+        const r = await deps.motorCreador.sincronizarCuentaPropia();
+        if (r?.avisos?.length) sync.aviso = 'No se pudieron leer videos nuevos; se usan los ya guardados.';
+      } catch (e) { sync.error = e.message; }
+      if (conAnalytics) {
+        sync.fase = 'Leyendo TikTok Studio Analytics…';
+        try {
+          const a = await deps.motorCreador.sincronizarAnalyticsStudio();
+          if (a?.necesitaLogin) sync.aviso = [sync.aviso, 'Para ver Analytics, conecta TikTok Studio (inicia sesión una vez).'].filter(Boolean).join(' ');
+          if (a?.necesitaVerificacion) sync.aviso = [sync.aviso, 'TikTok pidió una verificación: pulsa «Conectar TikTok Studio» y resuélvela en la ventana.'].filter(Boolean).join(' ');
+        } catch (e) { sync.aviso = [sync.aviso, `Analytics: ${e.message}`].join(' '); }
+      }
+      deps.sincronizarGrafo?.();
+    } finally {
+      Object.assign(sync, { activo: false, fase: '', terminado: new Date().toISOString() });
+    }
+  }
+  app.get('/api/laboratorio/tiktok', (req, res) => responder(res, () => ({ tiktok: estadoTikTok() })));
+  app.post('/api/laboratorio/tiktok/sincronizar', (req, res) => responder(res, () => {
+    if (!deps.motorCreador) throw new Error('El Modo Creador no está disponible.');
+    sincronizarTodo({ conAnalytics: req.body?.analytics !== false }).catch(() => {});
+    return { tiktok: estadoTikTok() };
+  }));
+  app.post('/api/laboratorio/tiktok/conectar-studio', (req, res) => responder(res, () => {
+    if (!deps.motorCreador) throw new Error('El Modo Creador no está disponible.');
+    deps.motorCreador.conectarStudio({
+      onFin: (r) => {
+        if (r?.error) sync.error = `TikTok Studio: ${r.error}`;
+        else if (r?.ok) { sync.error = ''; sync.aviso = ''; sync.terminado = new Date().toISOString(); deps.sincronizarGrafo?.(); }
+      }
+    });
+    return { tiktok: estadoTikTok(), mensaje: 'Se abrió Chrome: inicia sesión en TikTok y TRAMA leerá tu Analytics solo.' };
+  }));
 
   // ───── trabajos en segundo plano ─────
   // La pregunta se guarda en la conversación al instante y la IA trabaja aquí, sin depender de que la pestaña siga
