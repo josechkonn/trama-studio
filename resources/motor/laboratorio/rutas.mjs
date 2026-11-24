@@ -136,68 +136,126 @@ export function registrarLaboratorio(app, deps) {
     .catch((e) => { if (!res.headersSent) res.status(e.status || 500).json({ success: false, error: e.message }); });
 
   // ───── conversaciones ─────
-  app.get('/api/laboratorio/conversaciones', (req, res) => responder(res, () => ({ conversaciones: listarConversaciones(raiz(req)) })));
+  app.get('/api/laboratorio/conversaciones', (req, res) => responder(res, () => ({ conversaciones: listarConversaciones(raiz(req)).map((c) => ({ ...c, trabajando: trabajos.has(c.id) })) })));
   app.post('/api/laboratorio/conversaciones', (req, res) => responder(res, () => ({ conversacion: crearConversacion(raiz(req), String(req.body?.titulo || 'Nueva evaluación').slice(0, 80)) })));
   app.get('/api/laboratorio/conversaciones/:id', (req, res) => responder(res, () => {
     const conversacion = leerConversacion(raiz(req), req.params.id);
     if (!conversacion) throw Object.assign(new Error('Esa conversación ya no existe.'), { status: 404 });
-    return { conversacion };
+    return { conversacion: conTrabajo(conversacion) };
   }));
   app.delete('/api/laboratorio/conversaciones/:id', (req, res) => responder(res, () => ({ eliminado: eliminarConversacion(raiz(req), req.params.id) })));
+
+  // ───── trabajos en segundo plano ─────
+  // La pregunta se guarda en la conversación al instante y la IA trabaja aquí, sin depender de que la pestaña siga
+  // abierta: la vista consulta la conversación (trae `trabajo`) hasta que aparece la respuesta o el error.
+  const trabajos = new Map(); // convId → { tipo, fase, mensaje, listos, modelo, desde }
+  const demosEnCurso = new Set(); // `${convId}:${mensajeId}:${indice}`
+  const nombreModelo = (m) => String(m || 'modelo por defecto').replace(/^(claude-code|codex):/, '');
+
+  /** Añade un mensaje a la conversación releyéndola del disco (por si cambió mientras la IA pensaba). */
+  const anotar = (ws, convId, ...mensajes) => {
+    const conv = leerConversacion(ws, convId);
+    if (!conv) return null;
+    conv.mensajes.push(...mensajes);
+    return guardarConversacion(ws, conv);
+  };
+  const mensajeError = (tipo, e, modelo, reintento) => ({
+    id: nuevoId('m'), rol: 'ia', fecha: new Date().toISOString(), error: true, reintento,
+    texto: `No pude ${tipo === 'council' ? 'terminar el council' : 'responder'} con **${nombreModelo(modelo)}**: ${e?.message || e}.\n\nTu pregunta quedó guardada. Elige otro modelo arriba y pulsa «Reintentar».`
+  });
+
+  function lanzar(ws, convId, trabajo, fn) {
+    trabajos.set(convId, { listos: [], desde: new Date().toISOString(), ...trabajo });
+    Promise.resolve().then(fn).catch((e) => {
+      console.error(`[laboratorio] ${trabajo.tipo} falló:`, e?.message || e);
+      anotar(ws, convId, mensajeError(trabajo.tipo, e, trabajo.modelo, trabajo.reintento));
+    }).finally(() => trabajos.delete(convId));
+  }
+
+  const conTrabajo = (conv) => ({
+    ...conv,
+    trabajo: trabajos.get(conv.id) || null,
+    demosEnCurso: [...demosEnCurso].filter((k) => k.startsWith(`${conv.id}:`)).map((k) => k.slice(conv.id.length + 1))
+  });
+
+  const ocupada = (convId) => {
+    if (trabajos.has(convId)) throw Object.assign(new Error('La IA todavía está trabajando en esta conversación.'), { status: 409 });
+  };
 
   // ───── chat con el analista ─────
   app.post('/api/laboratorio/conversaciones/:id/mensaje', (req, res) => responder(res, async () => {
     const ws = raiz(req);
     const conv = leerConversacion(ws, req.params.id);
     if (!conv) throw Object.assign(new Error('Esa conversación ya no existe.'), { status: 404 });
+    ocupada(conv.id);
     const mensaje = String(req.body?.texto || '').trim();
     if (!mensaje) throw Object.assign(new Error('Escribe tu pregunta.'), { status: 400 });
     const vaultIds = Array.isArray(req.body?.vaultIds) ? req.body.vaultIds : [];
-    const prompt = promptAnalista({
-      mensaje, historial: historialParaPrompt(conv.mensajes), contexto: await contexto(ws), adjuntos: await adjuntosTexto(ws, vaultIds)
-    });
-    conv.mensajes.push({ id: nuevoId('m'), rol: 'usuario', texto: mensaje, fecha: new Date().toISOString(), ...(vaultIds.length ? { vaultIds } : {}) });
-    if (conv.mensajes.length === 1) conv.titulo = mensaje.slice(0, 70);
-    let json = null;
-    let crudo = '';
-    for (let intento = 0; intento < 2 && !json?.respuesta; intento++) {
-      crudo = await preguntarIA(ws, { model: req.body?.model, effort: req.body?.effort || 'medium' })(
-        intento ? `${prompt}\n\nIMPORTANTE: tu respuesta anterior no era un JSON válido. Devuelve SOLO el JSON.` : prompt, `chat-${conv.id}`);
-      json = extraerJson(crudo);
+    const model = req.body?.model;
+    const effort = req.body?.effort || 'medium';
+    // Reintento: la pregunta ya está guardada, no se repite.
+    const ultimo = [...conv.mensajes].reverse().find((m) => m.rol === 'usuario');
+    const yaGuardada = req.body?.reintento && ultimo?.texto === mensaje;
+    const historial = historialParaPrompt(conv.mensajes.filter((m) => !m.error && (!yaGuardada || m !== ultimo)));
+    if (!yaGuardada) {
+      conv.mensajes.push({ id: nuevoId('m'), rol: 'usuario', texto: mensaje, fecha: new Date().toISOString(), ...(vaultIds.length ? { vaultIds } : {}) });
+      if (conv.mensajes.filter((m) => m.rol === 'usuario').length === 1) conv.titulo = mensaje.slice(0, 70);
+      guardarConversacion(ws, conv);
     }
-    const respuesta = {
-      id: nuevoId('m'), rol: 'ia', fecha: new Date().toISOString(),
-      texto: String(json?.respuesta || crudo || 'No obtuve respuesta de la IA.').trim(),
-      confianza: json?.confianza,
-      demos: normalizarDemos(json?.demos),
-      sugerirCouncil: Boolean(json?.sugerir_council),
-      preguntaCouncil: String(json?.pregunta_council || '').trim(),
-      decision: normalizarDecision(json?.decision)
-    };
-    conv.mensajes.push(respuesta);
-    guardarConversacion(ws, conv);
-    return { conversacion: conv };
+    lanzar(ws, conv.id, { tipo: 'mensaje', fase: 'pensando', mensaje: `Pensando con ${nombreModelo(model)}…`, modelo: model, reintento: { tipo: 'mensaje', texto: mensaje } }, async () => {
+      const prompt = promptAnalista({ mensaje, historial, contexto: await contexto(ws), adjuntos: await adjuntosTexto(ws, vaultIds) });
+      let json = null;
+      let crudo = '';
+      for (let intento = 0; intento < 2 && !json?.respuesta; intento++) {
+        crudo = await preguntarIA(ws, { model, effort })(
+          intento ? `${prompt}\n\nIMPORTANTE: tu respuesta anterior no era un JSON válido. Devuelve SOLO el JSON.` : prompt, `chat-${conv.id}`);
+        json = extraerJson(crudo);
+      }
+      if (!json?.respuesta && !crudo.trim()) throw new Error('la IA no devolvió texto');
+      anotar(ws, conv.id, {
+        id: nuevoId('m'), rol: 'ia', fecha: new Date().toISOString(), modelo: model,
+        texto: String(json?.respuesta || crudo).trim(),
+        confianza: json?.confianza,
+        demos: normalizarDemos(json?.demos),
+        sugerirCouncil: Boolean(json?.sugerir_council),
+        preguntaCouncil: String(json?.pregunta_council || '').trim(),
+        decision: normalizarDecision(json?.decision)
+      });
+    });
+    return { conversacion: conTrabajo(leerConversacion(ws, conv.id)) };
   }));
 
-  // ───── council (NDJSON en streaming: un evento por línea) ─────
-  app.post('/api/laboratorio/conversaciones/:id/council', async (req, res) => {
+  // ───── council (en segundo plano; el avance va en `trabajo`) ─────
+  app.post('/api/laboratorio/conversaciones/:id/council', (req, res) => responder(res, async () => {
     const ws = raiz(req);
     const conv = leerConversacion(ws, req.params.id);
-    if (!conv) return res.status(404).json({ success: false, error: 'Esa conversación ya no existe.' });
+    if (!conv) throw Object.assign(new Error('Esa conversación ya no existe.'), { status: 404 });
+    ocupada(conv.id);
     const pregunta = String(req.body?.pregunta || '').trim();
-    if (!pregunta) return res.status(400).json({ success: false, error: 'Falta la pregunta para el council.' });
-    res.setHeader('Content-Type', 'application/x-ndjson; charset=utf-8');
-    res.setHeader('Cache-Control', 'no-cache');
-    const enviar = (e) => { if (!res.writableEnded) res.write(`${JSON.stringify(e)}\n`); };
-    try {
-      const preguntaEnmarcada = enmarcarPregunta({ pregunta, contexto: await contexto(ws), historial: historialParaPrompt(conv.mensajes, 8) });
-      const rapida = preguntarIA(ws, { model: req.body?.model, effort: 'low' });
-      const profunda = preguntarIA(ws, { model: req.body?.model, effort: req.body?.effort || 'medium' });
+    if (!pregunta) throw Object.assign(new Error('Falta la pregunta para el council.'), { status: 400 });
+    const model = req.body?.model;
+    const historial = historialParaPrompt(conv.mensajes.filter((m) => !m.error), 8);
+    const texto = `🏛️ Al council: ${pregunta}`;
+    const ultimo = [...conv.mensajes].reverse().find((m) => m.rol === 'usuario');
+    if (!(req.body?.reintento && ultimo?.texto === texto)) {
+      conv.mensajes.push({ id: nuevoId('m'), rol: 'usuario', texto, fecha: new Date().toISOString() });
+      guardarConversacion(ws, conv);
+    }
+    lanzar(ws, conv.id, { tipo: 'council', fase: 'asesores', mensaje: `Convocando al council con ${nombreModelo(model)}…`, modelo: model, reintento: { tipo: 'council', texto: pregunta } }, async () => {
+      const preguntaEnmarcada = enmarcarPregunta({ pregunta, contexto: await contexto(ws), historial });
+      const rapida = preguntarIA(ws, { model, effort: 'low' });
+      const profunda = preguntarIA(ws, { model, effort: req.body?.effort || 'medium' });
       const council = await correrCouncil({
         preguntaEnmarcada,
-        preguntar: (texto, etiqueta) => (etiqueta === 'presidente' ? profunda : rapida)(texto, `council-${etiqueta}`),
+        preguntar: (t, etiqueta) => (etiqueta === 'presidente' ? profunda : rapida)(t, `council-${etiqueta}`),
         extraerJson,
-        onEvento: enviar
+        onEvento: (e) => {
+          const t = trabajos.get(conv.id);
+          if (!t) return;
+          t.fase = e.fase;
+          if (e.mensaje) t.mensaje = e.mensaje;
+          if (e.fase === 'asesor' && e.nombre) t.listos = [...t.listos, e.nombre];
+        }
       });
       const v = council.veredicto;
       const archivo = join(carpetaVault(ws, 'council'), `council-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}-${slugArchivo(pregunta)}.md`);
@@ -206,20 +264,14 @@ export function registrarLaboratorio(app, deps) {
         tipo: 'council', titulo: `Council: ${pregunta.slice(0, 80)}`, descripcion: String(v.primer_paso || '').slice(0, 300),
         resumen: String(v.recomendacion || '').slice(0, 600), archivo, conversacionId: conv.id
       });
-      conv.mensajes.push({ id: nuevoId('m'), rol: 'usuario', texto: `🏛️ Al council: ${pregunta}`, fecha: new Date().toISOString() });
-      conv.mensajes.push({
-        id: nuevoId('m'), rol: 'council', fecha: new Date().toISOString(), texto: String(v.recomendacion || ''),
+      anotar(ws, conv.id, {
+        id: nuevoId('m'), rol: 'council', fecha: new Date().toISOString(), texto: String(v.recomendacion || ''), modelo: model,
         council: { asesores: council.asesores, mapaAnonimo: council.mapaAnonimo, revisiones: council.revisiones, fallidos: council.fallidos, veredicto: v, vaultId: item.id },
         demos: normalizarDemos(v.demos), decision: normalizarDecision(v.decision)
       });
-      guardarConversacion(ws, conv);
-      enviar({ fase: 'listo', conversacion: conv });
-    } catch (e) {
-      enviar({ fase: 'error', error: e.message });
-    } finally {
-      res.end();
-    }
-  });
+    });
+    return { conversacion: conTrabajo(leerConversacion(ws, conv.id)) };
+  }));
 
   // ───── demos → vault ─────
   app.post('/api/laboratorio/demos', (req, res) => responder(res, async () => {
@@ -228,6 +280,9 @@ export function registrarLaboratorio(app, deps) {
     if (!demo) throw Object.assign(new Error('Demo inválida.'), { status: 400 });
     const conversacionId = String(req.body?.conversacionId || '');
     const marca = `${Date.now().toString(36)}-${slugArchivo(demo.titulo)}`;
+    const claveDemo = `${conversacionId}:${req.body?.mensajeId}:${req.body?.indice ?? 0}`;
+    demosEnCurso.add(claveDemo);
+    try {
 
     const hacerVoz = async (dir) => {
       const texto = demo.texto || 'Esto es una muestra de cómo sonaría tu próximo gancho con esta voz.';
@@ -270,6 +325,7 @@ export function registrarLaboratorio(app, deps) {
       if (msg) { msg.demosGeneradas = { ...(msg.demosGeneradas || {}), [String(req.body?.indice ?? 0)]: guardado.id }; guardarConversacion(ws, conv); }
     }
     return { item: guardado };
+    } finally { demosEnCurso.delete(claveDemo); }
   }));
 
   app.get('/api/laboratorio/vault', (req, res) => responder(res, () => ({ items: leerVault(raiz(req)) })));
