@@ -3238,6 +3238,8 @@ app.get('/api/tripo/task/:taskId', async (req, res) => {
 // Resolver modelos 3D volumétricos para escenas de Remotion durante la etapa de video
 async function ejecutarAcp(body,onEvent=()=>{},res=null,validateResponse=null,{keepOpen=false,reanudar=null,onSession=null}={}) {
   const projectId=body.projectId || 'default';
+  // Un emoji partido al recortar un título (medio par sustituto) hace que Antigravity responda «Internal error».
+  if(typeof body.text==='string')body={...body,text:body.text.toWellFormed()};
   if(activeRuns.has(projectId))throw Object.assign(new Error('El proyecto tiene un turno activo. Usa steer.'),{status:409});
   const cwd=body.customWorkspacePath || workspaceConfig.rootPath;
   const controller=new AbortController();
