@@ -5,7 +5,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   FlaskConical, Plus, Send, Loader2, Trash2, Landmark, Mic, Image as ImageIcon, Film, Star, Paperclip, X,
-  BookmarkCheck, ChevronDown, ChevronRight, Sparkles, Orbit, Undo2, FileText, Check, Cpu, RotateCcw
+  BookmarkCheck, ChevronDown, ChevronRight, Sparkles, Orbit, Undo2, FileText, Check, Cpu, RotateCcw, RefreshCw, BarChart3
 } from 'lucide-react';
 import { FormattedChatMessage } from '../FormattedChatMessage';
 import { useCodex, useAntigravity } from '../../hooks/useCodex';
@@ -78,6 +78,67 @@ function SelectorModelo({ valor, onCambiar, deshabilitado }: { valor: string; on
         ))}
       </select>
     </label>
+  );
+}
+
+interface EstadoTikTok {
+  conectado: boolean; handle: string; metodo: string | null; ultimaSincronizacion: string | null; totalVideos: number;
+  analytics: { actualizadoEn: string; videos: number; paneles: string[] } | null; conectandoStudio: boolean;
+  sync: { activo: boolean; fase: string; error: string; aviso: string; terminado: string | null };
+}
+const hace = (iso?: string | null) => {
+  if (!iso) return 'nunca';
+  const min = Math.round((Date.now() - new Date(iso).getTime()) / 60000);
+  return min < 1 ? 'ahora' : min < 60 ? `hace ${min} min` : min < 1440 ? `hace ${Math.round(min / 60)} h` : `hace ${Math.round(min / 1440)} d`;
+};
+
+/** Métricas de TikTok que ve el Laboratorio: sincroniza como el Modo Creador y lee TikTok Studio Analytics. */
+function BarraTikTok() {
+  const [t, setT] = useState<EstadoTikTok | null>(null);
+  const [aviso, setAviso] = useState('');
+  const cargar = useCallback(async () => {
+    try { const r = await pedir<{ tiktok: EstadoTikTok }>(`${API}/tiktok`); setT(r.tiktok); return r.tiktok; } catch { return null; }
+  }, []);
+  const sincronizar = useCallback(async () => {
+    try { const r = await pedir<{ tiktok: EstadoTikTok }>(`${API}/tiktok/sincronizar`, { method: 'POST', body: '{}' }); setT({ ...r.tiktok, sync: { ...r.tiktok.sync, activo: true } }); }
+    catch (e: any) { setAviso(e.message); }
+  }, []);
+  const conectarStudio = async () => {
+    try { const r = await pedir<{ tiktok: EstadoTikTok; mensaje: string }>(`${API}/tiktok/conectar-studio`, { method: 'POST', body: '{}' }); setT({ ...r.tiktok, conectandoStudio: true }); setAviso(r.mensaje); }
+    catch (e: any) { setAviso(e.message); }
+  };
+  // Al abrir: si los datos tienen más de 6 h, se refrescan solos en segundo plano.
+  useEffect(() => {
+    cargar().then((x) => {
+      if (x?.conectado && !x.sync.activo && (!x.ultimaSincronizacion || Date.now() - new Date(x.ultimaSincronizacion).getTime() > 6 * 3600e3)) sincronizar();
+    });
+  }, [cargar, sincronizar]);
+  const trabajando = Boolean(t?.sync.activo || t?.conectandoStudio);
+  useEffect(() => {
+    if (!trabajando) return;
+    const id = window.setInterval(async () => { const x = await cargar(); if (x && !x.sync.activo && !x.conectandoStudio) setAviso(''); }, 2000);
+    return () => window.clearInterval(id);
+  }, [trabajando, cargar]);
+  if (!t) return null;
+  const nota = t.sync.error || t.sync.aviso || aviso;
+  return (
+    <div className="flex items-center gap-1.5 min-w-0 text-[11px]">
+      <span className="text-slate-400 truncate" title={`Métricas públicas: ${t.totalVideos} videos (${t.metodo || 'sin método'}). Analytics: ${t.analytics ? `${t.analytics.videos} videos, ${hace(t.analytics.actualizadoEn)}` : 'sin leer'}`}>
+        <span className="font-bold text-slate-200">TikTok</span> {t.conectado ? `${t.handle} · ${t.totalVideos} videos · ${hace(t.ultimaSincronizacion)}` : 'sin conectar'}
+        {t.analytics ? <span className="text-emerald-300"> · Analytics ✓</span> : null}
+      </span>
+      <button type="button" onClick={sincronizar} disabled={trabajando} title="Sincronizar videos y TikTok Studio Analytics"
+        className="flex items-center gap-1 px-2 py-1 rounded-md border border-slate-700 text-slate-300 hover:border-amber-400/70 disabled:opacity-50 flex-shrink-0">
+        <RefreshCw className={`w-3 h-3 ${t.sync.activo ? 'animate-spin' : ''}`} /> {t.sync.activo ? (t.sync.fase || 'Sincronizando…') : 'Sincronizar'}
+      </button>
+      {!t.analytics || t.conectandoStudio ? (
+        <button type="button" onClick={conectarStudio} disabled={trabajando} title="Abre Chrome para iniciar sesión en TikTok Studio una vez; luego Analytics se lee solo"
+          className="flex items-center gap-1 px-2 py-1 rounded-md border border-amber-500/50 text-amber-200 hover:bg-amber-500/10 disabled:opacity-50 flex-shrink-0">
+          {t.conectandoStudio ? <Loader2 className="w-3 h-3 animate-spin" /> : <BarChart3 className="w-3 h-3" />} {t.conectandoStudio ? 'Esperando tu inicio de sesión…' : 'Conectar TikTok Studio'}
+        </button>
+      ) : null}
+      {nota ? <span className={`truncate max-w-[280px] ${t.sync.error ? 'text-red-300' : 'text-amber-200/80'}`} title={nota}>{nota}</span> : null}
+    </div>
   );
 }
 
@@ -349,7 +410,7 @@ export const Laboratorio: React.FC<{ selectedModel?: string; onOpenMemoria?: () 
       <div className="flex-1 min-w-0 flex flex-col">
         <div className="flex items-center gap-2 px-3 py-2 border-b border-slate-800">
           <SelectorModelo valor={modelo} onCambiar={cambiarModelo} deshabilitado={ocupado} />
-          <div className="flex-1" />
+          <div className="flex-1 min-w-0 flex justify-center"><BarraTikTok /></div>
           <select value={conv?.id || ''} onChange={(e) => e.target.value && abrir(e.target.value)}
             className="xl:hidden min-w-0 max-w-[240px] bg-slate-900 border border-slate-700 rounded-md text-[12px] text-slate-200 px-2 py-1">
             {!conv ? <option value="">Nueva evaluación</option> : null}
