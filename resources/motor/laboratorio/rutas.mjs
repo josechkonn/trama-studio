@@ -206,7 +206,7 @@ export function registrarLaboratorio(app, deps) {
         else if (r?.ok) { sync.error = ''; sync.aviso = ''; sync.terminado = new Date().toISOString(); deps.sincronizarGrafo?.(); }
       }
     });
-    return { tiktok: estadoTikTok(), mensaje: 'Se abrió Chrome: inicia sesión en TikTok y TRAMA leerá tu Analytics solo.' };
+    return { tiktok: estadoTikTok(), mensaje: 'Se abrió Chrome normal: inicia sesión (mejor con el código QR). TRAMA cerrará la ventana sola al detectar la sesión y leerá tu Analytics.' };
   }));
 
   // ───── trabajos en segundo plano ─────
