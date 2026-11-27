@@ -61,7 +61,7 @@ export function buildLibrePrompt({
 
   const iteracionBlock = iteracionPrevio?.videoPath
     ? `\n====================================================================
-MODO ITERACIÓN SOBRE VIDEO LIBRE EXISTENTE
+MODO ITERACIÓN QUIRÚRGICA SOBRE VIDEO LIBRE EXISTENTE (SIN REHACER TODO)
 ====================================================================
 Ya produciste una versión anterior en este proyecto:
 - Video anterior: "${iteracionPrevio.videoPath}" (revisión ${iteracionPrevio.revision || 1})
@@ -69,16 +69,21 @@ Ya produciste una versión anterior en este proyecto:
 - Pedido de ajuste / nueva versión del usuario:
   «${topic}»
 
-INSTRUCCIÓN DE ITERACIÓN:
-- Reutiliza lo que ya funciona de tus scripts/assets en "${cwd}" y aplica los cambios exactos que pide el usuario.
-- Escribe el nuevo MP4 actualizado en "${videoSalida}" y actualiza "${resultadoJson}".\n`
+REGLAS DE VELOCIDAD SIN PERDER CALIDAD (OBLIGATORIAS):
+1. **NO rehagas ni re-renderices el video entero desde cero** si la corrección afecta solo a una escena, tramo, texto, imagen o segundo concreto.
+2. **Reutiliza intactos** la locución/voz ya generada, la transcripción, la música y todos los assets que no cambiaron (PROHIBIDO regenerar la voz si el texto hablado no cambió).
+3. **Render parcial / parche sin recodificar el resto:**
+   - Si usas Remotion, renderiza únicamente el rango de cuadros afectado (\`--frames=f0-f1\`) o los bloques modificados con los mismos parámetros H.264 (\`yuv420p\`, \`bt709\`, mismo fps y resolución) y únelos con los segmentos previos intactos usando \`ffmpeg -f concat -safe 0 -i lista.txt -c copy\`.
+   - Si usas FFmpeg/Python/clips por escena, renderiza solo el tramo corregido \`[t0, t1]\` con los mismos parámetros de códec y empalma el bloque anterior + tramo corregido + bloque posterior con \`-c copy\` (o vuelve a mezclar el audio intacto sin recodificar los tramos de video que no cambiaron).
+   - Solo re-renderiza el video completo si el cambio es global (nueva voz completa, cambio de formato/resolución o cambio visual que afecta a todos los cuadros).
+4. Escribe el nuevo MP4 actualizado en "${videoSalida}" y actualiza "${resultadoJson}".\n`
     : ''
 
   const mcpsDisponibles = [
     '- MCP `archivos-pc`: buscar y copiar archivos locales del usuario (logos, fotos, clips) si el pedido los menciona.',
     tieneVozMcp ? '- MCP `voz-trama`: sintetizar directamente la locución con la voz asignada por el usuario (`generar_voz` con `proveedor`, `voz`, `voiceId`, `texto` y `salida`) y consultar voces (`voces`). Úsalo como vía principal para la narración.' : '',
     tieneCreadorMcp ? '- MCP `creador-trama`: consultar tendencias, métricas propias de TikTok y diseccionar el ritmo exacto (`descargar_y_diseccionar_video`) de videos virales de referencia.' : '',
-    tieneSonidoMcp ? '- MCP `sonido-trama`: buscar y descargar música/efectos de sonido reales si el usuario conectó Epidemic Sound.' : ''
+    tieneSonidoMcp ? '- MCP `sonido-trama`: buscar y descargar música y efectos de sonido reales sin copyright (Openverse: Freesound CC0 + Jamendo, 100% gratis) con `buscar_musica`, `buscar_efectos` y `descargar_sonido`.' : ''
   ].filter(Boolean).join('\n')
 
   const apiVozUrl = `http://localhost:${serverPort}/api/voice/synthesize`

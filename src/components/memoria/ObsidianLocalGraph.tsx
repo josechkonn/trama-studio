@@ -1103,7 +1103,7 @@ export const ObsidianLocalGraph: React.FC<ObsidianLocalGraphProps> = ({
           onClick={() => setPanelAbierto((v) => !v)}
           className={`h-8 px-2.5 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 transition-colors ${
             panelAbierto
-              ? 'bg-amber-500 text-slate-950 border-amber-400 font-semibold'
+              ? 'bg-trama-500 text-[#F4F1EC] border-amber-400 font-semibold'
               : 'bg-[#0c0f18]/94 border-white/12 text-zinc-200 hover:border-white/25'
           }`}
         >
@@ -1155,7 +1155,7 @@ export const ObsidianLocalGraph: React.FC<ObsidianLocalGraphProps> = ({
                 <button
                   type="button"
                   onClick={() => onOpenLocal(inspectorNode.path!)}
-                  className="h-8 px-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-[11px] inline-flex items-center justify-center gap-1"
+                  className="h-8 px-2 rounded-xl bg-trama-500 hover:bg-trama-400 text-[#F4F1EC] font-bold text-[11px] inline-flex items-center justify-center gap-1"
                 >
                   <Network className="w-3.5 h-3.5" />
                   <span>Grafo Local</span>

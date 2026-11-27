@@ -7,8 +7,7 @@ import { execFileSync, spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { PERFILES, describirPerfil } from '../resources/motor/sonido/perfiles.mjs'
 import { validarPlan, colocar, sonidosKit, mezclarSonido, comprobarEfectos, pistaEfectos, resolverSonidos, envolvente } from '../resources/motor/sonido/motor.mjs'
-import { ClienteEpidemic, leerSse, crearCuentaEpidemic, mcpSonido } from '../resources/motor/sonido/epidemic.mjs'
-import { extraerAudio, argumentosDescarga } from '../resources/motor/sonido/sonido-mcp.mjs'
+import { ClienteAudioLibre, crearConfigSonidoLibre, mcpSonido } from '../resources/motor/sonido/catalogo-libre.mjs'
 import { eventosFlujo, planEfectos } from '../resources/motor/flujo/montaje.mjs'
 
 const SKILLS = fileURLToPath(new URL('../resources/skills/', import.meta.url))
@@ -121,51 +120,86 @@ test('la comprobación detecta un efecto fuera de su cuadro y uno que no es el q
   assert.ok(r.errores.some((e) => e.includes('le toca «golpe»')), r.errores.join('\n'))
 })
 
-test('cliente de Epidemic Sound: sesión, SSE, Bearer y 401 claro', async () => {
-  const vistos = []
-  const fetchImpl = async (url, { headers, body }) => {
-    const m = JSON.parse(body)
-    vistos.push({ auth: headers.Authorization, sid: headers['Mcp-Session-Id'], method: m.method })
-    const h = new Map([['content-type', 'text/event-stream'], ['mcp-session-id', 'S1']])
-    const res = m.method === 'tools/list' ? { tools: [{ name: 'SearchRecordings' }, { name: 'DownloadRecording' }] } : {}
-    return { ok: true, status: m.id ? 200 : 202, headers: { get: (k) => h.get(k) }, text: async () => `event: message\ndata: ${JSON.stringify({ jsonrpc: '2.0', id: m.id, result: res })}\n\n` }
+test('cliente de audio libre (Openverse): busca música y efectos CC0 con respaldo automático', async () => {
+  const urls = []
+  const fetchImpl = async (url) => {
+    urls.push(url)
+    if (url.includes('whoosh')) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          result_count: 1,
+          results: [{
+            id: 'sfx-1',
+            title: 'Deep Whoosh',
+            creator: 'Kinoton',
+            source: 'freesound',
+            license: 'cc0',
+            url: 'https://cdn.freesound.org/previews/351/351256-hq.mp3',
+            duration: 1200,
+            filetype: 'mp3',
+            tags: [{ name: 'whoosh' }]
+          }]
+        })
+      }
+    }
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        result_count: 1,
+        results: [{
+          id: 'mus-1',
+          title: 'Ambient Chill',
+          creator: 'Jazyus',
+          source: 'jamendo',
+          license: 'by',
+          url: 'https://prod-1.storage.jamendo.com/?trackid=1091301&format=mp32',
+          duration: 125000,
+          filetype: 'mp32'
+        }]
+      })
+    }
   }
-  const c = new ClienteEpidemic('k'.repeat(20), { fetchImpl })
-  assert.deepEqual((await c.herramientas()).map((t) => t.name), ['SearchRecordings', 'DownloadRecording'])
-  assert.equal(vistos[0].auth, `Bearer ${'k'.repeat(20)}`)
-  assert.equal(vistos.at(-1).sid, 'S1')
-  const malo = new ClienteEpidemic('x'.repeat(20), { fetchImpl: async () => ({ ok: false, status: 401, headers: { get: () => null }, text: async () => '' }) })
-  await assert.rejects(malo.herramientas(), /rechazó la clave/)
-  assert.equal(leerSse('data: {"jsonrpc":"2.0","id":7,"result":{"a":1}}\n\n', 7).result.a, 1)
+  const c = new ClienteAudioLibre({ fetchImpl })
+  const sfx = await c.buscarEfectos('whoosh')
+  assert.equal(sfx.resultados.length, 1)
+  assert.equal(sfx.resultados[0].licencia, 'CC0')
+  assert.equal(sfx.resultados[0].duracionSeg, 1.2)
+  assert.ok(urls[0].includes('license=cc0%2Cpdm'))
+
+  const mus = await c.buscarMusica('ambient')
+  assert.equal(mus.resultados.length, 1)
+  assert.equal(mus.resultados[0].fuente, 'jamendo')
+  assert.equal(mus.resultados[0].duracionSeg, 125)
 })
 
-test('la cuenta se guarda con permisos 600, se enmascara y alimenta el MCP', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'trama-cuenta-'))
-  const fetchImpl = async (url, { body }) => { const m = JSON.parse(body); return { ok: true, status: 200, headers: { get: (k) => (k === 'content-type' ? 'application/json' : null) }, text: async () => JSON.stringify({ jsonrpc: '2.0', id: m.id, result: m.method === 'tools/list' ? { tools: [{ name: 'SearchSoundEffects' }] } : {} }) } }
-  const cuenta = crearCuentaEpidemic(dir, { fetchImpl })
-  await assert.rejects(cuenta.guardar('corta'), /no parece/)
-  const clave = 'esk_' + 'a'.repeat(30) + 'Z9'
-  const e = await cuenta.guardar(clave)
-  assert.equal(e.conectada, true); assert.ok(!JSON.stringify(e).includes(clave)); assert.deepEqual(e.herramientas, ['SearchSoundEffects'])
-  assert.equal((execFileSync('stat', ['-f', '%Lp', cuenta.archivo]) + '').trim(), '600')
-  assert.equal(cuenta.clave(), clave)
-  await cuenta.activar(false)
-  assert.equal(cuenta.clave(), null)
-  const [mcp] = mcpSonido({ proyecto: dir, estilo: 'motion-flujo', apiKey: clave })
-  assert.equal(mcp.env.EPIDEMIC_SOUND_MCP_API_KEY, clave); assert.ok(!mcp.args.join(' ').includes(clave))
+test('la configuración de biblioteca libre viene activa por defecto, permite pausar y cambiar licencia', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'trama-sonido-cfg-'))
+  const fetchImpl = async () => ({
+    ok: true,
+    status: 200,
+    json: async () => ({ result_count: 2, results: [{ id: '1', title: 'Track', url: 'https://example.com/a.mp3', license: 'cc0' }] })
+  })
+  const cfg = crearConfigSonidoLibre(dir, { fetchImpl })
+  assert.equal(cfg.activo(), true)
+  assert.equal(cfg.licenciaActual(), 'comercial')
+  const verificado = await cfg.verificar()
+  assert.equal(verificado.conectada, true)
+  assert.ok(verificado.verificada > 0)
+  await cfg.cambiarLicencia('cc0')
+  assert.equal(cfg.licenciaActual(), 'cc0')
+  await cfg.activar(false)
+  assert.equal(cfg.activo(), false)
+  const [mcp] = mcpSonido({ proyecto: dir, estilo: 'motion-flujo', libreActivo: true, licencia: 'cc0' })
+  assert.equal(mcp.env.TRAMA_SONIDO_LIBRE, '1')
+  assert.equal(mcp.env.TRAMA_SONIDO_LICENCIA, 'cc0')
 })
 
-test('descargas de Epidemic: id y formato desde el esquema, audio por URL o incrustado', () => {
-  assert.deepEqual(argumentosDescarga({ properties: { soundEffectId: { type: 'string' }, format: { enum: ['MP3', 'WAV'] } }, required: ['soundEffectId'] }, { id: 'a1', tipo: 'efecto' }), { soundEffectId: 'a1', format: 'WAV' })
-  assert.deepEqual(argumentosDescarga({ properties: { recordingId: {} } }, { id: 'r', tipo: 'musica' }), { recordingId: 'r' })
-  assert.equal(extraerAudio({ content: [{ type: 'text', text: JSON.stringify({ track: { url: 'https://cdn.example.com/t.mp3?sig=1' } }) }] }).url, 'https://cdn.example.com/t.mp3?sig=1')
-  assert.equal(extraerAudio({ content: [{ type: 'text', text: 'Download: https://audio.example.com/x' }] }).url, 'https://audio.example.com/x')
-  assert.equal(extraerAudio({ content: [{ type: 'audio', data: 'AAAA', mimeType: 'audio/wav' }] }).incrustado.mime, 'audio/wav')
-})
-
-test('el MCP sonido-trama habla por stdio: perfil, plan y sin clave no ofrece Epidemic', { timeout: 30000 }, async () => {
+test('el MCP sonido-trama habla por stdio: expone búsqueda libre sin copyright y guarda plan', { timeout: 30000 }, async () => {
   const dir = proyecto()
-  const [m] = mcpSonido({ proyecto: dir, estilo: 'tutorial-web' })
+  const [m] = mcpSonido({ proyecto: dir, estilo: 'tutorial-web', libreActivo: true, licencia: 'comercial' })
   const p = spawn(m.command, m.args, { env: { ...process.env, ...m.env } })
   const respuestas = new Map()
   let buf = ''
@@ -174,16 +208,15 @@ test('el MCP sonido-trama habla por stdio: perfil, plan y sin clave no ofrece Ep
   try {
     await pedir(1, 'initialize')
     const lista = (await pedir(2, 'tools/list')).result.tools.map((t) => t.name)
-    assert.deepEqual(lista, ['perfil_sonoro', 'traer_de_epidemic', 'guardar_audio', 'medir_audio', 'escribir_plan_sonido'])
+    assert.deepEqual(lista, ['perfil_sonoro', 'guardar_audio', 'medir_audio', 'escribir_plan_sonido', 'buscar_musica', 'buscar_efectos', 'descargar_sonido'])
     const perfil = (await pedir(3, 'tools/call', { name: 'perfil_sonoro', arguments: {} })).result.content[0].text
-    assert.match(perfil, /Tutorial web/); assert.match(perfil, /no conectado/)
+    assert.match(perfil, /Tutorial web/)
+    assert.match(perfil, /Openverse/)
     const malo = (await pedir(4, 'tools/call', { name: 'escribir_plan_sonido', arguments: { plan: { musica: { usar: true, motivo: 'x' } } } })).result.content[0].text
     assert.match(malo, /NO guardado/)
     const bien = (await pedir(5, 'tools/call', { name: 'escribir_plan_sonido', arguments: { plan: { musica: { usar: false, motivo: 'tutorial largo, sin distracciones' } } } })).result.content[0].text
     assert.match(bien, /Plan de sonido guardado/)
     assert.equal(JSON.parse(readFileSync(join(dir, 'sonido', 'plan.json'), 'utf8')).musica.usar, false)
-    const sinClave = (await pedir(6, 'tools/call', { name: 'traer_de_epidemic', arguments: { tipo: 'musica', id: '1', nombre: 'x' } })).result
-    assert.equal(sinClave.isError, true)
   } finally { p.kill() }
 })
 
@@ -192,10 +225,10 @@ test('sonidosKit encuentra el kit de cada estilo', () => {
   assert.equal(Object.keys(sonidosKit('motion-flujo', SKILLS)).length, 5)
 })
 
-test('el prompt de sonido cambia con Epidemic conectado y con quién mezcla', async () => {
+test('el prompt de sonido refleja biblioteca libre activa/pausada y quién mezcla', async () => {
   const { instruccionesSonido } = await import('../resources/motor/sonido/perfiles.mjs')
-  assert.match(instruccionesSonido('motion-flujo', { epidemic: true }), /SearchRecordings[\s\S]*traer_de_epidemic[\s\S]*COMPRUEBA/)
-  assert.match(instruccionesSonido('tutorial-web'), /no está conectado/)
-  assert.match(instruccionesSonido('documental-ev1', { epidemic: true }), /mezcla en su skill/)
+  assert.match(instruccionesSonido('motion-flujo', { catalogoLibre: true }), /buscar_musica[\s\S]*buscar_efectos[\s\S]*descargar_sonido[\s\S]*COMPRUEBA/)
+  assert.match(instruccionesSonido('tutorial-web', { catalogoLibre: false }), /en pausa/)
+  assert.match(instruccionesSonido('documental-ev1', { catalogoLibre: true }), /mezcla en su skill/)
   assert.equal(instruccionesSonido('no-existe'), '')
 })

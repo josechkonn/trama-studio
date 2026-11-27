@@ -1349,8 +1349,8 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
               : 'px-2.5 py-1.5 text-xs'
           } ${
             isOpen
-              ? 'bg-amber-500 text-slate-950 border-amber-400 shadow-md ring-2 ring-amber-400/40'
-              : 'bg-[#111625] border-slate-700 text-slate-200 hover:border-amber-400/80 hover:bg-slate-800'
+              ? 'bg-trama-500 text-[#F4F1EC] border-amber-400 shadow-md ring-2 ring-amber-400/40'
+              : 'bg-light-elevated dark:bg-dark-elevated border-slate-700 text-slate-200 hover:border-amber-400/80 hover:bg-slate-800'
           }`}
           title="Cambiar Motor de IA y Capacidad de Razonamiento"
         >
@@ -1369,7 +1369,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
         {isOpen && (
           <div
             onMouseLeave={() => setHoveredModelId(null)}
-            className={`absolute ${menuPositionClass} w-72 rounded-2xl bg-[#0D121F] border border-slate-600/90 shadow-[0_25px_60px_-15px_rgba(0,0,0,0.95)] ring-1 ring-white/10 p-2 z-50 animate-fadeIn space-y-1.5 select-none`}
+            className={`absolute ${menuPositionClass} w-72 rounded-2xl bg-dark-card border border-slate-600/90 shadow-[0_25px_60px_-15px_rgba(0,0,0,0.95)] ring-1 ring-white/10 p-2 z-50 animate-fadeIn space-y-1.5 select-none`}
           >
             <div className="flex items-center justify-between pb-1.5 border-b border-slate-700/80 px-2 pt-1">
               <span className="text-[10px] font-bold text-slate-300 uppercase tracking-wider flex items-center space-x-1.5">
@@ -1394,7 +1394,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                     {visibles.map((m) => {
                       const isSelected = selectedModel === m.id;
                       return (
-                        <div key={m.id} className={`rounded-xl border transition-all ${isSelected ? 'bg-amber-500/15 border-amber-400/80' : 'bg-[#111726] border-slate-800 hover:bg-[#1A2236] hover:border-slate-600'}`}>
+                        <div key={m.id} className={`rounded-xl border transition-all ${isSelected ? 'bg-amber-500/15 border-amber-400/80' : 'bg-light-elevated dark:bg-dark-elevated border-slate-800 hover:bg-light-elevated dark:hover:bg-dark-elevated hover:border-slate-600'}`}>
                           <button
                             type="button"
                             onClick={() => {
@@ -1418,7 +1418,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                                     title={cap.desc || cap.label}
                                     aria-pressed={activa}
                                     onClick={() => { setAiCapacity(cap.id as any); setActiveAiMenu(null); }}
-                                    className={`flex-1 px-1.5 py-1 rounded-lg text-[10px] font-semibold border transition-colors ${activa ? 'bg-amber-500 text-slate-950 border-amber-400' : 'bg-[#0D121F] border-slate-700 text-slate-300 hover:text-white hover:border-slate-500'}`}
+                                    className={`flex-1 px-1.5 py-1 rounded-lg text-[10px] font-semibold border transition-colors ${activa ? 'bg-trama-500 text-[#F4F1EC] border-amber-400' : 'bg-dark-card border-slate-700 text-slate-300 hover:text-white hover:border-slate-500'}`}
                                   >
                                     {cap.label}
                                   </button>
@@ -1453,7 +1453,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
   const renderInputCapsule = (isSidebar: boolean = false) => (
     <div className={`w-full rounded-2xl border transition-all shadow-2xl p-3 flex flex-col space-y-2.5 ${
       darkMode 
-        ? 'bg-[#101012] border-slate-700 focus-within:border-amber-400 focus-within:ring-1 focus-within:ring-amber-400/40' 
+        ? 'bg-dark-base border-slate-700 focus-within:border-amber-400 focus-within:ring-1 focus-within:ring-amber-400/40' 
         : 'bg-white border-slate-300 focus-within:border-amber-400'
     }`}>
       {/* Estado de subida de video / error */}
@@ -1482,7 +1482,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
             const audNombre = audParts[1] || 'Audio PC';
             const vidThumb = vidParts[2] ? (vidParts[2].startsWith('/') ? `http://localhost:4949${vidParts[2]}` : vidParts[2]) : '';
             return (
-            <div key={idx} className="relative h-9 rounded-xl overflow-hidden border border-slate-700/80 flex-shrink-0 group shadow-md flex items-center bg-[#0D121F] px-2.5 space-x-2">
+            <div key={idx} className="relative h-9 rounded-xl overflow-hidden border border-slate-700/80 flex-shrink-0 group shadow-md flex items-center bg-dark-card px-2.5 space-x-2">
               {item.startsWith('data:image') ? (
                 <img src={item} alt="Adjunto" className="w-5 h-5 object-cover rounded flex-shrink-0" />
               ) : isVidPath && vidThumb ? (
@@ -1584,7 +1584,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
               <button
                 type="button"
                 onClick={() => handleSend()}
-                className="w-8 h-8 rounded-xl bg-amber-500 text-slate-950 hover:bg-amber-400 transition-colors flex items-center justify-center shadow-md font-black text-sm"
+                className="w-8 h-8 rounded-xl bg-trama-500 text-[#F4F1EC] hover:bg-amber-400 transition-colors flex items-center justify-center shadow-md font-black text-sm"
                 title="Enviar ya, en mitad del turno (Enter)"
               >
                 ↑
@@ -1604,7 +1604,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
             type="button"
             onClick={() => handleSend()}
             disabled={!inputText.trim() && (!project.imagenesAdjuntas || project.imagenesAdjuntas.length === 0)}
-            className="p-2 rounded-xl bg-amber-500 text-slate-950 disabled:opacity-40 hover:bg-amber-400 transition-colors flex-shrink-0 shadow-md font-bold"
+            className="p-2 rounded-xl bg-trama-500 text-[#F4F1EC] disabled:opacity-40 hover:bg-amber-400 transition-colors flex-shrink-0 shadow-md font-bold"
             title="Enviar (Enter)"
           >
             <Send className="w-4 h-4" />
@@ -1625,7 +1625,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
           className={`px-2.5 py-1.5 rounded-xl border flex items-center space-x-1.5 transition-all font-bold ${
             project.modoCreador
               ? 'bg-gradient-to-r from-amber-500/20 to-emerald-500/15 text-amber-200 border-amber-400/80 shadow-md ring-1 ring-amber-400/30'
-              : 'bg-[#111625] border-slate-700 text-slate-300 hover:border-amber-400/70 hover:text-white'
+              : 'bg-light-elevated dark:bg-dark-elevated border-slate-700 text-slate-300 hover:border-amber-400/70 hover:text-white'
           }`}
           title={
             project.modoCreador
@@ -1654,7 +1654,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
             className={`px-2.5 py-1 rounded-xl border flex items-center space-x-1.5 transition-all font-bold ${
               tripoModeActive && (tripoConfig.enabled || tripoWebConectado)
                 ? 'bg-gradient-to-r from-amber-500 to-amber-400 text-slate-950 border-amber-300 shadow-md ring-1 ring-amber-400/40'
-                : 'bg-[#111625] border-slate-700 text-slate-300 hover:border-amber-400/80'
+                : 'bg-light-elevated dark:bg-dark-elevated border-slate-700 text-slate-300 hover:border-amber-400/80'
             }`}
             title="Configurar Generación 3D con Tripo AI"
           >
@@ -1670,7 +1670,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
 
           {/* Popover Tripo */}
           {tripoDropdownOpen && (
-            <div className="absolute bottom-full left-0 mb-2 w-72 rounded-2xl bg-[#0D121F] border border-slate-600/90 shadow-[0_25px_60px_-15px_rgba(0,0,0,0.95)] p-3 z-50 animate-fadeIn space-y-3 select-none">
+            <div className="absolute bottom-full left-0 mb-2 w-72 rounded-2xl bg-dark-card border border-slate-600/90 shadow-[0_25px_60px_-15px_rgba(0,0,0,0.95)] p-3 z-50 animate-fadeIn space-y-3 select-none">
               <div className="flex items-center justify-between pb-2 border-b border-slate-700/80">
                 <span className="text-xs font-bold text-slate-200 flex items-center space-x-1.5">
                   <Box className="w-4 h-4 text-amber-400" />
@@ -1695,7 +1695,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                       window.dispatchEvent(new CustomEvent('trama_tripo_updated', { detail: updated }));
                       setTripoModeActive(true);
                     }}
-                    className="w-full py-1.5 rounded-lg text-xs font-bold bg-amber-500 hover:bg-amber-400 text-slate-950 transition-colors"
+                    className="w-full py-1.5 rounded-lg text-xs font-bold bg-trama-500 hover:bg-trama-400 text-[#F4F1EC] transition-colors"
                   >
                     Activar Ahora
                   </button>
@@ -1717,7 +1717,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                       onClick={() => setTripoGenerationType('text')}
                       className={`py-1 px-2 rounded-lg text-xs font-bold border transition-all text-center ${
                         tripoGenerationType === 'text'
-                          ? 'bg-amber-500 text-slate-950 border-amber-400'
+                          ? 'bg-trama-500 text-[#F4F1EC] border-amber-400'
                           : 'bg-slate-900 border-slate-800 text-slate-300'
                       }`}
                     >
@@ -1728,7 +1728,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                       onClick={() => setTripoGenerationType('image')}
                       className={`py-1 px-2 rounded-lg text-xs font-bold border transition-all text-center ${
                         tripoGenerationType === 'image'
-                          ? 'bg-amber-500 text-slate-950 border-amber-400'
+                          ? 'bg-trama-500 text-[#F4F1EC] border-amber-400'
                           : 'bg-slate-900 border-slate-800 text-slate-300'
                       }`}
                     >
@@ -1742,7 +1742,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
         </div>
 
         {/* Formato */}
-        <div className="flex items-center space-x-1 bg-[#111625] border border-slate-700 rounded-xl px-2 py-1 text-slate-300">
+        <div className="flex items-center space-x-1 bg-light-elevated dark:bg-dark-elevated border border-slate-700 rounded-xl px-2 py-1 text-slate-300">
           {project.formato === 'horizontal' ? (
             <Monitor className="w-3.5 h-3.5 text-amber-400 flex-shrink-0" />
           ) : (
@@ -1753,15 +1753,15 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
             onChange={(e) => setProject(prev => ({ ...prev, formato: e.target.value as any }))}
             className="bg-transparent text-[11px] font-bold text-slate-200 outline-none cursor-pointer"
           >
-            <option value="horizontal" className="bg-[#0D121F] text-slate-200">16:9 YouTube</option>
-            <option value="vertical" className="bg-[#0D121F] text-slate-200">9:16 Shorts</option>
+            <option value="horizontal" className="bg-dark-card text-slate-200">16:9 YouTube</option>
+            <option value="vertical" className="bg-dark-card text-slate-200">9:16 Shorts</option>
           </select>
         </div>
 
         {/* Voz (en Video Propio usa tu voz real en edición + toggle opcional de ejemplo de voz guía por escena en Idea/Croquis) */}
         {project.estilo === 'video-propio' ? (
           <>
-            <div className="flex items-center space-x-1.5 bg-[#111625] border border-slate-700 rounded-xl px-2.5 py-1 text-slate-300" title="Tu voz grabada en cámara/micrófono se limpia automáticamente con DeepFilterNet + Pedalboard a -16 LUFS">
+            <div className="flex items-center space-x-1.5 bg-light-elevated dark:bg-dark-elevated border border-slate-700 rounded-xl px-2.5 py-1 text-slate-300" title="Tu voz grabada en cámara/micrófono se limpia automáticamente con DeepFilterNet + Pedalboard a -16 LUFS">
               <Mic className="w-3.5 h-3.5 text-emerald-400 flex-shrink-0" />
               <span className="text-[11px] font-bold text-slate-200">Tu voz real · Estudio Pro</span>
             </div>
@@ -1772,7 +1772,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
               className={`flex items-center space-x-1.5 rounded-xl px-2.5 py-1 border text-[11px] font-bold transition-all cursor-pointer ${
                 project.videoPropioEjemploVoz
                   ? 'bg-amber-500/20 border-amber-400/60 text-amber-200 shadow-sm shadow-amber-500/15'
-                  : 'bg-[#111625] border-slate-700 text-slate-400 hover:text-slate-200 hover:border-slate-500'
+                  : 'bg-light-elevated dark:bg-dark-elevated border-slate-700 text-slate-400 hover:text-slate-200 hover:border-slate-500'
               }`}
             >
               <Volume2 className={`w-3.5 h-3.5 flex-shrink-0 ${project.videoPropioEjemploVoz ? 'text-amber-400' : 'text-slate-500'}`} />
@@ -1813,7 +1813,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
         </>
         )}
         {/* Duración */}
-        <div className="flex items-center space-x-1 bg-[#111625] border border-slate-700 rounded-xl px-2 py-1 text-slate-300">
+        <div className="flex items-center space-x-1 bg-light-elevated dark:bg-dark-elevated border border-slate-700 rounded-xl px-2 py-1 text-slate-300">
           <Clock className="w-3.5 h-3.5 text-amber-400 flex-shrink-0" />
           <select
             value={duracionElegida}
@@ -1824,7 +1824,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
             className="bg-transparent text-[11px] font-bold text-slate-200 outline-none cursor-pointer"
           >
             {(DURACIONES.includes(duracionElegida) ? DURACIONES : [...DURACIONES, duracionElegida].sort((a, b) => a - b)).map(secs => (
-              <option key={secs} value={secs} className="bg-[#0D121F] text-slate-200">
+              <option key={secs} value={secs} className="bg-dark-card text-slate-200">
                 {etiquetaDuracion(secs)} (~{Math.round(secs * palabrasPorSegundo(project.estilo)).toLocaleString('es')} pal)
               </option>
             ))}
@@ -1845,15 +1845,15 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
           <div className="flex-1 flex flex-col h-full overflow-hidden relative min-w-0">
             {/* Sub-barra superior limpia sin cards duplicadas */}
             <div className={`px-4 sm:px-6 py-2.5 border-b flex items-center justify-between select-none ${
-              darkMode ? 'bg-dark-surface/40 border-slate-800' : 'bg-light-surface/60 border-slate-200'
-            } backdrop-blur-xl z-20`}>
+              darkMode ? 'bg-dark-surface border-dark-border-subtle' : 'bg-light-surface border-light-border-subtle'
+            } z-20`}>
               <div className="flex items-center space-x-3 min-w-0">
-                <span className="text-xs font-black text-amber-400 uppercase tracking-widest flex items-center space-x-1.5 flex-shrink-0">
-                  <Sparkles className="w-3.5 h-3.5 text-amber-400" />
+                <span className={`text-[11px] font-semibold uppercase tracking-[0.06em] flex items-center space-x-1.5 flex-shrink-0 ${darkMode ? 'text-trama-400' : 'text-trama-600'}`}>
+                  <Sparkles className="w-3.5 h-3.5" />
                   <span>{sectionTitles[activeSection]}</span>
                 </span>
-                <span className="text-slate-600 font-bold hidden sm:inline">·</span>
-                <span className="text-xs text-slate-300 font-semibold truncate hidden sm:inline">
+                <span className={darkMode ? 'text-[#63636E] hidden sm:inline' : 'text-[#8A8A94] hidden sm:inline'}>·</span>
+                <span className={`text-xs font-medium truncate hidden sm:inline ${darkMode ? 'text-[#F4F1EC]' : 'text-[#141417]'}`}>
                   {project.titulo}
                 </span>
               </div>
@@ -1862,10 +1862,14 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                 <button
                   type="button"
                   onClick={() => setCopilotOpen(!copilotOpen)}
-                  className={`p-1.5 rounded-xl border transition-all ${
+                  className={`p-1.5 rounded-control border transition-colors ${
                     copilotOpen
-                      ? 'bg-amber-500 text-slate-950 border-amber-400 shadow-md'
-                      : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-white'
+                      ? darkMode
+                        ? 'bg-trama-500 text-[#F4F1EC] border-trama-400'
+                        : 'bg-trama-600 text-white border-trama-700'
+                      : darkMode
+                        ? 'bg-dark-elevated border-dark-border text-[#A1A1AA] hover:text-[#F4F1EC]'
+                        : 'bg-light-card border-light-border text-[#575760] hover:text-[#141417]'
                   }`}
                   title="Detalles Técnicos"
                 >
@@ -1877,7 +1881,9 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                   <button
                     type="button"
                     onClick={() => setIsChatCollapsed(false)}
-                    className="px-3 py-1 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold flex items-center space-x-1.5 shadow-md shadow-amber-500/20 active:scale-95 transition-all"
+                    className={`px-3 py-1 rounded-control text-xs font-medium flex items-center space-x-1.5 transition-colors ${
+                      darkMode ? 'bg-trama-500 hover:bg-trama-400 text-[#F4F1EC]' : 'bg-trama-600 hover:bg-trama-700 text-white'
+                    }`}
                     title="Mostrar Chat Director"
                   >
                     <MessageSquare className="w-3.5 h-3.5" />
@@ -1973,15 +1979,17 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
           {!isChatCollapsed && (
             <aside 
               style={{ width: `${chatWidth}px` }}
-              className={`flex-shrink-0 flex flex-col h-full select-text z-30 transition-none ${
-                darkMode ? 'bg-[#080B13]/95 border-l border-slate-800' : 'bg-white/95 border-l border-slate-200'
-              } backdrop-blur-2xl min-w-[300px] max-w-[720px]`}
+              className={`flex-shrink-0 flex flex-col h-full select-text z-30 transition-none border-l ${
+                darkMode ? 'bg-dark-surface border-dark-border-subtle' : 'bg-light-surface border-light-border-subtle'
+              } min-w-[300px] max-w-[720px]`}
             >
               {/* Header del Chat y botón de ocultar */}
-              <div className="px-3 py-2 border-b border-slate-800 flex items-center justify-between select-none bg-[#080B13]/90">
+              <div className={`px-3 py-2 border-b flex items-center justify-between select-none ${
+                darkMode ? 'border-dark-border-subtle bg-dark-surface' : 'border-light-border-subtle bg-light-surface'
+              }`}>
                 <div className="flex items-center space-x-2 flex-1 min-w-0 mr-2">
-                  <span className={`w-2 h-2 rounded-full flex-shrink-0 ${isGenerating ? 'bg-amber-400 animate-ping' : 'bg-emerald-400'}`} />
-                  <span className="text-xs font-bold text-slate-200 truncate">
+                  <span className={`w-2 h-2 rounded-full flex-shrink-0 ${isGenerating ? 'bg-trama-400 animate-ping' : 'bg-emerald-500'}`} />
+                  <span className={`text-xs font-semibold truncate ${darkMode ? 'text-[#F4F1EC]' : 'text-[#141417]'}`}>
                     Chat Director
                   </span>
                 </div>
@@ -1990,7 +1998,9 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                   <button
                     type="button"
                     onClick={() => setIsChatCollapsed(true)}
-                    className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
+                    className={`p-1 rounded-clip transition-colors ${
+                      darkMode ? 'text-[#A1A1AA] hover:text-[#F4F1EC] hover:bg-dark-elevated' : 'text-[#575760] hover:text-[#141417] hover:bg-light-elevated'
+                    }`}
                     title="Ocultar Chat"
                   >
                     <ChevronRight className="w-4 h-4" />
@@ -2009,7 +2019,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                     msg.sender === 'user'
                       ? 'bg-slate-800 text-slate-100 font-normal border border-slate-700/60 shadow-sm'
                       : darkMode
-                        ? 'bg-[#101012] border border-slate-800/90 text-slate-200 shadow-sm'
+                        ? 'bg-dark-base border border-slate-800/90 text-slate-200 shadow-sm'
                         : 'bg-white border border-slate-200 text-slate-800 shadow-sm'
                   }`}>
                     {/* Bloque Pensando estilo Sloth (Tu: ▸ Pensando + última línea en cursiva cuando está colapsado) */}
@@ -2128,8 +2138,8 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
 
                     {/* Previsualización 3D y Referencia Nano Banana */}
                     {msg.tripoTask && (
-                      <div className="mt-3 rounded-2xl overflow-hidden border border-slate-800 bg-[#06080F] shadow-lg">
-                        <div className="p-3 bg-[#0D121F]/90 border-b border-slate-800 flex items-center justify-between">
+                      <div className="mt-3 rounded-2xl overflow-hidden border border-slate-800 bg-light-surface dark:bg-dark-base shadow-lg">
+                        <div className="p-3 bg-dark-card/90 border-b border-slate-800 flex items-center justify-between">
                           <span className="text-xs font-bold text-slate-200 flex items-center space-x-1.5">
                             <Box className="w-3.5 h-3.5 text-amber-400" />
                             <span>Pipeline 3D: Nano Banana + Tripo AI</span>
@@ -2199,7 +2209,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
 
                     {/* Croquis monocromáticos (blanco/gris/negro) y petición de grabación (Video Propio Fase 3) */}
                     {(msg.storyboardUrl || (msg.croquisImages && msg.croquisImages.length > 0)) && (
-                      <div className="mt-3 rounded-2xl overflow-hidden border border-slate-700 bg-[#0A0A0A] shadow-lg p-3 space-y-3">
+                      <div className="mt-3 rounded-2xl overflow-hidden border border-slate-700 bg-light-surface dark:bg-dark-base shadow-lg p-3 space-y-3">
                         <div className="flex items-center justify-between border-b border-slate-800 pb-2">
                           <span className="text-xs font-bold text-slate-100 flex items-center space-x-2">
                             <Video className="w-4 h-4 text-slate-300" />
@@ -2391,7 +2401,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
 
               {/* OPERACIONES Y PENSAMIENTO EN VIVO (Streaming Real con Antigravity / Sloth REA) */}
               {(isGenerating || (liveTools && liveTools.length > 0) || liveThinking) && (
-                <div className="p-3 rounded-2xl border border-slate-800/90 bg-[#101012] space-y-2 animate-fadeIn">
+                <div className="p-3 rounded-2xl border border-slate-800/90 bg-dark-base space-y-2 animate-fadeIn">
                   {liveThinking && (() => {
                     const isLiveThinkOpen = Boolean(expandedThinking['__live__']);
                     const lastLine = liveThinking.trim().split('\n').filter(Boolean).at(-1) || '';
@@ -2429,7 +2439,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
             </div>
 
             {/* Cápsula de Entrada Acoplada al Fondo de la Columna Derecha */}
-            <div className="p-3 border-t border-slate-800 bg-[#06080E]/90">
+            <div className={`p-3 border-t ${darkMode ? 'border-dark-border-subtle bg-dark-surface' : 'border-light-border-subtle bg-light-surface'}`}>
               {renderInputCapsule(true)}
             </div>
           </aside>
@@ -2443,14 +2453,14 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
           <div className="flex-1 flex flex-col items-center justify-center p-6 max-w-5xl mx-auto w-full animate-fadeIn">
             <div className="w-full flex items-end justify-between gap-4 mb-4 px-0.5">
               <div>
-                <h2 className="text-xl font-extrabold tracking-tight text-slate-100">
+                <h2 className={`text-lg font-semibold tracking-tight ${darkMode ? 'text-[#F4F1EC]' : 'text-[#141417]'}`}>
                   Selecciona el Estilo Audiovisual
                 </h2>
-                <p className="text-xs text-slate-400 font-medium mt-1">
+                <p className={`text-xs font-medium mt-1 ${darkMode ? 'text-[#A1A1AA]' : 'text-[#575760]'}`}>
                   Haz clic en el formato que deseas producir para comenzar
                 </p>
               </div>
-              <span className="flex-shrink-0 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+              <span className={`flex-shrink-0 text-[11px] font-semibold font-mono tabular-nums uppercase tracking-[0.06em] ${darkMode ? 'text-[#63636E]' : 'text-[#8A8A94]'}`}>
                 {styles.length + estilosPropios.length} estilos
               </span>
             </div>
@@ -2473,35 +2483,41 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                       const duracion = s.id === 'tutorial-web' && actual < 300 ? 480 : s.id === 'motion-flujo' && actual > 180 ? 45 : (s.id === 'cartoon-3d' || s.id === 'libre' || s.id === 'video-propio') && actual > 180 ? 60 : actual;
                       return { ...prev, estilo: s.id, estiloPropioId: undefined, duracionObjetivo: duracion, duracionSegundos: duracion, palabras: Math.round(duracion * palabrasPorSegundo(s.id)) };
                     })}
-                    className={`group relative flex items-start gap-3 p-3.5 rounded-xl text-left border transition-all duration-200 ${
+                    className={`group relative flex items-start gap-3 p-3.5 rounded-panel text-left border transition-colors duration-150 ${
                       isSelected
-                        ? 'bg-amber-500/10 border-amber-400/80 ring-1 ring-amber-400/40 shadow-lg shadow-amber-500/10'
+                        ? darkMode
+                          ? 'bg-trama-500/15 border-trama-500/70'
+                          : 'bg-trama-600/10 border-trama-600/60'
                         : darkMode
-                          ? 'bg-slate-900/50 border-slate-800 hover:border-slate-600 hover:bg-slate-800/50'
-                          : 'bg-white border-slate-200 hover:border-slate-300 hover:bg-slate-50'
+                          ? 'bg-dark-card border-dark-border-subtle hover:border-dark-border-strong hover:bg-dark-elevated'
+                          : 'bg-light-card border-light-border hover:border-light-border-strong hover:bg-light-surface'
                     }`}
                   >
-                    <div className={`flex-shrink-0 p-2 rounded-lg transition-colors ${
+                    <div className={`flex-shrink-0 p-2 rounded-control border transition-colors ${
                       isSelected
-                        ? 'bg-amber-500 text-slate-950'
-                        : 'bg-slate-800/80 text-amber-400 border border-slate-700 group-hover:border-slate-600'
+                        ? darkMode
+                          ? 'bg-trama-500 text-[#F4F1EC] border-white/10'
+                          : 'bg-trama-600 text-white border-black/10'
+                        : darkMode
+                          ? 'bg-dark-elevated text-trama-400 border-dark-border group-hover:border-dark-border-strong'
+                          : 'bg-light-elevated text-trama-600 border-light-border group-hover:border-light-border-strong'
                     }`}>
                       <Icon className="w-4 h-4" />
                     </div>
 
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2">
-                        <h4 className="text-[13px] font-extrabold text-slate-100 leading-tight truncate">
+                        <h4 className={`text-[13px] font-semibold leading-tight truncate ${darkMode ? 'text-[#F4F1EC]' : 'text-[#141417]'}`}>
                           {s.title}
                         </h4>
                         {isSelected && (
-                          <Check className="w-3.5 h-3.5 flex-shrink-0 ml-auto text-amber-400" />
+                          <Check className={`w-3.5 h-3.5 flex-shrink-0 ml-auto ${darkMode ? 'text-trama-400' : 'text-trama-600'}`} />
                         )}
                       </div>
-                      <span className="block text-[9.5px] font-bold text-amber-400/90 uppercase tracking-wider mt-0.5 truncate">
+                      <span className={`block text-[10px] font-semibold uppercase tracking-[0.06em] mt-0.5 truncate ${darkMode ? 'text-trama-400' : 'text-trama-600'}`}>
                         {s.tag}
                       </span>
-                      <p className="text-[11px] text-slate-400 leading-snug mt-1.5 line-clamp-2">
+                      <p className={`text-[11px] leading-snug mt-1.5 line-clamp-2 ${darkMode ? 'text-[#A1A1AA]' : 'text-[#575760]'}`}>
                         {s.desc}
                       </p>
                     </div>
@@ -2513,22 +2529,28 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                 return (
                   <div key={e.id} role="button" tabIndex={0} title={e.descripcion} aria-pressed={isSelected}
                     onClick={() => usarEstiloPropio(e)} onKeyDown={(ev) => { if (ev.key === 'Enter') usarEstiloPropio(e); }}
-                    className={`group relative flex items-start gap-3 p-3.5 rounded-xl text-left border cursor-pointer transition-all duration-200 ${
-                      isSelected ? 'bg-amber-500/10 border-amber-400/80 ring-1 ring-amber-400/40 shadow-lg shadow-amber-500/10'
-                        : darkMode ? 'bg-slate-900/50 border-slate-800 hover:border-slate-600 hover:bg-slate-800/50' : 'bg-white border-slate-200 hover:border-slate-300 hover:bg-slate-50'}`}>
+                    className={`group relative flex items-start gap-3 p-3.5 rounded-panel text-left border cursor-pointer transition-colors duration-150 ${
+                      isSelected
+                        ? darkMode
+                          ? 'bg-trama-500/15 border-trama-500/70'
+                          : 'bg-trama-600/10 border-trama-600/60'
+                        : darkMode
+                          ? 'bg-dark-card border-dark-border-subtle hover:border-dark-border-strong hover:bg-dark-elevated'
+                          : 'bg-light-card border-light-border hover:border-light-border-strong hover:bg-light-surface'
+                    }`}>
                     <MuestraEstilo estilo={e} alto={64} />
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2">
-                        <h4 className="text-[13px] font-extrabold text-slate-100 leading-tight truncate">{e.nombre}</h4>
-                        {isSelected && <Check className="w-3.5 h-3.5 flex-shrink-0 ml-auto text-amber-400" />}
+                        <h4 className={`text-[13px] font-semibold leading-tight truncate ${darkMode ? 'text-[#F4F1EC]' : 'text-[#141417]'}`}>{e.nombre}</h4>
+                        {isSelected && <Check className={`w-3.5 h-3.5 flex-shrink-0 ml-auto ${darkMode ? 'text-trama-400' : 'text-trama-600'}`} />}
                       </div>
-                      <span className="block text-[9.5px] font-bold text-amber-400/90 uppercase tracking-wider mt-0.5 truncate">
+                      <span className={`block text-[10px] font-semibold uppercase tracking-[0.06em] mt-0.5 truncate ${darkMode ? 'text-trama-400' : 'text-trama-600'}`}>
                         Tu estilo · {e.estado === 'guardado' ? `v${e.version}` : 'borrador'}
                       </span>
-                      <p className="text-[11px] text-slate-400 leading-snug mt-1.5 line-clamp-2">{e.descripcion}</p>
+                      <p className={`text-[11px] leading-snug mt-1.5 line-clamp-2 ${darkMode ? 'text-[#A1A1AA]' : 'text-[#575760]'}`}>{e.descripcion}</p>
                     </div>
                     <button type="button" onClick={(ev) => { ev.stopPropagation(); setCreadorEstilo({ estilo: e }); }}
-                      className="absolute bottom-2 right-2 text-[10px] font-bold text-slate-400 hover:text-amber-300 opacity-0 group-hover:opacity-100 transition-opacity">
+                      className={`absolute bottom-2 right-2 text-[10px] font-semibold opacity-0 group-hover:opacity-100 transition-opacity ${darkMode ? 'text-[#A1A1AA] hover:text-trama-400' : 'text-[#575760] hover:text-trama-600'}`}>
                       Editar
                     </button>
                   </div>
@@ -2536,14 +2558,25 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
               })}
               <button type="button" onClick={() => setCreadorEstilo({ estilo: null })}
                 title="Cuéntale a la IA cómo quieres tus videos y crea tu propio estilo visual; se guarda y lo puedes seguir afinando o eliminar."
-                className="group relative flex items-start gap-3 p-3.5 rounded-xl text-left border border-dashed border-amber-400/50 hover:border-amber-400 hover:bg-amber-500/5 transition-all duration-200">
-                <div className="flex-shrink-0 p-2 rounded-lg bg-slate-800/80 text-amber-400 border border-slate-700 group-hover:border-amber-400/60">
+                className={`group relative flex items-start gap-3 p-3.5 rounded-panel text-left border border-dashed transition-colors duration-150 ${
+                  darkMode
+                    ? 'border-trama-500/45 hover:border-trama-400 hover:bg-trama-500/10 bg-dark-card/40'
+                    : 'border-trama-600/45 hover:border-trama-600 hover:bg-trama-600/5 bg-light-surface/60'
+                }`}>
+                <div className={`flex-shrink-0 p-2 rounded-control border transition-colors ${
+                  darkMode
+                    ? 'bg-dark-elevated text-trama-400 border-dark-border group-hover:border-trama-400/60'
+                    : 'bg-light-elevated text-trama-600 border-light-border group-hover:border-trama-600/60'
+                }`}>
                   <Palette className="w-4 h-4" />
                 </div>
                 <div className="min-w-0 flex-1">
-                  <h4 className="text-[13px] font-extrabold text-slate-100 leading-tight flex items-center gap-1.5">Crea tu propio estilo visual <Plus className="w-3.5 h-3.5 text-amber-400" /></h4>
-                  <span className="block text-[9.5px] font-bold text-amber-400/90 uppercase tracking-wider mt-0.5 truncate">Diseñado contigo y la IA</span>
-                  <p className="text-[11px] text-slate-400 leading-snug mt-1.5 line-clamp-2">Dile cómo quieres tus videos y la IA arma tu estilo; lo afinas pidiendo cambios y queda guardado.</p>
+                  <h4 className={`text-[13px] font-semibold leading-tight flex items-center gap-1.5 ${darkMode ? 'text-[#F4F1EC]' : 'text-[#141417]'}`}>
+                    <span>Crea tu propio estilo visual</span>
+                    <Plus className={`w-3.5 h-3.5 flex-shrink-0 ${darkMode ? 'text-trama-400' : 'text-trama-600'}`} />
+                  </h4>
+                  <span className={`block text-[10px] font-semibold uppercase tracking-[0.06em] mt-0.5 truncate ${darkMode ? 'text-trama-400' : 'text-trama-600'}`}>Diseñado contigo y la IA</span>
+                  <p className={`text-[11px] leading-snug mt-1.5 line-clamp-2 ${darkMode ? 'text-[#A1A1AA]' : 'text-[#575760]'}`}>Dile cómo quieres tus videos y la IA arma tu estilo; lo afinas pidiendo cambios y queda guardado.</p>
                 </div>
               </button>
             </div>
@@ -2557,22 +2590,26 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
           {/* Franja de estado del Modo Creador cuando está encendido */}
           {project.modoCreador && (
             <div className="w-full max-w-5xl mx-auto px-6 mb-2 animate-fadeIn">
-              <div className="rounded-xl border border-amber-500/35 bg-gradient-to-r from-amber-500/[0.08] via-slate-900/80 to-emerald-500/[0.06] px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className={`rounded-panel border px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs ${
+                darkMode
+                  ? 'border-trama-500/35 bg-dark-card text-[#F4F1EC]'
+                  : 'border-trama-600/30 bg-light-card text-[#141417]'
+              }`}>
                 <div className="flex flex-wrap items-center gap-2 min-w-0">
-                  <span className="inline-flex items-center gap-1.5 font-bold text-amber-300">
-                    <Flame className="w-3.5 h-3.5 text-amber-400" />
+                  <span className={`inline-flex items-center gap-1.5 font-semibold ${darkMode ? 'text-trama-400' : 'text-trama-600'}`}>
+                    <Flame className="w-3.5 h-3.5" />
                     Modo Creador activo
                   </span>
-                  <span className="text-slate-600">·</span>
-                  <span className="text-slate-300 truncate">
+                  <span className={darkMode ? 'text-[#63636E]' : 'text-[#8A8A94]'}>·</span>
+                  <span className={`truncate ${darkMode ? 'text-[#A1A1AA]' : 'text-[#575760]'}`}>
                     {creadorEstado?.nicho?.nombre
-                      ? <>Nicho: <strong className="text-white">{creadorEstado.nicho.nombre}</strong></>
+                      ? <>Nicho: <strong className={darkMode ? 'text-[#F4F1EC]' : 'text-[#141417]'}>{creadorEstado.nicho.nombre}</strong></>
                       : 'Sin nicho fijo (deducirá tendencias desde tu tema)'}
                   </span>
                   {creadorEstado?.tiktok?.conectado && (
                     <>
-                      <span className="text-slate-600">·</span>
-                      <span className="text-emerald-300 font-medium inline-flex items-center gap-1">
+                      <span className={darkMode ? 'text-[#63636E]' : 'text-[#8A8A94]'}>·</span>
+                      <span className={`font-medium inline-flex items-center gap-1 ${darkMode ? 'text-emerald-400' : 'text-emerald-700'}`}>
                         <TrendingUp className="w-3 h-3" />
                         TikTok {creadorEstado.tiktok.handle}
                         {creadorEstado.cuentaPropiaResumen?.analisis?.tieneDatos
@@ -2583,15 +2620,19 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                   )}
                   {(creadorEstado?.cuentaPropiaResumen?.analisis?.alertasFatiga?.length || 0) > 0 && (
                     <span
-                      className="px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/40 text-amber-200 text-[10px] font-bold"
+                      className={`px-2 py-0.5 rounded-clip border text-[10px] font-semibold ${
+                        darkMode
+                          ? 'bg-trama-500/15 border-trama-500/40 text-trama-300'
+                          : 'bg-trama-600/10 border-trama-600/30 text-trama-700'
+                      }`}
                       title={creadorEstado?.cuentaPropiaResumen?.analisis?.alertasFatiga?.[0]?.mensaje}
                     >
-                      ⚠ Fatiga de fórmula detectada
+                      Fatiga de fórmula detectada
                     </span>
                   )}
                 </div>
                 <div className="flex items-center gap-2 flex-shrink-0">
-                  <span className="text-[10px] text-slate-400 hidden sm:inline">
+                  <span className={`text-[10px] hidden sm:inline ${darkMode ? 'text-[#A1A1AA]' : 'text-[#575760]'}`}>
                     Te recomendará tema y fórmula antes de producir
                   </span>
                   {onOpenCreadorSettings && (
@@ -2611,8 +2652,8 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
 
           {/* Sugerencias en Arrastre Horizontal (si Modo Creador está ON y hay tendencias detectadas, las prioriza) */}
           <div className="w-full max-w-5xl mx-auto px-6 mb-2 relative group">
-            <div className="absolute left-6 top-0 bottom-0 w-8 bg-gradient-to-r from-[#101012] to-transparent pointer-events-none z-10" />
-            <div className="absolute right-6 top-0 bottom-0 w-8 bg-gradient-to-l from-[#101012] to-transparent pointer-events-none z-10" />
+            <div className={`absolute left-6 top-0 bottom-0 w-8 bg-gradient-to-r to-transparent pointer-events-none z-10 ${darkMode ? 'from-dark-base' : 'from-light-base'}`} />
+            <div className={`absolute right-6 top-0 bottom-0 w-8 bg-gradient-to-l to-transparent pointer-events-none z-10 ${darkMode ? 'from-dark-base' : 'from-light-base'}`} />
 
             <div 
               ref={scrollContainerRef}
@@ -2626,7 +2667,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                 }
 
               }}
-              className={`flex items-center space-x-2.5 overflow-x-auto no-scrollbar py-2 px-3 select-none ${
+              className={`flex items-center space-x-2 overflow-x-auto no-scrollbar py-2 px-3 select-none ${
                 isDragging ? 'cursor-grabbing' : 'cursor-grab'
               }`}
             >
@@ -2644,7 +2685,11 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                     key={idx}
                     type="button"
                     onClick={() => handleCardClick(rec.replace(/^(?:🔥 Tendencia \([^)]+\): |⚡ Cisne negro \([^)]+\): |🌐 )/, ''))}
-                    className="flex-shrink-0 px-4 py-1.5 rounded-full text-xs font-medium border transition-all text-slate-300 hover:text-white bg-slate-900/80 hover:bg-slate-800 border-slate-800 hover:border-amber-400/80 shadow-sm active:scale-95"
+                    className={`flex-shrink-0 px-3.5 py-1.5 rounded-control text-xs font-medium border transition-colors active:scale-[0.98] ${
+                      darkMode
+                        ? 'text-[#A1A1AA] hover:text-[#F4F1EC] bg-dark-card hover:bg-dark-elevated border-dark-border hover:border-trama-500/50'
+                        : 'text-[#575760] hover:text-[#141417] bg-light-card hover:bg-light-elevated border-light-border hover:border-trama-600/50'
+                    }`}
                   >
                     {rec}
                   </button>
@@ -2654,7 +2699,9 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
           </div>
 
           {/* Barra de Entrada al Fondo en Hero */}
-          <div className="w-full p-4 border-t border-slate-800 bg-[#101012] shadow-[0_-10px_30px_rgba(0,0,0,0.6)] z-20">
+          <div className={`w-full p-4 border-t z-20 ${
+            darkMode ? 'border-dark-border-subtle bg-dark-surface' : 'border-light-border-subtle bg-light-surface'
+          }`}>
             <div className="w-full max-w-5xl mx-auto">
               {renderInputCapsule(false)}
             </div>
@@ -2664,13 +2711,13 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
 
       {/* Drawer Lateral Copiloto */}
       {copilotOpen && (
-        <aside className={`w-[380px] flex-shrink-0 flex flex-col h-full border-l select-text z-40 transition-all ${
-          darkMode ? 'bg-slate-950/95 border-slate-800' : 'bg-white/95 border-slate-200'
-        } backdrop-blur-2xl absolute right-0 top-0 bottom-0 shadow-2xl`}>
-          <div className="p-4 border-b flex items-center justify-between select-none">
+        <aside className={`w-[380px] flex-shrink-0 flex flex-col h-full border-l select-text z-40 transition-colors ${
+          darkMode ? 'bg-dark-surface border-dark-border shadow-trama-modal' : 'bg-light-card border-light-border shadow-trama-light-float'
+        } absolute right-0 top-0 bottom-0`}>
+          <div className={`p-4 border-b flex items-center justify-between select-none ${darkMode ? 'border-dark-border-subtle' : 'border-light-border-subtle'}`}>
             <div className="flex items-center space-x-2">
-              <Sparkles className="w-4 h-4 text-amber-400" />
-              <h3 className="text-xs font-bold text-slate-100 uppercase tracking-wider">
+              <Sparkles className={`w-4 h-4 ${darkMode ? 'text-trama-400' : 'text-trama-600'}`} />
+              <h3 className={`text-[11px] font-semibold uppercase tracking-[0.06em] ${darkMode ? 'text-[#F4F1EC]' : 'text-[#141417]'}`}>
                 Detalles Técnicos del Pipeline
               </h3>
             </div>
@@ -2683,20 +2730,20 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
           </div>
 
           <div className="flex-1 overflow-y-auto p-4 space-y-3 text-xs">
-            <div className="p-3 rounded-xl bg-slate-900 border border-slate-800 space-y-1.5">
-              <span className="text-amber-400 font-bold block">Configuración de Proyecto</span>
-              <p className="text-slate-300">Estilo: <strong className="text-white">{project.estilo}</strong></p>
-              <p className="text-slate-300">Formato: <strong className="text-white">{project.formato === 'horizontal' ? '16:9 YouTube' : '9:16 Shorts'}</strong></p>
-              <p className="text-slate-300">Duración: <strong className="text-white">{project.duracionSegundos}s ({project.palabras} palabras)</strong></p>
-              <p className="text-slate-300">Locución: <strong className="text-white">{project.vozModo === 'elevenlabs' ? `ElevenLabs (${project.vozSeleccionada})` : project.vozModo === 'ai-studio' ? `Gemini Flash (${project.vozSeleccionada})` : 'Audio Propio'}</strong></p>
-              <p className="text-slate-300">Modelo IA: <strong className="text-white">{selectedModel} ({aiSpeed})</strong></p>
+            <div className={`p-3 rounded-panel border space-y-1.5 ${darkMode ? 'bg-dark-card border-dark-border-subtle' : 'bg-light-surface border-light-border-subtle'}`}>
+              <span className={`font-semibold block ${darkMode ? 'text-trama-400' : 'text-trama-600'}`}>Configuración de Proyecto</span>
+              <p className={darkMode ? 'text-[#A1A1AA]' : 'text-[#575760]'}>Estilo: <strong className={darkMode ? 'text-[#F4F1EC]' : 'text-[#141417]'}>{project.estilo}</strong></p>
+              <p className={darkMode ? 'text-[#A1A1AA]' : 'text-[#575760]'}>Formato: <strong className={darkMode ? 'text-[#F4F1EC]' : 'text-[#141417]'}>{project.formato === 'horizontal' ? '16:9 YouTube' : '9:16 Shorts'}</strong></p>
+              <p className={darkMode ? 'text-[#A1A1AA]' : 'text-[#575760]'}>Duración: <strong className={`font-mono tabular-nums ${darkMode ? 'text-[#F4F1EC]' : 'text-[#141417]'}`}>{project.duracionSegundos}s ({project.palabras} palabras)</strong></p>
+              <p className={darkMode ? 'text-[#A1A1AA]' : 'text-[#575760]'}>Locución: <strong className={darkMode ? 'text-[#F4F1EC]' : 'text-[#141417]'}>{project.vozModo === 'elevenlabs' ? `ElevenLabs (${project.vozSeleccionada})` : project.vozModo === 'ai-studio' ? `Gemini Flash (${project.vozSeleccionada})` : 'Audio Propio'}</strong></p>
+              <p className={darkMode ? 'text-[#A1A1AA]' : 'text-[#575760]'}>Modelo IA: <strong className={darkMode ? 'text-[#F4F1EC]' : 'text-[#141417]'}>{selectedModel} ({aiSpeed})</strong></p>
             </div>
 
-            <div className="p-3 rounded-xl bg-slate-900 border border-slate-800 space-y-1.5">
-              <span className="text-emerald-400 font-bold block">Hardware & Render</span>
-              <p className="text-slate-300">Engine: <strong className="text-white">Remotion WebCodecs GPU Metal</strong></p>
-              <p className="text-slate-300">Target Audio: <strong className="text-white">-16.0 LUFS · -1.5 dBTP</strong></p>
-              <p className="text-slate-300">Subtítulos: <strong className="text-white">Whisper Word-Level Alignment</strong></p>
+            <div className={`p-3 rounded-panel border space-y-1.5 ${darkMode ? 'bg-dark-card border-dark-border-subtle' : 'bg-light-surface border-light-border-subtle'}`}>
+              <span className={`font-semibold block ${darkMode ? 'text-emerald-400' : 'text-emerald-700'}`}>Hardware & Render</span>
+              <p className={darkMode ? 'text-[#A1A1AA]' : 'text-[#575760]'}>Engine: <strong className={darkMode ? 'text-[#F4F1EC]' : 'text-[#141417]'}>Remotion WebCodecs GPU Metal</strong></p>
+              <p className={darkMode ? 'text-[#A1A1AA]' : 'text-[#575760]'}>Target Audio: <strong className={`font-mono tabular-nums ${darkMode ? 'text-[#F4F1EC]' : 'text-[#141417]'}`}>-16.0 LUFS · -1.5 dBTP</strong></p>
+              <p className={darkMode ? 'text-[#A1A1AA]' : 'text-[#575760]'}>Subtítulos: <strong className={darkMode ? 'text-[#F4F1EC]' : 'text-[#141417]'}>Whisper Word-Level Alignment</strong></p>
             </div>
           </div>
         </aside>

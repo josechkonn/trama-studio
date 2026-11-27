@@ -2,12 +2,65 @@
 @tailwind components;
 @tailwind utilities;
 
+/* TRAMA Studio — Cinema Grading Bay (Dark) & Film-Lab Light Table (Light) */
+:root {
+  color-scheme: light;
+  --trama-canvas: #EFECE7;
+  --trama-chrome: #F6F4F0;
+  --trama-panel: #FFFFFF;
+  --trama-elevated: #EAE6DF;
+  --trama-well: #0B0B0D;
+  --trama-accent: #C9242E;
+  --trama-accent-hover: #B41D26;
+  --trama-accent-tint: rgba(201, 36, 46, 0.10);
+  --trama-ink: #141417;
+  --trama-ink-secondary: #575760;
+  --trama-ink-muted: #8A8A94;
+  --trama-border-subtle: rgba(20, 20, 23, 0.07);
+  --trama-border: rgba(20, 20, 23, 0.12);
+  --trama-border-strong: rgba(20, 20, 23, 0.22);
+  --trama-focus: #C9242E;
+  /* Legacy variable aliases */
+  --trama-carbon: #0B0B0D;
+  --trama-coral: #C9242E;
+  --trama-paper: #F4F1EC;
+}
+
+.dark {
+  color-scheme: dark;
+  --trama-canvas: #0B0B0D;
+  --trama-chrome: #111114;
+  --trama-panel: #17171B;
+  --trama-elevated: #202026;
+  --trama-well: #0B0B0D;
+  --trama-accent: #DC2E38;
+  --trama-accent-hover: #FF4D56;
+  --trama-accent-tint: rgba(220, 46, 56, 0.14);
+  --trama-ink: #F4F1EC;
+  --trama-ink-secondary: #A1A1AA;
+  --trama-ink-muted: #63636E;
+  --trama-border-subtle: rgba(255, 255, 255, 0.06);
+  --trama-border: rgba(255, 255, 255, 0.10);
+  --trama-border-strong: rgba(255, 255, 255, 0.18);
+  --trama-focus: #FF4D56;
+  /* Legacy variable aliases */
+  --trama-carbon: #0B0B0D;
+  --trama-coral: #FF4D56;
+  --trama-paper: #F4F1EC;
+}
+
 @layer base {
   * {
-    border-color: inherit;
+    border-color: var(--trama-border);
   }
-  
-  /* Custom scrollbar macOS style */
+
+  body {
+    background-color: var(--trama-canvas);
+    color: var(--trama-ink);
+    caret-color: var(--trama-focus);
+  }
+
+  /* Custom scrollbar — subtle studio chrome */
   ::-webkit-scrollbar {
     width: 6px;
     height: 6px;
@@ -16,17 +69,17 @@
     background: transparent;
   }
   ::-webkit-scrollbar-thumb {
-    background: rgba(148, 163, 184, 0.2);
+    background: var(--trama-border);
     border-radius: 9999px;
   }
   ::-webkit-scrollbar-thumb:hover {
-    background: rgba(148, 163, 184, 0.4);
+    background: var(--trama-border-strong);
   }
 }
 
 .acrylic-blur {
-  backdrop-filter: blur(28px) saturate(190%);
-  -webkit-backdrop-filter: blur(28px) saturate(190%);
+  backdrop-filter: blur(20px) saturate(150%);
+  -webkit-backdrop-filter: blur(20px) saturate(150%);
 }
 
 .app-drag {
@@ -35,6 +88,10 @@
 
 .no-drag {
   -webkit-app-region: no-drag;
+}
+
+.tabular-telemetry {
+  font-variant-numeric: tabular-nums;
 }
 
 .no-scrollbar::-webkit-scrollbar {
@@ -48,6 +105,151 @@
   scrollbar-width: none !important;
 }
 
-:root { color-scheme: dark; --trama-carbon: #101012; --trama-coral: #ff5c64; --trama-paper: #f5f2ee; }
-:focus-visible { outline: 2px solid var(--trama-coral); outline-offset: 3px; }
-::selection { background: #ff5c6440; color: #f5f2ee; }
+:focus-visible {
+  outline: 2px solid var(--trama-focus);
+  outline-offset: 2px;
+}
+
+::selection {
+  background: var(--trama-accent-tint);
+  color: var(--trama-ink);
+}
+
+/* ============================================================================
+ * Film-Lab Light Table — Light-Mode Normalization Layer
+ * Prevents legacy dark-only Tailwind utilities inside inner panels/modals
+ * from rendering invisible white text or dark slate boxes on light surfaces,
+ * while strictly preserving video preview wells (.bg-trama-well / .bg-black)
+ * and filled Tally Red primary buttons (.bg-trama-500 / .bg-trama-600).
+ * ============================================================================ */
+html:not(.dark) :is(
+  .text-slate-100,
+  .text-slate-200,
+  .text-zinc-100,
+  .text-zinc-200
+):not(.bg-trama-well *):not(.bg-black *):not(.bg-trama-500):not(.bg-trama-600):not(.bg-amber-500) {
+  color: #141417;
+}
+
+html:not(.dark) :is(
+  .text-slate-300,
+  .text-zinc-300
+):not(.bg-trama-well *):not(.bg-black *):not(.bg-trama-500):not(.bg-trama-600) {
+  color: #3A3A42;
+}
+
+html:not(.dark) :is(
+  .text-slate-400,
+  .text-zinc-400
+):not(.bg-trama-well *):not(.bg-black *) {
+  color: #575760;
+}
+
+html:not(.dark) :is(
+  .text-amber-50,
+  .text-amber-100,
+  .text-amber-200,
+  .text-amber-300,
+  .text-amber-400
+):not(.bg-trama-well *):not(.bg-black *) {
+  color: #B41D26;
+}
+
+html:not(.dark) :is(
+  .bg-slate-950,
+  .bg-slate-950\/95,
+  .bg-slate-950\/90,
+  .bg-slate-950\/80,
+  .bg-slate-950\/70,
+  .bg-slate-950\/60,
+  .bg-slate-950\/50,
+  .bg-slate-900,
+  .bg-slate-900\/95,
+  .bg-slate-900\/90,
+  .bg-slate-900\/80,
+  .bg-slate-900\/70,
+  .bg-slate-900\/60,
+  .bg-slate-900\/50,
+  .bg-slate-900\/40,
+  .bg-zinc-950,
+  .bg-zinc-900,
+  .bg-dark-base,
+  .bg-dark-surface,
+  .bg-dark-card
+):not(.bg-trama-well):not(.bg-trama-well *):not(.bg-black):not(.bg-black *) {
+  background-color: #FFFFFF;
+}
+
+html:not(.dark) :is(
+  .bg-slate-800,
+  .bg-slate-800\/90,
+  .bg-slate-800\/80,
+  .bg-slate-800\/70,
+  .bg-slate-800\/60,
+  .bg-slate-800\/50,
+  .bg-slate-800\/40,
+  .bg-zinc-800,
+  .bg-dark-elevated
+):not(.bg-trama-well):not(.bg-trama-well *):not(.bg-black):not(.bg-black *) {
+  background-color: #EAE6DF;
+}
+
+html:not(.dark) :is(
+  .border-slate-800,
+  .border-slate-800\/90,
+  .border-slate-800\/80,
+  .border-slate-800\/60,
+  .border-slate-700,
+  .border-slate-700\/80,
+  .border-slate-600,
+  .border-zinc-800,
+  .border-zinc-700,
+  .border-dark-border,
+  .border-dark-border-subtle
+):not(.bg-trama-well):not(.bg-trama-well *):not(.bg-black):not(.bg-black *) {
+  border-color: rgba(20, 20, 23, 0.12);
+}
+
+html:not(.dark) :is(
+  .hover\:bg-slate-800:hover,
+  .hover\:bg-slate-800\/80:hover,
+  .hover\:bg-slate-800\/60:hover,
+  .hover\:bg-slate-700:hover
+):not(.bg-trama-well *):not(.bg-black *) {
+  background-color: #E2DDD5;
+}
+
+html:not(.dark) :is(
+  .hover\:text-white:hover,
+  .hover\:text-slate-200:hover,
+  .hover\:text-slate-100:hover
+):not(.bg-trama-well *):not(.bg-black *):not(.bg-trama-500):not(.bg-trama-600) {
+  color: #141417;
+}
+
+html:not(.dark) :is(
+  .bg-slate-900,
+  .bg-slate-900\/90,
+  .bg-slate-900\/80,
+  .bg-slate-800
+).text-white:not(.bg-trama-well *):not(.bg-black *) {
+  color: #141417;
+}
+
+/* Light-mode semantic tints & readable dark-mode-authored status text */
+html:not(.dark) :is(.bg-red-950\/50, .bg-red-950\/40, .bg-amber-950\/50):not(.bg-trama-well *):not(.bg-black *) {
+  background-color: rgba(201, 36, 46, 0.10);
+}
+html:not(.dark) :is(.text-red-200, .text-red-300, .text-red-400):not(.bg-trama-well *):not(.bg-black *) {
+  color: #B41D26;
+}
+html:not(.dark) :is(.bg-emerald-950\/20, .bg-emerald-950\/40):not(.bg-trama-well *):not(.bg-black *) {
+  background-color: rgba(16, 185, 129, 0.10);
+}
+html:not(.dark) :is(.text-emerald-300, .text-emerald-400):not(.bg-trama-well *):not(.bg-black *) {
+  color: #047857;
+}
+html:not(.dark) :is(.text-sky-300, .text-sky-400, .text-blue-300, .text-blue-400):not(.bg-trama-well *):not(.bg-black *) {
+  color: #0369A1;
+}
+

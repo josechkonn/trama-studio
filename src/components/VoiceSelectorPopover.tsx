@@ -216,8 +216,8 @@ export const VoiceSelectorPopover: React.FC<VoiceSelectorPopoverProps> = ({
         onClick={() => setOpen((v) => !v)}
         className={`rounded-xl border flex items-center space-x-1.5 transition-all font-bold px-2.5 py-1.5 text-xs ${
           open
-            ? 'bg-amber-500 text-slate-950 border-amber-400 shadow-md ring-2 ring-amber-400/40'
-            : 'bg-[#111625] border-slate-700 text-slate-200 hover:border-amber-400/80 hover:bg-slate-800'
+            ? 'bg-trama-500 text-[#F4F1EC] border-amber-400 shadow-md ring-2 ring-amber-400/40'
+            : 'bg-light-elevated dark:bg-dark-elevated border-slate-700 text-slate-200 hover:border-amber-400/80 hover:bg-slate-800'
         }`}
         title="Elegir motor y voz (VoiceStudio local, ElevenLabs v4, Google AI Studio o Audio propio)"
       >
@@ -232,7 +232,7 @@ export const VoiceSelectorPopover: React.FC<VoiceSelectorPopoverProps> = ({
 
       {open && (
         <div
-          className={`absolute ${menuPositionClass} w-80 rounded-2xl bg-[#0D121F] border border-slate-600/90 shadow-[0_25px_60px_-15px_rgba(0,0,0,0.95)] ring-1 ring-white/10 p-2.5 z-50 animate-fadeIn space-y-2 select-none`}
+          className={`absolute ${menuPositionClass} w-80 rounded-2xl bg-dark-card border border-slate-600/90 shadow-[0_25px_60px_-15px_rgba(0,0,0,0.95)] ring-1 ring-white/10 p-2.5 z-50 animate-fadeIn space-y-2 select-none`}
         >
           {/* Cabecera estilo Selector de IA */}
           <div className="flex items-center justify-between pb-1.5 border-b border-slate-700/80 px-1.5 pt-0.5">
@@ -266,7 +266,7 @@ export const VoiceSelectorPopover: React.FC<VoiceSelectorPopoverProps> = ({
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Buscar voz (Bity, Achird, Kore…)"
-              className="w-full pl-8 pr-2.5 py-1.5 rounded-xl bg-[#111726] border border-slate-800 text-[11px] text-slate-100 placeholder-slate-500 outline-none focus:border-amber-400/70"
+              className="w-full pl-8 pr-2.5 py-1.5 rounded-xl bg-light-elevated dark:bg-dark-elevated border border-slate-800 text-[11px] text-slate-100 placeholder-slate-500 outline-none focus:border-amber-400/70"
             />
           </div>
 
@@ -303,7 +303,7 @@ export const VoiceSelectorPopover: React.FC<VoiceSelectorPopoverProps> = ({
                         className={`rounded-xl border transition-all ${
                           isSelected
                             ? 'bg-emerald-500/15 border-emerald-400/80'
-                            : 'bg-[#111726] border-slate-800 hover:bg-[#1A2236] hover:border-slate-600'
+                            : 'bg-light-elevated dark:bg-dark-elevated border-slate-800 hover:bg-light-elevated dark:hover:bg-dark-elevated hover:border-slate-600'
                         }`}
                       >
                         <div className="flex items-center justify-between px-2.5 py-1.5 gap-2">
@@ -349,7 +349,7 @@ export const VoiceSelectorPopover: React.FC<VoiceSelectorPopoverProps> = ({
                                 className={`p-1 rounded-lg border transition-colors ${
                                   playingKey === pKey
                                     ? 'bg-emerald-500 text-slate-950 border-emerald-400'
-                                    : 'bg-[#0D121F] border-slate-700 text-slate-300 hover:text-white'
+                                    : 'bg-dark-card border-slate-700 text-slate-300 hover:text-white'
                                 }`}
                                 title="Escuchar muestra de voz"
                               >
@@ -374,7 +374,7 @@ export const VoiceSelectorPopover: React.FC<VoiceSelectorPopoverProps> = ({
                   )}
                 </>
               ) : (
-                <div className="rounded-xl bg-[#111726] border border-slate-800 px-2.5 py-2 flex items-center justify-between gap-2">
+                <div className="rounded-xl bg-light-elevated dark:bg-dark-elevated border border-slate-800 px-2.5 py-2 flex items-center justify-between gap-2">
                   <div className="min-w-0">
                     <p className="text-[11px] font-semibold text-slate-200">
                       {voiceStudioEstado?.instalado ? 'VoiceStudio está en reposo' : 'VoiceStudio no detectado'}
@@ -433,7 +433,7 @@ export const VoiceSelectorPopover: React.FC<VoiceSelectorPopoverProps> = ({
                         className={`rounded-xl border transition-all ${
                           isSelected
                             ? 'bg-amber-500/15 border-amber-400/80'
-                            : 'bg-[#111726] border-slate-800 hover:bg-[#1A2236] hover:border-slate-600'
+                            : 'bg-light-elevated dark:bg-dark-elevated border-slate-800 hover:bg-light-elevated dark:hover:bg-dark-elevated hover:border-slate-600'
                         }`}
                       >
                         <div className="flex items-center justify-between px-2.5 py-1.5 gap-2">
@@ -473,8 +473,8 @@ export const VoiceSelectorPopover: React.FC<VoiceSelectorPopoverProps> = ({
                                 onClick={(e) => togglePreview(pKey, v.previewUrl, e)}
                                 className={`p-1 rounded-lg border transition-colors ${
                                   playingKey === pKey
-                                    ? 'bg-amber-500 text-slate-950 border-amber-400'
-                                    : 'bg-[#0D121F] border-slate-700 text-slate-300 hover:text-white'
+                                    ? 'bg-trama-500 text-[#F4F1EC] border-amber-400'
+                                    : 'bg-dark-card border-slate-700 text-slate-300 hover:text-white'
                                 }`}
                                 title="Escuchar muestra de voz"
                               >
@@ -502,8 +502,8 @@ export const VoiceSelectorPopover: React.FC<VoiceSelectorPopoverProps> = ({
                                   }}
                                   className={`flex-1 px-1.5 py-1 rounded-lg text-[9.5px] font-semibold border transition-colors ${
                                     activo
-                                      ? 'bg-amber-500 text-slate-950 border-amber-400'
-                                      : 'bg-[#0D121F] border-slate-700 text-slate-300 hover:text-white hover:border-slate-500'
+                                      ? 'bg-trama-500 text-[#F4F1EC] border-amber-400'
+                                      : 'bg-dark-card border-slate-700 text-slate-300 hover:text-white hover:border-slate-500'
                                   }`}
                                 >
                                   {m.label}
@@ -530,7 +530,7 @@ export const VoiceSelectorPopover: React.FC<VoiceSelectorPopoverProps> = ({
                 <button
                   type="button"
                   onClick={() => { setOpen(false); onOpenVozSettings?.(); }}
-                  className="w-full rounded-xl bg-[#111726] border border-slate-800 hover:border-amber-400/60 px-2.5 py-2 text-left flex items-center justify-between"
+                  className="w-full rounded-xl bg-light-elevated dark:bg-dark-elevated border border-slate-800 hover:border-amber-400/60 px-2.5 py-2 text-left flex items-center justify-between"
                 >
                   <div>
                     <p className="text-[11px] font-semibold text-slate-200">Conectar ElevenLabs</p>
@@ -568,7 +568,7 @@ export const VoiceSelectorPopover: React.FC<VoiceSelectorPopoverProps> = ({
                     className={`w-full rounded-xl border px-2.5 py-1.5 text-left flex items-center justify-between transition-all ${
                       isSelected
                         ? 'bg-sky-500/15 border-sky-400/80'
-                        : 'bg-[#111726] border-slate-800 hover:bg-[#1A2236] hover:border-slate-600'
+                        : 'bg-light-elevated dark:bg-dark-elevated border-slate-800 hover:bg-light-elevated dark:hover:bg-dark-elevated hover:border-slate-600'
                     }`}
                   >
                     <div className="min-w-0">
@@ -610,7 +610,7 @@ export const VoiceSelectorPopover: React.FC<VoiceSelectorPopoverProps> = ({
                 className={`w-full rounded-xl border px-2.5 py-1.5 text-left flex items-center justify-between transition-all ${
                   activeMode === 'custom-upload'
                     ? 'bg-slate-700/60 border-slate-500 text-white'
-                    : 'bg-[#111726] border-slate-800 text-slate-300 hover:bg-[#1A2236]'
+                    : 'bg-light-elevated dark:bg-dark-elevated border-slate-800 text-slate-300 hover:bg-light-elevated dark:hover:bg-dark-elevated'
                 }`}
               >
                 <div className="flex items-center gap-2">

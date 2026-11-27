@@ -105,7 +105,7 @@ export const PanelGuion: React.FC<PanelGuionProps> = ({
                 onClick={() => setViewMode('cards')}
                 className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all ${
                   viewMode === 'cards'
-                    ? 'bg-amber-500 text-slate-950 shadow-sm'
+                    ? 'bg-trama-500 text-[#F4F1EC] shadow-sm'
                     : 'text-slate-400 hover:text-slate-200'
                 }`}
               >
@@ -115,7 +115,7 @@ export const PanelGuion: React.FC<PanelGuionProps> = ({
                 onClick={() => setViewMode('raw')}
                 className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all ${
                   viewMode === 'raw'
-                    ? 'bg-amber-500 text-slate-950 shadow-sm'
+                    ? 'bg-trama-500 text-[#F4F1EC] shadow-sm'
                     : 'text-slate-400 hover:text-slate-200'
                 }`}
               >
@@ -174,7 +174,7 @@ export const PanelGuion: React.FC<PanelGuionProps> = ({
                     onApproveGuion();
                   }
                 }}
-                className="px-4 py-1.5 rounded-xl text-xs font-bold bg-amber-500 hover:bg-amber-400 text-slate-950 flex items-center space-x-1.5 shadow-md shadow-amber-500/20 active:scale-95 transition-all"
+                className="px-4 py-1.5 rounded-xl text-xs font-bold bg-trama-500 hover:bg-trama-400 text-[#F4F1EC] flex items-center space-x-1.5 shadow-md shadow-amber-500/20 active:scale-95 transition-all"
               >
                 <span>Avanzar a Voz</span>
                 <ArrowRight className="w-3.5 h-3.5" />
@@ -214,7 +214,7 @@ export const PanelGuion: React.FC<PanelGuionProps> = ({
             </p>
             <button
               onClick={onNavigateToChat}
-              className="px-4 py-2 rounded-xl text-xs font-bold bg-amber-500 text-slate-950 hover:bg-amber-400 transition-all inline-flex items-center space-x-2 shadow-lg shadow-amber-500/20"
+              className="px-4 py-2 rounded-xl text-xs font-bold bg-trama-500 text-[#F4F1EC] hover:bg-amber-400 transition-all inline-flex items-center space-x-2 shadow-lg shadow-amber-500/20"
             >
               <MessageSquare className="w-4 h-4" />
               <span>Abrir Chat del Director</span>
@@ -253,7 +253,7 @@ export const PanelGuion: React.FC<PanelGuionProps> = ({
                   className={`px-3.5 py-1.5 rounded-xl text-xs font-extrabold flex items-center space-x-1.5 transition-all shadow-sm ${
                     copiedScript
                       ? 'bg-emerald-500 text-slate-950 shadow-emerald-500/20'
-                      : 'bg-amber-500 hover:bg-amber-400 text-slate-950 shadow-amber-500/20 active:scale-95'
+                      : 'bg-trama-500 hover:bg-trama-400 text-[#F4F1EC] shadow-amber-500/20 active:scale-95'
                   }`}
                   title="Copiar todo el guion continuo al portapapeles"
                 >
@@ -338,7 +338,7 @@ export const PanelGuion: React.FC<PanelGuionProps> = ({
                         type="button"
                         onClick={onGenerarEjemploVoz}
                         disabled={generandoEjemploVoz}
-                        className="px-3 py-1 rounded-xl text-[11px] font-bold bg-amber-500 hover:bg-amber-400 text-slate-950 flex items-center gap-1.5 transition-all disabled:opacity-50"
+                        className="px-3 py-1 rounded-xl text-[11px] font-bold bg-trama-500 hover:bg-trama-400 text-[#F4F1EC] flex items-center gap-1.5 transition-all disabled:opacity-50"
                       >
                         {generandoEjemploVoz ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
                         <span>{generandoEjemploVoz ? 'Generando voz…' : (project.videoPropio?.audioEjemploCompletoUrl ? 'Regenerar ejemplo de voz' : 'Generar ejemplo de voz por escena')}</span>

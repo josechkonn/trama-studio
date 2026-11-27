@@ -53,8 +53,8 @@ export async function leerPlan(proyecto) {
 
 /**
  * Valida el plan contra el perfil del estilo. Forma:
- *   { estilo, musica: { usar, motivo, archivo?, titulo?, epidemicId?, inicio? },
- *     efectos: { <categoria>: { archivo, titulo?, epidemicId? } } }
+ *   { estilo, musica: { usar, motivo, archivo?, titulo?, fuenteId?, licencia?, autor?, inicio? },
+ *     efectos: { <categoria>: { archivo, titulo?, fuenteId?, licencia?, autor? } } }
  * Las rutas pueden ser relativas al proyecto.
  */
 export function validarPlan(plan, estilo, proyecto) {
@@ -73,11 +73,18 @@ export function validarPlan(plan, estilo, proyecto) {
   salida.musica = { usar: m.usar === true, motivo: String(m.motivo || '').trim() }
   if (m.usar === true) {
     const a = abs(m.archivo)
-    if (!a) errores.push('musica.archivo: falta la pista (descárgala con traer_de_epidemic o guardar_audio).')
+    if (!a) errores.push('musica.archivo: falta la pista (descárgala con descargar_sonido o guardar_audio).')
     else if (!AUDIO.test(a)) errores.push(`musica.archivo no es audio: ${m.archivo}`)
     else if (!existsSync(a)) errores.push(`musica.archivo no existe: ${m.archivo}`)
     else if (!dentro(a)) errores.push('musica.archivo debe estar dentro de la carpeta del proyecto.')
-    Object.assign(salida.musica, { archivo: a, titulo: m.titulo || null, epidemicId: m.epidemicId || null, inicio: Math.max(0, Number(m.inicio) || 0) })
+    Object.assign(salida.musica, {
+      archivo: a,
+      titulo: m.titulo || null,
+      fuenteId: m.fuenteId || m.epidemicId || null,
+      licencia: m.licencia || null,
+      autor: m.autor || null,
+      inicio: Math.max(0, Number(m.inicio) || 0)
+    })
   } else if (perfil.musica.politica === 'recomendada' && m.usar === false) {
     avisos.push(`Este estilo suele llevar música (${perfil.musica.criterio}); confirmaste que no: «${salida.musica.motivo}».`)
   }
@@ -87,7 +94,13 @@ export function validarPlan(plan, estilo, proyecto) {
     const a = abs(e?.archivo)
     if (!a || !AUDIO.test(a) || !existsSync(a)) { errores.push(`efectos.${cat}.archivo no existe o no es audio: ${e?.archivo}`); continue }
     if (!dentro(a)) { errores.push(`efectos.${cat}.archivo debe estar dentro de la carpeta del proyecto.`); continue }
-    salida.efectos[cat] = { archivo: a, titulo: e.titulo || null, epidemicId: e.epidemicId || null }
+    salida.efectos[cat] = {
+      archivo: a,
+      titulo: e.titulo || null,
+      fuenteId: e.fuenteId || e.epidemicId || null,
+      licencia: e.licencia || null,
+      autor: e.autor || null
+    }
   }
   for (const [cat, e] of Object.entries(perfil.efectos)) if (!salida.efectos[cat] && !e.kit) avisos.push(`«${cat}» no tiene sonido elegido ni kit: esos momentos quedarán sin efecto.`)
   return { errores, avisos, plan: errores.length ? null : salida }

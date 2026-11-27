@@ -446,6 +446,77 @@ async function masterizarAWavTrama({ entrada, salida }) {
   });
 }
 
+async function concatenarWavsVoiceStudio(entradas, salida) {
+  if (entradas.length === 1) {
+    copyFileSync(entradas[0], salida);
+    return;
+  }
+  const listaPath = `${salida}.concat.txt`;
+  const contenido = entradas.map((p) => `file '${String(p).replace(/'/g, "'\\''")}'`).join('\n');
+  writeFileSync(listaPath, contenido, 'utf8');
+  try {
+    await new Promise((ok, mal) => {
+      execFile(
+        'ffmpeg',
+        ['-nostdin', '-y', '-v', 'error', '-f', 'concat', '-safe', '0', '-i', listaPath, '-ar', '24000', '-ac', '1', '-c:a', 'pcm_s16le', salida],
+        (err) => {
+          if (err || !existsSync(salida)) {
+            return mal(new Error(`No se pudieron unir los lotes de audio de VoiceStudio: ${err?.message || 'ffmpeg falló'}`));
+          }
+          ok(null);
+        }
+      );
+    });
+  } finally {
+    rmSync(listaPath, { force: true });
+  }
+}
+
+export function dividirTextoEnLotesVoiceStudio(texto, maxChars = 1500) {
+  const limpio = String(texto || '').trim();
+  if (!limpio || limpio.length <= maxChars) return limpio ? [limpio] : [];
+  const oraciones = limpio.split(/(?<=[.!?…\n])\s+/).filter(Boolean);
+  const lotes = [];
+  let actual = '';
+  const empujar = (pieza) => {
+    if (!pieza) return;
+    if (!actual) {
+      actual = pieza;
+    } else if (actual.length + 1 + pieza.length <= maxChars) {
+      actual = `${actual} ${pieza}`;
+    } else {
+      lotes.push(actual);
+      actual = pieza;
+    }
+  };
+  for (const oracion of oraciones) {
+    if (oracion.length <= maxChars) {
+      empujar(oracion);
+      continue;
+    }
+    if (actual) {
+      lotes.push(actual);
+      actual = '';
+    }
+    const palabras = oracion.split(/\s+/).filter(Boolean);
+    for (const palabra of palabras) {
+      if (palabra.length > maxChars) {
+        if (actual) {
+          lotes.push(actual);
+          actual = '';
+        }
+        for (let i = 0; i < palabra.length; i += maxChars) {
+          lotes.push(palabra.slice(i, i + maxChars));
+        }
+      } else {
+        empujar(palabra);
+      }
+    }
+  }
+  if (actual) lotes.push(actual);
+  return lotes;
+}
+
 async function prepararAudioReferenciaClon({ entrada, salidaTmp, maxSegundos = 18.5 }) {
   mkdirSync(dirname(salidaTmp), { recursive: true });
   await new Promise((ok, mal) => {
@@ -881,12 +952,14 @@ export function crearMotorVoiceStudio(appSupportDir, { fetchImpl, userDataDir } 
 
     mkdirSync(carpetaTmp, { recursive: true });
     const rawTmp = join(carpetaTmp, `gen_${Date.now()}_${Math.random().toString(36).slice(2, 7)}.wav`);
+    const lotes = dividirTextoEnLotesVoiceStudio(textoLimpio, 1500);
+    const lotesTmp = [];
 
-    try {
-      // VoxCPM2 corre en float32 sobre MPS: fragmentos más cortos evitan bloqueos largos y dan progreso real.
-      const maxChunkChars = motorElegido === 'voxcpm2' ? 320 : 800;
+    const sintetizarLote = async (textoLote, destinoWav, indiceLote, totalLotes) => {
+      // Fragmentos cortos evitan superar el timeout de 305s por fragmento en MPS (Apple Silicon) con num_step=40.
+      const maxChunkChars = esOmniVoice ? 260 : motorElegido === 'voxcpm2' ? 320 : 600;
       const form = new FormData();
-      form.append('text', textoLimpio);
+      form.append('text', textoLote);
       form.append('profile_id', perfil.id);
       form.append('language', lang);
       form.append('speed', String(speed));
@@ -911,7 +984,9 @@ export function crearMotorVoiceStudio(appSupportDir, { fetchImpl, userDataDir } 
       }
       if (engine || cfg.motorPorDefecto) form.append('engine', engine || cfg.motorPorDefecto);
 
-      onProgress?.({ tipo: 'enviando', motor: motorElegido, voz: perfil.nombre });
+      if (indiceLote === 0) {
+        onProgress?.({ tipo: 'enviando', motor: motorElegido, voz: perfil.nombre });
+      }
 
       const res = fetchImpl
         ? await doFetch(`${baseUrl}/generate`, { method: 'POST', body: form, ...(signal ? { signal } : {}) })
@@ -930,7 +1005,17 @@ export function crearMotorVoiceStudio(appSupportDir, { fetchImpl, userDataDir } 
       let metaEngine = motorElegido;
 
       if (contentType.includes('ndjson')) {
-        const doneEv = await leerEventosNdjson(res, { onProgress, motorElegido });
+        const doneEv = await leerEventosNdjson(res, {
+          onProgress: (ev) => {
+            if (!onProgress) return;
+            if (totalLotes > 1 && ev?.tipo === 'fragmento') {
+              onProgress({ ...ev, lote: indiceLote + 1, totalLotes });
+            } else {
+              onProgress(ev);
+            }
+          },
+          motorElegido
+        });
         const audioUrlRel =
           doneEv.audio_url ||
           (doneEv.audio_path
@@ -954,7 +1039,7 @@ export function crearMotorVoiceStudio(appSupportDir, { fetchImpl, userDataDir } 
         if (wavBytes.length < 44) {
           throw new Error('VoiceStudio devolvió un audio vacío o corrupto.');
         }
-        writeFileSync(rawTmp, wavBytes);
+        writeFileSync(destinoWav, wavBytes);
         if (doneEv.duration) metaDur = Number(doneEv.duration) || metaDur;
         if (doneEv.engine) metaEngine = doneEv.engine;
       } else if (contentType.includes('audio/') || contentType.includes('octet-stream')) {
@@ -962,11 +1047,11 @@ export function crearMotorVoiceStudio(appSupportDir, { fetchImpl, userDataDir } 
         if (rawBytes.length < 44) {
           throw new Error('VoiceStudio devolvió un audio vacío o corrupto.');
         }
-        writeFileSync(rawTmp, rawBytes);
+        writeFileSync(destinoWav, rawBytes);
       } else {
         const bodyBuf = Buffer.from(await res.arrayBuffer());
         if (bodyBuf.length >= 12 && bodyBuf.subarray(0, 4).toString('ascii') === 'RIFF' && bodyBuf.subarray(8, 12).toString('ascii') === 'WAVE') {
-          writeFileSync(rawTmp, bodyBuf);
+          writeFileSync(destinoWav, bodyBuf);
         } else {
           const bodyText = bodyBuf.toString('utf8');
           let data = null;
@@ -985,10 +1070,30 @@ export function crearMotorVoiceStudio(appSupportDir, { fetchImpl, userDataDir } 
           if (!resWav.ok) {
             throw new Error(`No se pudo descargar el WAV generado por VoiceStudio (${resWav.status}).`);
           }
-          writeFileSync(rawTmp, Buffer.from(await resWav.arrayBuffer()));
+          writeFileSync(destinoWav, Buffer.from(await resWav.arrayBuffer()));
           if (data?.duration) metaDur = Number(data.duration) || metaDur;
           if (data?.engine) metaEngine = data.engine;
         }
+      }
+      return { metaDur, metaEngine };
+    };
+
+    try {
+      let metaDur = 0;
+      let metaEngine = motorElegido;
+      if (lotes.length <= 1) {
+        const r = await sintetizarLote(textoLimpio, rawTmp, 0, 1);
+        metaDur = r.metaDur;
+        metaEngine = r.metaEngine;
+      } else {
+        for (let i = 0; i < lotes.length; i += 1) {
+          const loteWav = join(carpetaTmp, `gen_${Date.now()}_${i}_${Math.random().toString(36).slice(2, 6)}.wav`);
+          lotesTmp.push(loteWav);
+          const r = await sintetizarLote(lotes[i], loteWav, i, lotes.length);
+          metaDur += r.metaDur || 0;
+          if (r.metaEngine) metaEngine = r.metaEngine;
+        }
+        await concatenarWavsVoiceStudio(lotesTmp, rawTmp);
       }
 
       await masterizarAWavTrama({ entrada: rawTmp, salida });
@@ -1017,6 +1122,7 @@ export function crearMotorVoiceStudio(appSupportDir, { fetchImpl, userDataDir } 
       throw err;
     } finally {
       rmSync(rawTmp, { force: true });
+      for (const f of lotesTmp) rmSync(f, { force: true });
     }
   }
 

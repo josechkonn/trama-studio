@@ -1,33 +1,43 @@
 /**
  * MCP `sonido-trama` de TRAMA Studio: el sonido del video para la IA que lo dirige (Claude Code, Codex o Antigravity).
  *
- *   - Con cuenta de Epidemic Sound (EPIDEMIC_SOUND_MCP_API_KEY): reexpone las herramientas del MCP oficial de
- *     Epidemic Sound (SearchRecordings, SearchSoundEffects, DownloadRecording…) y añade `traer_de_epidemic`,
- *     que descarga lo elegido DENTRO del proyecto.
+ *   - Biblioteca abierta sin copyright (Openverse: Freesound CC0 + Jamendo + Wikimedia Commons), activa por defecto
+ *     y 100% gratis sin API key: `buscar_musica`, `buscar_efectos` y `descargar_sonido`.
  *   - Siempre: `perfil_sonoro` (qué efectos tiene el estilo y cuándo lleva música), `medir_audio`,
  *     `guardar_audio` y `escribir_plan_sonido` (valida y guarda sonido/plan.json, que lee el motor del estilo).
  *
- * La clave nunca sale de este proceso: no aparece en ninguna respuesta. Escribe solo dentro de TRAMA_PROYECTO.
- * JavaScript sin paquetes; habla MCP por stdio, un JSON por renglón.
+ * Escribe solo dentro de TRAMA_PROYECTO. JavaScript sin paquetes; habla MCP por stdio, un JSON por renglón.
  */
 import { createInterface } from 'node:readline'
 import { promises as fs, existsSync } from 'node:fs'
 import { join, resolve, relative, extname, isAbsolute } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { ClienteEpidemic } from './epidemic.mjs'
+import { ClienteAudioLibre } from './catalogo-libre.mjs'
 import { describirPerfil, perfilDe } from './perfiles.mjs'
 import { decodificar, medirEfecto, rutaPlan, validarPlan, leerPlan } from './motor.mjs'
 
 const PROYECTO = process.env.TRAMA_PROYECTO ? resolve(process.env.TRAMA_PROYECTO) : null
 const ESTILO = process.env.TRAMA_ESTILO || ''
-const CLAVE = process.env.EPIDEMIC_SOUND_MCP_API_KEY || ''
-delete process.env.EPIDEMIC_SOUND_MCP_API_KEY
-const epidemic = CLAVE ? new ClienteEpidemic(CLAVE) : null
+const LIBRE_ACTIVO = process.env.TRAMA_SONIDO_LIBRE !== '0'
+const LICENCIA = process.env.TRAMA_SONIDO_LICENCIA === 'cc0' ? 'cc0' : 'comercial'
+const catalogo = LIBRE_ACTIVO ? new ClienteAudioLibre({ licencia: LICENCIA }) : null
+
 const MAX_BYTES = 400 * 1024 * 1024
-const EXT = { 'audio/mpeg': '.mp3', 'audio/mp3': '.mp3', 'audio/wav': '.wav', 'audio/x-wav': '.wav', 'audio/wave': '.wav', 'audio/aac': '.aac', 'audio/mp4': '.m4a', 'audio/x-m4a': '.m4a', 'audio/ogg': '.ogg', 'audio/flac': '.flac' }
+const EXT = {
+  'audio/mpeg': '.mp3',
+  'audio/mp3': '.mp3',
+  'audio/wav': '.wav',
+  'audio/x-wav': '.wav',
+  'audio/wave': '.wav',
+  'audio/aac': '.aac',
+  'audio/mp4': '.m4a',
+  'audio/x-m4a': '.m4a',
+  'audio/ogg': '.ogg',
+  'audio/flac': '.flac'
+}
 
 const texto = (t) => [{ type: 'text', text: t }]
-const nombreSeguro = (n) => String(n || 'audio').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^\w.-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'audio'
+const nombreSeguro = (n) => String(n || 'audio').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\w.-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'audio'
 const dentro = (p) => PROYECTO && !relative(PROYECTO, resolve(p)).startsWith('..')
 
 function exigirProyecto() { if (!PROYECTO) throw new Error('Este MCP no tiene carpeta de proyecto.') }
@@ -54,10 +64,15 @@ async function guardarBytes(buf, { tipo, nombre, ext }) {
 
 async function bajar(url, opciones) {
   if (!/^https:\/\//i.test(url)) throw new Error('Solo se descargan direcciones https.')
-  const r = await fetch(url, { signal: AbortSignal.timeout(180000) })
+  const r = await fetch(url, {
+    headers: { 'User-Agent': 'TRAMA-Studio/1.0 (Open Audio Library)' },
+    signal: AbortSignal.timeout(180000)
+  })
   if (!r.ok) throw new Error(`La descarga respondió ${r.status}.`)
   const tipo = (r.headers.get('content-type') || '').split(';')[0].trim().toLowerCase()
-  if (tipo && !tipo.startsWith('audio/') && tipo !== 'application/octet-stream' && tipo !== 'binary/octet-stream') throw new Error(`La dirección no devuelve audio (${tipo}).`)
+  if (tipo && !tipo.startsWith('audio/') && tipo !== 'application/octet-stream' && tipo !== 'binary/octet-stream') {
+    throw new Error(`La dirección no devuelve audio (${tipo}).`)
+  }
   const largo = Number(r.headers.get('content-length') || 0)
   if (largo > MAX_BYTES) throw new Error('El archivo es demasiado grande.')
   const buf = Buffer.from(await r.arrayBuffer())
@@ -66,79 +81,95 @@ async function bajar(url, opciones) {
   return guardarBytes(buf, { ...opciones, ext })
 }
 
-/** Del resultado de una herramienta de descarga de Epidemic Sound: el audio (incrustado o por URL). */
-export function extraerAudio(resultado) {
-  const urls = []
-  let incrustado = null
-  const mirar = (v) => {
-    if (typeof v === 'string') {
-      const t = v.trim()
-      if (/^https:\/\//i.test(t)) urls.push(t)
-      else if (t.startsWith('{') || t.startsWith('[')) { try { mirar(JSON.parse(t)) } catch {} }
-      else for (const m of t.matchAll(/https:\/\/[^\s"'<>)\]]+/g)) urls.push(m[0])
-    } else if (Array.isArray(v)) v.forEach(mirar)
-    else if (v && typeof v === 'object') {
-      if ((v.type === 'audio' || v.type === 'resource' || v.blob) && (v.data || v.blob || v.resource?.blob)) {
-        const mime = v.mimeType || v.resource?.mimeType || ''
-        if (!mime || mime.startsWith('audio/')) incrustado = { data: v.data || v.blob || v.resource.blob, mime }
-      }
-      for (const x of Object.values(v)) mirar(x)
-    }
+function formatearResultados(tipo, res) {
+  if (!res.resultados.length) {
+    return `Sin resultados de ${tipo} para esa búsqueda. Prueba con 1 o 2 palabras en inglés más generales (p. ej. ${tipo === 'musica' ? '"ambient", "electronic", "lofi", "cinematic"' : '"whoosh", "pop", "click", "impact", "riser"'}).`
   }
-  mirar(resultado?.structuredContent)
-  mirar(resultado?.content)
-  const audio = urls.filter((u) => /\.(mp3|wav|m4a|aac|ogg|flac)(\?|$)/i.test(u) || /audio|download|stream|cdn|cloudfront/i.test(u))
-  return { incrustado, url: audio[0] || urls[0] || null }
+  const lineas = res.resultados.map((it, i) => {
+    const dur = it.duracionSeg != null ? `${it.duracionSeg} s` : '?'
+    const tags = it.etiquetas.length ? ` · tags: ${it.etiquetas.slice(0, 5).join(', ')}` : ''
+    return `${i + 1}. "${it.titulo}" — ${it.autor} [${it.fuente} · ${it.licencia} · ${dur}]${tags}\n   id: ${it.id}\n   url: ${it.url}`
+  })
+  return `Encontrados ${res.resultados.length} de ${res.total} resultados (${LICENCIA === 'cc0' ? 'solo CC0 / dominio público' : 'aptos para uso comercial'}):\n\n${lineas.join('\n\n')}\n\nDescarga el que elijas con descargar_sonido pasando tipo="${tipo}", url, nombre y (opcional) titulo/licencia/autor.`
 }
 
-let remotas = null
-async function herramientasRemotas() {
-  if (!epidemic) return []
-  if (!remotas) remotas = epidemic.herramientas().catch((e) => { remotas = null; throw e })
-  return remotas
-}
-
-/** Arma los argumentos de una descarga de Epidemic Sound con el id y el formato, leyendo su esquema. */
-export function argumentosDescarga(esquema, { id, tipo, extra = {} }) {
-  const props = esquema?.properties || {}
-  const req = esquema?.required || Object.keys(props)
-  const campoId = req.find((k) => /id$/i.test(k)) || Object.keys(props).find((k) => /id$/i.test(k)) || req[0] || 'id'
-  const args = { [campoId]: id }
-  const campoFormato = Object.keys(props).find((k) => /format/i.test(k))
-  if (campoFormato && Array.isArray(props[campoFormato].enum)) {
-    const opciones = props[campoFormato].enum.map(String)
-    const quiero = tipo === 'efecto' ? ['wav', 'WAV', 'mp3', 'MP3'] : ['mp3', 'MP3', 'wav', 'WAV']
-    const f = quiero.find((q) => opciones.includes(q))
-    if (f) args[campoFormato] = f
-  }
-  return { ...args, ...extra }
-}
-
-const LOCALES = [
+const HERRAMIENTAS_BASE = [
   {
     name: 'perfil_sonoro',
-    description: 'El motor sonoro de este estilo: qué categorías de efectos tiene y a qué momento va cada una, cuándo lleva música, qué buscar y cómo se baja bajo la voz. Léelo antes de buscar sonidos. También dice si Epidemic Sound está conectado y qué hay ya en el plan.',
+    description: 'El motor sonoro de este estilo: qué categorías de efectos tiene y a qué momento va cada una, cuándo lleva música, qué buscar y cómo se baja bajo la voz. Léelo antes de buscar sonidos. También indica si la biblioteca abierta sin copyright (Openverse) está activa y qué hay ya en el plan.',
     inputSchema: { type: 'object', properties: {} }
   },
   {
-    name: 'traer_de_epidemic',
-    description: 'Descarga una canción (tipo "musica", id de SearchRecordings) o un efecto (tipo "efecto", id de SearchSoundEffects) de Epidemic Sound DENTRO del proyecto (sonido/musica o sonido/efectos) y devuelve su ruta y medidas (duración, cuándo arranca, dónde está el golpe). Requiere suscripción de pago.',
-    inputSchema: { type: 'object', required: ['tipo', 'id', 'nombre'], properties: { tipo: { type: 'string', enum: ['musica', 'efecto'] }, id: { type: 'string', description: 'id de la grabación o del efecto' }, nombre: { type: 'string', description: 'nombre corto para el archivo, p. ej. "whoosh-suave" o "cama-optimista"' }, extra: { type: 'object', description: 'argumentos adicionales para la herramienta de descarga de Epidemic Sound (opcional)' } } }
-  },
-  {
     name: 'guardar_audio',
-    description: 'Guarda en el proyecto un audio desde una URL https (p. ej. la que devolvió DownloadRecording o DownloadSoundEffect). Devuelve ruta y medidas.',
-    inputSchema: { type: 'object', required: ['url', 'tipo', 'nombre'], properties: { url: { type: 'string' }, tipo: { type: 'string', enum: ['musica', 'efecto'] }, nombre: { type: 'string' } } }
+    description: 'Guarda en el proyecto un audio desde una URL https (sonido/musica o sonido/efectos). Devuelve ruta relativa y medidas (duración, arranque, golpe).',
+    inputSchema: {
+      type: 'object',
+      required: ['url', 'tipo', 'nombre'],
+      properties: {
+        url: { type: 'string' },
+        tipo: { type: 'string', enum: ['musica', 'efecto'] },
+        nombre: { type: 'string' }
+      }
+    }
   },
   {
     name: 'medir_audio',
     description: 'Mide un audio del proyecto: duración, cuándo arranca (s), dónde está su parte más fuerte (s) y si está en silencio. Úsalo para elegir efectos que suenen al instante.',
-    inputSchema: { type: 'object', required: ['archivo'], properties: { archivo: { type: 'string', description: 'ruta dentro del proyecto' } } }
+    inputSchema: {
+      type: 'object',
+      required: ['archivo'],
+      properties: { archivo: { type: 'string', description: 'ruta dentro del proyecto' } }
+    }
   },
   {
     name: 'escribir_plan_sonido',
-    description: 'Guarda el plan de sonido (sonido/plan.json) que usa el motor del estilo al montar. Forma: {"musica": {"usar": true|false, "motivo": "por qué", "archivo": "sonido/musica/x.mp3", "titulo": "…", "epidemicId": "…", "inicio": 0}, "efectos": {"<categoría>": {"archivo": "sonido/efectos/y.wav", "titulo": "…", "epidemicId": "…"}}}. Las categorías que no elijas usan el kit del estilo. Devuelve errores si algo no cuadra.',
+    description: 'Guarda el plan de sonido (sonido/plan.json) que usa el motor del estilo al montar. Forma: {"musica": {"usar": true|false, "motivo": "por qué", "archivo": "sonido/musica/x.mp3", "titulo": "…", "fuenteId": "…", "licencia": "CC0", "inicio": 0}, "efectos": {"<categoría>": {"archivo": "sonido/efectos/y.mp3", "titulo": "…", "fuenteId": "…", "licencia": "CC0"}}}. Las categorías que no elijas usan el kit del estilo. Devuelve errores si algo no cuadra.',
     inputSchema: { type: 'object', required: ['plan'], properties: { plan: { type: 'object' } } }
+  }
+]
+
+const HERRAMIENTAS_CATALOGO = [
+  {
+    name: 'buscar_musica',
+    description: 'Busca música libre de derechos y sin copyright en Openverse (Jamendo + Freesound + Wikimedia Commons, 100% gratis). Usa palabras clave cortas en inglés como "ambient electronic", "lofi chill", "corporate upbeat", "cinematic piano". Devuelve título, autor, licencia, duración y URL directa para descargar.',
+    inputSchema: {
+      type: 'object',
+      required: ['consulta'],
+      properties: {
+        consulta: { type: 'string', description: 'palabras clave en inglés (1–3 palabras funcionan mejor)' },
+        limite: { type: 'number', description: 'cantidad de resultados (1–20, por defecto 8)' },
+        pagina: { type: 'number', description: 'página de resultados (por defecto 1)' }
+      }
+    }
+  },
+  {
+    name: 'buscar_efectos',
+    description: 'Busca efectos de sonido (SFX) en dominio público / CC0 en Openverse (Freesound + Wikimedia Commons, 100% gratis y sin atribución). Usa palabras clave en inglés como "whoosh", "pop ui", "mouse click", "impact", "riser". Devuelve título, duración, licencia y URL directa.',
+    inputSchema: {
+      type: 'object',
+      required: ['consulta'],
+      properties: {
+        consulta: { type: 'string', description: 'palabras clave en inglés del efecto' },
+        limite: { type: 'number', description: 'cantidad de resultados (1–20, por defecto 8)' },
+        pagina: { type: 'number', description: 'página de resultados (por defecto 1)' }
+      }
+    }
+  },
+  {
+    name: 'descargar_sonido',
+    description: 'Descarga una canción (tipo "musica") o un efecto (tipo "efecto") encontrado con buscar_musica / buscar_efectos DENTRO del proyecto (sonido/musica o sonido/efectos), valida que sea audio real y devuelve su ruta relativa y medidas (duración, arranque, golpe).',
+    inputSchema: {
+      type: 'object',
+      required: ['tipo', 'url', 'nombre'],
+      properties: {
+        tipo: { type: 'string', enum: ['musica', 'efecto'] },
+        url: { type: 'string', description: 'URL directa devuelta por buscar_musica o buscar_efectos' },
+        nombre: { type: 'string', description: 'nombre corto para el archivo, p. ej. "whoosh-suave" o "cama-lofi"' },
+        titulo: { type: 'string', description: 'título original (opcional)' },
+        licencia: { type: 'string', description: 'licencia p. ej. CC0, BY (opcional)' },
+        autor: { type: 'string', description: 'autor original (opcional)' }
+      }
+    }
   }
 ]
 
@@ -146,29 +177,33 @@ const LLAMADAS = {
   async perfil_sonoro() {
     const plan = await leerPlan(PROYECTO)
     let biblioteca = []
-    for (const sub of ['musica', 'efectos']) { try { biblioteca.push(...(await fs.readdir(join(PROYECTO, 'sonido', sub))).map((f) => `sonido/${sub}/${f}`)) } catch {} }
+    for (const sub of ['musica', 'efectos']) {
+      try { biblioteca.push(...(await fs.readdir(join(PROYECTO, 'sonido', sub))).map((f) => `sonido/${sub}/${f}`)) } catch {}
+    }
     return texto(`${describirPerfil(ESTILO)}
 
-EPIDEMIC SOUND: ${epidemic ? 'conectado. Busca con SearchRecordings / SearchSoundEffects (filtros de género, ánimo, BPM…), descarga con traer_de_epidemic.' : 'no conectado (el usuario puede conectarlo en Opciones → Sonido). Usa el kit del estilo y decide igual si hay música.'}
+BIBLIOTECA LIBRE SIN COPYRIGHT (Openverse · Freesound CC0 + Jamendo + Wikimedia): ${catalogo ? `activa (${LICENCIA === 'cc0' ? 'solo CC0 / dominio público' : 'uso comercial CC0 + CC-BY'}). Busca con buscar_musica / buscar_efectos y descarga con descargar_sonido.` : 'en pausa (el usuario puede activarla en Opciones → Sonido). Usa el kit del estilo y decide igual si hay música.'}
 PLAN ACTUAL: ${plan ? JSON.stringify(plan) : 'ninguno'}
 YA DESCARGADO: ${biblioteca.length ? biblioteca.join(', ') : 'nada'}`)
   },
 
-  async traer_de_epidemic({ tipo, id, nombre, extra }) {
-    if (!epidemic) throw new Error('Epidemic Sound no está conectado. El usuario lo conecta en Opciones → Sonido.')
+  async buscar_musica({ consulta, limite, pagina }) {
+    if (!catalogo) throw new Error('La biblioteca libre de sonido está en pausa. El usuario puede activarla en Opciones → Sonido.')
+    const res = await catalogo.buscarMusica(consulta, { limite, pagina })
+    return texto(formatearResultados('musica', res))
+  },
+
+  async buscar_efectos({ consulta, limite, pagina }) {
+    if (!catalogo) throw new Error('La biblioteca libre de sonido está en pausa. El usuario puede activarla en Opciones → Sonido.')
+    const res = await catalogo.buscarEfectos(consulta, { limite, pagina })
+    return texto(formatearResultados('efecto', res))
+  },
+
+  async descargar_sonido({ tipo, url, nombre, titulo, licencia, autor }) {
     if (!['musica', 'efecto'].includes(tipo)) throw new Error('tipo debe ser "musica" o "efecto".')
-    const lista = await herramientasRemotas()
-    const nombreTool = tipo === 'musica' ? 'DownloadRecording' : 'DownloadSoundEffect'
-    const tool = lista.find((t) => t.name === nombreTool)
-    if (!tool) throw new Error(`Epidemic Sound no ofrece ${nombreTool} a esta cuenta.`)
-    const r = await epidemic.llamar(nombreTool, argumentosDescarga(tool.inputSchema, { id: String(id), tipo, extra }))
-    if (r?.isError) throw new Error(`Epidemic Sound: ${(r.content || []).map((c) => c.text).filter(Boolean).join(' ').slice(0, 400) || 'no se pudo descargar'}`)
-    const { incrustado, url } = extraerAudio(r)
-    let hecho
-    if (incrustado) hecho = await guardarBytes(Buffer.from(incrustado.data, 'base64'), { tipo, nombre, ext: EXT[incrustado.mime] || '.mp3' })
-    else if (url) hecho = await bajar(url, { tipo, nombre })
-    else throw new Error(`La descarga no trajo audio ni enlace. Respuesta: ${JSON.stringify(r).slice(0, 400)}`)
-    return texto(informarArchivo(hecho, tipo))
+    const hecho = await bajar(String(url), { tipo, nombre })
+    const extra = [titulo ? `Título: ${titulo}` : '', autor ? `Autor: ${autor}` : '', licencia ? `Licencia: ${licencia}` : ''].filter(Boolean).join(' · ')
+    return texto(`${informarArchivo(hecho, tipo)}${extra ? `\n${extra}` : ''}`)
   },
 
   async guardar_audio({ url, tipo, nombre }) {
@@ -189,7 +224,11 @@ YA DESCARGADO: ${biblioteca.length ? biblioteca.join(', ') : 'nada'}`)
     if (errores.length) return [{ type: 'text', text: `✘ Plan NO guardado:\n- ${errores.join('\n- ')}` }]
     // rutas relativas al proyecto: el plan sigue valiendo si la carpeta se mueve
     const rel = (p) => (p ? relative(PROYECTO, p) : p)
-    const guardado = { ...limpio, musica: { ...limpio.musica, archivo: rel(limpio.musica.archivo) }, efectos: Object.fromEntries(Object.entries(limpio.efectos).map(([k, v]) => [k, { ...v, archivo: rel(v.archivo) }])) }
+    const guardado = {
+      ...limpio,
+      musica: { ...limpio.musica, archivo: rel(limpio.musica.archivo) },
+      efectos: Object.fromEntries(Object.entries(limpio.efectos).map(([k, v]) => [k, { ...v, archivo: rel(v.archivo) }]))
+    }
     await fs.mkdir(join(PROYECTO, 'sonido'), { recursive: true })
     await fs.writeFile(rutaPlan(PROYECTO), JSON.stringify(guardado, null, 2))
     const perfil = perfilDe(ESTILO)
@@ -205,36 +244,33 @@ function informarArchivo({ destino, medida }, tipo) {
 
 function responder(id, result) { process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id, result }) + '\n') }
 function fallar(id, code, message) { process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id, error: { code, message } }) + '\n') }
-const sinClave = (s) => (CLAVE ? String(s).split(CLAVE).join('[clave]') : String(s))
 
 async function atender(m) {
-  if (m.method === 'initialize') return responder(m.id, { protocolVersion: m.params?.protocolVersion || '2024-11-05', capabilities: { tools: {} }, serverInfo: { name: 'sonido-trama', version: '1.0.0' } })
+  if (m.method === 'initialize') return responder(m.id, { protocolVersion: m.params?.protocolVersion || '2024-11-05', capabilities: { tools: {} }, serverInfo: { name: 'sonido-trama', version: '2.0.0' } })
   if (m.method === 'ping') return responder(m.id, {})
   if (m.method === 'tools/list') {
-    let externas = []
-    try { externas = (await herramientasRemotas()).filter((t) => !LOCALES.some((l) => l.name === t.name)) } catch (e) { process.stderr.write(`[sonido-trama] Epidemic Sound: ${sinClave(e.message)}\n`) }
-    return responder(m.id, { tools: [...LOCALES, ...externas.map((t) => ({ name: t.name, description: `[Epidemic Sound] ${t.description || ''}`, inputSchema: t.inputSchema || { type: 'object' } }))] })
+    const tools = catalogo ? [...HERRAMIENTAS_BASE, ...HERRAMIENTAS_CATALOGO] : [...HERRAMIENTAS_BASE]
+    return responder(m.id, { tools })
   }
   if (m.method !== 'tools/call') return fallar(m.id, -32601, `Método no soportado: ${m.method}`)
   const nombre = m.params?.name
   const args = m.params?.arguments || {}
   try {
     if (LLAMADAS[nombre]) return responder(m.id, { content: await LLAMADAS[nombre](args) })
-    if (!epidemic) return fallar(m.id, -32602, `No existe la herramienta ${nombre}`)
-    const r = await epidemic.llamar(nombre, args)
-    return responder(m.id, JSON.parse(sinClave(JSON.stringify(r || { content: [] }))))
+    return responder(m.id, { content: texto(`✘ Herramienta desconocida: ${nombre}`), isError: true })
   } catch (e) {
-    responder(m.id, { content: texto(`Error: ${sinClave(e.message).split('\n')[0]}`), isError: true })
+    return responder(m.id, { content: texto(`✘ ${e.message}`), isError: true })
   }
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const lector = createInterface({ input: process.stdin })
-  lector.on('line', (linea) => {
+  const rl = createInterface({ input: process.stdin, crlfDelay: Infinity })
+  rl.on('line', (linea) => {
+    const t = linea.trim()
+    if (!t) return
     let m
-    try { m = JSON.parse(linea) } catch { return }
+    try { m = JSON.parse(t) } catch { return }
     if (m.id === undefined) return
-    atender(m)
+    atender(m).catch((e) => fallar(m.id, -32000, e.message))
   })
-  lector.on('close', () => process.exit(0))
 }

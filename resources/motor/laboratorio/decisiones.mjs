@@ -186,7 +186,7 @@ export function bloqueDecisionesParaPrompt(workspaceRoot, estilo = '', maxChars 
     '### Decisiones del creador (Laboratorio) — OBLIGATORIAS',
     'El creador las tomó tras analizar sus métricas y escuchar/ver demos. Respétalas salvo que en este video pida lo contrario:'
   ];
-  for (const d of vigentes) lineas.push(`- [${AMBITOS[d.ambito]}] ${d.regla}`);
+  for (const d of vigentes) lineas.push(`- [${AMBITOS[d.ambito]}${d.fecha ? ` · desde ${d.fecha}` : ''}] ${d.regla}`);
   let texto = lineas.join('\n');
   if (texto.length > maxChars) texto = `${texto.slice(0, maxChars - 20).trimEnd()}\n…(más decisiones)`;
   return texto;

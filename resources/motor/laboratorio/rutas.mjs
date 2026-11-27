@@ -4,6 +4,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { analizarCuentaPropia } from '../creador/algoritmo.mjs';
 import { leerConfigCreador, leerCuentaPropia } from '../creador/config.mjs';
+import { analizarCuentaYouTube, cruzarTikTokYYouTube, leerCuentaYouTube } from '../creador/youtube.mjs';
 import { AMBITOS, cambiarEstadoDecision, guardarDecision, listarDecisiones } from './decisiones.mjs';
 import { generarImagenDemo, listarPersonajes, montarVideoDemo, referenciasDePersonaje } from './demos.mjs';
 import {
@@ -98,6 +99,55 @@ export function registrarLaboratorio(app, deps) {
       l.push('- (Solo métricas públicas: aún no se leyó TikTok Studio Analytics, que trae retención y tiempo de visualización. Si hace falta para responder, pídele pulsar «Conectar TikTok Studio» arriba del chat.)');
     }
 
+    // ───── Métricas oficiales de YouTube (Shorts + Largo + Retención + Cruce con TikTok) ─────
+    const ytCuenta = deps.motorYouTube?.leerCuenta?.() || leerCuentaYouTube(appSupport);
+    if (ytCuenta?.videos?.length) {
+      const ytAna = ytCuenta.analisis || analizarCuentaYouTube(ytCuenta.videos);
+      const ch = ytCuenta.canal || {};
+      l.push('', `## Métricas de YouTube (${ch.titulo || 'Canal'}${ch.handle ? ` · ${ch.handle}` : ''} · ${fmt(ch.suscriptores)} suscriptores · actualizado ${String(ytCuenta.actualizadoEn || '').slice(0, 16).replace('T', ' ')})`);
+      if (ytCuenta.resumen28d) {
+        const r = ytCuenta.resumen28d;
+        l.push(`- Últimos 28 días (${r.desde} a ${r.hasta}): ${fmt(r.vistas)} vistas · ${fmt(r.minutosVistos)} min vistos · retención media ${r.porcentajeMedioVisto}% (${r.duracionMediaSeg}s) · +${fmt(r.suscriptoresGanados)}/-${fmt(r.suscriptoresPerdidos)} suscriptores · ${fmt(r.likes)} likes · ${fmt(r.compartidos)} compartidos · ${fmt(r.comentarios)} comentarios.`);
+      }
+      if (ytAna.shorts) {
+        const s = ytAna.shorts;
+        l.push(`- **YouTube Shorts (${s.totalVideos} publicados):** mediana ${fmt(s.medianaVistas)} vistas · % medio visto ${s.porcentajeMedioVisto != null ? `${s.porcentajeMedioVisto}%` : 'n/d'} · tiempo medio ${s.duracionMediaVistaSeg != null ? `${s.duracionMediaVistaSeg}s` : 'n/d'} · +${fmt(s.suscriptoresGanados)} suscriptores.`);
+      }
+      if (ytAna.largos) {
+        const lg = ytAna.largos;
+        l.push(`- **YouTube Largo 16:9 (${lg.totalVideos} publicados):** mediana ${fmt(lg.medianaVistas)} vistas · % medio visto ${lg.porcentajeMedioVisto != null ? `${lg.porcentajeMedioVisto}%` : 'n/d'} · tiempo medio ${lg.duracionMediaVistaSeg != null ? `${lg.duracionMediaVistaSeg}s` : 'n/d'} · +${fmt(lg.suscriptoresGanados)} suscriptores.`);
+      }
+      if (ytAna.programados?.length) {
+        l.push(`- **Programados en YouTube (${ytAna.programados.length}):** ${ytAna.programados.slice(0, 5).map((p) => `«${p.titulo.slice(0, 45)}» (${String(p.publishAt).slice(0, 16).replace('T', ' ')} UTC)`).join(' · ')}`);
+      }
+      if (ytCuenta.fuentesTrafico28d?.length) {
+        l.push(`- Fuentes de tráfico (28d): ${ytCuenta.fuentesTrafico28d.slice(0, 6).map((f) => `${f.fuente} ${fmt(f.vistas)}`).join(' · ')}`);
+      }
+      if (ytCuenta.terminosBusqueda28d?.length) {
+        l.push(`- Búsquedas en YouTube que traen tráfico: ${ytCuenta.terminosBusqueda28d.slice(0, 6).map((b) => `«${b.termino}» (${fmt(b.vistas)})`).join(' · ')}`);
+      }
+      l.push('- Últimos videos de YouTube (tipo · vistas · % visto · tiempo medio · +subs · curva retención):');
+      for (const v of ytCuenta.videos.slice(0, 10)) {
+        const a = v.analytics;
+        const curva = a?.curvaRetencion?.length ? ` · curva ${a.curvaRetencion.map((c) => `${c.pctVideo}%:${c.retencionPct}%`).join('→')}` : '';
+        l.push(`  - [${v.esShort ? 'Short' : 'Largo'}${v.publishAt ? ' · Prog' : ''}] «${String(v.titulo || '').slice(0, 65)}» ${fmt(v.vistas)} vistas · ${v.duracionSeg || '?'}s${a?.porcentajeMedioVisto != null ? ` · ${a.porcentajeMedioVisto}% visto (${a.duracionMediaSeg}s)` : ''}${a?.suscriptoresGanados ? ` · +${a.suscriptoresGanados} subs` : ''}${curva}`);
+      }
+      const comentarios = ytCuenta.videos.flatMap((v) => (v.comentariosTop || []).map((c) => ({ video: v.titulo, ...c }))).slice(0, 6);
+      if (comentarios.length) {
+        l.push('- Comentarios recientes en YouTube:');
+        for (const c of comentarios) l.push(`  - En «${c.video.slice(0, 40)}»: "${c.texto}"`);
+      }
+      const cruces = cruzarTikTokYYouTube(videos, ytCuenta.videos);
+      if (cruces.length) {
+        l.push('', '## Comparativa cruzada TikTok ↔ YouTube Shorts (mismos videos)');
+        for (const c of cruces.slice(0, 8)) {
+          l.push(`- «${c.titulo.slice(0, 55)}» → TikTok: ${fmt(c.tiktok.vistas)} vistas (${fmt(c.tiktok.guardados)} guardados) | YouTube Shorts: ${fmt(c.youtube.vistas)} vistas${c.youtube.porcentajeMedioVisto != null ? `, ${c.youtube.porcentajeMedioVisto}% visto` : ''}${c.youtube.suscriptoresGanados ? `, +${c.youtube.suscriptoresGanados} subs` : ''}`);
+        }
+      }
+    } else if (deps.motorYouTube?.estadoPublico?.().conectado) {
+      l.push('', '## Métricas de YouTube', '- YouTube está conectado pero aún sin videos sincronizados. Pídele pulsar «Sincronizar» en YouTube arriba del chat.');
+    }
+
     const filas = rendimientoPorProduccion(ws, videos);
     if (filas.length) {
       l.push('', '## Videos hechos en TRAMA (voz · estilo · vistas si se encontraron en TikTok)');
@@ -156,57 +206,36 @@ export function registrarLaboratorio(app, deps) {
   }));
   app.delete('/api/laboratorio/conversaciones/:id', (req, res) => responder(res, () => ({ eliminado: eliminarConversacion(raiz(req), req.params.id) })));
 
-  // ───── TikTok: sincronización desde el Laboratorio (la misma del Modo Creador + TikTok Studio Analytics) ─────
-  const sync = { activo: false, fase: '', error: '', aviso: '', terminado: null };
+  // ───── TikTok: sincronización compartida con Modo Creador + TikTok Studio Analytics ─────
   const estadoTikTok = () => {
     const cfg = leerConfigCreador(appSupport);
     const cuenta = leerCuentaPropia(appSupport);
     const studio = deps.motorCreador?.leerAnalyticsStudio?.();
     const st = deps.motorCreador?.estadoStudio?.() || {};
+    const sync = deps.motorCreador?.estadoSync?.() || { activo: false, fase: '', error: '', aviso: '', terminado: null };
     return {
       conectado: Boolean(cfg.tiktok?.conectado), handle: cfg.tiktok?.handle || '', metodo: cfg.tiktok?.metodo || null,
       ultimaSincronizacion: cfg.tiktok?.ultimaSincronizacion || null, totalVideos: cuenta?.videos?.length || 0,
       analytics: studio ? { actualizadoEn: studio.actualizadoEn, videos: studio.videos?.length || 0, paneles: Object.keys(studio.paneles || {}) } : null,
       conectandoStudio: Boolean(st.conectando),
-      sync: { ...sync }
+      sync
     };
   };
-  async function sincronizarTodo({ conAnalytics = true } = {}) {
-    if (sync.activo) return;
-    Object.assign(sync, { activo: true, fase: 'Leyendo tus videos de TikTok…', error: '', aviso: '' });
-    try {
-      try {
-        const r = await deps.motorCreador.sincronizarCuentaPropia();
-        if (r?.avisos?.length) sync.aviso = 'No se pudieron leer videos nuevos; se usan los ya guardados.';
-      } catch (e) { sync.error = e.message; }
-      if (conAnalytics) {
-        sync.fase = 'Leyendo TikTok Studio Analytics…';
-        try {
-          const a = await deps.motorCreador.sincronizarAnalyticsStudio();
-          if (a?.necesitaLogin) sync.aviso = [sync.aviso, 'Para ver Analytics, conecta TikTok Studio (inicia sesión una vez).'].filter(Boolean).join(' ');
-          if (a?.necesitaVerificacion) sync.aviso = [sync.aviso, 'TikTok pidió una verificación: pulsa «Conectar TikTok Studio» y resuélvela en la ventana.'].filter(Boolean).join(' ');
-        } catch (e) { sync.aviso = [sync.aviso, `Analytics: ${e.message}`].join(' '); }
-      }
-      deps.sincronizarGrafo?.();
-    } finally {
-      Object.assign(sync, { activo: false, fase: '', terminado: new Date().toISOString() });
-    }
-  }
   app.get('/api/laboratorio/tiktok', (req, res) => responder(res, () => ({ tiktok: estadoTikTok() })));
   app.post('/api/laboratorio/tiktok/sincronizar', (req, res) => responder(res, () => {
     if (!deps.motorCreador) throw new Error('El Modo Creador no está disponible.');
-    sincronizarTodo({ conAnalytics: req.body?.analytics !== false }).catch(() => {});
+    deps.motorCreador.sincronizarTodo({
+      conAnalytics: req.body?.analytics !== false,
+      onFin: () => deps.sincronizarGrafo?.()
+    }).catch(() => {});
     return { tiktok: estadoTikTok() };
   }));
   app.post('/api/laboratorio/tiktok/conectar-studio', (req, res) => responder(res, () => {
     if (!deps.motorCreador) throw new Error('El Modo Creador no está disponible.');
     deps.motorCreador.conectarStudio({
-      onFin: (r) => {
-        if (r?.error) sync.error = `TikTok Studio: ${r.error}`;
-        else if (r?.ok) { sync.error = ''; sync.aviso = ''; sync.terminado = new Date().toISOString(); deps.sincronizarGrafo?.(); }
-      }
+      onFin: (r) => { if (r?.ok) deps.sincronizarGrafo?.(); }
     });
-    return { tiktok: estadoTikTok(), mensaje: 'Se abrió Chrome normal: inicia sesión (mejor con el código QR). TRAMA cerrará la ventana sola al detectar la sesión y leerá tu Analytics.' };
+    return { tiktok: estadoTikTok(), mensaje: 'Se abrió Chrome: inicia sesión en TikTok (si pide verificación, resuélvela ahí) y TRAMA leerá tu Analytics sola al detectar tu sesión.' };
   }));
 
   // ───── trabajos en segundo plano ─────

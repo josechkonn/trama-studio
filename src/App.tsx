@@ -15,7 +15,21 @@ import { VideoProject, ChatMessage, Stage, RenderedVideo, GalleryImage, Model3DI
 const VOCES_AI_STUDIO = new Set(['achird','kore','orus','zephyr','puck','charon','fenrir','aoede','sulafat','sadaltager','sadachbia','vindemiatrix','leda','callirrhoe','autonoe','enceladus','iapetus','umbriel','algieba','despina','erinome','algenib','rasalgethi','laomedeia','achernar','alnilam','schedar','gacrux','pulcherrima','zubenelgenubi','fola','bodi','lumi','sola','koda','nika','tavi','kira','ludo','mako','brio','jori','rami','enzo','riko','sami','gero','neno','olin','daro','hali','arlo','cleo','finn','enya','jett','knox','cruz','elio','tova']);
 
 export const App: React.FC = () => {
-  const [darkMode, setDarkMode] = useState(true);
+  const [darkMode, setDarkMode] = useState(() => {
+    try {
+      const saved = localStorage.getItem('trama_theme');
+      return saved ? saved === 'dark' : true;
+    } catch {
+      return true;
+    }
+  });
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', darkMode);
+    try {
+      localStorage.setItem('trama_theme', darkMode ? 'dark' : 'light');
+    } catch {}
+  }, [darkMode]);
   const [storageReady, setStorageReady] = useState(false);
   const [storageError, setStorageError] = useState('');
   const [activeTab, setActiveTab] = useState<TabId>('director');
@@ -1968,7 +1982,7 @@ Puedes revisar el desglose en el panel central o elegir una opción rápida para
     }, 100);
   };
 
-  if (!storageReady) return <div className="h-screen bg-[#101012] text-slate-300 flex items-center justify-center">Abriendo proyectos…</div>;
+  if (!storageReady) return <div className="h-screen bg-light-base dark:bg-dark-base text-[#575760] dark:text-[#A1A1AA] flex items-center justify-center text-sm">Abriendo proyectos…</div>;
 
   // Módulo Memoria 3D ocupa el 100% de la ventana de la aplicación (cero barras externas, máximo rendimiento WebGL2)
   if (activeTab === 'memoria') {
@@ -1982,7 +1996,7 @@ Puedes revisar el desglose en el panel central o elegir una opción rápida para
 
   return (
     <div className={`h-screen w-screen flex flex-col font-sans transition-colors duration-200 overflow-hidden ${
-      darkMode ? 'bg-[#101012] text-slate-100' : 'bg-[#F8FAFC] text-slate-900'
+      darkMode ? 'bg-dark-base text-[#F4F1EC]' : 'bg-light-base text-[#141417]'
     }`}>
       {storageError && <div role="alert" className="p-2 bg-red-950 text-red-200 text-xs">{storageError}</div>}
       {/* Title Bar de macOS: Sin etapas ni copiloto hasta que no comience el chat */}

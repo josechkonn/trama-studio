@@ -198,17 +198,19 @@ export function buildVideoPropioFaseEdicionPrompt({
 
   const iteracionBlock = iteracionPrevio?.videoPath
     ? `\n====================================================================
-MODO ITERACIÓN SOBRE VIDEO PROPIO EXISTENTE
+MODO ITERACIÓN QUIRÚRGICA SOBRE VIDEO PROPIO EXISTENTE (RÁPIDO)
 ====================================================================
 - Video anterior: "${iteracionPrevio.videoPath}" (revisión ${iteracionPrevio.revision || 1})
 - Pedido de ajuste del usuario: «${topic}»
-- Reutiliza tu audio limpio y assets en "${cwd}", aplica exactamente el ajuste pedido, re-audita y guarda el nuevo MP4 en "${videoSalida}".\n`
+- **NO vuelvas a ejecutar** \`sincronizar.mjs\`, \`limpiar-voz.mjs\` ni la transcripción Whisper si ya existen \`edicion/master-camara-30fps.mp4\`, \`edicion/master-voz-estudio.wav\` (o \`audio/voz-estudio.wav\`) y \`edicion/palabras.json\`, salvo que el usuario haya subido una grabación nueva o pida cambiar la voz/sincronización.
+- **Edita ÚNICAMENTE los tramos afectados en \`edicion/plan-montaje.json\`** dejando intactos el resto de los tramos: \`montaje.mjs\` ahora tiene **render incremental con caché por tramo** (reutiliza cámara 30 fps, voz cortada y todos los tramos intactos sin re-renderizarlos, y los une con \`-c copy\` sin pérdida de calidad).
+- Ejecuta \`node "${montajeScript}" "${cwd}" --validar\` y luego \`node "${montajeScript}" "${cwd}"${runtimeRoot ? ` --runtime "${runtimeRoot}"` : ''}\`, y entrega el nuevo MP4 en "${videoSalida}".\n`
     : ''
 
   const mcps = [
     '- MCP `archivos-pc`: acceso local a archivos si hace falta.',
     tieneNavegadorMcp ? '- MCP `navegador-trama`: OBLIGATORIO si la grabación menciona o muestra una página web, app, repositorio o herramienta para grabar pantalla real con cursor y clics.' : '',
-    tieneSonidoMcp ? '- MCP `sonido-trama`: descargar música de fondo y efectos reales (Epidemic Sound) con perfil `video-propio`.' : '',
+    tieneSonidoMcp ? '- MCP `sonido-trama`: buscar y descargar música de fondo y efectos reales sin copyright (Openverse: Freesound CC0 + Jamendo) con perfil `video-propio`.' : '',
     tieneCreadorMcp ? '- MCP `creador-trama`: consultar estrategia/ritmo de referencia en `fuentes/referencias/radiografia-ritmo.json`.' : ''
   ].filter(Boolean).join('\n')
 

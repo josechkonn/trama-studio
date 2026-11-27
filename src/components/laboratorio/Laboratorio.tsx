@@ -8,6 +8,7 @@ import {
   BookmarkCheck, ChevronDown, ChevronRight, Sparkles, Orbit, Undo2, FileText, Check, Cpu, RotateCcw, RefreshCw, BarChart3
 } from 'lucide-react';
 import { FormattedChatMessage } from '../FormattedChatMessage';
+import { BarraYouTube } from '../YouTubePanel';
 import { useCodex, useAntigravity } from '../../hooks/useCodex';
 import { useClaudeCode } from '../../hooks/useClaudeCode';
 
@@ -112,6 +113,9 @@ function BarraTikTok() {
     cargar().then((x) => {
       if (x?.conectado && !x.sync.activo && (!x.ultimaSincronizacion || Date.now() - new Date(x.ultimaSincronizacion).getTime() > 6 * 3600e3)) sincronizar();
     });
+    const onCreadorUpdated = () => { void cargar(); };
+    window.addEventListener('trama_creador_updated', onCreadorUpdated);
+    return () => window.removeEventListener('trama_creador_updated', onCreadorUpdated);
   }, [cargar, sincronizar]);
   const trabajando = Boolean(t?.sync.activo || t?.conectandoStudio);
   useEffect(() => {
@@ -131,7 +135,7 @@ function BarraTikTok() {
         className="flex items-center gap-1 px-2 py-1 rounded-md border border-slate-700 text-slate-300 hover:border-amber-400/70 disabled:opacity-50 flex-shrink-0">
         <RefreshCw className={`w-3 h-3 ${t.sync.activo ? 'animate-spin' : ''}`} /> {t.sync.activo ? (t.sync.fase || 'Sincronizando…') : 'Sincronizar'}
       </button>
-      {!t.analytics || t.conectandoStudio ? (
+      {!t.analytics || t.conectandoStudio || t.sync.aviso?.includes('Conectar TikTok Studio') ? (
         <button type="button" onClick={conectarStudio} disabled={trabajando} title="Abre Chrome para iniciar sesión en TikTok Studio una vez; luego Analytics se lee solo"
           className="flex items-center gap-1 px-2 py-1 rounded-md border border-amber-500/50 text-amber-200 hover:bg-amber-500/10 disabled:opacity-50 flex-shrink-0">
           {t.conectandoStudio ? <Loader2 className="w-3 h-3 animate-spin" /> : <BarChart3 className="w-3 h-3" />} {t.conectandoStudio ? 'Esperando tu inicio de sesión…' : 'Conectar TikTok Studio'}
@@ -166,7 +170,7 @@ function DemoCard({ demo, item, generando, onGenerar }: { demo: Demo; item?: Ite
       {demo.escenas?.length ? <p className="text-[11px] text-slate-500">{demo.escenas.length} escena(s): {demo.escenas.map((e) => e.prompt).join(' / ').slice(0, 180)}</p> : null}
       {item ? <Medio item={item} compacto /> : (
         <button type="button" onClick={onGenerar} disabled={generando}
-          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-500 text-slate-950 text-[11.5px] font-extrabold disabled:opacity-50 hover:bg-amber-400">
+          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-trama-500 text-[#F4F1EC] text-[11.5px] font-extrabold disabled:opacity-50 hover:bg-amber-400">
           {generando ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
           {generando ? 'Generando y guardando en el vault…' : 'Generar demo'}
         </button>
@@ -384,13 +388,13 @@ export const Laboratorio: React.FC<{ selectedModel?: string; onOpenMemoria?: () 
   const demoEnCurso = (m: Mensaje, i: number) => Boolean(generando[`${m.id}:${i}`]) || Boolean(conv?.demosEnCurso?.includes(`${m.id}:${i}`));
 
   return (
-    <div className="flex-1 flex min-h-0 relative bg-[#0B0D14] text-slate-200">
+    <div className="flex-1 flex min-h-0 relative bg-light-surface dark:bg-dark-base text-slate-200">
       {/* Conversaciones */}
       <div className="w-[220px] flex-shrink-0 border-r border-slate-800 hidden xl:flex flex-col">
         <div className="p-3 flex items-center gap-2 border-b border-slate-800">
           <FlaskConical className="w-4 h-4 text-amber-400" />
           <h2 className="text-[13px] font-extrabold">Laboratorio</h2>
-          <button type="button" onClick={nueva} className="ml-auto p-1.5 rounded-md bg-amber-500 text-slate-950 hover:bg-amber-400" title="Nueva evaluación"><Plus className="w-3.5 h-3.5" /></button>
+          <button type="button" onClick={nueva} className="ml-auto p-1.5 rounded-md bg-trama-500 text-[#F4F1EC] hover:bg-amber-400" title="Nueva evaluación"><Plus className="w-3.5 h-3.5" /></button>
         </div>
         <div className="flex-1 overflow-y-auto p-2 space-y-1">
           {convs.length === 0 ? <p className="text-[11.5px] text-slate-500 p-2">Aquí quedan tus evaluaciones.</p> : null}
@@ -408,15 +412,18 @@ export const Laboratorio: React.FC<{ selectedModel?: string; onOpenMemoria?: () 
 
       {/* Chat */}
       <div className="flex-1 min-w-0 flex flex-col">
-        <div className="flex items-center gap-2 px-3 py-2 border-b border-slate-800">
+        <div className="flex flex-wrap items-center gap-2 px-3 py-2 border-b border-slate-800">
           <SelectorModelo valor={modelo} onCambiar={cambiarModelo} deshabilitado={ocupado} />
-          <div className="flex-1 min-w-0 flex justify-center"><BarraTikTok /></div>
+          <div className="flex-1 min-w-0 flex flex-wrap items-center justify-center gap-x-4 gap-y-1">
+            <BarraTikTok />
+            <BarraYouTube />
+          </div>
           <select value={conv?.id || ''} onChange={(e) => e.target.value && abrir(e.target.value)}
             className="xl:hidden min-w-0 max-w-[240px] bg-slate-900 border border-slate-700 rounded-md text-[12px] text-slate-200 px-2 py-1">
             {!conv ? <option value="">Nueva evaluación</option> : null}
             {convs.map((c) => <option key={c.id} value={c.id}>{c.titulo}</option>)}
           </select>
-          <button type="button" onClick={nueva} className="xl:hidden p-1.5 rounded-md bg-amber-500 text-slate-950" title="Nueva evaluación"><Plus className="w-3.5 h-3.5" /></button>
+          <button type="button" onClick={nueva} className="xl:hidden p-1.5 rounded-md bg-trama-500 text-[#F4F1EC]" title="Nueva evaluación"><Plus className="w-3.5 h-3.5" /></button>
           <button type="button" onClick={() => setPanelAbierto((v) => !v)} className="lg:hidden px-2 py-1 rounded-md border border-slate-700 text-[11px] text-slate-300">
             {panelAbierto ? 'Cerrar vault' : `Vault · ${vault.length}`}
           </button>
@@ -436,12 +443,12 @@ export const Laboratorio: React.FC<{ selectedModel?: string; onOpenMemoria?: () 
           {conv?.mensajes.map((m) => (
             <div key={m.id} className={m.rol === 'usuario' ? 'flex justify-end' : ''}>
               {m.rol === 'usuario' ? (
-                <div className="max-w-[75%] rounded-xl px-3.5 py-2 text-[12.5px] bg-amber-500/15 text-amber-50 border border-amber-500/30">
+                <div className="max-w-[75%] rounded-panel px-3.5 py-2 text-[12.5px] bg-trama-600/10 dark:bg-trama-500/15 text-[#141417] dark:text-[#F4F1EC] border border-trama-600/25 dark:border-trama-500/35">
                   {m.texto}
-                  {m.vaultIds?.length ? <div className="mt-1 text-[10.5px] text-amber-200/70 flex items-center gap-1"><Paperclip className="w-3 h-3" /> {m.vaultIds.map((id) => vault.find((x) => x.id === id)?.titulo || 'elemento borrado').join(', ')}</div> : null}
+                  {m.vaultIds?.length ? <div className="mt-1 text-[10.5px] text-trama-700 dark:text-trama-300 flex items-center gap-1"><Paperclip className="w-3 h-3" /> {m.vaultIds.map((id) => vault.find((x) => x.id === id)?.titulo || 'elemento borrado').join(', ')}</div> : null}
                 </div>
               ) : (
-                <div className={`max-w-[88%] rounded-xl px-4 py-3 border space-y-3 ${m.error ? 'bg-red-500/10 border-red-500/40' : m.rol === 'council' ? 'bg-[#11131c] border-amber-500/30' : 'bg-slate-800/50 border-slate-700'}`}>
+                <div className={`max-w-[88%] rounded-panel px-4 py-3 border space-y-3 ${m.error ? 'bg-red-500/10 border-red-500/40' : m.rol === 'council' ? 'bg-light-card dark:bg-dark-card border-trama-500/30' : 'bg-light-elevated dark:bg-dark-elevated border-light-border dark:border-dark-border'}`}>
                   <div className="flex items-center gap-2 text-[10.5px] uppercase tracking-wider font-bold text-slate-500">
                     {m.rol === 'council' ? <><Landmark className="w-3.5 h-3.5 text-amber-400" /> Veredicto del council</> : <><FlaskConical className="w-3.5 h-3.5 text-amber-400" /> Laboratorio</>}
                     {m.modelo ? <span className="normal-case font-medium text-slate-600">· {m.modelo.replace(/^(claude-code|codex):/, '')}</span> : null}
@@ -464,7 +471,7 @@ export const Laboratorio: React.FC<{ selectedModel?: string; onOpenMemoria?: () 
                   ) : null}
                   {m.error && m.reintento && m === conv.mensajes[conv.mensajes.length - 1] ? (
                     <button type="button" disabled={ocupado} onClick={() => lanzar(m.reintento!.tipo, m.reintento!.texto, true)}
-                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-500 text-slate-950 text-[11.5px] font-bold hover:bg-amber-400 disabled:opacity-40">
+                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-trama-500 text-[#F4F1EC] text-[11.5px] font-bold hover:bg-amber-400 disabled:opacity-40">
                       <RotateCcw className="w-3.5 h-3.5" /> Reintentar con {modelo.replace(/^(claude-code|codex):/, '')}
                     </button>
                   ) : null}
@@ -483,7 +490,7 @@ export const Laboratorio: React.FC<{ selectedModel?: string; onOpenMemoria?: () 
               <div className="flex items-center gap-2 text-[12px] text-slate-400">
                 Esta pregunta se quedó sin respuesta.
                 <button type="button" onClick={() => lanzar(esCouncil ? 'council' : 'mensaje', esCouncil ? ultimo.texto.replace('🏛️ Al council: ', '') : ultimo.texto, true)}
-                  className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-500 text-slate-950 text-[11.5px] font-bold hover:bg-amber-400">
+                  className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-trama-500 text-[#F4F1EC] text-[11.5px] font-bold hover:bg-amber-400">
                   <RotateCcw className="w-3.5 h-3.5" /> Reintentar
                 </button>
               </div>
@@ -522,7 +529,7 @@ export const Laboratorio: React.FC<{ selectedModel?: string; onOpenMemoria?: () 
               placeholder="Pregunta, discute o pide una demo… (Enter envía, Shift+Enter salto de línea)"
               className="flex-1 resize-none rounded-lg bg-slate-900 border border-slate-700 px-3 py-2 text-[12.5px] text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-amber-400/70" />
             <div className="flex flex-col gap-1.5">
-              <button type="submit" disabled={ocupado || !texto.trim()} className="flex-1 px-3 rounded-lg bg-amber-500 text-slate-950 disabled:opacity-40" title="Enviar"><Send className="w-4 h-4" /></button>
+              <button type="submit" disabled={ocupado || !texto.trim()} className="flex-1 px-3 rounded-lg bg-trama-500 text-[#F4F1EC] disabled:opacity-40" title="Enviar"><Send className="w-4 h-4" /></button>
               <button type="button" onClick={() => convocar()} disabled={ocupado || !texto.trim()} className="flex-1 px-3 rounded-lg border border-amber-500/50 text-amber-200 disabled:opacity-40" title="Llevar esta pregunta al council de 5 asesores"><Landmark className="w-4 h-4" /></button>
             </div>
           </div>
@@ -530,7 +537,7 @@ export const Laboratorio: React.FC<{ selectedModel?: string; onOpenMemoria?: () 
       </div>
 
       {/* Vault y decisiones */}
-      <div className={`w-[300px] xl:w-[320px] flex-shrink-0 border-l border-slate-800 flex-col bg-[#080A10] ${panelAbierto ? 'flex absolute right-0 inset-y-0 z-20 shadow-2xl' : 'hidden lg:flex'}`}>
+      <div className={`w-[300px] xl:w-[320px] flex-shrink-0 border-l border-slate-800 flex-col bg-light-surface dark:bg-dark-base ${panelAbierto ? 'flex absolute right-0 inset-y-0 z-20 shadow-2xl' : 'hidden lg:flex'}`}>
         <div className="flex border-b border-slate-800">
           {(['vault', 'decisiones'] as const).map((p) => (
             <button key={p} type="button" onClick={() => setPanel(p)} className={`flex-1 py-2.5 text-[12px] font-bold ${panel === p ? 'text-amber-300 border-b-2 border-amber-400' : 'text-slate-500 hover:text-slate-300'}`}>
@@ -599,7 +606,7 @@ export const Laboratorio: React.FC<{ selectedModel?: string; onOpenMemoria?: () 
 
       {transcript !== null ? (
         <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-6" onClick={() => setTranscript(null)}>
-          <div className="w-full max-w-3xl max-h-[85vh] overflow-y-auto rounded-2xl border border-slate-700 bg-[#0B0D14] p-5" onClick={(e) => e.stopPropagation()}>
+          <div className="w-full max-w-3xl max-h-[85vh] overflow-y-auto rounded-2xl border border-slate-700 bg-light-surface dark:bg-dark-base p-5" onClick={(e) => e.stopPropagation()}>
             <div className="flex justify-end"><button type="button" onClick={() => setTranscript(null)} className="text-slate-400 hover:text-white"><X className="w-4 h-4" /></button></div>
             <div className="text-[12.5px]"><FormattedChatMessage text={transcript} darkMode /></div>
           </div>

@@ -971,7 +971,7 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
         {hasAudio && (
           <div className={`p-5 sm:p-6 rounded-3xl border shadow-2xl space-y-4 animate-fadeIn ${
             darkMode
-              ? 'bg-gradient-to-b from-[#0E1525] to-[#0A0E19] border-emerald-500/40 ring-1 ring-emerald-500/20'
+              ? 'bg-gradient-to-b from-light-card to-light-surface dark:from-dark-card dark:to-dark-base border-emerald-500/40 ring-1 ring-emerald-500/20'
               : 'bg-white border-emerald-300'
           }`}>
             <audio
@@ -1035,7 +1035,7 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
                     onClick={() => handleChangeRate(r)}
                     className={`px-2.5 py-0.5 rounded-lg text-[11px] font-mono font-bold transition-colors ${
                       playbackRate === r
-                        ? 'bg-amber-500 text-slate-950'
+                        ? 'bg-trama-500 text-[#F4F1EC]'
                         : 'text-slate-400 hover:text-slate-200'
                     }`}
                   >
@@ -1045,7 +1045,7 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
               </div>
             </div>
 
-            <div className="p-4 rounded-2xl bg-[#070A12] border border-slate-800/90 flex items-center space-x-3.5">
+            <div className="p-4 rounded-2xl bg-light-surface dark:bg-dark-base border border-slate-800/90 flex items-center space-x-3.5">
               <button
                 type="button"
                 onClick={handleRestart}
@@ -1058,7 +1058,7 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
               <button
                 type="button"
                 onClick={togglePlay}
-                className="w-12 h-12 rounded-full bg-amber-500 hover:bg-amber-400 text-slate-950 flex items-center justify-center shadow-lg shadow-amber-500/25 active:scale-95 transition-all flex-shrink-0"
+                className="w-12 h-12 rounded-full bg-trama-500 hover:bg-trama-400 text-[#F4F1EC] flex items-center justify-center shadow-lg shadow-amber-500/25 active:scale-95 transition-all flex-shrink-0"
                 title={isPlaying ? 'Pausar locución' : 'Reproducir locución'}
               >
                 {isPlaying ? (
@@ -1151,7 +1151,7 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
         {/* ===================================================================== */}
         {/* SELECTOR DE MODO SUPERIOR (APPLE PRO SEGMENTED TABS — 4 OPCIONES)     */}
         {/* ===================================================================== */}
-        <div className="w-full max-w-full p-1.5 rounded-2xl bg-[#090D16] border border-slate-800/90 grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-1.5 min-w-0 overflow-hidden">
+        <div className="w-full max-w-full p-1.5 rounded-2xl bg-light-surface dark:bg-dark-base border border-slate-800/90 grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-1.5 min-w-0 overflow-hidden">
           <button
             type="button"
             onClick={() => {
@@ -1161,7 +1161,7 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
             }}
             className={`w-full min-w-0 py-2.5 px-3 rounded-xl text-left transition-all flex items-center space-x-2.5 overflow-hidden ${
               activeMode === 'ai-studio'
-                ? 'bg-amber-500 text-slate-950 shadow-md shadow-amber-500/20'
+                ? 'bg-trama-500 text-[#F4F1EC] shadow-md shadow-amber-500/20'
                 : 'text-slate-400 hover:text-slate-200 hover:bg-slate-900/60'
             }`}
           >
@@ -1295,7 +1295,7 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
             }}
             className={`w-full min-w-0 py-2.5 px-3 rounded-xl text-left transition-all flex items-center space-x-2.5 overflow-hidden ${
               activeMode === 'custom-upload'
-                ? 'bg-amber-500 text-slate-950 shadow-md shadow-amber-500/20'
+                ? 'bg-trama-500 text-[#F4F1EC] shadow-md shadow-amber-500/20'
                 : 'text-slate-400 hover:text-slate-200 hover:bg-slate-900/60'
             }`}
           >
@@ -1342,8 +1342,8 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
             {/* BARRA SUPERIOR: ESTADO Y CONECTIVIDAD CON GOOGLE */}
             <div className={`p-4 rounded-2xl border transition-all ${
               isConnectedAIStudio
-                ? 'bg-[#0A131F]/90 border-emerald-500/30'
-                : 'bg-[#12131D]/90 border-amber-500/30'
+                ? 'bg-light-elevated dark:bg-dark-elevated border-emerald-500/30'
+                : 'bg-light-elevated dark:bg-dark-elevated border-amber-500/30'
             }`}>
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="flex items-center space-x-3 min-w-0">
@@ -1408,7 +1408,7 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
                       type="button"
                       onClick={handleConectarGoogle}
                       disabled={vozStatus.conectando}
-                      className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-black flex items-center space-x-1.5 shadow-md active:scale-95 transition-all"
+                      className="px-4 py-2 rounded-xl bg-trama-500 hover:bg-trama-400 text-[#F4F1EC] text-xs font-black flex items-center space-x-1.5 shadow-md active:scale-95 transition-all"
                     >
                       <LogIn className="w-3.5 h-3.5" />
                       <span>{vozStatus.conectando ? 'Conectando...' : 'Conectar con Google'}</span>
@@ -1476,7 +1476,7 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
 
             {/* HERO CARD DE LA VOZ ACTIVA SELECCIONADA */}
             <div className={`p-5 rounded-2xl border ${
-              darkMode ? 'bg-[#101012] border-slate-800/90' : 'bg-white border-slate-200'
+              darkMode ? 'bg-dark-base border-slate-800/90' : 'bg-white border-slate-200'
             }`}>
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div className="flex items-center space-x-3.5">
@@ -1514,7 +1514,7 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
 
             {/* GRILLA VISUAL DE VOCES DESTACADAS (SELECCIÓN RÁPIDA CON 1 CLIC) */}
             <div className={`p-5 rounded-2xl border space-y-3.5 ${
-              darkMode ? 'bg-[#101012] border-slate-800/90' : 'bg-white border-slate-200'
+              darkMode ? 'bg-dark-base border-slate-800/90' : 'bg-white border-slate-200'
             }`}>
               <div className="flex items-center justify-between pb-2 border-b border-slate-800/70">
                 <span className="text-xs font-black uppercase tracking-wider text-slate-300 flex items-center space-x-2">
@@ -1543,7 +1543,7 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
                       className={`p-3.5 rounded-xl border text-left transition-all ${
                         active
                           ? 'bg-amber-500/20 border-amber-400 ring-1 ring-amber-400/50 shadow-md shadow-amber-500/10'
-                          : 'bg-[#070A12] border-slate-800/90 hover:border-slate-700 text-slate-300 hover:bg-slate-900/40'
+                          : 'bg-light-surface dark:bg-dark-base border-slate-800/90 hover:border-slate-700 text-slate-300 hover:bg-slate-900/40'
                       }`}
                     >
                       <div className="flex items-center justify-between">
@@ -1579,10 +1579,10 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
                         vozModo: 'ai-studio'
                       }))
                     }
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#070A12] border border-slate-700 text-xs font-bold text-slate-100 focus:border-amber-400 outline-none cursor-pointer"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-light-surface dark:bg-dark-base border border-slate-700 text-xs font-bold text-slate-100 focus:border-amber-400 outline-none cursor-pointer"
                   >
                     {filteredVoices.map((v) => (
-                      <option key={v.nombre} value={v.nombre} className="bg-[#101012] text-slate-100">
+                      <option key={v.nombre} value={v.nombre} className="bg-dark-base text-slate-100">
                         {v.nombre} — {v.descripcion} ({v.grupo})
                       </option>
                     ))}
@@ -1610,7 +1610,7 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
                         }
                       }}
                       placeholder="Ej. Achird, Kore..."
-                      className="w-full pl-8 pr-3 py-2.5 rounded-xl bg-[#070A12] border border-slate-700 text-xs text-slate-100 placeholder-slate-500 focus:border-amber-400 outline-none"
+                      className="w-full pl-8 pr-3 py-2.5 rounded-xl bg-light-surface dark:bg-dark-base border border-slate-700 text-xs text-slate-100 placeholder-slate-500 focus:border-amber-400 outline-none"
                     />
                   </div>
                 </div>
@@ -1619,7 +1619,7 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
 
             {/* PANEL DE CONTROL DE ESTILO Y VELOCIDAD */}
             <div className={`p-5 rounded-2xl border space-y-4 ${
-              darkMode ? 'bg-[#101012] border-slate-800/90' : 'bg-white border-slate-200'
+              darkMode ? 'bg-dark-base border-slate-800/90' : 'bg-white border-slate-200'
             }`}>
               <div className="flex items-center justify-between pb-2 border-b border-slate-800/70">
                 <span className="text-xs font-black uppercase tracking-wider text-slate-300 flex items-center space-x-2">
@@ -1652,7 +1652,7 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
                         className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-all ${
                           active
                             ? 'bg-amber-500/20 border-amber-400 text-amber-300 shadow-sm'
-                            : 'bg-[#070A12] border-slate-800 text-slate-400 hover:text-slate-200 hover:border-slate-700'
+                            : 'bg-light-surface dark:bg-dark-base border-slate-800 text-slate-400 hover:text-slate-200 hover:border-slate-700'
                         }`}
                       >
                         {pst.label}
@@ -1674,7 +1674,7 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
                     }))
                   }
                   placeholder="Instrucciones para la voz (ej: Lee en español neutro con tono cálido, pausado y dicción perfecta...)"
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#070A12] border border-slate-700 text-xs text-slate-100 placeholder-slate-500 focus:border-amber-400 outline-none"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-light-surface dark:bg-dark-base border border-slate-700 text-xs text-slate-100 placeholder-slate-500 focus:border-amber-400 outline-none"
                 />
 
                 <div className="flex items-center space-x-2 pt-0.5">
@@ -1697,7 +1697,7 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
                 <span className="text-[11px] font-bold text-slate-300">
                   Velocidad de reproducción (sin distorsión de tono):
                 </span>
-                <div className="flex items-center gap-1.5 bg-[#070A12] border border-slate-800 rounded-xl p-1">
+                <div className="flex items-center gap-1.5 bg-light-surface dark:bg-dark-base border border-slate-800 rounded-xl p-1">
                   {SPEED_OPTIONS.map((opt) => (
                     <button
                       key={opt.value}
@@ -1710,7 +1710,7 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
                       }
                       className={`px-3 py-1 rounded-lg text-xs font-mono font-bold transition-colors ${
                         Math.abs(currentSpeed - opt.value) < 0.02
-                          ? 'bg-amber-500 text-slate-950'
+                          ? 'bg-trama-500 text-[#F4F1EC]'
                           : 'text-slate-400 hover:text-slate-200'
                       }`}
                     >
@@ -1761,8 +1761,8 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
             {/* BARRA SUPERIOR: ESTADO Y TOKENS DISPONIBLES */}
             <div className={`p-4 rounded-2xl border space-y-3 ${
               elevenStatus?.conectado
-                ? 'bg-[#081512]/90 border-emerald-500/35'
-                : 'bg-[#12131D]/90 border-amber-500/30'
+                ? 'bg-light-elevated dark:bg-dark-elevated border-emerald-500/35'
+                : 'bg-light-elevated dark:bg-dark-elevated border-amber-500/30'
             }`}>
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="flex items-center space-x-3 min-w-0">
@@ -1885,7 +1885,7 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
                             setActiveMode('ai-studio');
                             setProject((p) => ({ ...p, vozModo: 'ai-studio', vozOrigen: 'ai-studio' }));
                           }}
-                          className="px-2.5 py-1 rounded-lg bg-amber-500 text-slate-950 font-black text-[11px]"
+                          className="px-2.5 py-1 rounded-lg bg-trama-500 text-[#F4F1EC] font-black text-[11px]"
                         >
                           Usar AI Studio gratis
                         </button>
@@ -1925,7 +1925,7 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
                 {/* TUS VOCES PERSONALIZADAS / CLONADAS */}
                 {elevenCustomVoices.length > 0 && (
                   <div className={`p-5 rounded-2xl border space-y-3.5 ${
-                    darkMode ? 'bg-[#101012] border-emerald-500/30' : 'bg-white border-slate-200'
+                    darkMode ? 'bg-dark-base border-emerald-500/30' : 'bg-white border-slate-200'
                   }`}>
                     <div className="flex items-center justify-between pb-2 border-b border-slate-800/70">
                       <span className="text-xs font-black uppercase tracking-wider text-emerald-300 flex items-center space-x-2">
@@ -1952,7 +1952,7 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
                             className={`p-3.5 rounded-xl border cursor-pointer transition-all flex items-center justify-between gap-2 ${
                               active
                                 ? 'bg-emerald-500/15 border-emerald-400 ring-1 ring-emerald-400/50'
-                                : 'bg-[#070A12] border-slate-800 hover:border-slate-700'
+                                : 'bg-light-surface dark:bg-dark-base border-slate-800 hover:border-slate-700'
                             }`}
                           >
                             <div className="min-w-0">
@@ -1991,7 +1991,7 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
                 {/* TU BIBLIOTECA GUARDADA */}
                 {elevenLibraryVoices.length > 0 && (
                   <div className={`p-5 rounded-2xl border space-y-3.5 ${
-                    darkMode ? 'bg-[#101012] border-slate-800/90' : 'bg-white border-slate-200'
+                    darkMode ? 'bg-dark-base border-slate-800/90' : 'bg-white border-slate-200'
                   }`}>
                     <div className="flex items-center justify-between pb-2 border-b border-slate-800/70">
                       <span className="text-xs font-black uppercase tracking-wider text-slate-300 flex items-center space-x-2">
@@ -2018,7 +2018,7 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
                             className={`p-3 rounded-xl border cursor-pointer transition-all flex items-center justify-between gap-2 ${
                               active
                                 ? 'bg-emerald-500/15 border-emerald-400 ring-1 ring-emerald-400/50'
-                                : 'bg-[#070A12] border-slate-800 hover:border-slate-700'
+                                : 'bg-light-surface dark:bg-dark-base border-slate-800 hover:border-slate-700'
                             }`}
                           >
                             <div className="min-w-0">
@@ -2056,7 +2056,7 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
 
                 {/* CATÁLOGO COMPLETO + MODELO + VELOCIDAD */}
                 <div className={`p-5 rounded-2xl border space-y-4 ${
-                  darkMode ? 'bg-[#101012] border-slate-800/90' : 'bg-white border-slate-200'
+                  darkMode ? 'bg-dark-base border-slate-800/90' : 'bg-white border-slate-200'
                 }`}>
                   <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
                     <div className="sm:col-span-7">
@@ -2076,10 +2076,10 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
                             elevenLabsVoiceId: found.voiceId
                           }));
                         }}
-                        className="w-full px-3.5 py-2.5 rounded-xl bg-[#070A12] border border-slate-700 text-xs font-bold text-slate-100 focus:border-emerald-400 outline-none cursor-pointer"
+                        className="w-full px-3.5 py-2.5 rounded-xl bg-light-surface dark:bg-dark-base border border-slate-700 text-xs font-bold text-slate-100 focus:border-emerald-400 outline-none cursor-pointer"
                       >
                         {filteredElevenCatalog.map((v) => (
-                          <option key={v.voiceId} value={v.voiceId} className="bg-[#101012] text-slate-100">
+                          <option key={v.voiceId} value={v.voiceId} className="bg-dark-base text-slate-100">
                             {v.esPersonalizada ? '★ ' : ''}{v.nombre} — {v.grupo}{v.idioma ? ` [${v.idioma.toUpperCase()}]` : ''}
                           </option>
                         ))}
@@ -2096,7 +2096,7 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
                           value={elevenSearchQuery}
                           onChange={(e) => setElevenSearchQuery(e.target.value)}
                           placeholder="Ej. Bity, Miguel, es..."
-                          className="w-full pl-8 pr-3 py-2.5 rounded-xl bg-[#070A12] border border-slate-700 text-xs text-slate-100 placeholder-slate-500 focus:border-emerald-400 outline-none"
+                          className="w-full pl-8 pr-3 py-2.5 rounded-xl bg-light-surface dark:bg-dark-base border border-slate-700 text-xs text-slate-100 placeholder-slate-500 focus:border-emerald-400 outline-none"
                         />
                       </div>
                     </div>
@@ -2119,7 +2119,7 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
                             className={`p-2.5 rounded-xl border text-left transition-all ${
                               active
                                 ? 'bg-emerald-500/15 border-emerald-400 text-emerald-200'
-                                : 'bg-[#070A12] border-slate-800 text-slate-400 hover:border-slate-700'
+                                : 'bg-light-surface dark:bg-dark-base border-slate-800 text-slate-400 hover:border-slate-700'
                             }`}
                           >
                             <div className="flex items-center justify-between gap-1">
@@ -2144,7 +2144,7 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
                     <span className="text-[11px] font-bold text-slate-300">
                       Velocidad de reproducción:
                     </span>
-                    <div className="flex items-center gap-1.5 bg-[#070A12] border border-slate-800 rounded-xl p-1">
+                    <div className="flex items-center gap-1.5 bg-light-surface dark:bg-dark-base border border-slate-800 rounded-xl p-1">
                       {SPEED_OPTIONS.map((opt) => (
                         <button
                           key={opt.value}
@@ -2166,7 +2166,7 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
                 {/* EMOCIONES Y AUDIO TAGS AUTOMÁTICOS (ELEVEN v4 / v3) */}
                 {modelSupportsEmotions && (
                   <div className={`p-5 rounded-2xl border space-y-3.5 ${
-                    darkMode ? 'bg-[#101012] border-emerald-500/35' : 'bg-white border-emerald-200'
+                    darkMode ? 'bg-dark-base border-emerald-500/35' : 'bg-white border-emerald-200'
                   }`}>
                     <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-800/70">
                       <div className="flex items-center space-x-2">
@@ -2245,7 +2245,7 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
                       onChange={(e) => setElevenEmotionalDraft(e.target.value)}
                       rows={3}
                       placeholder="Pulsa «Meter emociones al guion ahora (v4)» para previsualizar o editar las etiquetas [urgent], [curious], [excited], [softly] antes de generar (si lo dejas vacío y el check está ON, se inyectan automáticamente al generar)."
-                      className="w-full px-3.5 py-2.5 rounded-xl bg-[#070A12] border border-slate-700 text-xs font-mono text-slate-100 placeholder-slate-500 focus:border-emerald-400 outline-none resize-y select-text"
+                      className="w-full px-3.5 py-2.5 rounded-xl bg-light-surface dark:bg-dark-base border border-slate-700 text-xs font-mono text-slate-100 placeholder-slate-500 focus:border-emerald-400 outline-none resize-y select-text"
                     />
                   </div>
                 )}
@@ -2289,8 +2289,8 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
           <div className="space-y-5 animate-fadeIn">
             <div className={`p-4 rounded-2xl border space-y-3 ${
               vsStatus?.ejecutando
-                ? 'bg-[#081512]/90 border-emerald-500/35'
-                : 'bg-[#12131D]/90 border-amber-500/30'
+                ? 'bg-light-elevated dark:bg-dark-elevated border-emerald-500/35'
+                : 'bg-light-elevated dark:bg-dark-elevated border-amber-500/30'
             }`}>
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center space-x-3 min-w-0">
@@ -2408,7 +2408,7 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
             {vsStatus?.ejecutando && (
               <>
                 <div className={`p-5 rounded-2xl border space-y-3.5 ${
-                  darkMode ? 'bg-[#101012] border-emerald-500/30' : 'bg-white border-slate-200'
+                  darkMode ? 'bg-dark-base border-emerald-500/30' : 'bg-white border-slate-200'
                 }`}>
                   <div className="flex items-center justify-between pb-2 border-b border-slate-800/70">
                     <span className="text-xs font-black uppercase tracking-wider text-emerald-300 flex items-center space-x-2">
@@ -2437,7 +2437,7 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
                           className={`p-3 rounded-xl border transition-all cursor-pointer flex items-center justify-between gap-2 ${
                             isSel
                               ? 'bg-emerald-500/15 border-emerald-400 ring-1 ring-emerald-400/40'
-                              : 'bg-[#0B0F1A] border-slate-800 hover:border-slate-600'
+                              : 'bg-light-surface dark:bg-dark-base border-slate-800 hover:border-slate-600'
                           }`}
                         >
                           <div className="min-w-0 flex-1">
@@ -2481,7 +2481,7 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
                 {/* Motor VoiceStudio (OmniVoice 24 kHz vs VoxCPM2 48 kHz + Emociones MPS) */}
                 {vsStatus.motores && vsStatus.motores.some((m) => m.id === 'voxcpm2') && (
                   <div className={`p-4 rounded-2xl border space-y-3 ${
-                    darkMode ? 'bg-[#101012] border-slate-800' : 'bg-white border-slate-200'
+                    darkMode ? 'bg-dark-base border-slate-800' : 'bg-white border-slate-200'
                   }`}>
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div>
@@ -2573,7 +2573,7 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
 
                 {/* Velocidad VoiceStudio */}
                 <div className={`p-4 rounded-2xl border flex flex-wrap items-center justify-between gap-3 ${
-                  darkMode ? 'bg-[#101012] border-slate-800' : 'bg-white border-slate-200'
+                  darkMode ? 'bg-dark-base border-slate-800' : 'bg-white border-slate-200'
                 }`}>
                   <div>
                     <div className="text-xs font-black text-slate-200">Velocidad de locución</div>
@@ -2633,11 +2633,11 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
         {activeMode === 'custom-upload' && (
           <div className="space-y-4 animate-fadeIn">
             <div className={`p-6 sm:p-8 rounded-2xl border space-y-5 ${
-              darkMode ? 'bg-[#101012] border-slate-800/90' : 'bg-white border-slate-200'
+              darkMode ? 'bg-dark-base border-slate-800/90' : 'bg-white border-slate-200'
             }`}>
               <div className="flex items-center justify-between pb-3 border-b border-slate-800/70">
                 <div className="flex items-center space-x-3">
-                  <div className="p-3 rounded-xl bg-amber-500 text-slate-950 shadow-md">
+                  <div className="p-3 rounded-xl bg-trama-500 text-[#F4F1EC] shadow-md">
                     <FileAudio className="w-6 h-6" />
                   </div>
                   <div>
@@ -2684,7 +2684,7 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
                 className={`p-10 sm:p-14 rounded-2xl border-2 border-dashed text-center transition-all cursor-pointer ${
                   isDragOver
                     ? 'border-amber-400 bg-amber-500/15 text-amber-200 scale-[1.01]'
-                    : 'border-slate-700/80 bg-[#070A12] hover:border-amber-400/70 text-slate-300 hover:bg-slate-900/30'
+                    : 'border-slate-700/80 bg-light-surface dark:bg-dark-base hover:border-amber-400/70 text-slate-300 hover:bg-slate-900/30'
                 }`}
               >
                 <div className="w-16 h-16 rounded-2xl bg-amber-500/15 border border-amber-500/30 text-amber-400 flex items-center justify-center mx-auto mb-4">
@@ -2725,7 +2725,7 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
         {/* TEXTO DEL GUION DE REFERENCIA (DESPLEGABLE / VERIFICACIÓN)             */}
         {/* ===================================================================== */}
         <div className={`p-4 rounded-2xl border space-y-3 ${
-          darkMode ? 'bg-[#101012]/90 border-slate-800/80' : 'bg-white border-slate-200'
+          darkMode ? 'bg-dark-base/90 border-slate-800/80' : 'bg-white border-slate-200'
         }`}>
           <div
             onClick={() => setIsScriptExpanded(!isScriptExpanded)}

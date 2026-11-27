@@ -10,6 +10,7 @@ import {
 } from '../resources/motor/laboratorio/laboratorio.mjs';
 import { rendimientoPorProduccion, rendimientoPorVoz } from '../resources/motor/laboratorio/rutas.mjs';
 import { construirContextoMemoriaCompacto, construirMapaBoveda } from '../resources/motor/memoria-vault.mjs';
+import { buildCreadorRecomendacionPrompt } from '../resources/motor/creador/prompt.mjs';
 
 const ws = () => mkdtempSync(join(tmpdir(), 'trama-lab-'));
 
@@ -107,4 +108,27 @@ test('cruza producciones de TRAMA con vistas de TikTok y agrupa por voz', () => 
   assert.equal(filas[0].vistas, 1000);
   assert.equal(filas[2].vistas, undefined);
   assert.deepEqual(rendimientoPorVoz(filas).map((x) => x.voz), ['Fola', 'Bity']);
+});
+
+test('el prompt de recomendación del Modo Creador incluye las decisiones vigentes del Laboratorio con fecha y criterio de evolución', () => {
+  const root = ws();
+  guardarDecision(root, {
+    titulo: 'Protocolo 25s',
+    regla: 'Limitar duración a 22-28 s y usar lista-rapida sobre herramientas gratuitas de IA.',
+    ambito: 'formato'
+  });
+  const ctx = construirContextoMemoriaCompacto({ tema: 'video nuevo', estilo: 'motion-flujo', workspaceRoot: root });
+  assert.match(ctx.texto, /desde \d{4}-\d{2}-\d{2}/);
+  const prompt = buildCreadorRecomendacionPrompt({
+    instrucciones: 'inst',
+    topic: 'video siguiendo la decisión del laboratorio',
+    style: 'motion-flujo',
+    format: 'vertical',
+    durationSeconds: 30,
+    estadoCreador: {},
+    memoriaContexto: ctx.texto
+  });
+  assert.match(prompt, /Decisiones del creador \(Laboratorio\)/);
+  assert.match(prompt, /22-28 s/);
+  assert.match(prompt, /CUÁNDO DESCARTAR O EVOLUCIONAR UNA DECISIÓN DEL LABORATORIO/);
 });

@@ -23,6 +23,7 @@ import {crearTutorialWeb} from './tutorial-web/montaje.mjs';
 import {crearFlujo} from './flujo/montaje.mjs';
 import {crearCartoon} from './cartoon/montaje.mjs';
 import {pintarMiniatura,tituloCorto} from './miniatura.mjs';
+import {dividirSegmentosPorTope,firmaDirectorio,hashObjeto} from './render-incremental.mjs';
 
 /** El cuadro de la portada: el centro de la segunda escena (la primera suele ser la tarjeta del título), o el 30 %. */
 function frameDePortada(manifest,composition){
@@ -485,58 +486,90 @@ export function registrarProduccion(app,{workspaceRoot,runtimeRoot,motorDir,gene
    if(!Number.isInteger(requestedChunk)||requestedChunk<1||requestedChunk>730)throw new Error('TRAMA_RENDER_CHUNK_FRAMES debe estar entre 1 y 730.');
    const chunkSize = Math.min(requestedChunk,totalFrames);
 
+   // Construir bloques alineados por escena (y subdivididos a <= chunkSize) con caché individual por escena:
+   // al corregir una escena, las demás escenas intactas se reutilizan sin re-renderizar.
+   const srcHash=await firmaDirectorio(join(dir,'src'),{excluir:['manifest.json','datos/manifest.json']});
+   const assetsHash=hashObjeto(await Promise.all(['public/assets','public/modelos','public/character','public/fondos'].map(c=>firmaDirectorio(join(dir,c)))));
+   const baseCfg={v:1,srcHash,assetsHash,style:manifest.style,format:manifest.format,fps:manifest.fps,width:manifest.width,height:manifest.height,theme:manifest.theme,character:manifest.character||null,crf:16,x264Preset:'medium',pixelFormat:'yuv420p',colorSpace:'bt709'};
+   const rawEscenas=[];
+   let cursorF=0;
+   const escenasList=manifest.scenes||[];
+   for(let i=0;i<escenasList.length&&cursorF<totalFrames;i++){
+    const sc=escenasList[i];
+    const count=Math.max(1,Math.round(sc.duration*manifest.fps));
+    const start=cursorF;
+    const end=i===escenasList.length-1?totalFrames-1:Math.min(totalFrames-1,start+count-1);
+    cursorF=end+1;
+    const t0=start/manifest.fps,t1=(end+1)/manifest.fps;
+    const wordsSlice=(manifest.words||[]).filter(w=>Number(w.end??w.t1??0)>t0&&Number(w.start??w.t0??0)<t1);
+    const vmSlice=Array.isArray(manifest.voiceMotion)?manifest.voiceMotion.slice(start,end+1):null;
+    const clave=hashObjeto({baseCfg,start,end,scene:sc,prevTransition:i>0?escenasList[i-1].transition||null:null,nextTransition:i<escenasList.length-1?escenasList[i+1].transition||null:null,wordsSlice,vmSlice});
+    rawEscenas.push({id:sc.id||`scene-${i}`,start,end,clave});
+   }
+   if(!rawEscenas.length)rawEscenas.push({id:'completo',start:0,end:totalFrames-1,clave:hashObjeto({baseCfg,manifest:{scenes:manifest.scenes,words:manifest.words}})});
+   const segmentos=dividirSegmentosPorTope(rawEscenas,chunkSize);
+
    // Dividir en macro-sesiones de Chromium para evitar degradación del contexto ANGLE/GPU.
    // Cada macro-sesión cierra y reabre el browser limpiamente, eliminando destellos/tiling
    // acumulados por el estado interno de WebGL tras muchos frames consecutivos.
-   // Con 2 sesiones (default) se cubre videos hasta ~8 min; con 3 sesiones hasta ~15 min.
    const requestedSessions=Number(process.env.TRAMA_RENDER_SESSIONS||0);
-   const totalChunks=Math.ceil(totalFrames/chunkSize);
-   // 1 sesión por cada ~6 min de video (10800 frames a 30fps), mínimo 2, máximo 3
+   const totalChunks=segmentos.length;
    const autoSessions=totalFrames<=chunkSize?1:Math.min(3,Math.max(2,Math.ceil(totalFrames/10800)));
    const numSessions=(Number.isInteger(requestedSessions)&&requestedSessions>=1&&requestedSessions<=3)?requestedSessions:autoSessions;
    const chunksPerSession=Math.ceil(totalChunks/numSessions);
-   // Cada bloque terminado queda en render-partes/<huella>/: un render cortado sigue desde el primer bloque que falta.
-   const partesRaiz=join(dir,'render-partes');
-   const partesClave=(await firmaRender(dir,manifest,{tipo:'render',chunkSize,crf:16,x264Preset:'medium',pixelFormat:'yuv420p',colorSpace:'bt709'})).slice(0,24);
-   const partesDir=join(partesRaiz,partesClave);
-   for(const nombre of await fs.readdir(partesRaiz).catch(()=>[]))if(nombre!==partesClave)await fs.rm(join(partesRaiz,nombre),{recursive:true,force:true});
+
+   // Caché direccionada por contenido en render-partes/cache/seg-<hash>.mp4 (sin borrar escenas intactas).
+   const partesDir=join(dir,'render-partes','cache');
    await fs.mkdir(partesDir,{recursive:true});
-   for(const nombre of await fs.readdir(partesDir))if(nombre.startsWith('.'))await fs.rm(join(partesDir,nombre),{force:true}); // bloques a medio escribir
-   const partePath=i=>join(partesDir,`part-${i}.mp4`);
-   const parts=Array.from({length:totalChunks},(_,i)=>partePath(i));
+   for(const nombre of await fs.readdir(partesDir).catch(()=>[]))if(nombre.startsWith('.'))await fs.rm(join(partesDir,nombre),{force:true});
+   const parts=segmentos.map(seg=>join(partesDir,`seg-${seg.clave.slice(0,24)}.mp4`));
+   const activosSet=new Set(segmentos.map(seg=>`seg-${seg.clave.slice(0,24)}.mp4`));
    const reutilizados=parts.filter(p=>existsSync(p)).length;
-   if(reutilizados)send({type:'tool_start',tool:{id:'t_render_reuso',name:'Remotion',target:`Se reutilizan ${reutilizados} de ${totalChunks} bloques ya renderizados`,status:'running',input:{carpeta:partesDir}}}),send({type:'tool_complete',toolId:'t_render_reuso',output:`${reutilizados} bloques del intento anterior siguen valiendo (mismo código y manifiesto); solo se renderizan los ${totalChunks-reutilizados} que faltan.`});
+   if(reutilizados)send({type:'tool_start',tool:{id:'t_render_reuso',name:'Remotion',target:`Render incremental: se reutilizan ${reutilizados} de ${totalChunks} bloques de escena`,status:'running',input:{carpeta:partesDir}}}),send({type:'tool_complete',toolId:'t_render_reuso',output:`${reutilizados} bloques de escenas intactas siguen valiendo; solo se renderizan los ${totalChunks-reutilizados} modificados.`});
    send({type:'tool_start',tool:{id:'t_render',name:'Remotion',target:`Chromium ANGLE GPU (${totalFrames} frames a ${manifest.fps} FPS) · ${numSessions} sesión${numSessions>1?'es':''}`,status:'running',input:{format:manifest.format,resolution:`${manifest.width}x${manifest.height}`,chunks:totalChunks,sessions:numSessions}}});
+
+   let framesHechos=segmentos.reduce((acc,seg,idx)=>acc+(existsSync(parts[idx])?(seg.end-seg.start+1):0),0);
+   if(framesHechos>0)send({type:'progress',stage:'render',progress:Math.min(0.99,framesHechos/totalFrames)});
 
    for(let session=0;session<numSessions;session++){
     if(job.cancelled)throw new Error('Render cancelado.');
     const sessionChunkStart=session*chunksPerSession;
     const sessionChunkEnd=Math.min(totalChunks-1,(session+1)*chunksPerSession-1);
-    if(parts.slice(sessionChunkStart,sessionChunkEnd+1).every(p=>existsSync(p)))continue; // sesión ya renderizada
-    // Abrir un browser fresco por macro-sesión (contexto ANGLE limpio, sin stale GPU state)
+    if(parts.slice(sessionChunkStart,sessionChunkEnd+1).every(p=>existsSync(p)))continue; // sesión ya cacheada
     let sessionBrowser=await openBrowser('chrome',{browserExecutable,chromiumOptions,logLevel:'error'});
     try {
-     send({type:'progress',stage:'render',progress:sessionChunkStart/totalChunks});
      for(let chunkIdx=sessionChunkStart;chunkIdx<=sessionChunkEnd;chunkIdx++){
       if(job.cancelled)throw new Error('Render cancelado.');
       if(existsSync(parts[chunkIdx]))continue;
-      const start=chunkIdx*chunkSize;
-      const end=Math.min(totalFrames-1,start+chunkSize-1);
+      const {start,end}=segmentos[chunkIdx];
+      const count=end-start+1;
       const part=join(partesDir,`.part-${chunkIdx}-${randomUUID()}.mp4`);
       await renderMedia({serveUrl,composition,browserExecutable,codec:'h264',crf:16,
        pixelFormat:'yuv420p',colorSpace:'bt709',x264Preset:'medium',muted:true,
        outputLocation:part,concurrency,chromiumOptions,cancelSignal,puppeteerInstance:sessionBrowser,timeoutInMilliseconds:120000,frameRange:[start,end],
-       onProgress:({progress})=>{if(Date.now()-last>200){last=Date.now();send({type:'progress',stage:'render',progress:(start+progress*(end-start+1))/totalFrames});}}
+       onProgress:({progress})=>{if(Date.now()-last>200){last=Date.now();send({type:'progress',stage:'render',progress:Math.min(0.99,(framesHechos+progress*count)/totalFrames)});}}
       });
-      await fs.rename(part,parts[chunkIdx]); // solo un bloque completo cuenta como hecho
+      await fs.rename(part,parts[chunkIdx]);
+      framesHechos+=count;
      }
     } finally {
-     // Cerrar el browser al finalizar la sesión para liberar el contexto GPU
      await sessionBrowser.close({silent:true}).catch(()=>{});
      sessionBrowser=null;
      if(session<numSessions-1)console.log(`[render] Sesión ${session+1}/${numSessions} completada. Browser cerrado para limpiar contexto ANGLE.`);
     }
    }
+   // Podar bloques viejos fuera de caché activa (manteniendo hasta 40 recientes para deshacer cambios rápido)
+   try{
+    const viejos=[];
+    for(const nombre of await fs.readdir(partesDir)){
+     if(!nombre.startsWith('seg-')||!nombre.endsWith('.mp4')||activosSet.has(nombre))continue;
+     const full=join(partesDir,nombre);
+     const st=await fs.stat(full).catch(()=>null);
+     if(st)viejos.push({full,mtimeMs:st.mtimeMs});
+    }
+    viejos.sort((a,b)=>b.mtimeMs-a.mtimeMs);
+    for(const v of viejos.slice(40))await fs.rm(v.full,{force:true}).catch(()=>{});
+   }catch{}
    // Reabrir browser limpio para audio y portada
    puppeteerInstance=await openBrowser('chrome',{browserExecutable,chromiumOptions,logLevel:'error'});
    job.browser=puppeteerInstance;
@@ -552,7 +585,7 @@ export function registrarProduccion(app,{workspaceRoot,runtimeRoot,motorDir,gene
    await renderAudio({serveUrl,composition,browserExecutable,codec:'wav',outputLocation:audioMix,chromiumOptions,cancelSignal,puppeteerInstance});
    await run('ffmpeg',['-nostdin','-v','error','-y','-i',silent,'-i',audioMix,'-map','0:v:0','-map','1:a:0','-c:v','copy','-c:a','aac','-ar','48000','-ac','2','-movflags','+faststart',videoPath]);
    const media=await probeMedia(videoPath);const video=media.data.streams.find(s=>s.codec_type==='video');if(!video||!media.data.streams.some(s=>s.codec_type==='audio'))throw new Error('El render no produjo video y audio.');
-   send({type:'tool_complete',toolId:'t_render',output:`Renderizado completado: ${totalFrames} fotogramas generados en ${parts.length} bloques secuenciales.`});
+   send({type:'tool_complete',toolId:'t_render',output:reutilizados?`Render incremental completado: ${reutilizados}/${parts.length} bloques reutilizados y ${parts.length-reutilizados} re-renderizados (${totalFrames} cuadros).`:`Renderizado completado: ${totalFrames} fotogramas generados en ${parts.length} bloques secuenciales.`});
    if(job.cancelled)throw new Error('Render cancelado.');
    send({type:'tool_start',tool:{id:'t_master',name:'Bash',target:'node resources/motor/masterizar.mjs --lufs -16.0 --pico -1.5',status:'running',input:{lufs:-16,peak:-1.5}}});
    send({type:'progress',stage:'master',progress:0.88});

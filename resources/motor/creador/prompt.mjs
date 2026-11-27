@@ -54,8 +54,10 @@ export function buildCreadorRecomendacionPrompt({
   format,
   durationSeconds,
   estadoCreador,
+  cuentaYouTube = null,
   dictamenPrevio = null,
   memoriaGrafo = null,
+  memoriaContexto = '',
   recomendacionPrevia = null,
   mensajeSeguimiento = ''
 }) {
@@ -121,6 +123,33 @@ REGLAS OBLIGATORIAS PARA ESTE TURNO DE SEGUIMIENTO:
 - Después, actualiza o reafirma tu recomendación estratégica en base a lo revisado y vuelve a pedir su visto bueno explícito con \`<opciones>\` antes de producir.\n`
     : ''
 
+  const resumenYouTube = (() => {
+    if (!cuentaYouTube?.videos?.length) return ''
+    const ch = cuentaYouTube.canal || {}
+    const ana = cuentaYouTube.analisis || {}
+    const esHorizontal = format === 'horizontal'
+    const grupo = esHorizontal ? ana.largos : ana.shorts
+    const etiqueta = esHorizontal ? 'YouTube Largo (16:9)' : 'YouTube Shorts (9:16)'
+    const lineas = [
+      `\nCANAL PROPIO DE YOUTUBE (${ch.titulo || 'YouTube'}${ch.handle ? ` · ${ch.handle}` : ''}, ${ch.suscriptores || 0} suscriptores):`,
+      esHorizontal
+        ? '- Enfoque de formato 16:9: prioriza las métricas y retención de **YouTube Largo** (no apliques reglas de duración de Shorts/TikTok de 25 s a un video largo).'
+        : '- Enfoque cruzado 9:16: cruza **TikTok + YouTube Shorts** para validar qué temas, ganchos y fórmulas rinden mejor en ambas plataformas.'
+    ]
+    if (grupo) {
+      lineas.push(`- ${etiqueta}: ${grupo.totalVideos} videos · mediana ${Number(grupo.medianaVistas || 0).toLocaleString('es')} vistas · % medio visto ${grupo.porcentajeMedioVisto != null ? `${grupo.porcentajeMedioVisto}%` : 'n/d'} · +${grupo.suscriptoresGanados || 0} suscriptores.`)
+      if (grupo.topVideos?.length) {
+        lineas.push(`- Top ${etiqueta}: ${grupo.topVideos.slice(0, 3).map((v) => `«${v.titulo}» (${Number(v.vistas || 0).toLocaleString('es')} vistas${v.porcentajeMedioVisto != null ? `, ${v.porcentajeMedioVisto}% visto` : ''}${v.suscriptoresGanados ? `, +${v.suscriptoresGanados} subs` : ''})`).join(' | ')}`)
+      }
+    }
+    if (cuentaYouTube.terminosBusqueda28d?.length) {
+      lineas.push(`- Búsquedas en YouTube (28d): ${cuentaYouTube.terminosBusqueda28d.slice(0, 5).map((b) => `«${b.termino}» (${b.vistas})`).join(', ')}`)
+    }
+    return `${lineas.join('\n')}\n`
+  })()
+
+  const seccionMemoria = memoriaContexto ? `\n${memoriaContexto.trim()}\n` : ''
+
   return `<focal>
 ${instrucciones}
 </focal>
@@ -134,17 +163,21 @@ Configuración elegida: estilo «${style}», formato ${format === 'vertical' ? '
 
 CONTEXTO DEL CREADOR:
 - ${resumenNicho}
-- ${resumenPropio}
-- Último pulso de tendencias guardado: ${pulso?.fecha ? `${pulso.fecha} (${pulso.tendenciasConfirmadas} tendencias confirmadas, ${pulso.cisnesNegros} cisnes negros)` : 'ninguno todavía'}.${resumenGrafo}${resumenDictamen}
+- ${resumenPropio}${resumenYouTube}
+- Último pulso de tendencias guardado: ${pulso?.fecha ? `${pulso.fecha} (${pulso.tendenciasConfirmadas} tendencias confirmadas, ${pulso.cisnesNegros} cisnes negros)` : 'ninguno todavía'}.${seccionMemoria}${resumenGrafo}${resumenDictamen}
 
 TU TRABAJO OBLIGATORIO EN ESTE TURNO (NO GENERES EL GUION NI EL VIDEO TODAVÍA):
 1. **Usa el MCP \`creador-trama\`** ahora mismo:
-   - Llama a \`perfil_creador\`, \`consultar_grafo_memoria\`, \`analizar_cuenta_tiktok\` (pasa \`sincronizar: true\` si la última sincronización tiene más de 6 horas) y \`auditar_ganchos_propios\` (usa caché por video, así que es rápido) para conocer los **ganchos hablados reales (0–3 s)**, arranque de voz y ritmo de tus mejores videos frente a los más flojos y diagnosticar si el cuello de botella está en el gancho, el ritmo, el audio o el tema.
+   - Llama a \`perfil_creador\`, \`consultar_grafo_memoria\`, \`analizar_cuenta_tiktok\` (pasa \`sincronizar: true\` si la última sincronización tiene más de 6 horas), \`analizar_canal_youtube\` (si YouTube está conectado) y \`auditar_ganchos_propios\` (usa caché por video, así que es rápido) para conocer los **ganchos hablados reales (0–3 s)**, arranque de voz y ritmo de tus mejores videos frente a los más flojos y diagnosticar si el cuello de botella está en el gancho, el ritmo, el audio o el tema.
    - **Búsqueda global en todo TikTok + auto-gestión de watchlist:** además de \`ejecutar_pulso_tendencias\`, usa búsqueda web en vivo (\`WebSearch\` / \`search_web\`) para explorar **todo TikTok** en tu nicho (nuevos creadores virales, hashtags y videos recientes fuera de tu watchlist actual). Cuando descubras nuevos creadores reales de TikTok relevantes en este nicho (o detectes cuentas rotas/inactivas), **llama a \`gestionar_watchlist\`** para añadirlos y limpiar automáticamente la lista — TRAMA valida cada cuenta con \`yt-dlp\`, protege siempre los creadores fijados manualmente por el usuario y los referentes más grandes del nicho (\`watchlistFijos\`), y te devuelve sus top videos al instante.
    - Llama a \`evaluar_concepto\` con el tema del usuario para cruzarlo matemáticamente contra las tendencias, su cuenta propia y el grafo de memoria anti-repetición.
    - Si propones un tema alternativo, **verifica primero con \`consultar_grafo_memoria\`** que tu propuesta NO repita ningún video/recurso/referencia ya existente en el grafo.
    - **Descarga y disección visual + transcripción obligatoria del mejor video de referencia:** si \`ejecutar_pulso_tendencias\` (o tu búsqueda) devuelve al menos un video viral de TikTok (outlier) NUEVO que NO esté en «Referencias virales YA USADAS», **llama SIEMPRE a \`descargar_y_diseccionar_video\` (con \`forzar: true\`)** sobre el video de referencia más relevante para descargar el MP4 completo, obtener su **gancho hablado literal (0–3 s)** (\`gancho.frase0a3s\`, \`arquetipoGancho\`, \`inicioVozSeg\`), cortes/ritmo/transcripción y hoja de capturas; **inspecciona visualmente esas capturas** para decirle al usuario con precisión **qué gancho literal usa y qué elementos exactos conviene clonar** (primeros 3 s, encuadre, ritmo de cortes, recursos visuales o remate).
-2. **CANDADO ESTRICTO DE NICHO + REPETICIÓN INTELIGENTE + JUSTIFICACIÓN DE CREADORES:**
+2. **DECISIONES DEL LABORATORIO (RETROALIMENTACIÓN VIVA) + CANDADO DE NICHO + REPETICIÓN INTELIGENTE:**
+   - **DECISIONES DEL LABORATORIO (SE RESPETAN Y SE AUDITAN CON DATOS REALES):** Si arriba o en \`consultar_grafo_memoria\` aparecen \`Decisiones del creador (Laboratorio)\` vigentes (o notas manuales del creador en la bóveda), **tienen prioridad** sobre tendencias generales, estrategias pasadas del Modo Creador o la duración por defecto del formulario mientras sigan en curso (salvo que el usuario pida ignorarlas en este mensaje). Ajusta tema, fórmula, duración (\`duracionRecomendadaSeg\`), palabras, arranque \`0:00\` y uso de personaje/voz a esas decisiones. **Nunca** confundas estrategias anteriores guardadas en \`perfil_creador\` con decisiones del Laboratorio.
+   - **CUÁNDO DESCARTAR O EVOLUCIONAR UNA DECISIÓN DEL LABORATORIO (NO QUEDARSE ATASCADO):** Las decisiones del Laboratorio son hipótesis medibles, no dogmas eternos. Cruza siempre su fecha (\`desde YYYY-MM-DD\`) y su criterio de éxito contra los videos publicados después de esa fecha y sus métricas reales:
+     * **Si sigue en prueba** (aún faltan videos del lote o está mejorando hacia la meta): **aplícala fielmente** e indica en qué punto del ciclo vas (ej. video 1 de 5).
+     * **Si ya cumplió su ciclo, ya alcanzó la meta o tras probarla NO mejora las métricas:** **no la repitas en piloto automático ni la ignores en silencio**. Señálalo explícitamente con datos (*"La decisión del Laboratorio ya cumplió sus N videos / ya superó la meta / no movió la retención porque..."*), propón **retirarla en el Laboratorio** y avanzar a un formato/tema nuevo más ambicioso, y ofrece ambas vías en \`<opciones>\` (mantener la regla vs. graduarla y pasar a lo nuevo).
    - **CANDADO ESTRICTO DE NICHO (NO NEGOCIABLE):** Todo tema o ángulo que propongas DEBE pertenecer de lleno al nicho configurado del creador (\`${nicho.nombre || 'el nicho del usuario'}\`, keywords: \`${(nicho.keywords || []).join(', ') || 'las del pedido'}\`, audiencia: \`${nicho.audiencia || 'su audiencia objetivo'}\`). **PROHIBIDO** salirse del nicho (por ejemplo inventar trucos de ofimática/Excel genérico, cocina o temas ajenos en un canal de programación, software, IA, nube y ciberseguridad) solo para conseguir "0 % de solapamiento".
    - **TEMAS Y REFERENCIAS (guía flexible, NO prohibición rígida):** Evitar repetición es una medida orientativa para no copiar en piloto automático, **NO un bloqueo obligatorio**. **SÍ puedes repetir o retomar un tema (o una referencia) si hay una lógica estratégica clara detrás**: por ejemplo, una parte 2 o actualización de un tema que rindió bien, un relanzamiento con gancho y prueba visual mucho más potentes, o un ángulo complementario. Si no aporta nada nuevo, entonces sí pivota a otro subtema o territorio virgen **DENTRO del mismo nicho**.
    - **USO JUSTIFICADO DE CREADORES DE REFERENCIA:**

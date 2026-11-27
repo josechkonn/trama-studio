@@ -89,8 +89,8 @@ export const Models3DView: React.FC<Models3DViewProps> = ({
                 onClick={() => setActiveCategory(cat.id)}
                 className={`px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap leading-none border transition-all ${
                   activeCategory === cat.id
-                    ? 'bg-amber-500 text-slate-950 border-amber-400 shadow-md'
-                    : 'bg-[#0D121F] border-slate-800 text-slate-300 hover:text-white hover:border-slate-700'
+                    ? 'bg-trama-500 text-[#F4F1EC] border-amber-400 shadow-md'
+                    : 'bg-dark-card border-slate-800 text-slate-300 hover:text-white hover:border-slate-700'
                 }`}
               >
                 {cat.label}
@@ -114,7 +114,7 @@ export const Models3DView: React.FC<Models3DViewProps> = ({
         {/* Galería de Cards con Vista Previa 3D */}
         {models.length === 0 ? (
           /* Estado Vacío Sin Contenido Inventado */
-          <div className="flex flex-col items-center justify-center p-12 text-center rounded-3xl bg-[#090C15] border border-slate-800/80 my-4 space-y-4 animate-fadeIn">
+          <div className="flex flex-col items-center justify-center p-12 text-center rounded-3xl bg-light-surface dark:bg-dark-base border border-slate-800/80 my-4 space-y-4 animate-fadeIn">
             <div className="w-16 h-16 rounded-2xl bg-slate-900 border border-slate-800 flex items-center justify-center text-slate-500 shadow-inner">
               <Box className="w-8 h-8 text-amber-500/70" />
             </div>
@@ -128,7 +128,7 @@ export const Models3DView: React.FC<Models3DViewProps> = ({
             </div>
             <button
               onClick={onNavigateToDirector}
-              className="px-5 py-2.5 rounded-xl text-xs font-bold bg-amber-500 hover:bg-amber-400 text-slate-950 flex items-center space-x-2 shadow-md shadow-amber-500/20 active:scale-95 transition-all"
+              className="px-5 py-2.5 rounded-xl text-xs font-bold bg-trama-500 hover:bg-trama-400 text-[#F4F1EC] flex items-center space-x-2 shadow-md shadow-amber-500/20 active:scale-95 transition-all"
             >
               <span>Generar Escena 3D en Studio Director</span>
               <ArrowRight className="w-4 h-4" />
@@ -142,13 +142,13 @@ export const Models3DView: React.FC<Models3DViewProps> = ({
                   key={m.id}
                   className={`rounded-2xl border overflow-hidden flex flex-col justify-between group transition-all duration-200 ${
                     darkMode 
-                      ? 'bg-[#101012] border-slate-800/80 hover:border-amber-400/60 hover:shadow-xl hover:shadow-amber-500/10' 
+                      ? 'bg-dark-base border-slate-800/80 hover:border-amber-400/60 hover:shadow-xl hover:shadow-amber-500/10' 
                       : 'bg-white border-slate-200 hover:border-amber-400 hover:shadow-lg'
                   }`}
                 >
                   {/* Vista Previa 3D Interactiva en la Cabecera de la Card */}
                   <div 
-                    className="relative aspect-video w-full bg-[#101012] border-b border-slate-800/80 cursor-pointer overflow-hidden group"
+                    className="relative aspect-video w-full bg-dark-base border-b border-slate-800/80 cursor-pointer overflow-hidden group"
                     onClick={() => setSelectedModel(m)}
                   >
                     <Model3DPreview model={m} />
@@ -167,9 +167,13 @@ export const Models3DView: React.FC<Models3DViewProps> = ({
                       </div>
                     </div>
 
-                    <div className="absolute bottom-2 left-2.5 right-2.5 flex items-center justify-between text-[10px] font-mono text-slate-400 bg-black/60 backdrop-blur-sm px-2 py-0.5 rounded-md border border-white/5">
+                    <div className={`absolute bottom-2 left-2.5 right-2.5 flex items-center justify-between text-[10px] font-mono backdrop-blur-sm px-2 py-0.5 rounded-clip border ${
+                      darkMode
+                        ? 'text-[#A1A1AA] bg-black/70 border-white/10'
+                        : 'text-[#575760] bg-light-surface/95 border-light-border'
+                    }`}>
                       <span>{m.vertices ? `${m.vertices.toLocaleString()} vértices` : m.formato}</span>
-                      <span className="text-slate-400">{m.fecha}</span>
+                      <span>{m.fecha}</span>
                     </div>
                   </div>
 
@@ -211,7 +215,7 @@ export const Models3DView: React.FC<Models3DViewProps> = ({
                       {onUseModelInProject && (
                         <button
                           onClick={() => onUseModelInProject(m.nombre)}
-                          className="px-3 py-1 rounded-lg font-bold bg-amber-500 hover:bg-amber-400 text-slate-950 text-[11px] transition-all shadow-sm"
+                          className="px-3 py-1 rounded-lg font-bold bg-trama-500 hover:bg-trama-400 text-[#F4F1EC] text-[11px] transition-all shadow-sm"
                         >
                           Usar en Video
                         </button>
@@ -231,7 +235,7 @@ export const Models3DView: React.FC<Models3DViewProps> = ({
             onClick={() => setSelectedModel(null)}
           >
             <div 
-              className="max-w-2xl w-full bg-[#0D121F] border border-slate-700/80 rounded-3xl overflow-hidden shadow-2xl flex flex-col"
+              className="max-w-2xl w-full bg-dark-card border border-slate-700/80 rounded-3xl overflow-hidden shadow-2xl flex flex-col"
               onClick={(e) => e.stopPropagation()}
             >
               <div className="p-4 border-b border-slate-800 flex items-center justify-between">
@@ -255,7 +259,7 @@ export const Models3DView: React.FC<Models3DViewProps> = ({
                 </button>
               </div>
 
-              <div className="h-64 bg-[#101012] flex items-center justify-center relative">
+              <div className="h-64 bg-dark-base flex items-center justify-center relative">
                 <Model3DPreview model={selectedModel} />
                 <div className="absolute bottom-3 left-4 text-[11px] font-mono text-slate-500 flex items-center space-x-1.5">
                   <Compass className="w-3.5 h-3.5" />
@@ -264,12 +268,12 @@ export const Models3DView: React.FC<Models3DViewProps> = ({
               </div>
 
               {selectedModel.codigoSnippet && (
-                <div className="p-4 bg-[#080B13] border-t border-slate-800 max-h-40 overflow-y-auto font-mono text-xs text-amber-300">
+                <div className="p-4 bg-light-surface dark:bg-dark-base border-t border-slate-800 max-h-40 overflow-y-auto font-mono text-xs text-amber-300">
                   <pre>{selectedModel.codigoSnippet}</pre>
                 </div>
               )}
 
-              <div className="p-4 border-t border-slate-800 flex items-center justify-between bg-[#101012]">
+              <div className="p-4 border-t border-slate-800 flex items-center justify-between bg-dark-base">
                 <button
                   onClick={() => handleCopyCode(selectedModel.id, selectedModel.codigoSnippet)}
                   className="px-4 py-2 rounded-xl font-bold bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs flex items-center space-x-1.5 border border-slate-700"
@@ -289,7 +293,7 @@ export const Models3DView: React.FC<Models3DViewProps> = ({
 
                 <button
                   onClick={() => setSelectedModel(null)}
-                  className="px-5 py-2 rounded-xl font-bold bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs shadow-md shadow-amber-500/20"
+                  className="px-5 py-2 rounded-xl font-bold bg-trama-500 hover:bg-trama-400 text-[#F4F1EC] text-xs shadow-md shadow-amber-500/20"
                 >
                   Cerrar
                 </button>
