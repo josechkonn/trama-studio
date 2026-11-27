@@ -91,6 +91,7 @@ import { catalogoParaIA } from './resources/motor/fondos-catalogo.mjs';
 import { leerGuionDeDisco } from './resources/motor/guion-en-disco.mjs';
 import { auditarGuion, REGLAS_COHERENCIA_GUION_COMPACTAS } from './resources/motor/verificar-guion.mjs';
 import { cambiarRaiz, leerPreferencias, guardarPreferencias, volumenDe, espacio, validarDestino, moverContenido, reescribirRutas, rutaVigente, ARCHIVO_PROYECTOS } from './resources/motor/almacenamiento.mjs';
+import { appDataDir, workspaceDir, prepararPath, resolverPython, pythonDeVenv } from './resources/motor/plataforma.mjs';
 
 const execFileAsync = promisify(execFile);
 
@@ -99,28 +100,13 @@ const FEATURE_FLAGS = {
   youtube: process.env.TRAMA_FF_YOUTUBE === '1' || process.env.TRAMA_FF_YOUTUBE === 'true',
 };
 
-// Asegurar rutas estándar de macOS en PATH (Homebrew Apple Silicon, Homebrew Intel, MacPorts, etc.)
-const standardPaths = [
-  '/opt/homebrew/bin',
-  '/opt/homebrew/sbin',
-  '/usr/local/bin',
-  '/usr/local/sbin',
-  '/opt/local/bin',
-  join(os.homedir(), '.local', 'bin'),
-  join(os.homedir(), 'bin')
-];
-const currentPaths = (process.env.PATH || '').split(':');
-for (const p of standardPaths) {
-  if (!currentPaths.includes(p)) {
-    currentPaths.unshift(p);
-  }
-}
-process.env.PATH = currentPaths.filter(Boolean).join(':');
+// Usual tool folders of each OS (Homebrew, ~/.local/bin, the app's bundled bin dir) go before the system PATH.
+prepararPath();
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 
-const TRAMA_APP_SUPPORT = join(os.homedir(), 'Library', 'Application Support', 'TRAMA Studio');
+const TRAMA_APP_SUPPORT = appDataDir();
 const APP_SUPPORT = TRAMA_APP_SUPPORT;
 
 const ACP_BIN_CANDIDATES = [
@@ -130,22 +116,21 @@ const ACP_BIN_CANDIDATES = [
 const TRAMA_ACP_BIN = ACP_BIN_CANDIDATES.find(p => existsSync(p)) || ACP_BIN_CANDIDATES[0];
 
 function getDefaultWorkspace() {
-  const tramaWorkspace = join(os.homedir(), 'Movies', 'TRAMA Studio');
-  if (existsSync(tramaWorkspace)) return tramaWorkspace;
-  return tramaWorkspace;
+  return workspaceDir();
 }
+
+const DENTRO_DE_ASAR = /\.asar[\\/]/;
 
 function resolveExternalPath(...segments) {
   const candidates = [
-    join(__dirname.replace(/app\.asar(?=\/|$)/, 'app.asar.unpacked'), ...segments),
+    join(__dirname.replace(/app\.asar(?=[\\/]|$)/, 'app.asar.unpacked'), ...segments),
     ...(process.resourcesPath ? [join(process.resourcesPath, ...segments), join(process.resourcesPath, ...segments.slice(1))] : []),
     join(TRAMA_APP_SUPPORT, ...segments),
     join(__dirname, '..', ...segments),
-    join('/Volumes/Externo/Proyectos/trama-studio', ...segments),
     join(__dirname, ...segments)
   ];
   for (const candidate of candidates) {
-    if (!candidate.includes('.asar/') && existsSync(candidate)) {
+    if (!DENTRO_DE_ASAR.test(candidate) && existsSync(candidate)) {
       return candidate;
     }
   }
@@ -155,8 +140,6 @@ function resolveExternalPath(...segments) {
 function resolveVideoRuntime() {
   const candidates = [
     ...(process.resourcesPath ? [join(process.resourcesPath, 'video-runtime'), join(process.resourcesPath, 'resources', 'video-runtime')] : []),
-    '/Volumes/Externo/Applications/TRAMA Studio.app/Contents/Resources/video-runtime',
-    '/Volumes/Externo/Proyectos/trama-studio/resources/video-runtime',
     join(TRAMA_APP_SUPPORT, 'video-runtime'),
     join(TRAMA_APP_SUPPORT, 'resources', 'video-runtime'),
     join(__dirname, 'resources', 'video-runtime'),
@@ -164,7 +147,7 @@ function resolveVideoRuntime() {
     resolve('resources/video-runtime')
   ];
   for (const candidate of candidates) {
-    if (!candidate.includes('.asar/') && existsSync(join(candidate, 'node_modules', 'remotion', 'package.json'))) {
+    if (!DENTRO_DE_ASAR.test(candidate) && existsSync(join(candidate, 'node_modules', 'remotion', 'package.json'))) {
       return candidate;
     }
   }
@@ -172,15 +155,7 @@ function resolveVideoRuntime() {
 }
 
 const TRAMA_SKILLS_DIR = resolveExternalPath('resources', 'skills');
-const PYTHON_CANDIDATES = [
-  process.env.TRAMA_PYTHON_BIN,
-  join(TRAMA_APP_SUPPORT, 'piezas', 'python', 'venv', 'bin', 'python3'),
-  join(TRAMA_APP_SUPPORT, 'python', 'venv', 'bin', 'python3'),
-  join(os.homedir(), '.venv', 'bin', 'python3'),
-  '/usr/bin/python3',
-  'python3'
-].filter(Boolean);
-const TRAMA_PYTHON_BIN = PYTHON_CANDIDATES.find(p => existsSync(p)) || 'python3';
+const TRAMA_PYTHON_BIN = resolverPython();
 const TRAMA_MOTOR_DIR = resolveExternalPath('resources', 'motor');
 
 // Instrucciones de sistema de TRAMA Studio
@@ -2010,9 +1985,7 @@ app.post('/api/voice/synthesize-stream', async (req, res) => {
     );
 
     const cifrasPath = resolveExternalPath('scripts', 'cifras.py');
-    const pythonBin = existsSync(TRAMA_PYTHON_BIN)
-      ? TRAMA_PYTHON_BIN
-      : (existsSync('~/.venv/bin/python3') ? '~/.venv/bin/python3' : 'python3');
+    const pythonBin = TRAMA_PYTHON_BIN;
 
     const ejecutarFlujoVoiceStudio = async ({ phoneticTextYaListo = null, motivoRespaldo = null } = {}) => {
       const audioOutVs = join(audioDir, `locucion_${safeTitle}_vs_${slugVoice}.wav`);
@@ -6798,10 +6771,9 @@ ${(data.idea.cifrasClave || []).map(c => `- **${c.dato}**: ${c.valor} (${c.fuent
     // FASE 1.5: AUTOMATIZACIÓN DETERMINISTA LOCAL EN EL BACKEND (Cero turnos de LLM, 100% de Calidad)
     const pythonCandidates = [
       TRAMA_PYTHON_BIN,
-      join(os.homedir(), 'Library', 'Application Support', 'Sloth', 'python', 'venv', 'bin', 'python3'),
-      'python3'
+      pythonDeVenv(join(dirname(TRAMA_APP_SUPPORT), 'Sloth', 'python', 'venv'))
     ];
-    const pythonBin = pythonCandidates.find(p => p && existsSync(p)) || 'python3';
+    const pythonBin = pythonCandidates.find(p => p && existsSync(p)) || TRAMA_PYTHON_BIN;
 
     // 1. Normalización fonética con cifras.py (Punto 6)
     const cifrasScript = join(__dirname, 'scripts', 'cifras.py');
