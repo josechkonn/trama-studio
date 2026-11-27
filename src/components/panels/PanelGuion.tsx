@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { VideoProject, StudioPanelId } from '../../types';
 import { EjemploVozEscenaPlayer } from '../EjemploVozEscenaPlayer';
+import { CroquisLightboxModal, CroquisLightboxData } from '../CroquisLightboxModal';
 
 interface PanelGuionProps {
   darkMode: boolean;
@@ -46,6 +47,7 @@ export const PanelGuion: React.FC<PanelGuionProps> = ({
   const [viewMode, setViewMode] = useState<'cards' | 'raw'>('cards');
   const [copied, setCopied] = useState(false);
   const [copiedScript, setCopiedScript] = useState(false);
+  const [lightboxItem, setLightboxItem] = useState<CroquisLightboxData | null>(null);
 
   const guion = project.guionData;
   const liveGuionDraft = project.drafts
@@ -358,15 +360,25 @@ export const PanelGuion: React.FC<PanelGuionProps> = ({
                     duracionSeg={project.videoPropio.audioEjemploMeta?.duracionTotal}
                   />
                 )}
-                {project.videoPropio?.storyboardUrl && (
-                  <div className="rounded-xl overflow-hidden border border-slate-700 bg-white">
-                    <img
-                      src={project.videoPropio.storyboardUrl.startsWith('/') ? `http://localhost:4949${project.videoPropio.storyboardUrl}` : project.videoPropio.storyboardUrl}
-                      alt="Storyboard monocromático de rodaje"
-                      className="w-full max-h-[420px] object-contain block"
-                    />
-                  </div>
-                )}
+                {project.videoPropio?.storyboardUrl && (() => {
+                  const fullBoard = project.videoPropio.storyboardUrl.startsWith('/')
+                    ? `http://localhost:4949${project.videoPropio.storyboardUrl}`
+                    : project.videoPropio.storyboardUrl;
+                  return (
+                    <button
+                      type="button"
+                      onClick={() => setLightboxItem({ src: fullBoard, title: 'Storyboard de Rodaje' })}
+                      title="Haz clic para ver en pantalla completa"
+                      className="w-full rounded-xl overflow-hidden border border-slate-700 bg-white hover:opacity-95 transition-opacity block cursor-zoom-in"
+                    >
+                      <img
+                        src={fullBoard}
+                        alt="Storyboard monocromático de rodaje"
+                        className="w-full max-h-[420px] object-contain block"
+                      />
+                    </button>
+                  );
+                })()}
               </div>
             )}
 
@@ -406,60 +418,78 @@ export const PanelGuion: React.FC<PanelGuionProps> = ({
                     </div>
                   </div>
 
-                  <div className={`grid grid-cols-1 ${escena.croquisUrl ? 'md:grid-cols-[180px_1fr_1fr]' : 'md:grid-cols-2'} gap-4`}>
-                    {escena.croquisUrl && (
-                      <div className="rounded-xl overflow-hidden border border-slate-700 bg-white flex items-center justify-center">
-                        <img
-                          src={escena.croquisUrl.startsWith('/') ? `http://localhost:4949${escena.croquisUrl}` : escena.croquisUrl}
-                          alt={`Croquis Escena ${escena.numero}`}
-                          className="w-full max-h-60 object-contain block"
-                        />
-                      </div>
-                    )}
-                    {/* Locución */}
-                    <div className="space-y-2">
-                      <div className="flex items-center justify-between text-xs font-bold text-slate-400 uppercase tracking-wider">
-                        <span className="flex items-center space-x-1.5">
-                          <Volume2 className="w-3.5 h-3.5 text-amber-400" />
-                          <span>{project.estilo === 'video-propio' ? 'Qué decir en cámara' : 'Locución en Off'}</span>
-                        </span>
-                        <span className="text-[11px] font-normal text-slate-500">
-                          {escena.palabras || Math.round(escena.locucion.split(' ').length)} palabras
-                        </span>
-                      </div>
-                      <p className="text-xs md:text-sm text-slate-200 leading-relaxed italic bg-slate-800/30 p-3 rounded-xl border border-slate-800/50">
-                        «{escena.locucion}»
-                      </p>
-                      {project.estilo === 'video-propio' && (() => {
-                        const croqEsc = project.videoPropio?.croquis?.find((c) => Number(c.numero) === Number(escena.numero));
-                        const audioUrl = escena.audioEjemploUrl || croqEsc?.audioEjemploUrl;
-                        const emocion = escena.emocion || croqEsc?.emocion;
-                        const durEj = escena.audioEjemploDuracionSeg ?? croqEsc?.audioEjemploDuracionSeg;
-                        if (!audioUrl && !emocion) return null;
-                        return audioUrl ? (
-                          <EjemploVozEscenaPlayer
-                            url={audioUrl}
-                            label={`Ejemplo de voz · Escena ${escena.numero}`}
-                            emocion={emocion}
-                            duracionSeg={durEj}
+                  <div className={`grid grid-cols-1 ${escena.croquisUrl ? 'md:grid-cols-[176px_minmax(0,1fr)] items-start gap-5' : 'md:grid-cols-2 gap-4'}`}>
+                    {escena.croquisUrl && (() => {
+                      const fullCroquis = escena.croquisUrl.startsWith('/')
+                        ? `http://localhost:4949${escena.croquisUrl}`
+                        : escena.croquisUrl;
+                      return (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setLightboxItem({
+                              src: fullCroquis,
+                              title: `#${escena.numero} · ${escena.nombre}`,
+                              subtitle: `${escena.tiempoInicio} - ${escena.tiempoFin}`
+                            })
+                          }
+                          title={`Ampliar croquis de Escena ${escena.numero}`}
+                          className="self-start w-full max-w-[200px] mx-auto md:mx-0 rounded-xl overflow-hidden border border-slate-700/80 bg-white hover:opacity-90 transition-opacity cursor-zoom-in block"
+                        >
+                          <img
+                            src={fullCroquis}
+                            alt={`Croquis Escena ${escena.numero}`}
+                            className="w-full h-auto max-h-72 object-contain block"
                           />
-                        ) : (
-                          <div className="text-[11px] text-amber-300/90 font-medium px-2.5 py-1 rounded-lg bg-amber-500/10 border border-amber-500/25">
-                            Emoción / intensidad: {emocion}
-                          </div>
-                        );
-                      })()}
-                    </div>
-
-                    {/* Dirección Visual */}
-                    <div className="space-y-1.5">
-                      <div className="text-xs font-bold text-slate-400 uppercase tracking-wider flex items-center space-x-1.5">
-                        <Camera className="w-3.5 h-3.5 text-emerald-400" />
-                        <span>{project.estilo === 'video-propio' ? 'Qué hacer & Edición' : 'Dirección Visual & Cámara'}</span>
+                        </button>
+                      );
+                    })()}
+                    <div className={escena.croquisUrl ? 'min-w-0 space-y-4' : 'contents'}>
+                      {/* Locución */}
+                      <div className="min-w-0 space-y-2">
+                        <div className="flex items-center justify-between text-xs font-bold text-slate-400 uppercase tracking-wider">
+                          <span className="flex items-center space-x-1.5">
+                            <Volume2 className="w-3.5 h-3.5 text-amber-400" />
+                            <span>{project.estilo === 'video-propio' ? 'Qué decir en cámara' : 'Locución en Off'}</span>
+                          </span>
+                          <span className="text-[11px] font-mono tabular-nums font-normal text-slate-500">
+                            {escena.palabras || Math.round(escena.locucion.split(' ').length)} palabras
+                          </span>
+                        </div>
+                        <p className="text-xs md:text-sm text-slate-200 leading-relaxed italic bg-slate-800/30 p-3 rounded-xl border border-slate-800/50">
+                          «{escena.locucion}»
+                        </p>
+                        {project.estilo === 'video-propio' && (() => {
+                          const croqEsc = project.videoPropio?.croquis?.find((c) => Number(c.numero) === Number(escena.numero));
+                          const audioUrl = escena.audioEjemploUrl || croqEsc?.audioEjemploUrl;
+                          const emocion = escena.emocion || croqEsc?.emocion;
+                          const durEj = escena.audioEjemploDuracionSeg ?? croqEsc?.audioEjemploDuracionSeg;
+                          if (!audioUrl && !emocion) return null;
+                          return audioUrl ? (
+                            <EjemploVozEscenaPlayer
+                              url={audioUrl}
+                              label={`Ejemplo de voz · Escena ${escena.numero}`}
+                              emocion={emocion}
+                              duracionSeg={durEj}
+                            />
+                          ) : (
+                            <div className="text-[11px] text-amber-300/90 font-medium px-2.5 py-1 rounded-lg bg-amber-500/10 border border-amber-500/25">
+                              Emoción / intensidad: {emocion}
+                            </div>
+                          );
+                        })()}
                       </div>
-                      <p className="text-xs md:text-sm text-slate-300 leading-relaxed bg-slate-800/30 p-3 rounded-xl border border-slate-800/50">
-                        {escena.direccionVisual}
-                      </p>
+
+                      {/* Dirección Visual */}
+                      <div className={`min-w-0 space-y-1.5 ${escena.croquisUrl ? 'pt-3 border-t border-slate-800/60' : ''}`}>
+                        <div className="text-xs font-bold text-slate-400 uppercase tracking-wider flex items-center space-x-1.5">
+                          <Camera className="w-3.5 h-3.5 text-emerald-400" />
+                          <span>{project.estilo === 'video-propio' ? 'Qué hacer & Edición' : 'Dirección Visual & Cámara'}</span>
+                        </div>
+                        <p className="text-xs md:text-sm text-slate-300 leading-relaxed bg-slate-800/30 p-3 rounded-xl border border-slate-800/50">
+                          {escena.direccionVisual}
+                        </p>
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -468,6 +498,7 @@ export const PanelGuion: React.FC<PanelGuionProps> = ({
           </div>
         )}
       </div>
+      <CroquisLightboxModal item={lightboxItem} onClose={() => setLightboxItem(null)} />
     </div>
   );
 };

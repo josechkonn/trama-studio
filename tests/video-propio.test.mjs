@@ -650,6 +650,14 @@ test('ejemplo-voz.mjs: sintetiza locución guía con emoción/intensidad, la par
     for (const e of meta.escenas) {
       assert.ok(existsSync(e.audioPath), `Debe existir ${e.audioPath}`)
       assert.ok(e.duracionSeg >= 1.5 && e.duracionSeg <= 2.5, `Duración esperada ~2s, obtuvo ${e.duracionSeg}s`)
+      // Verificar que TODAS las escenas (no solo la primera) tengan audio audible real y no silencio por afade/seek
+      const { stderr: volErr } = await execFileAsync(bins.ffmpeg, [
+        '-nostdin', '-i', e.audioPath, '-af', 'volumedetect', '-f', 'null', '-'
+      ])
+      const maxDbMatch = /max_volume:\s*(-?[0-9.]+)\s*dB/.exec(volErr)
+      assert.ok(maxDbMatch, `Debe poder medir volumen de ${e.audioPath}`)
+      const maxDb = Number(maxDbMatch[1])
+      assert.ok(maxDb > -35, `Escena ${e.numero} quedó en silencio o atenuada (max_volume=${maxDb} dB)`)
     }
 
     const croquisDespues = recolectarCroquisProyecto(tmp)
@@ -658,6 +666,78 @@ test('ejemplo-voz.mjs: sintetiza locución guía con emoción/intensidad, la par
     assert.equal(croquisDespues.escenas.length, 3)
     assert.ok(croquisDespues.escenas.every((e) => Boolean(e.audioEjemploUrl) && Number(e.audioEjemploDuracionSeg) > 1.5))
     assert.equal(croquisDespues.escenas[0].emocion, 'Energía alta · sorpresa')
+  } finally {
+    await fs.rm(tmp, { recursive: true, force: true })
+  }
+})
+
+test('ejemplo-voz.mjs: expande cifras en español para alinear cortes exactos con cifrasEnLetra y no genera puntuación duplicada', { timeout: 60000 }, async () => {
+  const tmp = await fs.mkdtemp(join(os.tmpdir(), 'trama-ejemplo-voz-cifras-'))
+  try {
+    const bins = detectarBinariosLocales()
+    const { generarEjemplosVozCroquis, expandirCifrasEspanol } = await import('../resources/motor/video-propio/ejemplo-voz.mjs')
+
+    assert.equal(expandirCifrasEspanol('para 2027,'), 'para dos mil veintisiete,')
+    assert.equal(expandirCifrasEspanol('caerá 6%, crecerá 15%.'), 'caerá seis por ciento, crecerá quince por ciento.')
+    assert.equal(expandirCifrasEspanol('cuesta $15'), 'cuesta quince dólares')
+
+    const croquisObj = {
+      titulo: 'Prueba Cifras',
+      formato: 'vertical',
+      escenas: [
+        { numero: 1, nombre: 'E1', queDecir: 'Estudia para 2027,', emocion: 'Alta' },
+        { numero: 2, nombre: 'E2', queDecir: 'crecerá 15%.', emocion: 'Firme' },
+        { numero: 3, nombre: 'E3', queDecir: 'Uno: empieza hoy.', emocion: 'Cierre' }
+      ]
+    }
+
+    let textoEnviado = ''
+    let recibioCifrasEnLetra = false
+    const meta = await generarEjemplosVozCroquis({
+      cwd: tmp,
+      croquis: croquisObj,
+      sintetizarVoz: async ({ texto, salida }) => {
+        textoEnviado = texto
+        await execFileAsync(bins.ffmpeg, [
+          '-nostdin', '-v', 'error', '-y',
+          '-f', 'lavfi', '-i', 'sine=f=280:d=9:sample_rate=24000,volume=0.3',
+          '-ar', '24000', '-ac', '1', '-c:a', 'pcm_s16le', salida
+        ])
+        return { provider: 'ai-studio', voice: 'Achird', audioPath: salida, duration: 9.0 }
+      },
+      transcribe: async (_audio, opts) => {
+        recibioCifrasEnLetra = Boolean(opts?.cifrasEnLetra)
+        return [
+          { text: 'Estudia', start: 0.1, end: 0.6 },
+          { text: 'para', start: 0.7, end: 1.0 },
+          { text: 'dos', start: 1.1, end: 1.4 },
+          { text: 'mil', start: 1.5, end: 1.8 },
+          { text: 'veintisiete,', start: 1.9, end: 2.7 },
+          { text: 'crecerá', start: 3.3, end: 4.0 },
+          { text: 'quince', start: 4.1, end: 4.7 },
+          { text: 'por', start: 4.8, end: 5.1 },
+          { text: 'ciento.', start: 5.2, end: 5.7 },
+          { text: 'uno.', start: 6.3, end: 6.7 },
+          { text: 'empieza', start: 6.9, end: 7.6 },
+          { text: 'hoy.', start: 7.7, end: 8.5 }
+        ]
+      }
+    })
+
+    assert.ok(!textoEnviado.includes(',.'), `No debe generar puntuación ",." en textoCompleto: ${textoEnviado}`)
+    assert.equal(recibioCifrasEnLetra, true, 'Debe pedir cifrasEnLetra: true al transcriptor')
+    assert.equal(meta.escenas.length, 3)
+    // Corte 1 entre "veintisiete," (2.7) y "crecerá" (3.3) => ~3.0s
+    assert.ok(Math.abs(meta.escenas[0].finSeg - 3.0) <= 0.05, `Fin escena 1 esperado ~3.0s, obtuvo ${meta.escenas[0].finSeg}`)
+    // Corte 2 entre "ciento." (5.7) y "uno." (6.3) => ~6.0s
+    assert.ok(Math.abs(meta.escenas[1].finSeg - 6.0) <= 0.05, `Fin escena 2 esperado ~6.0s, obtuvo ${meta.escenas[1].finSeg}`)
+    for (const e of meta.escenas) {
+      const { stderr: volErr } = await execFileAsync(bins.ffmpeg, [
+        '-nostdin', '-i', e.audioPath, '-af', 'volumedetect', '-f', 'null', '-'
+      ])
+      const maxDb = Number(/max_volume:\s*(-?[0-9.]+)\s*dB/.exec(volErr)?.[1] ?? -99)
+      assert.ok(maxDb > -35, `Escena ${e.numero} quedó en silencio (max_volume=${maxDb} dB)`)
+    }
   } finally {
     await fs.rm(tmp, { recursive: true, force: true })
   }

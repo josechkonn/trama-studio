@@ -73,7 +73,7 @@ export function runProcess(bin, args, input, {cwd, timeout = 15 * 60 * 1000, onP
  * `procesosDir` es resources/python/procesos (transcribir.py y sus módulos).
  */
 export function crearTranscriptor({procesosDir}) {
-  const transcribe = async (audioPath, {onProgress, signal, terminos = []} = {}) => {
+  const transcribe = async (audioPath, {onProgress, signal, terminos = [], cifrasEnLetra = false} = {}) => {
     const pythons = findTranscriptionPython();
     const models = findModelsDir();
     if (!pythons.length) throw new Error('No hay un entorno de Python con Parakeet instalado para medir la voz.');
@@ -82,7 +82,7 @@ export function crearTranscriptor({procesosDir}) {
     try {
       await exec(ffmpegBin(), ['-v', 'error', '-y', '-i', audioPath, '-ar', '16000', '-ac', '1', '-c:a', 'pcm_s16le', temp]);
       const aligner = existsSync(join(models, 'voxpopuli-es')) ? 'voxpopuli-es' : undefined;
-      const request = JSON.stringify({files: [temp], options: {modelos: models, ...(aligner ? {alineador: aligner} : {}), cifras_en_letra: false, terminos: Array.isArray(terminos) ? terminos : []}});
+      const request = JSON.stringify({files: [temp], options: {modelos: models, ...(aligner ? {alineador: aligner} : {}), cifras_en_letra: Boolean(cifrasEnLetra), terminos: Array.isArray(terminos) ? terminos : []}});
       let lastError;
       for (const bin of pythons) {
         try {
