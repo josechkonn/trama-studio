@@ -58,6 +58,7 @@ import { PanelVoz } from './panels/PanelVoz';
 import { PanelEntrega } from './panels/PanelEntrega';
 import { FormattedChatMessage, parseSlothOpciones } from './FormattedChatMessage';
 import { EjemploVozEscenaPlayer } from './EjemploVozEscenaPlayer';
+import { CroquisLightboxModal, CroquisLightboxData } from './CroquisLightboxModal';
 
 // Canvas 3D Interactivo para la previsualización directa de Tripo 3D en el chat
 const ChatMessage3DCanvas: React.FC<{
@@ -461,7 +462,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
   const [aiCapacity, setAiCapacity] = useState<string>('medium');
   const [uploadingMedia, setUploadingMedia] = useState(false);
   const [uploadMediaError, setUploadMediaError] = useState<string | null>(null);
-  const [zoomedCroquisUrl, setZoomedCroquisUrl] = useState<string | null>(null);
+  const [zoomedCroquis, setZoomedCroquis] = useState<CroquisLightboxData | null>(null);
   const aiDropdownRef = useRef<HTMLDivElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
@@ -2190,13 +2191,13 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
 
                     {/* Croquis monocromáticos (blanco/gris/negro) y petición de grabación (Video Propio Fase 3) */}
                     {(msg.storyboardUrl || (msg.croquisImages && msg.croquisImages.length > 0)) && (
-                      <div className="mt-3 rounded-2xl overflow-hidden border border-slate-700 bg-light-surface dark:bg-dark-base shadow-lg p-3 space-y-3">
+                      <div className="mt-3 rounded-2xl overflow-hidden border border-slate-800 bg-light-surface dark:bg-dark-base p-3.5 space-y-3">
                         <div className="flex items-center justify-between border-b border-slate-800 pb-2">
                           <span className="text-xs font-bold text-slate-100 flex items-center space-x-2">
                             <Video className="w-4 h-4 text-slate-300" />
                             <span>Croquis B/N de Escenas · Guía de Rodaje</span>
                           </span>
-                          <span className="text-[10px] font-mono text-slate-400">
+                          <span className="text-[11px] font-mono tabular-nums text-slate-400">
                             {msg.croquisImages?.length || 0} escenas
                           </span>
                         </div>
@@ -2205,8 +2206,8 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                           return (
                             <button
                               type="button"
-                              onClick={() => setZoomedCroquisUrl(fullBoard)}
-                              className="w-full rounded-xl overflow-hidden border border-slate-700 bg-white hover:opacity-95 transition-opacity block text-left"
+                              onClick={() => setZoomedCroquis({ src: fullBoard, title: 'Storyboard monocromático de rodaje' })}
+                              className="w-full rounded-xl overflow-hidden border border-slate-700 bg-white hover:opacity-95 transition-opacity block text-left cursor-zoom-in"
                               title="Haz clic para ampliar el storyboard completo"
                             >
                               <img src={fullBoard} alt="Storyboard monocromático de rodaje" className="w-full max-h-72 object-contain block" />
@@ -2221,26 +2222,39 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                           />
                         )}
                         {msg.croquisImages && msg.croquisImages.length > 0 && (
-                          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                          <div className="divide-y divide-slate-800/80 rounded-xl border border-slate-800/90 bg-zinc-950/70 overflow-hidden">
                             {msg.croquisImages.map((c) => {
                               const fullImg = c.croquisUrl ? (c.croquisUrl.startsWith('/') ? `http://localhost:4949${c.croquisUrl}` : c.croquisUrl) : '';
                               return (
-                                <div key={c.numero} className="rounded-xl border border-slate-700/90 bg-zinc-950 overflow-hidden flex flex-col">
+                                <div key={c.numero} className="p-2.5 sm:p-3 flex items-start gap-3">
                                   {fullImg && (
                                     <button
                                       type="button"
-                                      onClick={() => setZoomedCroquisUrl(fullImg)}
-                                      className="bg-white border-b border-slate-800 hover:opacity-90 transition-opacity"
+                                      onClick={() => setZoomedCroquis({ src: fullImg, title: `#${c.numero} · ${c.nombre}`, subtitle: c.plano })}
+                                      title={`Ampliar croquis de Escena ${c.numero}`}
+                                      className="w-16 sm:w-20 flex-shrink-0 rounded-lg overflow-hidden border border-slate-700/80 bg-white hover:opacity-90 transition-opacity self-start cursor-zoom-in"
                                     >
-                                      <img src={fullImg} alt={`Croquis Escena ${c.numero}`} className="w-full h-32 object-contain block" />
+                                      <img src={fullImg} alt={`Croquis Escena ${c.numero}`} className="w-full h-auto max-h-28 object-contain block" />
                                     </button>
                                   )}
-                                  <div className="p-2 space-y-1 text-[10px]">
-                                    <div className="font-bold text-slate-200 truncate">#{c.numero} · {c.nombre}</div>
-                                    {c.plano && <div className="font-mono text-slate-400 uppercase">{c.plano}</div>}
-                                    {c.queDecir && <div className="text-slate-300 line-clamp-2 italic">«{c.queDecir}»</div>}
-                                    {c.audioEjemploUrl && (
-                                      <div className="pt-1">
+                                  <div className="flex-1 min-w-0 space-y-1.5">
+                                    <div className="flex items-center justify-between gap-2 min-w-0">
+                                      <div className="text-xs font-bold text-slate-100 truncate">
+                                        #{c.numero} · {c.nombre}
+                                      </div>
+                                      {c.plano && (
+                                        <span className="text-[11px] font-mono text-slate-400 uppercase tracking-wide px-1.5 py-0.5 rounded bg-slate-900 flex-shrink-0">
+                                          {c.plano}
+                                        </span>
+                                      )}
+                                    </div>
+                                    {c.queDecir && (
+                                      <p className="text-xs text-slate-300 leading-snug italic line-clamp-2">
+                                        «{c.queDecir}»
+                                      </p>
+                                    )}
+                                    {c.audioEjemploUrl ? (
+                                      <div className="pt-0.5">
                                         <EjemploVozEscenaPlayer
                                           url={c.audioEjemploUrl}
                                           label={`Escena ${c.numero}`}
@@ -2249,7 +2263,11 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                                           compact
                                         />
                                       </div>
-                                    )}
+                                    ) : c.emocion ? (
+                                      <div className="text-[11px] text-amber-200/85 font-medium">
+                                        Intensidad: {c.emocion}
+                                      </div>
+                                    ) : null}
                                   </div>
                                 </div>
                               );
@@ -2730,23 +2748,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
         </aside>
       )}
       {/* Lightbox de croquis B/N ampliado */}
-      {zoomedCroquisUrl && (
-        <div
-          className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-6"
-          onClick={() => setZoomedCroquisUrl(null)}
-        >
-          <div className="relative max-w-5xl max-h-[90vh] bg-white rounded-2xl p-2 shadow-2xl" onClick={(e) => e.stopPropagation()}>
-            <button
-              type="button"
-              onClick={() => setZoomedCroquisUrl(null)}
-              className="absolute -top-3 -right-3 w-8 h-8 rounded-full bg-slate-900 border border-slate-700 text-white flex items-center justify-center shadow-lg hover:bg-slate-800"
-            >
-              <X className="w-4 h-4" />
-            </button>
-            <img src={zoomedCroquisUrl} alt="Croquis ampliado" className="max-h-[85vh] max-w-full object-contain rounded-xl" />
-          </div>
-        </div>
-      )}
+      <CroquisLightboxModal item={zoomedCroquis} onClose={() => setZoomedCroquis(null)} />
     </div>
   );
 };

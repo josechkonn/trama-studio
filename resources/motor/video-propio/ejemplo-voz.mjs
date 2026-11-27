@@ -17,6 +17,82 @@ const execFileAsync = promisify(execFile)
 const ffprobeBin = () => ffmpegBin().replace(/ffmpeg$/, 'ffprobe')
 const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100
 
+const UNIDADES_ES = [
+  'cero', 'uno', 'dos', 'tres', 'cuatro', 'cinco', 'seis', 'siete', 'ocho', 'nueve',
+  'diez', 'once', 'doce', 'trece', 'catorce', 'quince', 'dieciséis', 'diecisiete', 'dieciocho', 'diecinueve',
+  'veinte', 'veintiuno', 'veintidós', 'veintitrés', 'veinticuatro', 'veinticinco', 'veintiséis', 'veintisiete', 'veintiocho', 'veintinueve'
+]
+const DECENAS_ES = { 3: 'treinta', 4: 'cuarenta', 5: 'cincuenta', 6: 'sesenta', 7: 'setenta', 8: 'ochenta', 9: 'noventa' }
+const CENTENAS_ES = { 1: 'ciento', 2: 'doscientos', 3: 'trescientos', 4: 'cuatrocientos', 5: 'quinientos', 6: 'seiscientos', 7: 'setecientos', 8: 'ochocientos', 9: 'novecientos' }
+const MONEDAS_ES = { '$': ['dólar', 'dólares'], '€': ['euro', 'euros'], '£': ['libra', 'libras'] }
+
+function menorDeMilEs(n) {
+  if (n < 30) return UNIDADES_ES[n]
+  if (n < 100) {
+    const d = Math.floor(n / 10)
+    const u = n % 10
+    return DECENAS_ES[d] + (u ? ` y ${UNIDADES_ES[u]}` : '')
+  }
+  if (n === 100) return 'cien'
+  const c = Math.floor(n / 100)
+  const r = n % 100
+  return CENTENAS_ES[c] + (r ? ` ${menorDeMilEs(r)}` : '')
+}
+
+function apocopeEs(t) {
+  if (t.endsWith('veintiuno')) return `${t.slice(0, -9)}veintiún`
+  return t.endsWith('uno') ? `${t.slice(0, -3)}un` : t
+}
+
+function enteroEs(n) {
+  if (n < 1000) return menorDeMilEs(n)
+  if (n < 1e6) {
+    const m = Math.floor(n / 1000)
+    const r = n % 1000
+    const cabeza = m === 1 ? 'mil' : `${apocopeEs(menorDeMilEs(m))} mil`
+    return cabeza + (r ? ` ${menorDeMilEs(r)}` : '')
+  }
+  if (n < 1e12) {
+    const m = Math.floor(n / 1e6)
+    const r = n % 1e6
+    const cabeza = m === 1 ? 'un millón' : `${apocopeEs(enteroEs(m))} millones`
+    return cabeza + (r ? ` ${enteroEs(r)}` : '')
+  }
+  return String(n).split('').map((d) => UNIDADES_ES[Number(d)]).join(' ')
+}
+
+/**
+ * Expande cifras, porcentajes y monedas a palabras en español (espejo de `cifras.py`) para que
+ * `alignScenes` empareje 1:1 con la transcripción alineada (`cifrasEnLetra: true`).
+ */
+export function expandirCifrasEspanol(texto) {
+  const s = String(texto || '')
+  const re = /([$€£])?(\d{1,3}(?:[.,]\d{3})+(?!\d)|\d+)(?:([.,])(\d+))?(%)?/g
+  return s
+    .replace(re, (_full, moneda, enteroRaw, sep, frac, pct) => {
+      const digitos = enteroRaw.replace(/[.,]/g, '')
+      const dichas = digitos.length > 1 && digitos[0] === '0'
+        ? digitos.split('').map((d) => UNIDADES_ES[Number(d)])
+        : [enteroEs(Number(digitos))]
+      if (frac) {
+        dichas.push(sep === '.' ? 'punto' : 'coma')
+        if (frac[0] === '0' || frac.length > 2) {
+          dichas.push(...frac.split('').map((d) => UNIDADES_ES[Number(d)]))
+        } else {
+          dichas.push(enteroEs(Number(frac)))
+        }
+      }
+      if (pct) dichas.push('por ciento')
+      if (moneda && MONEDAS_ES[moneda]) {
+        const [una, varias] = MONEDAS_ES[moneda]
+        if (!frac) dichas[0] = apocopeEs(dichas[0])
+        dichas.push(digitos.replace(/^0+/, '') === '1' && !frac ? una : varias)
+      }
+      return dichas.join(' ')
+    })
+    .replace(/(?<!\w)%/g, 'por ciento')
+}
+
 async function medirDuracionAudio(audioPath) {
   const { stdout } = await execFileAsync(ffprobeBin(), [
     '-v', 'error', '-show_entries', 'format=duration', '-of', 'default=noprint_wrappers=1:nokey=1', audioPath
@@ -108,7 +184,7 @@ export async function generarEjemplosVozCroquis({
   }
 
   const textoCompleto = escenasConTexto
-    .map((e) => (/[.!?…]$/.test(e.texto) ? e.texto : `${e.texto}.`))
+    .map((e) => (/[.!?…,;:]$/.test(e.texto) ? e.texto : `${e.texto}.`))
     .join('\n\n')
 
   const instruccionFinal = estiloInstruccion.trim() || construirInstruccionEmocionCroquis(croquis, marca)
@@ -131,17 +207,24 @@ export async function generarEjemplosVozCroquis({
     throw new Error('El audio de ejemplo generado tiene duración inválida.')
   }
 
-  // Calcular cortes exactos por escena: primero alineación real palabra-por-palabra; si no, respaldo con silencios
+  // Calcular cortes exactos por escena: primero alineación real palabra-por-palabra con cifras en letra
+  // (para que el alineador fonético no desplace números/porcentajes); si no, respaldo con silencios.
   let cuts = null
   let metodoAlineacion = 'proporcional'
+  let alineadoConPalabras = false
   if (typeof transcribe === 'function') {
     try {
       log('Midiendo cortes exactos por escena con transcripción…')
-      const words = await transcribe(rutaAudioReal)
+      const words = await transcribe(rutaAudioReal, { cifrasEnLetra: true })
       if (Array.isArray(words) && words.length > 0) {
-        const aligned = alignScenes(escenasConTexto.map((e) => e.texto), words, duracionTotal, { minCoverage: 0.3, minScene: 0.25 })
+        const wordsConDigitos = words.some((w) => /\d/.test(String(w?.text || '')))
+        const textosAlineacion = wordsConDigitos
+          ? escenasConTexto.map((e) => e.texto)
+          : escenasConTexto.map((e) => expandirCifrasEspanol(e.texto))
+        const aligned = alignScenes(textosAlineacion, words, duracionTotal, { minCoverage: 0.3, minScene: 0.25 })
         if (Array.isArray(aligned?.cuts) && aligned.cuts.length === escenasConTexto.length + 1) {
           cuts = aligned.cuts
+          alineadoConPalabras = true
           metodoAlineacion = `transcripcion (${Math.round((aligned.coverage || 0) * 100)}%)`
         }
       }
@@ -154,24 +237,25 @@ export async function generarEjemplosVozCroquis({
     metodoAlineacion = silencios.length ? 'proporcional+silencios' : 'proporcional'
   }
 
-  // Cortar un WAV limpio por cada escena con micro-colchón y fade de 12 ms
+  // Cortar un WAV limpio por cada escena usando atrim + asetpts=PTS-STARTPTS antes de afade
+  // (evita que afade=t=out use los timestamps originales y silencie las escenas posteriores).
   const ffmpeg = ffmpegBin()
   const resultadosEscenas = []
   for (let i = 0; i < escenasConTexto.length; i++) {
     const esc = escenasConTexto[i]
     const numStr = String(esc.numero).padStart(2, '0')
     const outWav = join(croquisDir, `audio-escena-${numStr}.wav`)
-    const ini = Math.max(0, Number(cuts[i]) - (i > 0 ? 0.03 : 0))
-    const fin = Math.min(duracionTotal, Number(cuts[i + 1]) + (i < escenasConTexto.length - 1 ? 0.04 : 0))
-    const dur = Math.max(0.15, fin - ini)
-    const fade = Math.min(0.015, dur * 0.25)
+    const padIni = alineadoConPalabras ? 0 : (i > 0 ? 0.02 : 0)
+    const padFin = alineadoConPalabras ? 0 : (i < escenasConTexto.length - 1 ? 0.02 : 0)
+    const ini = Math.max(0, Number(cuts[i]) - padIni)
+    const fin = Math.min(duracionTotal, Math.max(ini + 0.15, Number(cuts[i + 1]) + padFin))
+    const dur = Math.max(0.05, fin - ini)
+    const fade = Math.min(0.012, dur * 0.25)
 
     await execFileAsync(ffmpeg, [
       '-nostdin', '-v', 'error', '-y',
       '-i', rutaAudioReal,
-      '-ss', ini.toFixed(3),
-      '-t', dur.toFixed(3),
-      '-af', `afade=t=in:d=${fade.toFixed(3)},afade=t=out:st=${Math.max(0, dur - fade).toFixed(3)}:d=${fade.toFixed(3)}`,
+      '-af', `atrim=start=${ini.toFixed(3)}:end=${fin.toFixed(3)},asetpts=PTS-STARTPTS,afade=t=in:d=${fade.toFixed(3)},afade=t=out:st=${Math.max(0, dur - fade).toFixed(3)}:d=${fade.toFixed(3)}`,
       '-ar', '24000', '-ac', '1', '-c:a', 'pcm_s16le',
       outWav
     ], { timeout: 20000 })

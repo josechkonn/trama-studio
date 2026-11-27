@@ -30,6 +30,7 @@ import {
   CapturaInvestigacion 
 } from '../../types';
 import { EjemploVozEscenaPlayer } from '../EjemploVozEscenaPlayer';
+import { CroquisLightboxModal, CroquisLightboxData } from '../CroquisLightboxModal';
 
 const API = 'http://localhost:4949';
 
@@ -72,6 +73,7 @@ export const PanelIdea: React.FC<PanelIdeaProps> = ({
 
   const [recursos, setRecursos] = useState<RecursosInvestigacion | null>(project.recursosInvestigacion || null);
   const [cargandoRecursos, setCargandoRecursos] = useState<boolean>(false);
+  const [croquisLightbox, setCroquisLightbox] = useState<CroquisLightboxData | null>(null);
   const [modalPreview, setModalPreview] = useState<{
     tipo: 'captura' | 'hoja';
     url: string;
@@ -387,11 +389,24 @@ export const PanelIdea: React.FC<PanelIdeaProps> = ({
                     >
                       <div className="flex items-start gap-3">
                         {esc.croquisUrl && (
-                          <img
-                            src={toMediaUrl(esc.croquisUrl)}
-                            alt={`Escena ${esc.numero}`}
-                            className="w-16 h-20 object-contain rounded-lg border border-slate-700 bg-white flex-shrink-0"
-                          />
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setCroquisLightbox({
+                                src: toMediaUrl(esc.croquisUrl),
+                                title: `#${esc.numero} · ${esc.nombre}`,
+                                subtitle: esc.plano
+                              })
+                            }
+                            title={`Ampliar croquis de Escena ${esc.numero}`}
+                            className="w-16 h-20 rounded-lg border border-slate-700 bg-white flex-shrink-0 overflow-hidden hover:opacity-90 transition-opacity cursor-zoom-in"
+                          >
+                            <img
+                              src={toMediaUrl(esc.croquisUrl)}
+                              alt={`Escena ${esc.numero}`}
+                              className="w-full h-full object-contain block"
+                            />
+                          </button>
                         )}
                         <div className="flex-1 min-w-0 space-y-1">
                           <div className="flex items-center justify-between gap-2">
@@ -897,6 +912,7 @@ export const PanelIdea: React.FC<PanelIdeaProps> = ({
         </div>
       )}
 
+      <CroquisLightboxModal item={croquisLightbox} onClose={() => setCroquisLightbox(null)} />
     </div>
   );
 };
