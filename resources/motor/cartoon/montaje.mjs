@@ -70,7 +70,16 @@ async function mezclar(plan, trabajo) {
   await fs.writeFile(archivo, JSON.stringify(plan))
   const py = await pythonConNumpy()
   await exec(py, [join(AQUI, 'sonido', 'mezcla.py'), archivo], { maxBuffer: 64 * 1024 * 1024, timeout: 30 * 60 * 1000 })
-  return JSON.parse(await fs.readFile(join(plan.salida, 'informe.json'), 'utf8'))
+  let control = null
+  try {
+    const { stdout } = await exec(py, [join(AQUI, 'comprobar-sonido.py'), plan.salida, '--plan', archivo, '--corregir', '--json'], { maxBuffer: 8 * 1024 * 1024, timeout: 5 * 60 * 1000 })
+    control = JSON.parse(stdout)
+  } catch (e) {
+    try { control = JSON.parse(e.stdout || '{}') } catch {}
+    if (!control?.ok) throw new Error(`El balance de sonido no pasó el control automático:\n${(control?.errores || [e.message]).join('\n')}`)
+  }
+  const informe = JSON.parse(await fs.readFile(join(plan.salida, 'informe.json'), 'utf8'))
+  return { ...informe, controlSonido: control }
 }
 
 // ───────────────────────── Preparar ─────────────────────────
@@ -238,7 +247,9 @@ export async function renderizarCartoon({ dir, manifest, runtime, motorDir, send
     const informe = await mezclar(plan, trabajo)
     const videoPath = join(trabajo, 'video.mp4')
     await exec(ffmpegBin(), ['-nostdin', '-v', 'error', '-y', '-i', soloVideo, '-i', join(trabajo, 'sonido', 'mezcla.wav'), '-map', '0:v:0', '-map', '1:a:0', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '320k', '-ar', '48000', '-movflags', '+faststart', videoPath])
-    terminada(send, 't_sonido', `Mezcla ${informe.lufs} LUFS · pico ${informe.picoReal} dBTP · ${informe.eventos} efectos y ambientes · música ${plan.musica.map((s) => s.estilo).join(' → ')}.${avisosSonido.length ? `\n⚠ ${avisosSonido.join('\n⚠ ')}` : ''}`)
+    const margenTxt = typeof informe.margenVozMusica === 'number' ? ` · margen voz/música +${informe.margenVozMusica} LU` : ''
+    const ajusteTxt = informe.controlSonido?.corregido ? ` · música autoajustada (${informe.controlSonido.ajusteMusicaDb} dB)` : ''
+    terminada(send, 't_sonido', `Mezcla ${informe.lufs} LUFS · pico ${informe.picoReal} dBTP${margenTxt}${ajusteTxt} · ${informe.eventos} efectos y ambientes · música ${plan.musica.map((s) => s.estilo).join(' → ')}.${avisosSonido.length ? `\n⚠ ${avisosSonido.join('\n⚠ ')}` : ''}`)
 
     herramienta(send, 't_portada', 'Portada', vertical ? 'primer fotograma 1080×1920' : 'miniatura 1280×720 para YouTube')
     const portada = join(trabajo, 'portada.png')

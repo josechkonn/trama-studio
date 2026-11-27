@@ -137,7 +137,8 @@ los Milagros, la torre que crece y se dobla, obreros con boina, turistas).
 - Música (la banda de la skill, tema original): `tutti` (gancho), `marcha`, `tension` (sube hacia el chasquido),
   `silencio` (el golpe y el chiste seco, como en el puente), `suave` (explicación), `vals` (columpio, música de caja),
   `paseo` (remate relajado, swing). Cada sección suena hasta la siguiente; si la última llega al final, acaba con un
-  acorde sobre la última palabra. `nivel` en LU respecto de la voz (por defecto −9,5 a −12).
+  acorde sobre la última palabra. `nivel` en LU respecto de la voz antes del ducking de −6 dB (por defecto −13,5 a −16,
+  tope −12).
 - Efectos: whoosh, whoosh-corto, flash, golpe, martillo, paso, pasos, marcha, chapuzon, crujido, madera-rompe,
   metal-rompe, cadena, tintineo, traqueteo, oof, oofs, whoa, whoas, hurra, aplausos, murmullo, columpio, empujon.
   `dur` para los que duran, `nivel` (LU ingenuo; el motor resta 6 dB), `pan` −1…1.

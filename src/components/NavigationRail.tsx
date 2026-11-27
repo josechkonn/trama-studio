@@ -94,7 +94,7 @@ export const NavigationRail: React.FC<NavigationRailProps> = ({
       label: 'Studio Director',
       subtext: 'Dirección, Voces & Monitor',
       icon: Sparkles,
-      badge: runningCount > 0 ? `${runningCount} activo${runningCount > 1 ? 's' : ''}` : null,
+      badge: runningCount > 0 ? `${runningCount}` : null,
       isLive: runningCount > 0,
     },
     {
@@ -167,7 +167,7 @@ export const NavigationRail: React.FC<NavigationRailProps> = ({
               <button
                 key={item.id}
                 onClick={() => setActiveTab(item.id)}
-                className={`w-full group px-2.5 py-2 rounded-control text-left flex items-center justify-between transition-colors duration-150 border ${
+                className={`w-full group px-2.5 py-2 rounded-control text-left flex items-center justify-between gap-2 transition-colors duration-150 border ${
                   isActive
                     ? darkMode
                       ? 'bg-trama-500/15 text-[#F4F1EC] border-trama-500/35'
@@ -200,16 +200,19 @@ export const NavigationRail: React.FC<NavigationRailProps> = ({
                 </div>
 
                 {item.badge && (
-                  <span className={`text-[11px] font-mono font-medium tabular-nums px-1.5 py-0.5 rounded-clip border flex items-center gap-1 ${
-                    item.isLive
-                      ? darkMode
-                        ? 'bg-trama-500/15 text-trama-400 border-trama-500/35'
-                        : 'bg-trama-600/10 text-trama-700 border-trama-600/30'
-                      : darkMode
-                        ? 'bg-dark-card text-[#A1A1AA] border-dark-border'
-                        : 'bg-light-card text-[#575760] border-light-border'
-                  }`}>
-                    {item.isLive && <span className="w-1.5 h-1.5 rounded-full bg-trama-400" />}
+                  <span
+                    title={item.isLive ? `${runningCount} proyecto${runningCount > 1 ? 's' : ''} activo${runningCount > 1 ? 's' : ''}` : undefined}
+                    className={`flex-shrink-0 whitespace-nowrap text-[11px] font-mono font-medium tabular-nums flex items-center gap-1.5 ${
+                      item.isLive
+                        ? darkMode
+                          ? 'text-trama-400'
+                          : 'text-trama-600'
+                        : darkMode
+                          ? 'text-[#63636E]'
+                          : 'text-[#8A8A94]'
+                    }`}
+                  >
+                    {item.isLive && <span className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${darkMode ? 'bg-trama-400' : 'bg-trama-600'}`} />}
                     {item.badge}
                   </span>
                 )}

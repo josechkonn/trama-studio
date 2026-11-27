@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { CheckCircle2, Film, Folder, Download, ArrowRight, MessageSquare, AlertCircle } from 'lucide-react';
 import { VideoProject, StudioPanelId } from '../../types';
 import { YouTubePublisherCard } from '../YouTubePanel';
+import { FEATURE_FLAGS } from '../../featureFlags';
 
 interface PanelEntregaProps {
   darkMode: boolean;
@@ -109,7 +110,7 @@ export const PanelEntrega: React.FC<PanelEntregaProps> = ({
               {project.hojaPath && <a href={downloadUrl(fileUrl(project.hojaPath))} download="hoja.png" className={`h-[34px] px-3.5 rounded-control text-xs font-medium flex items-center gap-2 transition-colors ${secondaryBtn}`}><Download className="w-3.5 h-3.5" />Descargar hoja de contactos</a>}
               {tramaNative?.openPath && project.videoProjectPath && <button onClick={() => openPath(project.videoProjectPath!)} className={`h-[34px] px-3.5 rounded-control text-xs font-medium flex items-center gap-2 transition-colors ${secondaryBtn}`}><Folder className="w-3.5 h-3.5" />Archivos del proyecto</button>}
             </div>
-            <YouTubePublisherCard project={project} darkMode={darkMode} />
+            {FEATURE_FLAGS.youtube && <YouTubePublisherCard project={project} darkMode={darkMode} />}
             <dl className="grid grid-cols-2 md:grid-cols-4 gap-3">
               {[
                 ['Resolución', metadata?.width && metadata?.height ? `${metadata.width} × ${metadata.height}` : 'Sin medir'],

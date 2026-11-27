@@ -94,6 +94,11 @@ import { cambiarRaiz, leerPreferencias, guardarPreferencias, volumenDe, espacio,
 
 const execFileAsync = promisify(execFile);
 
+const FEATURE_FLAGS = {
+  tripoAi: process.env.TRAMA_FF_TRIPO_AI === '1' || process.env.TRAMA_FF_TRIPO_AI === 'true',
+  youtube: process.env.TRAMA_FF_YOUTUBE === '1' || process.env.TRAMA_FF_YOUTUBE === 'true',
+};
+
 // Asegurar rutas estándar de macOS en PATH (Homebrew Apple Silicon, Homebrew Intel, MacPorts, etc.)
 const standardPaths = [
   '/opt/homebrew/bin',
@@ -4457,7 +4462,7 @@ function buildTramaPrompt({ topic, style, format, durationSeconds, selectedVoice
     ? `6. **Remate final potente**: Cierra obligatoriamente con la frase de despedida de la marca del canal ("${despedidaFinal}").`
     : `6. **Remate final potente**: Cierra con una frase lapidaria que resuma la tesis o el impacto decisivo del tema en el mundo real. No inventes ni incluyas un nombre de canal, noticiero, marca o despedida de marca que el usuario no haya definido explícitamente.`;
 
-  const tripoPipelineRule = (style === 'explicativo-3d' && tripoConfig.enabled)
+  const tripoPipelineRule = (FEATURE_FLAGS.tripoAi && style === 'explicativo-3d' && tripoConfig.enabled)
     ? `\nPIPELINE DE MODELOS 3D VOLUMÉTRICOS ACTIVADO (Nano Banana + Tripo 3D AI):
 - Está activo el nuevo flujo de modelado volumétrico. Ya NO se usan geometrías Three.js procedurales genéricas.
 - En cada escena de "escenas", define con exactitud el campo "elemento3D" con el objeto físico concreto a materializar (ej: "reactor-fusion", "cluster-servidores-ia", "chip-superconductor").

@@ -4,7 +4,11 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs/promises'
 import os from 'node:os'
 import { join, resolve } from 'node:path'
-import { alinearGuion, buscarRuntime, cargarHistoria, prepararCarpeta, resolverTiempo, vozEstimada } from '../resources/motor/cartoon/proyecto.mjs'
+import { execFile } from 'node:child_process'
+import { promisify } from 'node:util'
+import { alinearGuion, buscarRuntime, cargarHistoria, prepararCarpeta, pythonConNumpy, resolverTiempo, vozEstimada } from '../resources/motor/cartoon/proyecto.mjs'
+
+const execFileAsync = promisify(execFile)
 import { auditarHistoria } from '../resources/motor/cartoon/comprobar-historia.mjs'
 import { planSonido } from '../resources/motor/cartoon/montaje.mjs'
 import { buildCartoonPrompt, formulaPara } from '../resources/motor/cartoon/prompt.mjs'
@@ -81,4 +85,107 @@ test('un mundo nuevo (Pisa, con escena.ts) pasa la auditoría y una palabra repe
   assert.ok(r2.errores.length > 0)
   assert.ok(r2.avisos.some((a) => /pal\("Cuando"\).*PRIMERA vez/.test(a)))
   await fs.rm(dir, { recursive: true, force: true })
+})
+
+test('mezcla.py mantiene la música bajo la voz con margen ≥ 16 LU incluso si sonido.json pide nivel muy alto', async () => {
+  const py = await pythonConNumpy()
+  const dir = await fs.mkdtemp(join(os.tmpdir(), 'cartoon-mix-'))
+  try {
+    const vozPath = join(dir, 'voz.wav')
+    // Generar 4 s de voz sintética (tono modulado en 200-1200 Hz) para simular narración activa
+    await execFileAsync(py, ['-c', `
+import numpy as np, sys
+sys.path.insert(0, ${JSON.stringify(resolve('resources/motor/cartoon/sonido'))})
+from dsp import SR, write_wav
+t = np.arange(int(4.0 * SR)) / SR
+env = ((t >= 0.2) & (t <= 1.8)) | ((t >= 2.1) & (t <= 3.7))
+sig = (0.18 * np.sin(2*np.pi*220*t) + 0.12 * np.sin(2*np.pi*660*t) + 0.08 * np.sin(2*np.pi*1320*t)) * env
+write_wav(${JSON.stringify(vozPath)}, sig)
+`])
+    const salida = join(dir, 'sonido')
+    const planPath = join(dir, 'plan.json')
+    const plan = {
+      total: 4.0,
+      voz: vozPath,
+      palabras: [
+        { w: 'hola', s: 0.2, e: 1.0 },
+        { w: 'mundo', s: 1.0, e: 1.8 },
+        { w: 'otra', s: 2.1, e: 2.9 },
+        { w: 'frase', s: 2.9, e: 3.7 }
+      ],
+      salida,
+      eventos: [],
+      musica: [{ desde: 0, hasta: 4.0, estilo: 'tutti', nivel: -4 }],
+      ambiente: [],
+      tono: 'Bb',
+      bpm: 120,
+      semilla: 1831
+    }
+    await fs.writeFile(planPath, JSON.stringify(plan))
+    await execFileAsync(py, [resolve('resources/motor/cartoon/sonido/mezcla.py'), planPath])
+    const informe = JSON.parse(await fs.readFile(join(salida, 'informe.json'), 'utf8'))
+    assert.equal(typeof informe.margenVozMusica, 'number', 'informe.json debe incluir margenVozMusica')
+    assert.ok(informe.margenVozMusica >= 16.0, `La música bajo la voz quedó demasiado alta (margen ${informe.margenVozMusica} LU < 16 LU)`)
+    assert.ok(Math.abs(informe.lufs - (-15.0)) <= 1.0, `LUFS fuera de objetivo: ${informe.lufs}`)
+    assert.ok(informe.picoReal <= -1.0, `Pico real excede -1 dBTP: ${informe.picoReal}`)
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('comprobar-sonido.py detecta música demasiado alta y --corregir la ajusta y remasteriza', async () => {
+  const py = await pythonConNumpy()
+  const dir = await fs.mkdtemp(join(os.tmpdir(), 'cartoon-check-'))
+  try {
+    const sonidoDir = join(dir, 'sonido')
+    await fs.mkdir(sonidoDir, { recursive: true })
+    // Crear stems artificiales con música casi igual de fuerte que la voz (-4 LU de margen)
+    await execFileAsync(py, ['-c', `
+import numpy as np, sys, json, os
+sys.path.insert(0, ${JSON.stringify(resolve('resources/motor/cartoon/sonido'))})
+from dsp import SR, write_wav, integrated, true_peak, dbg
+t = np.arange(int(4.0 * SR)) / SR
+env = ((t >= 0.2) & (t <= 3.8)).astype(float)
+voz = (0.22 * np.sin(2*np.pi*250*t) + 0.14 * np.sin(2*np.pi*750*t)) * env
+mus = 0.16 * np.sin(2*np.pi*440*t) + 0.10 * np.sin(2*np.pi*880*t)
+sfx = np.zeros_like(voz)
+mix = voz + mus + sfx
+g = dbg(-15.0 - integrated(mix))
+d = ${JSON.stringify(sonidoDir)}
+write_wav(os.path.join(d, 'pista_voz.wav'), voz * g)
+write_wav(os.path.join(d, 'pista_musica.wav'), mus * g)
+write_wav(os.path.join(d, 'pista_efectos.wav'), sfx * g)
+write_wav(os.path.join(d, 'mezcla.wav'), mix * g)
+json.dump({'lufs': round(integrated(mix * g), 2), 'picoReal': round(true_peak(mix * g), 2)}, open(os.path.join(d, 'informe.json'), 'w'))
+`])
+    const script = resolve('resources/motor/cartoon/comprobar-sonido.py')
+    // 1) Sin --corregir debe fallar (código 1) indicando música alta
+    let failed = false
+    let errOut = ''
+    try {
+      await execFileAsync(py, [script, sonidoDir])
+    } catch (e) {
+      failed = e.code === 1
+      errOut = (e.stdout || '') + (e.stderr || '')
+    }
+    assert.ok(failed, 'comprobar-sonido.py debe salir con código 1 cuando la música está muy alta')
+    assert.match(errOut, /✘/)
+
+    // 2) Con --corregir debe bajar la música, remasterizar y pasar (código 0)
+    const { stdout } = await execFileAsync(py, [script, sonidoDir, '--corregir', '--json'])
+    const res = JSON.parse(stdout)
+    assert.equal(res.ok, true)
+    assert.equal(res.corregido, true)
+    assert.ok(res.margenVozMusica >= 16.0, `Margen tras corregir insuficiente: ${res.margenVozMusica}`)
+    assert.ok(Math.abs(res.lufs - (-15.0)) <= 1.0, `LUFS tras corregir fuera de rango: ${res.lufs}`)
+    assert.ok(res.picoReal <= -1.0, `Pico real tras corregir excede -1 dBTP: ${res.picoReal}`)
+
+    // 3) Una segunda comprobación sin --corregir ahora debe pasar sin cambios
+    const { stdout: stdout2 } = await execFileAsync(py, [script, sonidoDir, '--json'])
+    const res2 = JSON.parse(stdout2)
+    assert.equal(res2.ok, true)
+    assert.equal(res2.corregido, false)
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true })
+  }
 })

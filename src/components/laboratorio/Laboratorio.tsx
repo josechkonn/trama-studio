@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import { FormattedChatMessage } from '../FormattedChatMessage';
 import { BarraYouTube } from '../YouTubePanel';
+import { FEATURE_FLAGS } from '../../featureFlags';
 import { useCodex, useAntigravity } from '../../hooks/useCodex';
 import { useClaudeCode } from '../../hooks/useClaudeCode';
 
@@ -416,7 +417,7 @@ export const Laboratorio: React.FC<{ selectedModel?: string; onOpenMemoria?: () 
           <SelectorModelo valor={modelo} onCambiar={cambiarModelo} deshabilitado={ocupado} />
           <div className="flex-1 min-w-0 flex flex-wrap items-center justify-center gap-x-4 gap-y-1">
             <BarraTikTok />
-            <BarraYouTube />
+            {FEATURE_FLAGS.youtube && <BarraYouTube />}
           </div>
           <select value={conv?.id || ''} onChange={(e) => e.target.value && abrir(e.target.value)}
             className="xl:hidden min-w-0 max-w-[240px] bg-slate-900 border border-slate-700 rounded-md text-[12px] text-slate-200 px-2 py-1">
