@@ -36,6 +36,7 @@ import {
   PlaySquare
 } from 'lucide-react';
 import { TripoConfig, AIStudioStatus, ElevenLabsStatus, VoiceStudioStatus } from '../types';
+import { FEATURE_FLAGS } from '../featureFlags';
 
 const API = 'http://localhost:4949';
 
@@ -385,7 +386,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   initialSection,
   onOpenMemoria
 }) => {
-  const [section, setSection] = useState<Section>(initialSection || 'almacenamiento');
+  const safeInitialSection = (s?: Section): Section => {
+    if (!s) return 'almacenamiento';
+    if (s === 'tripo3d' && !FEATURE_FLAGS.tripoAi) return 'almacenamiento';
+    if (s === 'youtube' && !FEATURE_FLAGS.youtube) return 'almacenamiento';
+    return s;
+  };
+  const [section, setSection] = useState<Section>(safeInitialSection(initialSection));
   const [apisConectadas, setApisConectadas] = useState(0);
   useEffect(() => { fetch(`${API}/api/apis-recursos`).then(r => r.json()).then(d => setApisConectadas((d.apis || []).filter((a: { configurada: boolean }) => a.configurada).length)).catch(() => {}); }, []);
   const [sonidoLibreActivo, setSonidoLibreActivo] = useState(true);
@@ -393,7 +400,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [youtubeConectado, setYoutubeConectado] = useState(false);
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen || !FEATURE_FLAGS.youtube) return;
     fetch(`${API}/api/youtube/estado`)
       .then((r) => r.json())
       .then((d) => { if (d?.success) setYoutubeConectado(Boolean(d.youtube?.conectado)); })
@@ -401,7 +408,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   }, [isOpen]);
 
   useEffect(() => {
-    if (isOpen && initialSection) setSection(initialSection);
+    if (isOpen && initialSection) setSection(safeInitialSection(initialSection));
   }, [isOpen, initialSection]);
 
   const t = palette(darkMode);
@@ -742,10 +749,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     cargarAgyCuentas();
     fetch(`${API}/api/sonido/cuenta`).then(r => r.json()).then(d => setSonidoLibreActivo(Boolean(d.cuenta?.activa))).catch(() => {});
     fetch(`${API}/api/creador/config`).then(r => r.json()).then(d => setCreadorListo(Boolean(d.listo))).catch(() => {});
-    fetch(`${API}/api/tripo-web/estado`).then(r => r.json()).then(d => { if (d.cuenta) setTripoWebStatus(d.cuenta); }).catch(() => {});
-    fetch(`${API}/api/tripo/config`).then(r => r.json()).then(data => {
-      if (data.success && data.config) setTripoConfig(prev => ({ ...prev, ...data.config, apiKey: data.config.apiKey || prev.apiKey }));
-    }).catch(() => {});
+    if (FEATURE_FLAGS.tripoAi) {
+      fetch(`${API}/api/tripo-web/estado`).then(r => r.json()).then(d => { if (d.cuenta) setTripoWebStatus(d.cuenta); }).catch(() => {});
+      fetch(`${API}/api/tripo/config`).then(r => r.json()).then(data => {
+        if (data.success && data.config) setTripoConfig(prev => ({ ...prev, ...data.config, apiKey: data.config.apiKey || prev.apiKey }));
+      }).catch(() => {});
+    }
   }, [isOpen]);
 
   useEffect(() => {
@@ -766,14 +775,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const nav: { id: Section; label: string; icon: React.ElementType; badge?: boolean }[] = [
     { id: 'almacenamiento', label: 'Almacenamiento', icon: HardDrive, badge: ws?.disponible === false },
     { id: 'creador', label: 'Modo Creador', icon: Flame },
-    { id: 'youtube', label: 'YouTube', icon: PlaySquare },
+    ...(FEATURE_FLAGS.youtube ? [{ id: 'youtube' as Section, label: 'YouTube', icon: PlaySquare }] : []),
     { id: 'codex', label: 'ChatGPT · Codex', icon: Bot },
     { id: 'claude', label: 'Claude Code', icon: Bot },
     { id: 'antigravity', label: 'Antigravity', icon: Cpu },
     { id: 'voz', label: 'Voz', icon: Mic },
     { id: 'sonido', label: 'Sonido · Libre (CC0)', icon: Music },
     { id: 'apis', label: 'APIs de recursos', icon: Layers },
-    { id: 'tripo3d', label: 'Modelos 3D', icon: Box }
+    ...(FEATURE_FLAGS.tripoAi ? [{ id: 'tripo3d' as Section, label: 'Modelos 3D', icon: Box }] : [])
   ];
 
   const usedPct = ws?.espacio ? Math.round(((ws.espacio.total - ws.espacio.libre) / ws.espacio.total) * 100) : 0;
@@ -965,7 +974,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
             {/* ============ MODO CREADOR ============ */}
             {section === 'creador' && <CreadorSettings t={t} btnPrimary={btnPrimary} btnGhost={btnGhost} inputCls={inputCls} onEstado={setCreadorListo} onOpenMemoria={onOpenMemoria} />}
-            {section === 'youtube' && <YouTubeSettings t={t} btnPrimary={btnPrimary} btnGhost={btnGhost} inputCls={inputCls} onEstado={setYoutubeConectado} />}
+            {FEATURE_FLAGS.youtube && section === 'youtube' && <YouTubeSettings t={t} btnPrimary={btnPrimary} btnGhost={btnGhost} inputCls={inputCls} onEstado={setYoutubeConectado} />}
 
             {/* ============ CODEX ============ */}
             {section === 'apis' && <ApisRecursosSettings t={t} btnPrimary={btnPrimary} btnGhost={btnGhost} inputCls={inputCls} onEstado={setApisConectadas} />}
@@ -1724,7 +1733,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             )}
 
             {/* ============ TRIPO 3D ============ */}
-            {section === 'tripo3d' && (
+            {FEATURE_FLAGS.tripoAi && section === 'tripo3d' && (
               <>
                 <p className={`text-[13px] ${t.muted}`}>
                   Genera modelos 3D con Tripo para usarlos en tus escenas. Los cambios se guardan solos.

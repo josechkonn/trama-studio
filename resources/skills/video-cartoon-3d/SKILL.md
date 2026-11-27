@@ -32,7 +32,8 @@ con `node <motor>/traer-referencias.mjs` y no viajan con la app).
 - Nunca se dice el nombre del canal en la voz ni en la descripción.
 
 Reglas del corto: sin subtítulos ni rótulos dentro del video; la voz en un solo tono; los chistes son datos reales
-investigados; mezcla estándar (música +3 dB, efectos −6 dB, voz sin tocar); guarda después de cada paso.
+investigados; mezcla equilibrada con prioridad en la voz (música a −13,5/−16 LU con ducking de −6 dB bajo la voz,
+efectos −6 dB, voz sin tocar, verificada por `comprobar-sonido.py`); guarda después de cada paso.
 
 ## Pasos
 
@@ -87,9 +88,10 @@ El proyecto de cada video va en la carpeta de la línea `Carpeta: <nombre>` del 
    tono NEUTRAL → grade (MSAA 4). Todo parámetro en píxeles escala con el lado corto / 1080. No se toca.
 8. **Sonido** en `cartoon/sonido.json` (formato en HISTORIA.md): música por secciones (tutti, marcha, tensión, suave,
    vals, paseo, silencio), efectos y ambientes anclados a palabras. El motor añade el flash y los golpes de `KICKS`,
-   sintetiza los efectos, compone la banda (tema original de la skill, Si♭ mayor, 120 bpm) bajo la voz con ducking y
-   mezcla a −15 LUFS / −1 dBTP. **Cierra la imagen antes del sonido:** si cambian los tiempos, el sonido se rehace
-   solo en el render. Listo cuando la hoja de sonido (`sonido.md` del render) no tiene «✘ tipo desconocido».
+   sintetiza los efectos, compone la banda (tema original de la skill, Si♭ mayor, 120 bpm) bajo la voz con ducking de
+   −6 dB, mezcla a −15 LUFS / −1 dBTP y pasa `comprobar-sonido.py --corregir` para asegurar ≥ 16 LU de margen voz/música.
+   **Cierra la imagen antes del sonido:** si cambian los tiempos, el sonido se rehace solo en el render. Listo cuando
+   la hoja de sonido (`sonido.md` del render) no tiene «✘ tipo desconocido».
 9. **Comprobar el look.**
    - `node <motor>/comprobar-historia.mjs . --formato vertical|horizontal [--voz-estimada]`: palabras, tomas, cámara
      cuadro a cuadro (ningún hold quieto ≥ 4 cuadros, glides 18–40, pico ≤ 25 px/cuadro a 720p, rolls), DOF ~1/3,

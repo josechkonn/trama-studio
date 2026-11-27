@@ -10,6 +10,7 @@ import {
   Maximize2
 } from 'lucide-react';
 import { Model3DItem } from '../types';
+import { FEATURE_FLAGS } from '../featureFlags';
 
 interface Models3DViewProps {
   darkMode: boolean;
@@ -78,7 +79,7 @@ export const Models3DView: React.FC<Models3DViewProps> = ({
           <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-1">
             {[
               { id: 'all', label: `Todos (${models.length})` },
-              { id: 'Tripo AI 3D', label: 'Tripo 3D AI' },
+              ...(FEATURE_FLAGS.tripoAi ? [{ id: 'Tripo AI 3D', label: 'Tripo 3D AI' }] : []),
               { id: 'Shaders Metal', label: 'Shaders' },
               { id: 'Nodos & Redes', label: 'Nodos' },
               { id: 'Hardware', label: 'Hardware' },

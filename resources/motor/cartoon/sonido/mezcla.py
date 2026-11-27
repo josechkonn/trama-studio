@@ -33,9 +33,10 @@ import sfx_gen as G
 
 TARGET_LUFS = -15.0
 CEIL_DBTP = -1.2
-DUCK_DB = -3.0
+DUCK_DB = -6.0
 SFX_DB = -6.0
-MUSIC_TARGET = {"tutti": -9.5, "marcha": -10.0, "tension": -10.0, "suave": -12.0, "vals": -11.5, "paseo": -11.0}
+MAX_MUSIC_REL_LU = -12.0
+MUSIC_TARGET = {"tutti": -13.5, "marcha": -14.0, "tension": -14.0, "suave": -16.0, "vals": -15.5, "paseo": -15.0}
 
 
 def log(*a):
@@ -473,21 +474,23 @@ def main():
     log(f"voz: {v_ref:.2f} LUFS")
 
     m_raw, cues_m, secs = musica(plan, N, total)
-    m = m_raw * dbg(duck_db(speech_spans(words), N, total))[None, :] if words else m_raw
     curva = np.zeros(N)
     niveles = {}
     for s in secs:
         if s["estilo"] == "silencio":
             continue
         seg = slice(ns(s["desde"]), min(N, ns(s["hasta"])))
-        Lm, Lv = lufs(m[:, seg]), lufs(v[:, seg])
+        Lm, Lv = lufs(m_raw[:, seg]), lufs(v[:, seg])
         Lv = Lv if Lv > -70 else v_ref
-        objetivo = s.get("nivel") if s.get("nivel") is not None else MUSIC_TARGET.get(s["estilo"], -10.0)
+        objetivo_raw = s.get("nivel") if s.get("nivel") is not None else MUSIC_TARGET.get(s["estilo"], -14.0)
+        objetivo = min(float(objetivo_raw), MAX_MUSIC_REL_LU)
         g = (Lv + objetivo - Lm) if Lm > -70 else 0.0
         curva[seg.start:min(N, ns(s["hasta"] + 0.35))] = g
         niveles[f"{s['estilo']} {s['desde']:.2f}"] = round(g, 2)
     curva = ndimage.uniform_filter1d(curva, ns(0.4), mode="nearest")
-    m = m * dbg(curva)[None, :]
+    m = m_raw * dbg(curva)[None, :]
+    if words and np.any(v):
+        m = m * dbg(duck_db(speech_spans(words), N, total))[None, :]
     log("música", f"{lufs(m):.2f} LUFS")
 
     s_st, cues_e = efectos(plan, v_ref, N, total)
@@ -502,16 +505,38 @@ def main():
             break
         G_ += TARGET_LUFS - L
     y = fades(y, 0.0, 0.03)
+    v_out = v * dbg(G_)
+    m_out = m * dbg(G_)
+    s_out = s_st * dbg(G_)
     write_wav(os.path.join(salida, "mezcla.wav"), y)
-    write_wav(os.path.join(salida, "pista_voz.wav"), v * dbg(G_))
-    write_wav(os.path.join(salida, "pista_musica.wav"), m * dbg(G_))
-    write_wav(os.path.join(salida, "pista_efectos.wav"), s_st * dbg(G_))
+    write_wav(os.path.join(salida, "pista_voz.wav"), v_out)
+    write_wav(os.path.join(salida, "pista_musica.wav"), m_out)
+    write_wav(os.path.join(salida, "pista_efectos.wav"), s_out)
     I_, TP, LRA = lufs(y), true_peak(y), lra(y)
+    voz_final = lufs(v_out)
+    musica_final = lufs(m_out)
+    musica_bajo_voz = musica_final
+    margen_voz_musica = None
+    if np.any(v_out) and np.any(m_out):
+        mask = np.zeros(N, dtype=bool)
+        for s_t, e_t in speech_spans(words):
+            mask[max(0, ns(s_t)):min(N, ns(e_t))] = True
+        if mask.sum() >= ns(0.4):
+            v_habla = lufs(v_out[:, mask])
+            m_habla = lufs(m_out[:, mask])
+        else:
+            v_habla, m_habla = voz_final, musica_final
+        if m_habla > -70:
+            musica_bajo_voz = m_habla
+            if v_habla > -70:
+                margen_voz_musica = round(v_habla - m_habla, 2)
     informe = {"lufs": round(I_, 2), "picoReal": round(TP, 2), "lra": round(LRA, 2), "ganancia": round(G_, 2), "voz": round(v_ref, 2),
-               "musica": round(lufs(m * dbg(G_)), 2), "efectos": round(lufs(s_st * dbg(G_)), 2), "niveles": niveles,
+               "vozFinal": round(voz_final, 2), "musica": round(musica_final, 2), "musicaBajoVoz": round(musica_bajo_voz, 2),
+               "margenVozMusica": margen_voz_musica, "efectos": round(lufs(s_out), 2), "niveles": niveles,
                "duracion": round(y.shape[1] / SR, 3), "eventos": len(cues_e), "segundos": round(time.time() - t0, 1)}
     json.dump(informe, open(os.path.join(salida, "informe.json"), "w"), indent=1)
-    lineas = ["# Hoja de sonido", "", f"Máster {informe['lufs']} LUFS · pico real {informe['picoReal']} dBTP · LRA {informe['lra']} LU", "",
+    margen_txt = f" · margen voz/música {margen_voz_musica:+.1f} LU" if margen_voz_musica is not None else ""
+    lineas = ["# Hoja de sonido", "", f"Máster {informe['lufs']} LUFS · pico real {informe['picoReal']} dBTP · LRA {informe['lra']} LU{margen_txt}", "",
               "## Música", ""] + [f"- {t:6.2f} s · {n} · {d}" for t, n, d in cues_m] + ["", "## Efectos y ambientes", ""] + \
              [f"- {t:6.2f} s · {n} · {d}" for t, n, d in cues_e]
     open(os.path.join(salida, "cues.md"), "w", encoding="utf-8").write("\n".join(lineas) + "\n")

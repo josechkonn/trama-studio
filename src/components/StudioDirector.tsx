@@ -5,12 +5,10 @@ import React, { useState, useRef, useEffect } from 'react';
 import { EstiloPropioCreator, MuestraEstilo } from './EstiloPropioCreator';
 import { 
   Sparkles, 
-  Tv, 
   MousePointerClick,
   Waves,
   Clapperboard,
   Box, 
-  Smile, 
   FileText,
   RotateCw,
   Send,
@@ -51,6 +49,7 @@ import {
   Loader2
 } from 'lucide-react';
 import { ChatMessage, CreadorEstadoPublico, ElevenLabsStatus, VoiceStudioStatus, AIStudioVoiceItem, EstiloPropio, VideoProject, VideoStyleId, VoiceMode, AISpeed, TripoConfig, TripoTaskData, Model3DItem, StageFase, ToolCall } from '../types';
+import { FEATURE_FLAGS } from '../featureFlags';
 import { CompositionMonitor } from './CompositionMonitor';
 import { VoiceSelectorPopover } from './VoiceSelectorPopover';
 import { PanelIdea } from './panels/PanelIdea';
@@ -548,6 +547,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
 
   // Escuchar actualizaciones de Tripo y verificar estado web
   useEffect(() => {
+    if (!FEATURE_FLAGS.tripoAi) return;
     const consultarTripoWeb = () => {
       fetch('http://localhost:4949/api/tripo-web/estado')
         .then(r => r.json())
@@ -594,27 +594,6 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
       desc: 'Modelos interactivos orbitales con estética premium y luz rasante.',
       tag: 'HyperFrames 3D',
       icon: Box
-    },
-    { 
-      id: 'el-diff', 
-      title: 'Noticiero El Diff', 
-      desc: 'Sátira tecnológica con presentadores, placas y cortes de ritmo ágil.',
-      tag: 'Broadcast Satírico',
-      icon: Tv
-    },
-    { 
-      id: 'reel-collage', 
-      title: 'Reel Collage', 
-      desc: 'Formato vertical 9:16 con recortes dinámicos y stickers.',
-      tag: 'Alta Retención Shorts',
-      icon: Smile
-    },
-    { 
-      id: 'documental-ev1', 
-      title: 'Documental EV-1', 
-      desc: 'Ensayo audiovisual de ritmo cinematográfico con fotos de archivo.',
-      tag: 'Estilo Archivo & Datos',
-      icon: FileText
     },
     {
       id: 'tutorial-web',
@@ -839,7 +818,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
       return;
     }
 
-    const isTripoEnabled = tripoConfig.enabled || tripoWebConectado;
+    const isTripoEnabled = FEATURE_FLAGS.tripoAi && (tripoConfig.enabled || tripoWebConectado);
     if (tripoModeActive && isTripoEnabled) {
       handleGenerateTripo3D(text);
       setInputText('');
@@ -1646,7 +1625,8 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
 
         {!isSidebar && (
           <>
-          {/* Selector de Modo 3D Tripo (no aplica a tutorial web, motion-flujo, cartoon-3d, video-propio ni estilo libre) */}
+          {/* Selector de Modo 3D Tripo (bajo feature flag FEATURE_FLAGS.tripoAi) */}
+          {FEATURE_FLAGS.tripoAi && (
           <div className={`relative ${project.estilo === 'tutorial-web' || project.estilo === 'motion-flujo' || project.estilo === 'cartoon-3d' || project.estilo === 'video-propio' || project.estilo === 'libre' ? 'hidden' : ''}`} ref={tripoDropdownRef}>
           <button
             type="button"
@@ -1740,6 +1720,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
             </div>
           )}
         </div>
+          )}
 
         {/* Formato */}
         <div className="flex items-center space-x-1 bg-light-elevated dark:bg-dark-elevated border border-slate-700 rounded-xl px-2 py-1 text-slate-300">
