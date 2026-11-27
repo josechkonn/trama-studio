@@ -5,32 +5,18 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { iniciarNavegadorVoz, vincularVentanaNavegadorVoz } from './navegador-voz.js';
 import { independizarDeFocal } from './independizar.js';
+import { appDataDir, archivoPreferenciasAlmacenamiento, prepararPath } from '../resources/motor/plataforma.mjs';
 
-// Asegurar rutas estándar de macOS en PATH (Homebrew Apple Silicon, Homebrew Intel, MacPorts, etc.)
-const standardPaths = [
-  '/opt/homebrew/bin',
-  '/opt/homebrew/sbin',
-  '/usr/local/bin',
-  '/usr/local/sbin',
-  '/opt/local/bin',
-  join(os.homedir(), '.local', 'bin'),
-  join(os.homedir(), 'bin')
-];
-const currentPaths = (process.env.PATH || '').split(':');
-for (const p of standardPaths) {
-  if (!currentPaths.includes(p)) {
-    currentPaths.unshift(p);
-  }
-}
-process.env.PATH = currentPaths.filter(Boolean).join(':');
+// Usual tool folders of each OS (Homebrew, ~/.local/bin, the app's bundled bin dir) go before the system PATH.
+prepararPath();
 
-// Los datos de TRAMA pueden vivir en un disco externo (enlazados desde Application Support y la carpeta de
+// Los datos de TRAMA pueden vivir en un disco externo (enlazados desde la carpeta de datos de la app y la carpeta de
 // trabajo elegida en Opciones). Si ese disco no está conectado, se avisa en vez de arrancar sin datos.
 {
-  const appData = join(os.homedir(), 'Library', 'Application Support');
+  const appData = dirname(appDataDir());
   const enlaces = [join(appData, 'TRAMA Studio'), join(appData, 'trama-studio')];
   let raizTrabajo = '';
-  try { raizTrabajo = JSON.parse(readFileSync(join(os.homedir(), 'Library', 'Preferences', 'com.trama.studio.almacenamiento.json'), 'utf8')).rootPath || ''; } catch {}
+  try { raizTrabajo = JSON.parse(readFileSync(archivoPreferenciasAlmacenamiento(), 'utf8')).rootPath || ''; } catch {}
   const faltante = enlaces.find(p => { try { return lstatSync(p).isSymbolicLink() && !existsSync(p); } catch { return false; } })
     || (/^\/Volumes\/[^/]+/.test(raizTrabajo) && !existsSync(raizTrabajo.match(/^\/Volumes\/[^/]+/)[0]) ? raizTrabajo : null);
   if (faltante) {

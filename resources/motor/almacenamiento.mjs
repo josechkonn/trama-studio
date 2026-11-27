@@ -5,8 +5,9 @@ import fs from 'node:fs/promises';
 import { existsSync, readFileSync, writeFileSync, mkdirSync, statfsSync } from 'node:fs';
 import os from 'node:os';
 import { join, dirname, resolve, relative, extname, isAbsolute, sep } from 'node:path';
+import { archivoPreferenciasAlmacenamiento } from './plataforma.mjs';
 
-export const ARCHIVO_PREFERENCIAS = join(os.homedir(), 'Library', 'Preferences', 'com.trama.studio.almacenamiento.json');
+export const ARCHIVO_PREFERENCIAS = archivoPreferenciasAlmacenamiento();
 export const ARCHIVO_PROYECTOS = 'trama-proyectos.json';
 
 export function leerPreferencias() {
