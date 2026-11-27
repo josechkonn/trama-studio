@@ -77,12 +77,12 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
           </div>
 
           {/* Selector Principal de Sub-Tabs: Videos vs Imágenes */}
-          <div className="flex items-center space-x-1 p-1 bg-[#0D121F] rounded-2xl border border-slate-800 flex-shrink-0">
+          <div className="flex items-center space-x-1 p-1 bg-dark-card rounded-2xl border border-slate-800 flex-shrink-0">
             <button
               onClick={() => setActiveSubTab('videos')}
               className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center space-x-2 transition-all whitespace-nowrap leading-none ${
                 activeSubTab === 'videos'
-                  ? 'bg-amber-500 text-slate-950 shadow-md font-extrabold'
+                  ? 'bg-trama-500 text-[#F4F1EC] shadow-md font-extrabold'
                   : 'text-slate-400 hover:text-white hover:bg-slate-800/60'
               }`}
             >
@@ -94,7 +94,7 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
               onClick={() => setActiveSubTab('images')}
               className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center space-x-2 transition-all whitespace-nowrap leading-none ${
                 activeSubTab === 'images'
-                  ? 'bg-amber-500 text-slate-950 shadow-md font-extrabold'
+                  ? 'bg-trama-500 text-[#F4F1EC] shadow-md font-extrabold'
                   : 'text-slate-400 hover:text-white hover:bg-slate-800/60'
               }`}
             >
@@ -135,8 +135,8 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
                   onClick={() => setFilterFormat(f.id as any)}
                   className={`px-3 py-2 rounded-xl text-xs font-bold whitespace-nowrap leading-none border transition-all ${
                     filterFormat === f.id
-                      ? 'bg-amber-500 text-slate-950 border-amber-400 shadow-md'
-                      : 'bg-[#0D121F] border-slate-800 text-slate-300 hover:text-white hover:border-slate-700'
+                      ? 'bg-trama-500 text-[#F4F1EC] border-amber-400 shadow-md'
+                      : 'bg-dark-card border-slate-800 text-slate-300 hover:text-white hover:border-slate-700'
                   }`}
                 >
                   {f.label}
@@ -160,8 +160,8 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
                   onClick={() => setFilterImageType(t.id as any)}
                   className={`px-3 py-2 rounded-xl text-xs font-bold whitespace-nowrap leading-none border transition-all ${
                     filterImageType === t.id
-                      ? 'bg-amber-500 text-slate-950 border-amber-400 shadow-md'
-                      : 'bg-[#0D121F] border-slate-800 text-slate-300 hover:text-white hover:border-slate-700'
+                      ? 'bg-trama-500 text-[#F4F1EC] border-amber-400 shadow-md'
+                      : 'bg-dark-card border-slate-800 text-slate-300 hover:text-white hover:border-slate-700'
                   }`}
                 >
                   {t.label}
@@ -177,7 +177,7 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
         {activeSubTab === 'videos' && (
           videos.length === 0 ? (
             /* Estado Vacío Sin Contenido Inventado */
-            <div className="flex flex-col items-center justify-center p-12 text-center rounded-3xl bg-[#090C15] border border-slate-800/80 my-4 space-y-4 animate-fadeIn">
+            <div className="flex flex-col items-center justify-center p-12 text-center rounded-3xl bg-light-surface dark:bg-dark-base border border-slate-800/80 my-4 space-y-4 animate-fadeIn">
               <div className="w-16 h-16 rounded-2xl bg-slate-900 border border-slate-800 flex items-center justify-center text-slate-500 shadow-inner">
                 <Film className="w-8 h-8 text-amber-500/70" />
               </div>
@@ -191,7 +191,7 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
               </div>
               <button
                 onClick={onNavigateToDirector}
-                className="px-5 py-2.5 rounded-xl text-xs font-bold bg-amber-500 hover:bg-amber-400 text-slate-950 flex items-center space-x-2 shadow-md shadow-amber-500/20 active:scale-95 transition-all"
+                className="px-5 py-2.5 rounded-xl text-xs font-bold bg-trama-500 hover:bg-trama-400 text-[#F4F1EC] flex items-center space-x-2 shadow-md shadow-amber-500/20 active:scale-95 transition-all"
               >
                 <span>Crear Primer Video en Studio Director</span>
                 <ArrowRight className="w-4 h-4" />
@@ -204,7 +204,7 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
                   key={video.id}
                   className={`rounded-2xl border overflow-hidden flex flex-col justify-between group transition-all duration-200 ${
                     darkMode 
-                      ? 'bg-[#101012] border-slate-800/80 hover:border-amber-400/60 hover:shadow-xl hover:shadow-amber-500/10' 
+                      ? 'bg-dark-base border-slate-800/80 hover:border-amber-400/60 hover:shadow-xl hover:shadow-amber-500/10' 
                       : 'bg-white border-slate-200 hover:border-amber-400 hover:shadow-lg'
                   }`}
                 >
@@ -221,7 +221,7 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
 
                     {/* Overlay con Botón de Play */}
                     <div className="absolute inset-0 bg-black/40 group-hover:bg-black/20 flex items-center justify-center transition-colors">
-                      <div className="w-12 h-12 rounded-full bg-amber-500 text-slate-950 flex items-center justify-center shadow-xl transform group-hover:scale-110 transition-transform">
+                      <div className="w-12 h-12 rounded-full bg-trama-500 text-[#F4F1EC] flex items-center justify-center shadow-xl transform group-hover:scale-110 transition-transform">
                         <Play className="w-5 h-5 ml-0.5 fill-current" />
                       </div>
                     </div>
@@ -263,7 +263,7 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
 
                       <button
                         onClick={() => onPlayInMonitor(video)}
-                        className="px-3 py-1.5 rounded-xl font-bold bg-amber-500 hover:bg-amber-400 text-slate-950 transition-all flex items-center space-x-1.5 text-xs shadow-md shadow-amber-500/10 active:scale-95"
+                        className="px-3 py-1.5 rounded-xl font-bold bg-trama-500 hover:bg-trama-400 text-[#F4F1EC] transition-all flex items-center space-x-1.5 text-xs shadow-md shadow-amber-500/10 active:scale-95"
                       >
                         <span>Ver en Director</span>
                         <Play className="w-3 h-3 fill-current" />
@@ -282,7 +282,7 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
         {activeSubTab === 'images' && (
           images.length === 0 ? (
             /* Estado Vacío Sin Contenido Inventado */
-            <div className="flex flex-col items-center justify-center p-12 text-center rounded-3xl bg-[#090C15] border border-slate-800/80 my-4 space-y-4 animate-fadeIn">
+            <div className="flex flex-col items-center justify-center p-12 text-center rounded-3xl bg-light-surface dark:bg-dark-base border border-slate-800/80 my-4 space-y-4 animate-fadeIn">
               <div className="w-16 h-16 rounded-2xl bg-slate-900 border border-slate-800 flex items-center justify-center text-slate-500 shadow-inner">
                 <ImageIcon className="w-8 h-8 text-amber-500/70" />
               </div>
@@ -296,7 +296,7 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
               </div>
               <button
                 onClick={onNavigateToDirector}
-                className="px-5 py-2.5 rounded-xl text-xs font-bold bg-amber-500 hover:bg-amber-400 text-slate-950 flex items-center space-x-2 shadow-md shadow-amber-500/20 active:scale-95 transition-all"
+                className="px-5 py-2.5 rounded-xl text-xs font-bold bg-trama-500 hover:bg-trama-400 text-[#F4F1EC] flex items-center space-x-2 shadow-md shadow-amber-500/20 active:scale-95 transition-all"
               >
                 <span>Adjuntar Imágenes en Director</span>
                 <ArrowRight className="w-4 h-4" />
@@ -309,7 +309,7 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
                   key={img.id}
                   className={`rounded-2xl border overflow-hidden flex flex-col justify-between group transition-all duration-200 ${
                     darkMode 
-                      ? 'bg-[#101012] border-slate-800/80 hover:border-amber-400/60 hover:shadow-xl hover:shadow-amber-500/10' 
+                      ? 'bg-dark-base border-slate-800/80 hover:border-amber-400/60 hover:shadow-xl hover:shadow-amber-500/10' 
                       : 'bg-white border-slate-200 hover:border-amber-400 hover:shadow-lg'
                   }`}
                 >
@@ -402,7 +402,7 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
             onClick={() => setSelectedImage(null)}
           >
             <div 
-              className="max-w-4xl w-full bg-[#0D121F] border border-slate-700/80 rounded-3xl overflow-hidden shadow-2xl flex flex-col"
+              className="max-w-4xl w-full bg-dark-card border border-slate-700/80 rounded-3xl overflow-hidden shadow-2xl flex flex-col"
               onClick={(e) => e.stopPropagation()}
             >
               <div className="p-4 border-b border-slate-800 flex items-center justify-between">
@@ -434,7 +434,7 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
                 />
               </div>
 
-              <div className="p-4 border-t border-slate-800 flex items-center justify-between bg-[#101012]">
+              <div className="p-4 border-t border-slate-800 flex items-center justify-between bg-dark-base">
                 <button
                   onClick={() => handleCopyPath(selectedImage.id, selectedImage.url)}
                   className="px-4 py-2 rounded-xl font-bold bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs flex items-center space-x-1.5 border border-slate-700"
@@ -454,7 +454,7 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
 
                 <button
                   onClick={() => setSelectedImage(null)}
-                  className="px-5 py-2 rounded-xl font-bold bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs shadow-md shadow-amber-500/20"
+                  className="px-5 py-2 rounded-xl font-bold bg-trama-500 hover:bg-trama-400 text-[#F4F1EC] text-xs shadow-md shadow-amber-500/20"
                 >
                   Cerrar
                 </button>

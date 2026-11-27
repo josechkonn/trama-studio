@@ -17,7 +17,7 @@ import { buildTutorialWebPrompt, mcpNavegador } from './resources/motor/tutorial
 import { buildFlujoPrompt, identidadesRecientes } from './resources/motor/flujo/prompt.mjs';
 import { aprender, eliminarEstilo, guardarEstilo, leerEstilo, listarEstilos, promptDisenoEstilo, validarEstilo } from './resources/motor/estilos-propios.mjs';
 import { buildCartoonPrompt } from './resources/motor/cartoon/prompt.mjs';
-import { crearCuentaEpidemic, mcpSonido, EPIDEMIC_CLAVES_URL } from './resources/motor/sonido/epidemic.mjs';
+import { crearConfigSonidoLibre, mcpSonido, OPENVERSE_WEB_URL } from './resources/motor/sonido/catalogo-libre.mjs';
 import { PERFILES, perfilDe, instruccionesSonido } from './resources/motor/sonido/perfiles.mjs';
 import { leerCredenciales, sanearCredenciales } from './resources/motor/tutorial-web/credenciales.mjs';
 import {
@@ -33,6 +33,7 @@ import {
 } from './resources/motor/creador/config.mjs';
 import { evaluarConceptoYRecomendar, analizarCuentaPropia } from './resources/motor/creador/algoritmo.mjs';
 import { crearMotorCreador, leerHistorialTrama } from './resources/motor/creador/tiktok.mjs';
+import { crearMotorYouTube, leerCuentaYouTube } from './resources/motor/creador/youtube.mjs';
 import { mcpCreador } from './resources/motor/creador/creador-mcp.mjs';
 import { mcpVoz } from './resources/motor/voz-mcp.mjs';
 import { buildCreadorRecomendacionPrompt, evaluarAprobacionCreador, parseRecomendacionCreador, seccionModoCreador } from './resources/motor/creador/prompt.mjs';
@@ -270,15 +271,14 @@ app.use(express.urlencoded({ limit: '100mb', extended: true }));
 // Motor Real de Google AI Studio TTS (arquitectura idéntica a Sloth `server/voz/index.ts`)
 const motorVoz = crearMotorVozAIStudio(APP_SUPPORT);
 
-// Epidemic Sound: la clave se guarda en App Support (600) y solo la recibe el MCP local sonido-trama.
-const cuentaEpidemic = crearCuentaEpidemic(APP_SUPPORT);
-const responderEpidemic = (res, fn) => Promise.resolve().then(fn).then(cuenta => res.json({ success: true, cuenta, clavesUrl: EPIDEMIC_CLAVES_URL }), e => res.status(e.status === 401 ? 401 : e.status || 500).json({ success: false, error: e.message, cuenta: cuentaEpidemic.estado() }));
-app.get('/api/epidemic/cuenta', (req, res) => res.json({ success: true, cuenta: cuentaEpidemic.estado(), clavesUrl: EPIDEMIC_CLAVES_URL,
+// Biblioteca abierta de sonido sin copyright (Openverse: Freesound CC0 + Jamendo + Wikimedia). Activa por defecto, 100% gratis.
+const configSonidoLibre = crearConfigSonidoLibre(APP_SUPPORT);
+const responderSonido = (res, fn) => Promise.resolve().then(fn).then(cuenta => res.json({ success: true, cuenta, catalogoUrl: OPENVERSE_WEB_URL }), e => res.status(e.status || 500).json({ success: false, error: e.message, cuenta: configSonidoLibre.estado() }));
+app.get('/api/sonido/cuenta', (req, res) => res.json({ success: true, cuenta: configSonidoLibre.estado(), catalogoUrl: OPENVERSE_WEB_URL,
   perfiles: Object.entries(PERFILES).map(([id, p]) => ({ id, nombre: p.nombre, musica: p.musica.politica, bajoVoz: p.musica.bajoVoz, hueco: p.musica.hueco, efectos: Object.keys(p.efectos), montaje: p.montaje })) }));
-app.post('/api/epidemic/cuenta', (req, res) => responderEpidemic(res, () => cuentaEpidemic.guardar(req.body?.apiKey)));
-app.post('/api/epidemic/verificar', (req, res) => responderEpidemic(res, () => cuentaEpidemic.verificar()));
-app.post('/api/epidemic/activar', (req, res) => responderEpidemic(res, () => cuentaEpidemic.activar(req.body?.activa !== false)));
-app.delete('/api/epidemic/cuenta', (req, res) => responderEpidemic(res, () => cuentaEpidemic.borrar()));
+app.post('/api/sonido/verificar', (req, res) => responderSonido(res, () => configSonidoLibre.verificar()));
+app.post('/api/sonido/activar', (req, res) => responderSonido(res, () => configSonidoLibre.activar(req.body?.activa !== false)));
+app.post('/api/sonido/licencia', (req, res) => responderSonido(res, () => configSonidoLibre.cambiarLicencia(req.body?.licencia)));
 motorVoz.registrarRutasExpress(app);
 
 // Motor Real de ElevenLabs TTS (cuota de tokens en vivo + voces personalizadas/clonadas + postprocesado -16 LUFS)
@@ -298,13 +298,135 @@ const motorCreador = crearMotorCreador(APP_SUPPORT, {
   workspaceRoot: () => workspaceConfig.rootPath || getDefaultWorkspace()
 });
 
-app.get('/api/creador/config', (req, res) => {
+// Integración oficial con YouTube (OAuth 2.0 Desktop + YouTube Data API v3 + YouTube Analytics API v2).
+const motorYouTube = crearMotorYouTube(APP_SUPPORT);
+
+app.get('/api/youtube/estado', (req, res) => {
   try {
+    res.json({ success: true, youtube: motorYouTube.estadoPublico() });
+  } catch (e) {
+    res.status(500).json({ success: false, error: e.message });
+  }
+});
+
+app.post('/api/youtube/credenciales', (req, res) => {
+  try {
+    const clientId = String(req.body?.clientId || '').trim();
+    const clientSecret = String(req.body?.clientSecret || '').trim();
+    if (!clientId || !clientSecret) {
+      return res.status(400).json({ success: false, error: 'Pega tanto el Client ID como el Client Secret de Google Cloud.' });
+    }
+    motorYouTube.guardarCredenciales({ clientId, clientSecret });
+    res.json({ success: true, youtube: motorYouTube.estadoPublico() });
+  } catch (e) {
+    res.status(400).json({ success: false, error: e.message });
+  }
+});
+
+app.post('/api/youtube/conectar', async (req, res) => {
+  try {
+    const r = await motorYouTube.iniciarConexionOAuth({
+      onFin: (resOauth) => {
+        if (resOauth?.ok) {
+          try { sincronizarGrafoMemoria({ appSupportDir: APP_SUPPORT, workspaceRoot: workspaceConfig.rootPath || getDefaultWorkspace() }); } catch {}
+        }
+      }
+    });
     res.json({
       success: true,
-      conectandoChrome: motorCreador.estaConectandoChrome(),
-      ...estadoPublicoCreador(APP_SUPPORT)
+      authUrl: r.authUrl,
+      youtube: motorYouTube.estadoPublico(),
+      mensaje: 'Se abrió Google en tu navegador: inicia sesión con la cuenta dueña de tu canal de YouTube y autoriza TRAMA Studio.'
     });
+  } catch (e) {
+    res.status(e.status || 400).json({ success: false, error: e.message });
+  }
+});
+
+app.post('/api/youtube/desconectar', (req, res) => {
+  try {
+    motorYouTube.cancelarOAuthActivo();
+    motorYouTube.desconectar();
+    res.json({ success: true, youtube: motorYouTube.estadoPublico() });
+  } catch (e) {
+    res.status(500).json({ success: false, error: e.message });
+  }
+});
+
+app.post('/api/youtube/sincronizar', (req, res) => {
+  try {
+    motorYouTube.sincronizarTodo({
+      onFin: (r) => {
+        if (r?.ok) {
+          try { sincronizarGrafoMemoria({ appSupportDir: APP_SUPPORT, workspaceRoot: workspaceConfig.rootPath || getDefaultWorkspace() }); } catch {}
+        }
+      }
+    }).catch(() => {});
+    res.json({ success: true, youtube: motorYouTube.estadoPublico() });
+  } catch (e) {
+    res.status(e.status || 500).json({ success: false, error: e.message });
+  }
+});
+
+app.get('/api/youtube/videos', (req, res) => {
+  try {
+    const cuenta = motorYouTube.leerCuenta();
+    res.json({
+      success: true,
+      videos: cuenta?.videos || [],
+      resumen28d: cuenta?.resumen28d || null,
+      fuentesTrafico28d: cuenta?.fuentesTrafico28d || [],
+      terminosBusqueda28d: cuenta?.terminosBusqueda28d || [],
+      analisis: cuenta?.analisis || null,
+      actualizadoEn: cuenta?.actualizadoEn || null
+    });
+  } catch (e) {
+    res.status(500).json({ success: false, error: e.message });
+  }
+});
+
+app.post('/api/youtube/subir', async (req, res) => {
+  try {
+    const b = req.body || {};
+    const resultado = await motorYouTube.subirVideo({
+      videoPath: b.videoPath,
+      titulo: b.titulo,
+      descripcion: b.descripcion,
+      etiquetas: b.etiquetas,
+      categoriaId: b.categoriaId || '28',
+      privacidad: b.privacidad || 'private',
+      publishAt: b.publishAt || null,
+      madeForKids: Boolean(b.madeForKids),
+      miniaturaPath: b.miniaturaPath || null,
+      subirMiniatura: Boolean(b.subirMiniatura)
+    });
+    res.json({ success: true, resultado, youtube: motorYouTube.estadoPublico() });
+  } catch (e) {
+    res.status(e.status || 500).json({ success: false, error: e.message });
+  }
+});
+
+const estadoCreadorCompleto = () => {
+  const studio = motorCreador.leerAnalyticsStudio?.();
+  const st = motorCreador.estadoStudio?.() || {};
+  return {
+    conectandoChrome: motorCreador.estaConectandoChrome(),
+    conectandoStudio: Boolean(st.conectando),
+    studioSync: motorCreador.estadoSync?.() || { activo: false, fase: '', error: '', aviso: '', terminado: null },
+    studioAnalytics: studio
+      ? {
+          actualizadoEn: studio.actualizadoEn,
+          videos: studio.videos?.length || 0,
+          paneles: Object.keys(studio.paneles || {})
+        }
+      : null,
+    ...estadoPublicoCreador(APP_SUPPORT)
+  };
+};
+
+app.get('/api/creador/config', (req, res) => {
+  try {
+    res.json({ success: true, ...estadoCreadorCompleto() });
   } catch (e) {
     res.status(500).json({ success: false, error: e.message });
   }
@@ -313,11 +435,7 @@ app.get('/api/creador/config', (req, res) => {
 app.post('/api/creador/config', (req, res) => {
   try {
     guardarConfigCreador(req.body || {}, APP_SUPPORT);
-    res.json({
-      success: true,
-      conectandoChrome: motorCreador.estaConectandoChrome(),
-      ...estadoPublicoCreador(APP_SUPPORT)
-    });
+    res.json({ success: true, ...estadoCreadorCompleto() });
   } catch (e) {
     res.status(400).json({ success: false, error: e.message });
   }
@@ -380,11 +498,37 @@ app.post('/api/creador/tiktok/conectar', async (req, res) => {
 
 app.post('/api/creador/tiktok/sincronizar', async (req, res) => {
   try {
-    const r = await motorCreador.sincronizarCuentaPropia();
-    try { sincronizarGrafoMemoria({ appSupportDir: APP_SUPPORT, workspaceRoot: workspaceConfig.rootPath || getDefaultWorkspace() }); } catch {}
-    res.json({ success: true, ...r, ...estadoPublicoCreador(APP_SUPPORT) });
+    const r = await motorCreador.sincronizarTodo({
+      conAnalytics: req.body?.analytics !== false,
+      onFin: () => {
+        try { sincronizarGrafoMemoria({ appSupportDir: APP_SUPPORT, workspaceRoot: workspaceConfig.rootPath || getDefaultWorkspace() }); } catch {}
+      }
+    });
+    if (r?.sync?.error) {
+      return res.status(400).json({ success: false, error: r.sync.error, ...r, ...estadoCreadorCompleto() });
+    }
+    res.json({ success: true, ...(r?.cuenta || {}), ...r, ...estadoCreadorCompleto() });
   } catch (e) {
-    res.status(400).json({ success: false, error: e.message, ...estadoPublicoCreador(APP_SUPPORT) });
+    res.status(400).json({ success: false, error: e.message, ...estadoCreadorCompleto() });
+  }
+});
+
+app.post('/api/creador/tiktok/conectar-studio', (req, res) => {
+  try {
+    motorCreador.conectarStudio({
+      onFin: (r) => {
+        if (r?.ok) {
+          try { sincronizarGrafoMemoria({ appSupportDir: APP_SUPPORT, workspaceRoot: workspaceConfig.rootPath || getDefaultWorkspace() }); } catch {}
+        }
+      }
+    });
+    res.json({
+      success: true,
+      mensaje: 'Se abrió Chrome: inicia sesión en TikTok (si pide verificación, resuélvela ahí) y TRAMA leerá tu Analytics sola al detectar tu sesión.',
+      ...estadoCreadorCompleto()
+    });
+  } catch (e) {
+    res.status(400).json({ success: false, error: e.message, ...estadoCreadorCompleto() });
   }
 });
 
@@ -5310,6 +5454,18 @@ async function generarConAcp(req,res,stream) {
         memoriaGrafo
       });
 
+      let memoriaContextoCreador = '';
+      try {
+        const ctxMemCreador = construirContextoMemoriaCompacto({
+          tema: conceptoBase,
+          estilo: body.style || 'libre',
+          proyectoIdActual: body.projectId || '',
+          workspaceRoot: workspace,
+          appSupportDir: APP_SUPPORT
+        });
+        if (ctxMemCreador?.texto) memoriaContextoCreador = ctxMemCreador.texto;
+      } catch {}
+
       const recPrompt = buildCreadorRecomendacionPrompt({
         instrucciones: TRAMA_INSTRUCCIONES,
         topic: conceptoBase,
@@ -5317,8 +5473,10 @@ async function generarConAcp(req,res,stream) {
         format: body.format || 'vertical',
         durationSeconds: Number(body.durationSeconds) || 60,
         estadoCreador,
+        cuentaYouTube: leerCuentaYouTube(APP_SUPPORT),
         dictamenPrevio,
         memoriaGrafo,
+        memoriaContexto: memoriaContextoCreador,
         recomendacionPrevia: recPreviaCreador,
         mensajeSeguimiento: recPreviaCreador ? textoUsuario : ''
       });
@@ -5448,9 +5606,9 @@ async function generarConAcp(req,res,stream) {
           extraMcp.push(...mcpCreador({ proyecto: cwd, appSupport: APP_SUPPORT, workspace }));
         }
         extraMcp.push(...mcpNavegador(cwd, body.format || 'vertical'));
-        const claveEpidemicVp = cuentaEpidemic.clave();
-        if (claveEpidemicVp) {
-          extraMcp.push(...mcpSonido({ proyecto: cwd, estilo: 'video-propio', apiKey: claveEpidemicVp }));
+        const sonidoLibreVp = configSonidoLibre.activo();
+        if (sonidoLibreVp) {
+          extraMcp.push(...mcpSonido({ proyecto: cwd, estilo: 'video-propio', libreActivo: true, licencia: configSonidoLibre.licenciaActual() }));
         }
         body.mcpExtra = extraMcp;
         body.promptTimeoutMs = Math.max(Number(body.promptTimeoutMs) || 0, 60 * 60 * 1000);
@@ -5476,7 +5634,7 @@ async function generarConAcp(req,res,stream) {
           modoCreadorActivo,
           modoCreadorSeccion: seccionCreador,
           tieneNavegadorMcp: true,
-          tieneSonidoMcp: Boolean(claveEpidemicVp),
+          tieneSonidoMcp: Boolean(sonidoLibreVp),
           tieneCreadorMcp: true,
           marca: marcaWorkspace,
           steeredNotes: body.steeredNotes || [],
@@ -5858,9 +6016,9 @@ async function generarConAcp(req,res,stream) {
         });
         if (ctxMemLibre.texto) seccionCreador += ctxMemLibre.texto;
       } catch {}
-      const claveEpidemicLibre = cuentaEpidemic.clave();
-      if (claveEpidemicLibre) {
-        extraMcp.push(...mcpSonido({ proyecto: cwd, estilo: 'motion-flujo', apiKey: claveEpidemicLibre }));
+      const sonidoLibreActivo = configSonidoLibre.activo();
+      if (sonidoLibreActivo) {
+        extraMcp.push(...mcpSonido({ proyecto: cwd, estilo: 'motion-flujo', libreActivo: true, licencia: configSonidoLibre.licenciaActual() }));
       }
       body.mcpExtra = extraMcp;
       body.promptTimeoutMs = Math.max(Number(body.promptTimeoutMs) || 0, 60 * 60 * 1000);
@@ -5894,7 +6052,7 @@ async function generarConAcp(req,res,stream) {
         ffmpegBin: bins.ffmpeg || 'ffmpeg',
         ffprobeBin: bins.ffprobe || 'ffprobe',
         modoCreadorSeccion: seccionCreador,
-        tieneSonidoMcp: Boolean(claveEpidemicLibre),
+        tieneSonidoMcp: Boolean(sonidoLibreActivo),
         tieneCreadorMcp: modoCreadorActivo,
         tieneVozMcp: true,
         serverPort: PORT,
@@ -6145,11 +6303,11 @@ async function generarConAcp(req,res,stream) {
       body.mcpExtra = mcpNavegador(cwd, body.format);
       body.promptTimeoutMs = Math.max(Number(body.promptTimeoutMs) || 0, 75 * 60 * 1000);
     }
-    // Sonido: cada estilo con perfil sonoro recibe el MCP sonido-trama (con Epidemic Sound si está conectado).
+    // Sonido: cada estilo con perfil sonoro recibe el MCP sonido-trama (biblioteca abierta Openverse sin copyright).
     const estiloSonido = body.style || 'explicativo-3d';
-    const claveEpidemic = cuentaEpidemic.clave();
-    const seccionSonido = perfilDe(estiloSonido) ? instruccionesSonido(estiloSonido, { epidemic: !!claveEpidemic }) : '';
-    if (seccionSonido) body.mcpExtra = [...(body.mcpExtra || []), ...mcpSonido({ proyecto: cwd, estilo: estiloSonido, apiKey: claveEpidemic })];
+    const sonidoLibreProd = configSonidoLibre.activo();
+    const seccionSonido = perfilDe(estiloSonido) ? instruccionesSonido(estiloSonido, { catalogoLibre: sonidoLibreProd }) : '';
+    if (seccionSonido) body.mcpExtra = [...(body.mcpExtra || []), ...mcpSonido({ proyecto: cwd, estilo: estiloSonido, libreActivo: sonidoLibreProd, licencia: configSonidoLibre.licenciaActual() })];
     // Modo Creador: si está activado, inyectar el MCP creador-trama y el dossier estratégico aprobado en cualquier estilo.
     let seccionCreadorProd = '';
     if (modoCreadorActivo) {
@@ -6492,6 +6650,7 @@ app.post('/api/ai/generate-stream',(req,res)=>generarConAcp(req,res,true));
 // ───── Laboratorio: chat de autoevaluación con métricas, council de 5 asesores, vault de demos y decisiones al grafo.
 registrarLaboratorio(app, {
   motorCreador,
+  motorYouTube,
   sincronizarGrafo: () => { try { sincronizarGrafoMemoria({ appSupportDir: APP_SUPPORT, workspaceRoot: workspaceConfig.rootPath || getDefaultWorkspace() }); } catch {} },
   raiz: (req) => req.body?.customWorkspacePath || req.query?.workspace || workspaceConfig.rootPath,
   appSupport: APP_SUPPORT,

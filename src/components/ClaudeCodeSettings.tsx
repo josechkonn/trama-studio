@@ -61,7 +61,7 @@ export function ClaudeCodeSettings({ selectedModel, setSelectedModel }: { select
       <p className="text-xs text-slate-400">Se comparte la sesión local de Claude Code. Cambiar de cuenta aquí también la cambia en la terminal. El plan, los modelos y los límites los informa Anthropic.</p>
       <div className="flex flex-wrap gap-2">
         <button type="button" disabled={loading || busy} onClick={() => { void refresh(); notify(); }} className="px-3 py-2 rounded-lg border border-slate-600 disabled:opacity-50">{loading ? 'Consultando…' : 'Actualizar cuenta y límites'}</button>
-        <button type="button" disabled={busy || !!pendingLogin} onClick={() => act(() => post('/api/claude-code/login'))} className="px-3 py-2 rounded-lg bg-amber-500 text-slate-950 font-semibold disabled:opacity-50">{busy && !pendingLogin ? 'Conectando…' : status?.account ? 'Cambiar cuenta' : 'Iniciar sesión con Claude'}</button>
+        <button type="button" disabled={busy || !!pendingLogin} onClick={() => act(() => post('/api/claude-code/login'))} className="px-3 py-2 rounded-lg bg-trama-500 text-[#F4F1EC] font-semibold disabled:opacity-50">{busy && !pendingLogin ? 'Conectando…' : status?.account ? 'Cambiar cuenta' : 'Iniciar sesión con Claude'}</button>
       </div>
       {pendingLogin && <div className="space-y-2">
         <a href={pendingLogin} target="_blank" rel="noreferrer" className="text-amber-500 underline">Abrir inicio de sesión de Claude</a>

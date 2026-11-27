@@ -174,7 +174,7 @@ export const PanelIdea: React.FC<PanelIdeaProps> = ({
 
             <button
               onClick={() => onNavigateToPanel('guion')}
-              className="px-4 py-2 rounded-xl text-xs font-bold bg-amber-500 hover:bg-amber-400 text-slate-950 flex items-center space-x-1.5 shadow-md shadow-amber-500/20 active:scale-95 transition-all"
+              className="px-4 py-2 rounded-xl text-xs font-bold bg-trama-500 hover:bg-trama-400 text-[#F4F1EC] flex items-center space-x-1.5 shadow-md shadow-amber-500/20 active:scale-95 transition-all"
             >
               <span>Ver Guion Desglosado</span>
               <ArrowRight className="w-3.5 h-3.5" />
@@ -345,7 +345,7 @@ export const PanelIdea: React.FC<PanelIdeaProps> = ({
                       type="button"
                       onClick={onGenerarEjemploVoz}
                       disabled={generandoEjemploVoz}
-                      className="px-3.5 py-1.5 rounded-xl text-xs font-bold bg-amber-500 hover:bg-amber-400 text-slate-950 flex items-center gap-1.5 shadow-md shadow-amber-500/20 active:scale-95 transition-all disabled:opacity-50"
+                      className="px-3.5 py-1.5 rounded-xl text-xs font-bold bg-trama-500 hover:bg-trama-400 text-[#F4F1EC] flex items-center gap-1.5 shadow-md shadow-amber-500/20 active:scale-95 transition-all disabled:opacity-50"
                     >
                       {generandoEjemploVoz ? (
                         <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -462,7 +462,7 @@ export const PanelIdea: React.FC<PanelIdeaProps> = ({
             </p>
             <button
               onClick={onNavigateToChat}
-              className="px-4 py-2 rounded-xl text-xs font-bold bg-amber-500 text-slate-950 hover:bg-amber-400 transition-all inline-flex items-center space-x-2 shadow-lg shadow-amber-500/20"
+              className="px-4 py-2 rounded-xl text-xs font-bold bg-trama-500 text-[#F4F1EC] hover:bg-amber-400 transition-all inline-flex items-center space-x-2 shadow-lg shadow-amber-500/20"
             >
               <MessageSquare className="w-4 h-4" />
               <span>Ir al Chat del Director</span>

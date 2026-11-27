@@ -38,12 +38,15 @@ import {
   resumenGrafoPublico,
   sincronizarGrafoMemoria
 } from './grafo-memoria.mjs'
+import { listarDecisiones } from '../laboratorio/decisiones.mjs'
+import { analizarCuentaYouTube, crearMotorYouTube, cruzarTikTokYYouTube, leerCuentaYouTube } from './youtube.mjs'
 
 const APP_SUPPORT = process.env.TRAMA_APP_SUPPORT || undefined
 const PROYECTO = process.env.TRAMA_PROYECTO ? resolve(process.env.TRAMA_PROYECTO) : null
 const WORKSPACE = process.env.TRAMA_WORKSPACE ? resolve(process.env.TRAMA_WORKSPACE) : ''
 
 const motor = crearMotorCreador(APP_SUPPORT, { workspaceRoot: () => WORKSPACE })
+const motorYouTube = crearMotorYouTube(APP_SUPPORT)
 const texto = (t) => [{ type: 'text', text: typeof t === 'string' ? t : JSON.stringify(t, null, 2) }]
 
 /** Cuenta cuántas veces aparece cada @creador en las URLs de referencia ya usadas en el grafo. */
@@ -185,6 +188,19 @@ export const HERRAMIENTAS_CREADOR = [
     }
   },
   {
+    name: 'analizar_canal_youtube',
+    description: 'Devuelve las métricas oficiales de YouTube (Data API v3 + YouTube Analytics API): Shorts vs. Videos Largos 16:9, vistas, % promedio visto, duración media vista, curvas de retención segundo a segundo, suscriptores ganados por video, fuentes de tráfico, búsquedas en YouTube, comentarios recientes, videos programados y comparativa cruzada contra TikTok.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        sincronizar: {
+          type: 'boolean',
+          description: 'Si es true, refresca primero el canal y YouTube Analytics antes de devolver el análisis.'
+        }
+      }
+    }
+  },
+  {
     name: 'registrar_en_grafo_memoria',
     description: 'Registra manualmente un video producido o estrategia aprobada como nodo en el Grafo de Memoria Anti-Repetición junto con sus temas, entidades, fórmula, gancho y referencias usadas.',
     inputSchema: {
@@ -210,8 +226,19 @@ const LLAMADAS = {
     const historialTrama = leerHistorialTrama(WORKSPACE).slice(0, 8)
     const { grafo } = sincronizarGrafoMemoria({ appSupportDir: APP_SUPPORT, workspaceRoot: WORKSPACE })
     const grafoResumen = resumenGrafoPublico(APP_SUPPORT, { nicho: estado.nicho })
+    const ytEstado = motorYouTube.estadoPublico()
     return texto({
       ...estado,
+      youtubeResumen: ytEstado.conectado ? {
+        canal: ytEstado.canal,
+        ultimaSincronizacion: ytEstado.ultimaSincronizacion,
+        totalVideos: ytEstado.totalVideos,
+        resumen28d: ytEstado.resumen28d,
+        shorts: ytEstado.analisis?.shorts || null,
+        largos: ytEstado.analisis?.largos || null,
+        programados: ytEstado.analisis?.programados || [],
+        proximoHorarioSugerido: ytEstado.proximoHorarioSugerido
+      } : null,
       ultimosProyectosTrama: historialTrama,
       formulasRecientesBiblioteca: (bib?.formulas || []).slice(0, 5),
       grafoMemoria: {
@@ -388,16 +415,60 @@ const LLAMADAS = {
       nicho: cfg.nicho,
       excluirProyectoId: projActualId
     })
+    let decisionesLaboratorioVigentes = []
+    try {
+      if (WORKSPACE) {
+        decisionesLaboratorioVigentes = listarDecisiones(WORKSPACE)
+          .filter((d) => d.estado === 'vigente')
+          .map(({ titulo, ambito, regla, estilos, fecha }) => ({ titulo, ambito, regla, estilos, fecha }))
+      }
+    } catch {}
     return texto({
       ...diagnostico,
       alineacionNicho: verificarAlineacionNicho(concepto, cfg.nicho),
-      creadoresReferenciaRecientes: resumirCreadoresReferencia(diagnostico.referenciasTotalesEnGrafo)
+      creadoresReferenciaRecientes: resumirCreadoresReferencia(diagnostico.referenciasTotalesEnGrafo),
+      decisionesLaboratorioVigentes
     })
   },
 
   async gestionar_watchlist({ agregar = [], eliminar = [], motivo = '' } = {}) {
     const res = await motor.gestionarWatchlist({ agregar, eliminar, motivo })
     return texto(res)
+  },
+
+  async analizar_canal_youtube({ sincronizar = false } = {}) {
+    let cuenta = leerCuentaYouTube(APP_SUPPORT)
+    if (sincronizar || !cuenta?.videos?.length) {
+      try { cuenta = await motorYouTube.sincronizarTodo() } catch (e) {
+        if (!cuenta) return texto({ conectado: false, error: e.message })
+      }
+    }
+    if (!cuenta) return texto({ conectado: false, mensaje: 'YouTube aún no está conectado.' })
+    const ttCuenta = leerCuentaPropia(APP_SUPPORT)
+    return texto({
+      conectado: true,
+      canal: cuenta.canal,
+      actualizadoEn: cuenta.actualizadoEn,
+      resumen28d: cuenta.resumen28d,
+      analisis: cuenta.analisis || analizarCuentaYouTube(cuenta.videos),
+      fuentesTrafico28d: cuenta.fuentesTrafico28d || [],
+      terminosBusqueda28d: cuenta.terminosBusqueda28d || [],
+      cruceConTikTok: cruzarTikTokYYouTube(ttCuenta?.videos || [], cuenta.videos || []),
+      ultimosVideos: (cuenta.videos || []).slice(0, 12).map((v) => ({
+        id: v.id,
+        titulo: v.titulo,
+        esShort: v.esShort,
+        privacidad: v.privacidad,
+        publishAt: v.publishAt,
+        duracionSeg: v.duracionSeg,
+        vistas: v.vistas,
+        likes: v.likes,
+        comentarios: v.comentarios,
+        analytics: v.analytics,
+        comentariosTop: v.comentariosTop,
+        url: v.url
+      }))
+    })
   },
 
   async registrar_en_grafo_memoria({ titulo, tema = '', entidades = [], formula = '', gancho = '', referenciaUrl = '', estiloVisual = '' } = {}) {

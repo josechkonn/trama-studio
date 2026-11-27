@@ -467,10 +467,10 @@ export function CompositionMonitor(props: Props) {
   }, []);
 
   return (
-    <div className="flex flex-col h-full w-full bg-[#080A0F] text-slate-200 select-none overflow-hidden font-sans">
+    <div className="flex flex-col h-full w-full bg-light-surface dark:bg-dark-base text-slate-200 select-none overflow-hidden font-sans">
       
       {/* ── BARRA SUPERIOR DE ESTUDIO (Header DaVinci Style) ── */}
-      <div className="flex-shrink-0 px-4 py-2 bg-[#0B0E14] border-b border-[#1E2536] flex items-center justify-between gap-3">
+      <div className="flex-shrink-0 px-4 py-2 bg-light-surface dark:bg-dark-base border-b border-dark-border flex items-center justify-between gap-3">
         <div className="flex items-center gap-2.5 min-w-0">
           <div className="w-6 h-6 rounded bg-amber-500/10 border border-amber-500/30 flex items-center justify-center text-amber-400">
             <Clapperboard className="w-3.5 h-3.5" />
@@ -501,7 +501,7 @@ export function CompositionMonitor(props: Props) {
               <button 
                 onClick={() => void prepare(true)}
                 disabled={!!busy || rendering || !props.project.archivoVozPropio}
-                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded bg-[#141A26] border border-[#232C40] hover:bg-[#1A2233] text-slate-300 text-xs transition-colors disabled:opacity-40"
+                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded bg-light-elevated dark:bg-dark-elevated border border-light-border dark:border-dark-border hover:bg-light-elevated dark:hover:bg-dark-elevated text-slate-300 text-xs transition-colors disabled:opacity-40"
                 title="Actualizar montaje desde el guion y la voz aprobados"
               >
                 <RefreshCw className="w-3 h-3 text-slate-400" />
@@ -513,7 +513,7 @@ export function CompositionMonitor(props: Props) {
               <button 
                 onClick={undo} 
                 disabled={!!busy || rendering || !history.length}
-                className="p-1.5 rounded bg-[#141A26] border border-[#232C40] hover:bg-[#1A2233] text-slate-300 text-xs disabled:opacity-30"
+                className="p-1.5 rounded bg-light-elevated dark:bg-dark-elevated border border-light-border dark:border-dark-border hover:bg-light-elevated dark:hover:bg-dark-elevated text-slate-300 text-xs disabled:opacity-30"
                 title="Deshacer (Cmd+Z)"
               >
                 <Undo2 className="w-3.5 h-3.5" />
@@ -521,7 +521,7 @@ export function CompositionMonitor(props: Props) {
               <button 
                 onClick={redo} 
                 disabled={!!busy || rendering || !future.length}
-                className="p-1.5 rounded bg-[#141A26] border border-[#232C40] hover:bg-[#1A2233] text-slate-300 text-xs disabled:opacity-30"
+                className="p-1.5 rounded bg-light-elevated dark:bg-dark-elevated border border-light-border dark:border-dark-border hover:bg-light-elevated dark:hover:bg-dark-elevated text-slate-300 text-xs disabled:opacity-30"
                 title="Rehacer (Cmd+Shift+Z)"
               >
                 <Redo2 className="w-3.5 h-3.5" />
@@ -566,7 +566,7 @@ export function CompositionMonitor(props: Props) {
         </div>
       )}
       {(rendering || progress.stage) && (
-        <div className="bg-[#0D121C] border-b border-amber-500/30 px-4 py-2 space-y-1.5">
+        <div className="bg-light-surface dark:bg-dark-base border-b border-amber-500/30 px-4 py-2 space-y-1.5">
           <div className="flex items-center justify-between text-xs">
             <span className="text-amber-400 font-medium flex items-center gap-2">
               <span className="w-2 h-2 rounded-full bg-amber-400 animate-pulse" />
@@ -586,26 +586,26 @@ export function CompositionMonitor(props: Props) {
 
       {/* ── CUERPO PRINCIPAL: MONITOR SUPERIOR + LÍNEA DE TIEMPO DAVINCI ── */}
       {!manifest ? (
-        <div className="flex-1 flex flex-col items-center justify-center p-8 text-center bg-[#101012]">
-          <div className="max-w-md w-full bg-[#0E131E] border border-[#1E273A] rounded-2xl p-6 shadow-2xl space-y-4">
-            <div className="w-12 h-12 rounded-xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center mx-auto text-amber-400">
-              <Film className="w-6 h-6" />
+        <div className="flex-1 flex flex-col items-center justify-center p-8 text-center bg-dark-base">
+          <div className="max-w-md w-full bg-dark-card border border-dark-border rounded-panel p-6 space-y-4">
+            <div className="w-11 h-11 rounded-control bg-trama-500/15 border border-trama-500/30 flex items-center justify-center mx-auto text-trama-400">
+              <Film className="w-5 h-5" />
             </div>
             <div>
-              <h3 className="text-base font-semibold text-slate-100">Crear Montaje de Video</h3>
-              <p className="text-xs text-slate-400 mt-1">
+              <h3 className="text-sm font-semibold text-[#F4F1EC]">Crear Montaje de Video</h3>
+              <p className="text-xs text-[#A1A1AA] mt-1">
                 Genera la composición cinematográfica y la línea de tiempo a partir del guion estructurado y la voz del proyecto.
               </p>
             </div>
             <button
               onClick={() => void prepare()}
               disabled={!!busy || !props.project.archivoVozPropio}
-              className="w-full py-2.5 px-4 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-semibold text-xs transition-colors shadow-lg shadow-amber-500/20 disabled:opacity-40"
+              className="w-full h-[34px] px-4 rounded-control bg-trama-500 hover:bg-trama-400 text-[#F4F1EC] font-medium text-xs transition-colors disabled:opacity-40 border border-white/10"
             >
               Cargar Composición en Línea de Tiempo
             </button>
             {!props.project.archivoVozPropio && (
-              <p className="text-[11px] text-amber-400/80">
+              <p className="text-[11px] text-trama-400/90">
                 Se requiere tener la locución en la etapa de Voz para armar la línea de tiempo sincronizada.
               </p>
             )}
@@ -614,8 +614,8 @@ export function CompositionMonitor(props: Props) {
       ) : (
         <div className="flex-1 flex flex-col min-h-0">
           
-          {/* 1. MONITOR DE VIDEO SUPERIOR (Viewer) */}
-          <div className="flex-1 min-h-[220px] bg-[#04060A] relative flex items-center justify-center overflow-hidden border-b border-[#1A202E]">
+          {/* 1. MONITOR DE VIDEO SUPERIOR (Viewer — The Dark Well Rule) */}
+          <div className="flex-1 min-h-[220px] bg-trama-well relative flex items-center justify-center overflow-hidden border-b border-dark-border-subtle">
             {showFile ? (
               <div className="w-full h-full p-2 flex items-center justify-center">
                 <LiveMonitor {...props} />
@@ -627,7 +627,7 @@ export function CompositionMonitor(props: Props) {
                   ref={frame} 
                   title="Monitor Cinematográfico de Video" 
                   src={url} 
-                  className="w-full h-full rounded border border-[#1E2536] bg-[#F8FAFC] shadow-2xl" 
+                  className="w-full h-full rounded-clip border border-dark-border bg-trama-well" 
                   allow="autoplay"
                 />
               </div>
@@ -645,7 +645,7 @@ export function CompositionMonitor(props: Props) {
               <div className="absolute top-3 right-3 z-10">
                 <button
                   onClick={() => { send({vivo: 'pausa'}); setShowFile(!showFile); }}
-                  className="px-2.5 py-1 rounded-md bg-[#0F1420]/90 border border-slate-700 hover:border-amber-500/50 text-slate-300 hover:text-white text-[11px] font-medium backdrop-blur-md transition-colors shadow-lg"
+                  className="px-2.5 py-1 rounded-md bg-light-elevated dark:bg-dark-elevated border border-slate-700 hover:border-amber-500/50 text-slate-300 hover:text-white text-[11px] font-medium backdrop-blur-md transition-colors shadow-lg"
                 >
                   {showFile ? 'Ver Composición 3D' : 'Ver Video Final Exportado'}
                 </button>
@@ -654,18 +654,18 @@ export function CompositionMonitor(props: Props) {
           </div>
 
           {/* 2. BARRA DE TRANSPORTE Y TIMECODE DAVINCI (Transport Bar) */}
-          <div className="flex-shrink-0 bg-[#0A0D14] border-b border-[#181F2E] px-4 py-2 flex items-center justify-between gap-4 select-none">
+          <div className="flex-shrink-0 bg-light-surface dark:bg-dark-base border-b border-light-border dark:border-dark-border px-4 py-2 flex items-center justify-between gap-4 select-none">
             
             {/* Display de Timecode Digital DaVinci */}
             <div className="flex items-center gap-2">
-              <div className="bg-[#05070B] border border-[#1E2638] rounded-md px-3 py-1 font-mono text-sm tracking-widest text-amber-400 shadow-inner flex items-baseline gap-1">
+              <div className="bg-light-surface dark:bg-dark-base border border-light-border dark:border-dark-border rounded-md px-3 py-1 font-mono text-sm tracking-widest text-amber-400 shadow-inner flex items-baseline gap-1">
                 <span className="font-semibold">{formatTimecode(time, fps)}</span>
                 <span className="text-[10px] text-slate-500 tracking-normal">/ {formatTimecode(total, fps)}</span>
               </div>
             </div>
 
             {/* Controles de Transporte de Precisión NLE */}
-            <div className="flex items-center gap-1 bg-[#0F1420] border border-[#1C2436] rounded-lg p-1 shadow-sm">
+            <div className="flex items-center gap-1 bg-light-elevated dark:bg-dark-elevated border border-light-border dark:border-dark-border rounded-lg p-1 shadow-sm">
               <button 
                 onClick={() => { send({vivo: 'ir', t: 0}); setTime(0); }}
                 className="p-1.5 rounded hover:bg-slate-800 text-slate-400 hover:text-white transition-colors"
@@ -683,7 +683,7 @@ export function CompositionMonitor(props: Props) {
               <button 
                 onClick={() => send({vivo: playing ? 'pausa' : 'play'})}
                 disabled={!url || total <= 0 || !!busy || rendering}
-                className="px-3 py-1.5 rounded bg-amber-500 hover:bg-amber-400 text-black font-semibold transition-all shadow-sm flex items-center justify-center disabled:opacity-40"
+                className="px-3 py-1.5 rounded bg-trama-500 hover:bg-trama-400 text-[#F4F1EC] font-semibold transition-all shadow-sm flex items-center justify-center disabled:opacity-40"
                 title="Reproducir / Pausar (Espacio)"
               >
                 {playing ? <Pause className="w-4 h-4 fill-black" /> : <Play className="w-4 h-4 fill-black ml-0.5" />}
@@ -719,7 +719,7 @@ export function CompositionMonitor(props: Props) {
             <div className="flex items-center gap-3">
               <button 
                 onClick={() => { setMuted(!muted); send({vivo: 'silencio', si: !muted}); }}
-                className={`p-1.5 rounded border border-[#20283A] hover:bg-slate-800 transition-colors ${muted ? 'text-red-400 bg-red-950/20' : 'text-slate-300'}`}
+                className={`p-1.5 rounded border border-light-border dark:border-dark-border hover:bg-slate-800 transition-colors ${muted ? 'text-red-400 bg-red-950/20' : 'text-slate-300'}`}
                 title={muted ? 'Activar audio' : 'Silenciar'}
               >
                 {muted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
@@ -729,7 +729,7 @@ export function CompositionMonitor(props: Props) {
                 aria-label="Velocidad de reproducción" 
                 value={rate} 
                 onChange={e => { const r = Number(e.target.value); setRate(r); send({vivo: 'velocidad', x: r}); }}
-                className="bg-[#0F1420] border border-[#20283A] rounded px-2 py-1 text-xs text-slate-300 focus:outline-none focus:border-amber-500"
+                className="bg-light-elevated dark:bg-dark-elevated border border-light-border dark:border-dark-border rounded px-2 py-1 text-xs text-slate-300 focus:outline-none focus:border-amber-500"
               >
                 <option value={0.5}>0.5×</option>
                 <option value={1}>1.0×</option>
@@ -740,7 +740,7 @@ export function CompositionMonitor(props: Props) {
               <div className="h-4 w-px bg-slate-800" />
 
               {/* Controles de Escala / Zoom del Timeline */}
-              <div className="flex items-center gap-1 bg-[#0F1420] border border-[#20283A] rounded p-0.5">
+              <div className="flex items-center gap-1 bg-light-elevated dark:bg-dark-elevated border border-light-border dark:border-dark-border rounded p-0.5">
                 <button 
                   onClick={() => setZoom(z => Math.max(1, z - 0.5))}
                   className="p-1 rounded hover:bg-slate-800 text-slate-400 hover:text-white transition-colors disabled:opacity-30"
@@ -769,10 +769,10 @@ export function CompositionMonitor(props: Props) {
           </div>
 
           {/* 3. LÍNEA DE TIEMPO MULTIPISTA DAVINCI (Multitrack Timeline) */}
-          <div className="h-64 sm:h-72 flex flex-col bg-[#070A0F] border-t border-[#1E2638] select-none">
+          <div className="h-64 sm:h-72 flex flex-col bg-light-surface dark:bg-dark-base border-t border-light-border dark:border-dark-border select-none">
             
             {/* Barra superior de herramientas de edición del Timeline */}
-            <div className="h-7 bg-[#0A0D15] border-b border-[#1A2234] px-3 flex items-center justify-between text-[11px] text-slate-400">
+            <div className="h-7 bg-light-surface dark:bg-dark-base border-b border-dark-border px-3 flex items-center justify-between text-[11px] text-slate-400">
               <div className="flex items-center gap-3">
                 <span className="font-semibold text-slate-300 uppercase tracking-wider text-[10px] flex items-center gap-1.5">
                   <Layers className="w-3 h-3 text-amber-500" /> Línea de Tiempo
@@ -807,14 +807,14 @@ export function CompositionMonitor(props: Props) {
             <div className="flex-1 flex overflow-hidden">
               
               {/* Cabeceras de Pistas (Track Headers fixed ~100px) */}
-              <div className="w-24 sm:w-28 flex-shrink-0 bg-[#090C13] border-r border-[#1A2234] flex flex-col text-[11px] font-mono z-20">
+              <div className="w-24 sm:w-28 flex-shrink-0 bg-light-surface dark:bg-dark-base border-r border-dark-border flex flex-col text-[11px] font-mono z-20">
                 {/* Espacio para la regla de tiempo */}
-                <div className="h-6 border-b border-[#1A2234] bg-[#070A0F] flex items-center justify-center text-[10px] text-slate-500 font-semibold">
+                <div className="h-6 border-b border-dark-border bg-light-surface dark:bg-dark-base flex items-center justify-center text-[10px] text-slate-500 font-semibold">
                   TC
                 </div>
 
                 {/* Cabecera Pista V2 (Titles & Graphics) */}
-                <div className="h-10 border-b border-[#1A2234] px-2 flex items-center justify-between bg-[#0C101A] text-purple-300">
+                <div className="h-10 border-b border-dark-border px-2 flex items-center justify-between bg-light-surface dark:bg-dark-base text-purple-300">
                   <span className="font-bold flex items-center gap-1">
                     <Type className="w-3 h-3 text-purple-400" /> V2
                   </span>
@@ -822,7 +822,7 @@ export function CompositionMonitor(props: Props) {
                 </div>
 
                 {/* Cabecera Pista V1 (Video / Composición 3D) */}
-                <div className="h-14 border-b border-[#1A2234] px-2 flex items-center justify-between bg-[#101012] text-blue-300">
+                <div className="h-14 border-b border-dark-border px-2 flex items-center justify-between bg-dark-base text-blue-300">
                   <span className="font-bold flex items-center gap-1">
                     <Film className="w-3 h-3 text-blue-400" /> V1
                   </span>
@@ -830,7 +830,7 @@ export function CompositionMonitor(props: Props) {
                 </div>
 
                 {/* Cabecera Pista A1 (Locución / Fairlight) */}
-                <div className="h-12 border-b border-[#1A2234] px-2 flex items-center justify-between bg-[#081216] text-emerald-300">
+                <div className="h-12 border-b border-dark-border px-2 flex items-center justify-between bg-light-surface dark:bg-dark-base text-emerald-300">
                   <span className="font-bold flex items-center gap-1">
                     <Mic className="w-3 h-3 text-emerald-400" /> A1
                   </span>
@@ -838,7 +838,7 @@ export function CompositionMonitor(props: Props) {
                 </div>
 
                 {/* Cabecera Pista A2 (Música de Fondo) */}
-                <div className="h-10 border-b border-[#1A2234] px-2 flex items-center justify-between bg-[#061017] text-cyan-300">
+                <div className="h-10 border-b border-dark-border px-2 flex items-center justify-between bg-light-surface dark:bg-dark-base text-cyan-300">
                   <span className="font-bold flex items-center gap-1">
                     <Music className="w-3 h-3 text-cyan-400" /> A2
                   </span>
@@ -850,7 +850,7 @@ export function CompositionMonitor(props: Props) {
               <div 
                 ref={timelineTracksRef}
                 onMouseDown={handleTimelineMouseDown}
-                className="flex-1 relative overflow-x-auto overflow-y-hidden bg-[#05070B] cursor-crosshair select-none"
+                className="flex-1 relative overflow-x-auto overflow-y-hidden bg-light-surface dark:bg-dark-base cursor-crosshair select-none"
               >
                 {/* Contenedor con ancho proporcional al Zoom */}
                 <div 
@@ -859,7 +859,7 @@ export function CompositionMonitor(props: Props) {
                 >
                   
                   {/* REGLA DE TIEMPO (Time Ruler) */}
-                  <div className="h-6 bg-[#090C12] border-b border-[#1A2234] relative flex items-end">
+                  <div className="h-6 bg-light-surface dark:bg-dark-base border-b border-dark-border relative flex items-end">
                     {Array.from({ length: Math.ceil(total / (zoom >= 2 ? 1 : zoom >= 1.5 ? 2 : 5)) + 1 }).map((_, i) => {
                       const step = zoom >= 2 ? 1 : zoom >= 1.5 ? 2 : 5;
                       const s = i * step;
@@ -881,7 +881,7 @@ export function CompositionMonitor(props: Props) {
                   </div>
 
                   {/* PISTA V2: Títulos, Overlays y Motion Graphics */}
-                  <div className="h-10 border-b border-[#141A28] bg-[#07090F] relative flex items-center px-0.5">
+                  <div className="h-10 border-b border-light-border dark:border-dark-border bg-light-surface dark:bg-dark-base relative flex items-center px-0.5">
                     {draft?.scenes.map((scene) => {
                       const sceneStart = startOf(scene.id);
                       const leftPercent = total > 0 ? (sceneStart / total) * 100 : 0;
@@ -919,7 +919,7 @@ export function CompositionMonitor(props: Props) {
                   </div>
 
                   {/* PISTA V1: Clips de Video / 3D Continuos DaVinci */}
-                  <div className="h-14 border-b border-[#141A28] bg-[#080B13] relative flex items-center px-0.5">
+                  <div className="h-14 border-b border-light-border dark:border-dark-border bg-light-surface dark:bg-dark-base relative flex items-center px-0.5">
                     {draft?.scenes.map((scene, index) => {
                       const sceneStart = startOf(scene.id);
                       const leftPercent = total > 0 ? (sceneStart / total) * 100 : 0;
@@ -964,7 +964,7 @@ export function CompositionMonitor(props: Props) {
                   </div>
 
                   {/* PISTA A1: Locución Principal / Voz Fairlight */}
-                  <div className="h-12 border-b border-[#141A28] bg-[#060D12] relative flex items-center px-0.5">
+                  <div className="h-12 border-b border-light-border dark:border-dark-border bg-light-surface dark:bg-dark-base relative flex items-center px-0.5">
                     <div 
                       className="absolute inset-x-0.5 top-1 bottom-1 rounded bg-emerald-950/40 border border-emerald-800/50 overflow-hidden flex flex-col justify-between p-1.5"
                     >
@@ -989,7 +989,7 @@ export function CompositionMonitor(props: Props) {
                   </div>
 
                   {/* PISTA A2: Música de Fondo */}
-                  <div className="h-10 border-b border-[#141A28] bg-[#050C10] relative flex items-center px-0.5">
+                  <div className="h-10 border-b border-light-border dark:border-dark-border bg-light-surface dark:bg-dark-base relative flex items-center px-0.5">
                     {draft?.music?.path ? (
                       <div className="absolute inset-x-0.5 top-1 bottom-1 rounded bg-cyan-950/40 border border-cyan-800/50 px-2 flex items-center justify-between text-cyan-200">
                         <span className="text-[10px] font-medium flex items-center gap-1.5 truncate">

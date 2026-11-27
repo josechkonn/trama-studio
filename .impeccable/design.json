@@ -1,0 +1,128 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-11-27T11:35:00-04:00",
+  "title": "Design System: TRAMA Studio",
+  "extensions": {
+    "colorMeta": {
+      "tally-red": {
+        "role": "primary",
+        "displayName": "Tally Red",
+        "canonical": "#DC2E38",
+        "tonalRamp": ["#4A0D12", "#75151C", "#A11D26", "#C9242E", "#DC2E38", "#FF4D56", "#FF858C", "#FFC7CA"]
+      },
+      "signal-red": {
+        "role": "primary",
+        "displayName": "Signal Red",
+        "canonical": "#FF4D56",
+        "tonalRamp": ["#4A0D12", "#75151C", "#A11D26", "#C9242E", "#DC2E38", "#FF4D56", "#FF858C", "#FFC7CA"]
+      },
+      "dark-canvas": {
+        "role": "neutral",
+        "displayName": "Grading Bay Void",
+        "canonical": "#0B0B0D",
+        "tonalRamp": ["#0B0B0D", "#111114", "#17171B", "#202026", "#35353F", "#63636E", "#A1A1AA", "#F4F1EC"]
+      },
+      "light-canvas": {
+        "role": "neutral",
+        "displayName": "Film-Lab Paper",
+        "canonical": "#EFECE7",
+        "tonalRamp": ["#141417", "#3A3A42", "#575760", "#8A8A94", "#C7C3BC", "#EAE6DF", "#F6F4F0", "#FFFFFF"]
+      }
+    },
+    "typographyMeta": {
+      "headline": { "displayName": "Headline", "purpose": "Primary view titles and modal headers." },
+      "title": { "displayName": "Title", "purpose": "Inspector panel headers and card titles." },
+      "body": { "displayName": "Body", "purpose": "Controls, labels, script copy, and chat messages." },
+      "label": { "displayName": "Label", "purpose": "Uppercase section kickers and micro status tags." },
+      "mono": { "displayName": "Technical Mono", "purpose": "Timecodes, FPS, resolutions, render logs, and shortcuts." }
+    },
+    "shadows": [
+      { "name": "popover-dark", "value": "0 12px 32px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.06)", "purpose": "Floating popovers and context menus in dark mode." },
+      { "name": "modal-dark", "value": "0 24px 56px rgba(0, 0, 0, 0.72), inset 0 1px 0 rgba(255, 255, 255, 0.08)", "purpose": "Modal dialogs in dark mode." },
+      { "name": "floating-light", "value": "0 12px 32px rgba(20, 20, 23, 0.12), 0 0 0 1px rgba(20, 20, 23, 0.08)", "purpose": "Floating popovers and modals in light mode." }
+    ],
+    "motion": [
+      { "name": "duration-fast", "value": "150ms", "purpose": "Hover, active, and focus state feedback." },
+      { "name": "duration-standard", "value": "200ms", "purpose": "Panel toggles, drawers, and tab transitions." },
+      { "name": "ease-out", "value": "cubic-bezier(0.16, 1, 0.3, 1)", "purpose": "Crisp exponential deceleration for desktop UI." }
+    ],
+    "breakpoints": [
+      { "name": "compact", "value": "1024px" },
+      { "name": "standard", "value": "1280px" },
+      { "name": "wide", "value": "1536px" }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Primary production action button in Tally Red.",
+      "html": "<button class=\"ds-btn-primary\" type=\"button\">Render Video</button>",
+      "css": ".ds-btn-primary { display: inline-flex; align-items: center; gap: 8px; height: 34px; padding: 0 14px; border-radius: 6px; border: 1px solid rgba(255,255,255,0.12); background: var(--trama-accent, #DC2E38); color: #F4F1EC; font-size: 13px; font-weight: 500; cursor: pointer; transition: background 150ms cubic-bezier(0.16,1,0.3,1), border-color 150ms; } .ds-btn-primary:hover { background: var(--trama-accent-hover, #FF4D56); } .ds-btn-primary:focus-visible { outline: 2px solid #FF4D56; outline-offset: 2px; }"
+    },
+    {
+      "name": "Secondary Button",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "Neutral machined button for secondary studio actions.",
+      "html": "<button class=\"ds-btn-secondary\" type=\"button\">Export FCPXML</button>",
+      "css": ".ds-btn-secondary { display: inline-flex; align-items: center; gap: 8px; height: 34px; padding: 0 14px; border-radius: 6px; border: 1px solid var(--trama-border, rgba(255,255,255,0.10)); background: var(--trama-elevated, #202026); color: var(--trama-ink, #F4F1EC); font-size: 13px; font-weight: 500; cursor: pointer; transition: border-color 150ms, background 150ms; } .ds-btn-secondary:hover { border-color: var(--trama-border-strong, rgba(255,255,255,0.18)); } .ds-btn-secondary:focus-visible { outline: 2px solid #FF4D56; outline-offset: 2px; }"
+    },
+    {
+      "name": "Inspector Input",
+      "kind": "input",
+      "refersTo": "input-field",
+      "description": "Recessed single-line field for project metadata and parameters.",
+      "html": "<input class=\"ds-input\" type=\"text\" value=\"00:04:12:18\" aria-label=\"Timecode\" />",
+      "css": ".ds-input { height: 34px; padding: 0 10px; border-radius: 6px; border: 1px solid var(--trama-border, rgba(255,255,255,0.10)); background: var(--trama-canvas, #0B0B0D); color: var(--trama-ink, #F4F1EC); font-family: 'JetBrains Mono', 'SF Mono', monospace; font-size: 12px; font-variant-numeric: tabular-nums; transition: border-color 150ms, box-shadow 150ms; } .ds-input:focus { outline: none; border-color: var(--trama-accent-hover, #FF4D56); box-shadow: 0 0 0 3px rgba(220,46,56,0.18); }"
+    },
+    {
+      "name": "Stage Panel Card",
+      "kind": "card",
+      "refersTo": "panel-card",
+      "description": "Flat tonal panel separated by luminance and a 1px hairline border.",
+      "html": "<div class=\"ds-panel\"><div class=\"ds-panel-label\">AUDIO MASTER</div><div class=\"ds-panel-value\">-16.0 LUFS · -1.5 dBTP</div></div>",
+      "css": ".ds-panel { padding: 16px; border-radius: 8px; border: 1px solid var(--trama-border-subtle, rgba(255,255,255,0.06)); background: var(--trama-panel, #17171B); color: var(--trama-ink, #F4F1EC); } .ds-panel-label { font-size: 11px; font-weight: 600; letter-spacing: 0.06em; color: var(--trama-ink-secondary, #A1A1AA); margin-bottom: 6px; } .ds-panel-value { font-family: 'JetBrains Mono', 'SF Mono', monospace; font-size: 12px; font-variant-numeric: tabular-nums; }"
+    },
+    {
+      "name": "Tally Status Badge",
+      "kind": "chip",
+      "refersTo": "badge-tally",
+      "description": "Cinema tally indicator for live recording or active render states.",
+      "html": "<span class=\"ds-tally\"><span class=\"ds-tally-dot\"></span>RENDER</span>",
+      "css": ".ds-tally { display: inline-flex; align-items: center; gap: 6px; padding: 2px 7px; border-radius: 4px; background: rgba(220,46,56,0.14); border: 1px solid rgba(255,77,86,0.30); color: #FF4D56; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; } .ds-tally-dot { width: 6px; height: 6px; border-radius: 9999px; background: #FF4D56; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Cinema Grading Bay",
+    "overview": "TRAMA Studio is a desktop-class audiovisual production workstation for macOS. Its visual identity takes cues from professional color-grading bays and film labs: strictly neutral surfaces that never bias the user's eye when judging video frames, machined 1px hairline boundaries, and a single authoritative red accent inspired by camera REC tally lights and the play triangle in public/trama-icon.svg.",
+    "keyCharacteristics": [
+      "Color-neutral dark chrome so video previews and color grades are never skewed by blue-tinted slate surfaces.",
+      "Single-accent discipline: Tally Red carries primary actions, active selection, playheads, and live recording/render states.",
+      "Compact, high-craft macOS desktop typography with tabular numerals for timecodes, frame counts, and telemetry.",
+      "Machined 1px hairline borders and tight radii (4px-12px) instead of bubbly SaaS cards or decorative drop shadows."
+    ],
+    "rules": [
+      { "name": "The White-Balance Rule", "body": "Never tint dark UI chrome with blue or purple slate (such as #1E293B). Neutral darks keep video previews perceptually accurate.", "section": "colors" },
+      { "name": "The Tally Light Rule", "body": "Red occupies <=10% of any viewport. It signals action, selection, playhead position, or live activity — never passive decoration.", "section": "colors" },
+      { "name": "The Dark Well Rule", "body": "Video players, render previews, and frame contact sheets always sit inside a #0B0B0D well, even when the surrounding workspace is in Light Mode.", "section": "colors" },
+      { "name": "The Tabular Numerals Rule", "body": "Every timecode, duration, frame counter, progress percentage, and token count uses tabular-nums so live updates never jitter horizontally.", "section": "typography" },
+      { "name": "The Flat-Dock Rule", "body": "Docked panels, cards, and sidebar rails never carry drop shadows. Separate them strictly with luminance steps and 1px hairline borders.", "section": "elevation" }
+    ],
+    "dos": [
+      "Do use true neutral darks (#0B0B0D-#202026) for dark surfaces and warm neutral paper (#EFECE7-#FFFFFF) for light surfaces.",
+      "Do reserve Tally Red (#DC2E38 / #C9242E) for primary actions, active selections, playheads, and live production status.",
+      "Do keep every video preview stage inside a #0B0B0D well in both Dark and Light modes.",
+      "Do apply tabular-nums and monospace to all timecodes, frame counters, durations, and render telemetry.",
+      "Do theme browser defaults (scrollbars, ::selection, caret-color, :focus-visible) from the TRAMA token set."
+    ],
+    "donts": [
+      "Don't introduce blue-tinted slate surfaces (#1E293B), cobalt accents (#3B82F6), indigo (#6366F1), or cyan (#06B6D4) into brand chrome.",
+      "Don't use gradient text, glowing neon halos, or decorative glassmorphism over opaque panels.",
+      "Don't put display fonts on UI buttons, inspector labels, or data rows.",
+      "Don't nest bordered cards inside bordered cards or add drop shadows to docked panels.",
+      "Don't use decorative motion longer than 250ms on everyday UI state transitions."
+    ]
+  }
+}

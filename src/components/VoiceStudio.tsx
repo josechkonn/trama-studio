@@ -83,7 +83,7 @@ export const VoiceStudio: React.FC<VoiceStudioProps> = ({
                   <div className="flex items-center justify-between mb-2">
                     <div className="flex items-center space-x-3">
                       <div className={`w-9 h-9 rounded-xl flex items-center justify-center font-bold text-sm ${
-                        isSelected ? 'bg-amber-500 text-slate-950' : 'bg-slate-800 text-slate-300'
+                        isSelected ? 'bg-trama-500 text-[#F4F1EC]' : 'bg-slate-800 text-slate-300'
                       }`}>
                         {v.nombre[0]}
                       </div>
@@ -99,7 +99,7 @@ export const VoiceStudio: React.FC<VoiceStudioProps> = ({
                     </div>
 
                     {isSelected && (
-                      <span className="p-1.5 rounded-full bg-amber-500 text-slate-950 shadow-sm">
+                      <span className="p-1.5 rounded-full bg-trama-500 text-[#F4F1EC] shadow-sm">
                         <Check className="w-4 h-4" />
                       </span>
                     )}
@@ -151,7 +151,7 @@ export const VoiceStudio: React.FC<VoiceStudioProps> = ({
               <button
                 onClick={handlePlaySample}
                 disabled={isPlayingSample}
-                className="px-4 py-2 rounded-xl text-xs font-bold bg-amber-500 hover:bg-amber-400 text-slate-950 flex items-center space-x-2 transition-transform active:scale-95 shadow-sm"
+                className="px-4 py-2 rounded-xl text-xs font-bold bg-trama-500 hover:bg-trama-400 text-[#F4F1EC] flex items-center space-x-2 transition-transform active:scale-95 shadow-sm"
               >
                 {isPlayingSample ? <RotateCw className="w-3.5 h-3.5 animate-spin" /> : <Play className="w-3.5 h-3.5" />}
                 <span>{isPlayingSample ? 'Reproduciendo...' : 'Probar Muestra'}</span>

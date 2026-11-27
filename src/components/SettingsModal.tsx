@@ -1,6 +1,7 @@
 import { CodexSettings } from './CodexSettings';
 import { ClaudeCodeSettings } from './ClaudeCodeSettings';
 import { CreadorSettings } from './CreadorSettings';
+import { YouTubeSettings } from './YouTubePanel';
 import { effortLabel, type CodexModel } from '../hooks/useCodex';
 import React, { useState, useEffect, useRef } from 'react';
 import {
@@ -31,13 +32,14 @@ import {
   Pause,
   Power,
   ShieldCheck,
-  Upload
+  Upload,
+  PlaySquare
 } from 'lucide-react';
 import { TripoConfig, AIStudioStatus, ElevenLabsStatus, VoiceStudioStatus } from '../types';
 
 const API = 'http://localhost:4949';
 
-export type SettingsSection = 'almacenamiento' | 'creador' | 'codex' | 'claude' | 'antigravity' | 'voz' | 'sonido' | 'apis' | 'tripo3d';
+export type SettingsSection = 'almacenamiento' | 'creador' | 'youtube' | 'codex' | 'claude' | 'antigravity' | 'voz' | 'sonido' | 'apis' | 'tripo3d';
 
 interface SettingsModalProps {
   isOpen: boolean;
@@ -112,32 +114,32 @@ const prettyPath = (p: string) => p.replace(/^\/Users\/[^/]+/, '~');
 // Paleta del panel: superficies neutras y un solo acento.
 const palette = (darkMode: boolean) => darkMode
   ? {
-      shell: 'bg-[#151517] border-white/10 text-zinc-100',
-      side: 'bg-[#1b1b1e] border-white/[0.06]',
-      card: 'bg-white/[0.03] border-white/[0.07]',
+      shell: 'bg-dark-surface border-dark-border text-[#F4F1EC] shadow-trama-modal',
+      side: 'bg-dark-base border-dark-border-subtle',
+      card: 'bg-dark-card border-dark-border-subtle',
       divide: 'divide-white/[0.06]',
-      line: 'border-white/[0.07]',
-      muted: 'text-zinc-400',
-      faint: 'text-zinc-500',
-      input: 'bg-black/30 border-white/10 text-zinc-100 placeholder:text-zinc-600 focus:border-amber-500/70',
-      ghost: 'bg-white/[0.06] hover:bg-white/[0.1] text-zinc-100',
-      navOn: 'bg-white/[0.08] text-white',
-      navOff: 'text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.04]',
+      line: 'border-dark-border-subtle',
+      muted: 'text-[#A1A1AA]',
+      faint: 'text-[#63636E]',
+      input: 'bg-dark-base border-dark-border text-[#F4F1EC] placeholder:text-[#63636E] focus:border-trama-400',
+      ghost: 'bg-dark-elevated hover:border-dark-border-strong border border-dark-border text-[#F4F1EC]',
+      navOn: 'bg-trama-500/15 text-[#F4F1EC] border border-trama-500/35',
+      navOff: 'text-[#A1A1AA] hover:text-[#F4F1EC] hover:bg-dark-elevated/70 border border-transparent',
       track: 'bg-white/10'
     }
   : {
-      shell: 'bg-white border-zinc-200 text-zinc-900',
-      side: 'bg-zinc-50 border-zinc-200',
-      card: 'bg-white border-zinc-200',
-      divide: 'divide-zinc-200',
-      line: 'border-zinc-200',
-      muted: 'text-zinc-500',
-      faint: 'text-zinc-400',
-      input: 'bg-white border-zinc-300 text-zinc-900 placeholder:text-zinc-400 focus:border-amber-500',
-      ghost: 'bg-zinc-100 hover:bg-zinc-200 text-zinc-900',
-      navOn: 'bg-zinc-200/70 text-zinc-900',
-      navOff: 'text-zinc-500 hover:text-zinc-900 hover:bg-zinc-100',
-      track: 'bg-zinc-200'
+      shell: 'bg-light-card border-light-border text-[#141417] shadow-trama-light-float',
+      side: 'bg-light-surface border-light-border-subtle',
+      card: 'bg-light-card border-light-border',
+      divide: 'divide-black/[0.07]',
+      line: 'border-light-border-subtle',
+      muted: 'text-[#575760]',
+      faint: 'text-[#8A8A94]',
+      input: 'bg-light-card border-light-border text-[#141417] placeholder:text-[#8A8A94] focus:border-trama-600',
+      ghost: 'bg-light-elevated hover:border-light-border-strong border border-light-border text-[#141417]',
+      navOn: 'bg-trama-600/10 text-[#141417] border border-trama-600/25',
+      navOff: 'text-[#575760] hover:text-[#141417] hover:bg-light-elevated border border-transparent',
+      track: 'bg-black/10'
     };
 
 type Theme = ReturnType<typeof palette>;
@@ -180,13 +182,11 @@ const Status = ({ t, ok, children }: { t: Theme; ok: boolean; children: React.Re
   </span>
 );
 
-interface EpidemicCuenta {
+interface SonidoLibreCuenta {
   conectada: boolean;
   activa: boolean;
-  clave?: string;
-  guardada?: number | null;
-  vence?: number | null;
-  porVencer?: boolean;
+  proveedor?: string;
+  licencia?: 'comercial' | 'cc0';
   verificada?: number | null;
   herramientas?: string[];
   error?: string | null;
@@ -196,21 +196,19 @@ interface PerfilSonoro { id: string; nombre: string; musica: string; bajoVoz: nu
 const POLITICA: Record<string, string> = { recomendada: 'Música casi siempre', opcional: 'Música según el video', rara: 'Música solo en el clímax' };
 const MONTAJE: Record<string, string> = { motor: 'Mezcla y comprobación automáticas', remotion: 'Mezcla en la composición', skill: 'Mezcla en su skill' };
 
-const SonidoSettings = ({ t, btnPrimary, btnGhost, inputCls, onEstado }: { t: Theme; btnPrimary: string; btnGhost: string; inputCls: string; onEstado: (v: boolean) => void }) => {
-  const [cuenta, setCuenta] = useState<EpidemicCuenta | null>(null);
+const SonidoSettings = ({ t, btnGhost, onEstado }: { t: Theme; btnGhost: string; onEstado: (v: boolean) => void }) => {
+  const [cuenta, setCuenta] = useState<SonidoLibreCuenta | null>(null);
   const [perfiles, setPerfiles] = useState<PerfilSonoro[]>([]);
-  const [clavesUrl, setClavesUrl] = useState('https://www.epidemicsound.com/account/api-keys');
-  const [clave, setClave] = useState('');
-  const [ver, setVer] = useState(false);
+  const [catalogoUrl, setCatalogoUrl] = useState('https://openverse.org/search/audio');
   const [ocupado, setOcupado] = useState('');
   const [error, setError] = useState('');
 
   const aplicar = (d: any) => {
-    if (d?.cuenta) { setCuenta(d.cuenta); onEstado(!!d.cuenta.conectada && d.cuenta.activa); }
+    if (d?.cuenta) { setCuenta(d.cuenta); onEstado(!!d.cuenta.activa); }
     if (d?.perfiles) setPerfiles(d.perfiles);
-    if (d?.clavesUrl) setClavesUrl(d.clavesUrl);
+    if (d?.catalogoUrl) setCatalogoUrl(d.catalogoUrl);
   };
-  useEffect(() => { fetch(`${API}/api/epidemic/cuenta`).then(r => r.json()).then(aplicar).catch(() => setError('No se pudo leer la cuenta.')); }, []);
+  useEffect(() => { fetch(`${API}/api/sonido/cuenta`).then(r => r.json()).then(aplicar).catch(() => setError('No se pudo leer la configuración de sonido.')); }, []);
 
   const pedir = async (accion: string, url: string, init: RequestInit = { method: 'POST' }) => {
     setOcupado(accion); setError('');
@@ -223,50 +221,73 @@ const SonidoSettings = ({ t, btnPrimary, btnGhost, inputCls, onEstado }: { t: Th
     } catch (e) { setError(e instanceof Error ? e.message : String(e)); return false; }
     finally { setOcupado(''); }
   };
-  const fecha = (ms?: number | null) => ms ? new Date(ms).toLocaleDateString('es', { day: 'numeric', month: 'short', year: 'numeric' }) : '—';
+  const fecha = (ms?: number | null) => ms ? new Date(ms).toLocaleDateString('es', { day: 'numeric', month: 'short', year: 'numeric' }) : 'Sin probar aún';
 
   return (
     <>
       <p className={`text-[13px] ${t.muted}`}>
-        Conecta tu cuenta de Epidemic Sound y la IA que elijas (Claude Code, Codex o Antigravity) buscará música y efectos para cada video, decidirá si lleva música y los descargará al proyecto. Cada estilo los coloca con su propio motor sonoro y comprueba la mezcla.
+        Biblioteca abierta de música y efectos de sonido sin copyright mediante{' '}
+        <a href={catalogoUrl} target="_blank" rel="noreferrer" className="text-amber-500 underline inline-flex items-center gap-0.5">Openverse<ExternalLink className="w-3 h-3" /></a>
+        {' '}(Freesound CC0, Jamendo y Wikimedia Commons). Es 100% gratuita, abierta y no requiere cuenta ni suscripción: la IA busca, descarga al proyecto y el motor sonoro mezcla y comprueba niveles automáticamente.
       </p>
 
-      <Group t={t} title="Cuenta" footer={<>La clave se guarda solo en este Mac y no se muestra a la IA. Descargar requiere suscripción de pago; con una cuenta gratuita solo se puede buscar.</>}>
-        {cuenta?.conectada ? (
-          <>
-            <Row t={t} title={<span className="inline-flex items-center gap-2">Epidemic Sound <Status t={t} ok={!cuenta.error && cuenta.activa}>{cuenta.error ? 'Con error' : cuenta.activa ? 'Conectada' : 'En pausa'}</Status></span>}
-              hint={<span className="font-mono">{cuenta.clave} · guardada el {fecha(cuenta.guardada)} · vence hacia el {fecha(cuenta.vence)}</span>}>
-              <Switch t={t} on={cuenta.activa} label="Usar Epidemic Sound en los videos" onChange={v => pedir('activar', '/api/epidemic/activar', { method: 'POST', body: JSON.stringify({ activa: v }) })} />
-            </Row>
-            <Row t={t} title="Herramientas disponibles" hint={cuenta.herramientas?.length ? cuenta.herramientas.join(' · ') : 'Sin verificar'}>
-              <button type="button" className={btnGhost} disabled={!!ocupado} onClick={() => pedir('verificar', '/api/epidemic/verificar')}>
-                {ocupado === 'verificar' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}Verificar
-              </button>
-              <button type="button" className={btnGhost} disabled={!!ocupado} onClick={() => { if (window.confirm('¿Desconectar Epidemic Sound de TRAMA? La clave se borra de este Mac.')) pedir('borrar', '/api/epidemic/cuenta', { method: 'DELETE' }); }}>
-                <Trash2 className="w-3.5 h-3.5" />Desconectar
-              </button>
-            </Row>
-            {cuenta.porVencer && <Row t={t} title={<span className="inline-flex items-center gap-1.5 text-amber-500"><AlertTriangle className="w-3.5 h-3.5" />La clave está por vencer</span>} hint="Las claves de Epidemic Sound duran un año. Crea otra y pégala abajo." />}
-          </>
-        ) : (
-          <Row t={t} title="Sin conectar" hint="Sin cuenta, cada estilo usa su kit de efectos y no busca música." />
-        )}
-        <div className="px-4 py-3 space-y-2">
-          <div className="text-[13px] font-medium">{cuenta?.conectada ? 'Cambiar clave' : 'Conectar con una clave de API'}</div>
-          <ol className={`text-xs list-decimal pl-4 space-y-0.5 ${t.muted}`}>
-            <li>Abre <a href={clavesUrl} target="_blank" rel="noreferrer" className="text-amber-500 underline inline-flex items-center gap-0.5">Cuenta → API keys<ExternalLink className="w-3 h-3" /></a> en Epidemic Sound y crea una clave del servidor MCP.</li>
-            <li>Pégala aquí. TRAMA la prueba antes de guardarla.</li>
-          </ol>
-          <div className="flex gap-2">
-            <div className="relative flex-1">
-              <input type={ver ? 'text' : 'password'} value={clave} onChange={e => setClave(e.target.value)} placeholder="Clave del servidor MCP de Epidemic Sound" className={`${inputCls} pr-8`} autoComplete="off" spellCheck={false} />
-              <button type="button" onClick={() => setVer(!ver)} aria-label={ver ? 'Ocultar clave' : 'Mostrar clave'} className={`absolute right-2 top-1/2 -translate-y-1/2 ${t.faint}`}>{ver ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}</button>
-            </div>
-            <button type="button" className={btnPrimary} disabled={!clave.trim() || !!ocupado} onClick={async () => { if (await pedir('guardar', '/api/epidemic/cuenta', { method: 'POST', body: JSON.stringify({ apiKey: clave.trim() }) })) setClave(''); }}>
-              {ocupado === 'guardar' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Key className="w-3.5 h-3.5" />}Probar y guardar
+      <Group t={t} title="Biblioteca abierta (Sin copyright)" footer={<>Los efectos de sonido (SFX) siempre priorizan licencias CC0 / Dominio Público sin atribución. Si desactivas la biblioteca, cada estilo usa solo su kit local.</>}>
+        <Row
+          t={t}
+          title={
+            <span className="inline-flex items-center gap-2">
+              Openverse Audio
+              <Status t={t} ok={!cuenta?.error && (cuenta?.activa ?? true)}>
+                {cuenta?.error ? 'Con error' : (cuenta?.activa ?? true) ? 'Activa · Gratis' : 'En pausa'}
+              </Status>
+            </span>
+          }
+          hint={cuenta?.proveedor || 'Freesound CC0 + Jamendo + Wikimedia Commons · Sin API key'}
+        >
+          <Switch
+            t={t}
+            on={cuenta?.activa ?? true}
+            label="Usar biblioteca libre sin copyright en los videos"
+            onChange={v => pedir('activar', '/api/sonido/activar', { method: 'POST', body: JSON.stringify({ activa: v }) })}
+          />
+        </Row>
+
+        <Row
+          t={t}
+          title="Filtro de licencia para música"
+          hint={cuenta?.licencia === 'cc0'
+            ? 'Solo CC0 / Dominio Público: cero copyright y cero atribución requerida.'
+            : 'Uso comercial (CC0 + CC-BY): incluye música instrumental de Jamendo y Freesound.'}
+        >
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              disabled={!!ocupado}
+              onClick={() => pedir('licencia', '/api/sonido/licencia', { method: 'POST', body: JSON.stringify({ licencia: 'comercial' }) })}
+              className={`px-2.5 h-7 rounded-md text-xs font-medium transition-colors ${(cuenta?.licencia || 'comercial') === 'comercial' ? 'bg-amber-500 text-white' : t.ghost}`}
+            >
+              Comercial (CC0 + CC-BY)
+            </button>
+            <button
+              type="button"
+              disabled={!!ocupado}
+              onClick={() => pedir('licencia', '/api/sonido/licencia', { method: 'POST', body: JSON.stringify({ licencia: 'cc0' }) })}
+              className={`px-2.5 h-7 rounded-md text-xs font-medium transition-colors ${cuenta?.licencia === 'cc0' ? 'bg-amber-500 text-white' : t.ghost}`}
+            >
+              Solo CC0
             </button>
           </div>
-        </div>
+        </Row>
+
+        <Row
+          t={t}
+          title="Herramientas MCP disponibles"
+          hint={`buscar_musica · buscar_efectos · descargar_sonido · última prueba: ${fecha(cuenta?.verificada)}`}
+        >
+          <button type="button" className={btnGhost} disabled={!!ocupado} onClick={() => pedir('verificar', '/api/sonido/verificar')}>
+            {ocupado === 'verificar' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}Probar conexión
+          </button>
+        </Row>
       </Group>
       {error && <p role="alert" className="text-[13px] text-amber-500">{error}</p>}
 
@@ -367,8 +388,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [section, setSection] = useState<Section>(initialSection || 'almacenamiento');
   const [apisConectadas, setApisConectadas] = useState(0);
   useEffect(() => { fetch(`${API}/api/apis-recursos`).then(r => r.json()).then(d => setApisConectadas((d.apis || []).filter((a: { configurada: boolean }) => a.configurada).length)).catch(() => {}); }, []);
-  const [epidemicConectada, setEpidemicConectada] = useState(false);
+  const [sonidoLibreActivo, setSonidoLibreActivo] = useState(true);
   const [creadorListo, setCreadorListo] = useState(false);
+  const [youtubeConectado, setYoutubeConectado] = useState(false);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    fetch(`${API}/api/youtube/estado`)
+      .then((r) => r.json())
+      .then((d) => { if (d?.success) setYoutubeConectado(Boolean(d.youtube?.conectado)); })
+      .catch(() => {});
+  }, [isOpen]);
 
   useEffect(() => {
     if (isOpen && initialSection) setSection(initialSection);
@@ -710,7 +740,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     refreshElevenStatus();
     refreshVoiceStudioStatus(true);
     cargarAgyCuentas();
-    fetch(`${API}/api/epidemic/cuenta`).then(r => r.json()).then(d => setEpidemicConectada(!!d.cuenta?.conectada && d.cuenta?.activa)).catch(() => {});
+    fetch(`${API}/api/sonido/cuenta`).then(r => r.json()).then(d => setSonidoLibreActivo(Boolean(d.cuenta?.activa))).catch(() => {});
     fetch(`${API}/api/creador/config`).then(r => r.json()).then(d => setCreadorListo(Boolean(d.listo))).catch(() => {});
     fetch(`${API}/api/tripo-web/estado`).then(r => r.json()).then(d => { if (d.cuenta) setTripoWebStatus(d.cuenta); }).catch(() => {});
     fetch(`${API}/api/tripo/config`).then(r => r.json()).then(data => {
@@ -727,18 +757,21 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   if (!isOpen) return null;
 
-  const btnPrimary = 'px-3 h-8 rounded-lg text-[13px] font-medium bg-amber-500 hover:bg-amber-400 text-white disabled:opacity-50 inline-flex items-center gap-1.5 transition-colors';
-  const btnGhost = `px-3 h-8 rounded-lg text-[13px] font-medium disabled:opacity-50 inline-flex items-center gap-1.5 transition-colors ${t.ghost}`;
-  const inputCls = `w-full h-8 rounded-lg border px-2.5 text-[13px] font-mono outline-none transition-colors ${t.input}`;
+  const btnPrimary = darkMode
+    ? 'px-3 h-8 rounded-control text-[13px] font-medium bg-trama-500 hover:bg-trama-400 text-[#F4F1EC] border border-white/10 disabled:opacity-50 inline-flex items-center gap-1.5 transition-colors'
+    : 'px-3 h-8 rounded-control text-[13px] font-medium bg-trama-600 hover:bg-trama-700 text-white border border-black/10 disabled:opacity-50 inline-flex items-center gap-1.5 transition-colors';
+  const btnGhost = `px-3 h-8 rounded-control text-[13px] font-medium disabled:opacity-50 inline-flex items-center gap-1.5 transition-colors ${t.ghost}`;
+  const inputCls = `w-full h-8 rounded-control border px-2.5 text-[13px] font-mono outline-none transition-colors ${t.input}`;
 
   const nav: { id: Section; label: string; icon: React.ElementType; badge?: boolean }[] = [
     { id: 'almacenamiento', label: 'Almacenamiento', icon: HardDrive, badge: ws?.disponible === false },
     { id: 'creador', label: 'Modo Creador', icon: Flame },
+    { id: 'youtube', label: 'YouTube', icon: PlaySquare },
     { id: 'codex', label: 'ChatGPT · Codex', icon: Bot },
     { id: 'claude', label: 'Claude Code', icon: Bot },
     { id: 'antigravity', label: 'Antigravity', icon: Cpu },
     { id: 'voz', label: 'Voz', icon: Mic },
-    { id: 'sonido', label: 'Sonido · Epidemic', icon: Music },
+    { id: 'sonido', label: 'Sonido · Libre (CC0)', icon: Music },
     { id: 'apis', label: 'APIs de recursos', icon: Layers },
     { id: 'tripo3d', label: 'Modelos 3D', icon: Box }
   ];
@@ -755,7 +788,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       className="fixed inset-0 z-50 flex items-center justify-center p-6 bg-black/50 backdrop-blur-sm select-none animate-fadeIn"
       onMouseDown={e => { if (e.target === e.currentTarget && !applying) onClose(); }}
     >
-      <div className={`w-full max-w-4xl h-[min(640px,88vh)] rounded-2xl border shadow-2xl overflow-hidden flex ${t.shell}`}>
+      <div className={`w-full max-w-4xl h-[min(640px,88vh)] rounded-modal border overflow-hidden flex ${t.shell}`}>
         {/* Barra lateral */}
         <aside className={`w-52 flex-shrink-0 border-r flex flex-col ${t.side}`}>
           <div className="px-4 pt-5 pb-4">
@@ -774,8 +807,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 {badge && <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />}
                 {id === 'tripo3d' && tripoConfig.enabled && <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />}
                 {id === 'creador' && creadorListo && <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />}
+                {id === 'youtube' && youtubeConectado && <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />}
                 {id === 'voz' && (Boolean(aiStudioStatus.cuenta || aiStudioStatus.tieneApiKey) || Boolean(elevenStatus?.conectado)) && <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />}
-                {id === 'sonido' && epidemicConectada && <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />}
+                {id === 'sonido' && sonidoLibreActivo && <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />}
                 {id === 'apis' && apisConectadas > 0 && <span className={`text-[10px] ${t.faint}`}>{apisConectadas}</span>}
               </button>
             ))}
@@ -931,10 +965,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
             {/* ============ MODO CREADOR ============ */}
             {section === 'creador' && <CreadorSettings t={t} btnPrimary={btnPrimary} btnGhost={btnGhost} inputCls={inputCls} onEstado={setCreadorListo} onOpenMemoria={onOpenMemoria} />}
+            {section === 'youtube' && <YouTubeSettings t={t} btnPrimary={btnPrimary} btnGhost={btnGhost} inputCls={inputCls} onEstado={setYoutubeConectado} />}
 
             {/* ============ CODEX ============ */}
             {section === 'apis' && <ApisRecursosSettings t={t} btnPrimary={btnPrimary} btnGhost={btnGhost} inputCls={inputCls} onEstado={setApisConectadas} />}
-            {section === 'sonido' && <SonidoSettings t={t} btnPrimary={btnPrimary} btnGhost={btnGhost} inputCls={inputCls} onEstado={setEpidemicConectada} />}
+            {section === 'sonido' && <SonidoSettings t={t} btnGhost={btnGhost} onEstado={setSonidoLibreActivo} />}
 
             {section === 'codex' && <CodexSettings selectedModel={selectedModel} setSelectedModel={setSelectedModel} />}
 

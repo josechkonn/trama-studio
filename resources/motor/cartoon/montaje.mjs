@@ -19,6 +19,7 @@ import { ffmpegBin } from '../medicion.mjs'
 import { pintarMiniatura, tituloCorto } from '../miniatura.mjs'
 import { AQUI, CHROME, COMPOSICION, FPS, alinearGuion, cargarHistoria, locucion, normalizarPalabras, prepararCarpeta, pythonConNumpy, resolverTiempo } from './proyecto.mjs'
 import { auditarHistoria } from './comprobar-historia.mjs'
+import { dividirSegmentosPorTope, firmaDirectorio, hashObjeto, renderIncremental } from '../render-incremental.mjs'
 
 const exec = promisify(execFile)
 const ffprobeBin = () => (existsSync('/opt/homebrew/bin/ffprobe') ? '/opt/homebrew/bin/ffprobe' : 'ffprobe')
@@ -164,13 +165,63 @@ export async function renderizarCartoon({ dir, manifest, runtime, motorDir, send
     const concurrency = Math.max(1, Math.min(4, Math.floor(os.cpus().length / 3)))
     herramienta(send, 't_render', 'Remotion', `${composition.durationInFrames} cuadros a ${composition.fps} FPS · ${composition.width}×${composition.height} · ${concurrency} hilos · GPU ANGLE`)
     const soloVideo = join(trabajo, 'video-solo.mp4')
+    const srcHash = await firmaDirectorio(join(dir, 'src'))
+    const pubHash = await firmaDirectorio(join(dir, 'public'))
+    const baseCfg = { v: 1, srcHash, pubHash, width: composition.width, height: composition.height, fps: composition.fps, crf: 16 }
+    const tomasJson = join(dir, 'tomas.json')
+    let rangos = []
+    try {
+      const tomas = JSON.parse(await fs.readFile(tomasJson, 'utf8'))
+      const lista = Array.isArray(tomas) ? tomas : (tomas?.tomas || [])
+      let cursor = 0
+      for (let i = 0; i < lista.length && cursor < composition.durationInFrames; i++) {
+        const tm = lista[i]
+        const fin = i === lista.length - 1
+          ? composition.durationInFrames - 1
+          : Math.min(composition.durationInFrames - 1, Math.max(cursor, Math.round((Number(tm.fin ?? tm.end ?? 0)) * composition.fps) - 1))
+        if (fin >= cursor) {
+          rangos.push({ id: `toma-${i}`, start: cursor, end: fin, clave: hashObjeto({ baseCfg, start: cursor, end: fin }) })
+          cursor = fin + 1
+        }
+      }
+    } catch {}
+    if (!rangos.length) {
+      rangos = dividirSegmentosPorTope([{ id: 'bloque', start: 0, end: composition.durationInFrames - 1, clave: hashObjeto(baseCfg) }], 300)
+    } else if (rangos[rangos.length - 1].end < composition.durationInFrames - 1) {
+      const ult = rangos[rangos.length - 1]
+      ult.end = composition.durationInFrames - 1
+      ult.clave = hashObjeto({ baseCfg, start: ult.start, end: ult.end })
+    }
+    const cacheDir = join(dir, 'render-cache-cartoon')
     let ultimo = 0
-    await renderMedia({
-      serveUrl, composition, browserExecutable, chromiumOptions, puppeteerInstance: navegador, codec: 'h264', crf: 16, pixelFormat: 'yuv420p', colorSpace: 'bt709',
-      muted: true, outputLocation: soloVideo, concurrency, timeoutInMilliseconds: 240000, logLevel: 'error',
-      onProgress: ({ progress }) => { if (Date.now() - ultimo > 250) { ultimo = Date.now(); send({ type: 'progress', stage: 'render', progress }) } if (cancelado()) throw new Error('Render cancelado.') }
+    const resInc = await renderIncremental({
+      cacheDir,
+      segmentos: rangos,
+      totalFrames: composition.durationInFrames,
+      salida: soloVideo,
+      cancelado,
+      onProgress: (progress) => {
+        if (Date.now() - ultimo > 250 || progress >= 1) {
+          ultimo = Date.now()
+          send({ type: 'progress', stage: 'render', progress })
+        }
+      },
+      renderSegmento: async (seg, tmpPath, onSegProgress) => {
+        await renderMedia({
+          serveUrl, composition, browserExecutable, chromiumOptions, puppeteerInstance: navegador, codec: 'h264', crf: 16, pixelFormat: 'yuv420p', colorSpace: 'bt709',
+          muted: true, outputLocation: tmpPath, concurrency, timeoutInMilliseconds: 240000, logLevel: 'error',
+          frameRange: [seg.start, seg.end],
+          onProgress: ({ progress }) => { onSegProgress(progress); if (cancelado()) throw new Error('Render cancelado.') }
+        })
+      }
     })
-    terminada(send, 't_render', `${composition.durationInFrames} cuadros renderizados.`)
+    terminada(
+      send,
+      't_render',
+      resInc.reutilizados > 0
+        ? `Render incremental: ${resInc.reutilizados}/${resInc.totalSegmentos} tomas reutilizadas del caché (${resInc.framesRenderizados} cuadros nuevos).`
+        : `${composition.durationInFrames} cuadros renderizados.`
+    )
 
     // Portada: el cuadro que pida cartoon/portada.json ({"cuadro": n} o {"en": "palabra"}), si no el final del gancho.
     const total = composition.durationInFrames / composition.fps
@@ -215,7 +266,6 @@ export async function renderizarCartoon({ dir, manifest, runtime, motorDir, send
       } catch (e) { throw new Error(`El video no pasó la auditoría técnica:\n${e.stdout || e.message}`) }
     }
     const qaDir = join(trabajo, 'qa')
-    const tomasJson = join(dir, 'tomas.json')
     // El QA mira el corto sin la portada-fotograma (en vertical va pegada delante y no es un cuadro de la historia).
     const videoQa = join(trabajo, 'video-qa.mp4')
     await exec(ffmpegBin(), ['-nostdin', '-v', 'error', '-y', '-i', soloVideo, '-i', join(trabajo, 'sonido', 'mezcla.wav'), '-map', '0:v:0', '-map', '1:a:0', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '320k', '-ar', '48000', videoQa])

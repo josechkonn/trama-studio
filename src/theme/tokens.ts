@@ -1,30 +1,103 @@
-// Sistema de diseño TRAMA Studio basado en la especificación mac-design
-export interface BrandPalette {
-  brandAccent: string;      // #3B82F6 (Cobalto Eléctrico)
-  brandIris: string;        // #6366F1 (Violeta Iris)
-  brandCyan: string;        // #06B6D4 (Ciano Horizon)
-  brandAmber: string;       // #FF5C64 (Oro Solar)
-  darkBackground: string;   // #101012 (Deep Obsidian)
-  darkSurface: string;      // #19191C (Ventana Principal)
-  darkCard: string;         // #1E293B (Tarjetas Elevadas)
-  darkBorder: string;       // rgba(255, 255, 255, 0.08)
-  lightBackground: string;  // #F8FAFC (Apple Porcelain)
-  lightSurface: string;     // #FFFFFF (Superficie Nítida)
-  lightCard: string;        // #F1F5F9 (Tarjetas Día)
-  lightBorder: string;      // #E2E8F0
+// TRAMA Studio Design System Tokens — Cinema Grading Bay (Dark) & Film-Lab Light Table (Light)
+// Canonical specification: DESIGN.md
+
+export interface ThemeSurfaceTokens {
+  canvas: string;
+  chrome: string;
+  panel: string;
+  elevated: string;
+  previewWell: string;
+  accent: string;
+  accentHover: string;
+  accentTint: string;
+  ink: string;
+  inkSecondary: string;
+  inkMuted: string;
+  borderSubtle: string;
+  border: string;
+  borderStrong: string;
+  focusRing: string;
 }
 
+export interface BrandPalette {
+  brandAccent: string;
+  brandSignal: string;
+  darkBackground: string;
+  darkSurface: string;
+  darkCard: string;
+  darkElevated: string;
+  darkBorder: string;
+  lightBackground: string;
+  lightSurface: string;
+  lightCard: string;
+  lightElevated: string;
+  lightBorder: string;
+}
+
+export const TRAMA_THEME = {
+  dark: {
+    canvas: '#0B0B0D',
+    chrome: '#111114',
+    panel: '#17171B',
+    elevated: '#202026',
+    previewWell: '#0B0B0D',
+    accent: '#DC2E38',
+    accentHover: '#FF4D56',
+    accentTint: 'rgba(220, 46, 56, 0.14)',
+    ink: '#F4F1EC',
+    inkSecondary: '#A1A1AA',
+    inkMuted: '#63636E',
+    borderSubtle: 'rgba(255, 255, 255, 0.06)',
+    border: 'rgba(255, 255, 255, 0.10)',
+    borderStrong: 'rgba(255, 255, 255, 0.18)',
+    focusRing: '#FF4D56',
+  } satisfies ThemeSurfaceTokens,
+  light: {
+    canvas: '#EFECE7',
+    chrome: '#F6F4F0',
+    panel: '#FFFFFF',
+    elevated: '#EAE6DF',
+    previewWell: '#0B0B0D',
+    accent: '#C9242E',
+    accentHover: '#B41D26',
+    accentTint: 'rgba(201, 36, 46, 0.10)',
+    ink: '#141417',
+    inkSecondary: '#575760',
+    inkMuted: '#8A8A94',
+    borderSubtle: 'rgba(20, 20, 23, 0.07)',
+    border: 'rgba(20, 20, 23, 0.12)',
+    borderStrong: 'rgba(20, 20, 23, 0.22)',
+    focusRing: '#C9242E',
+  } satisfies ThemeSurfaceTokens,
+  semantic: {
+    success: '#22C55E',
+    warning: '#EAB308',
+    info: '#60A5FA',
+  },
+  radii: {
+    xs: '4px',
+    sm: '6px',
+    md: '8px',
+    lg: '10px',
+    xl: '12px',
+  },
+  typography: {
+    sans: "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif",
+    mono: "'JetBrains Mono', 'SF Mono', Menlo, Monaco, monospace",
+  },
+} as const;
+
 export const TRAMA_PALETTE: BrandPalette = {
-  brandAccent: '#3B82F6',
-  brandIris: '#6366F1',
-  brandCyan: '#06B6D4',
-  brandAmber: '#FF5C64',
-  darkBackground: '#101012',
-  darkSurface: '#19191C',
-  darkCard: '#1E293B',
-  darkBorder: 'rgba(255, 255, 255, 0.08)',
-  lightBackground: '#F8FAFC',
-  lightSurface: '#FFFFFF',
-  lightCard: '#F1F5F9',
-  lightBorder: '#E2E8F0',
+  brandAccent: TRAMA_THEME.dark.accent,
+  brandSignal: TRAMA_THEME.dark.accentHover,
+  darkBackground: TRAMA_THEME.dark.canvas,
+  darkSurface: TRAMA_THEME.dark.chrome,
+  darkCard: TRAMA_THEME.dark.panel,
+  darkElevated: TRAMA_THEME.dark.elevated,
+  darkBorder: TRAMA_THEME.dark.border,
+  lightBackground: TRAMA_THEME.light.canvas,
+  lightSurface: TRAMA_THEME.light.chrome,
+  lightCard: TRAMA_THEME.light.panel,
+  lightElevated: TRAMA_THEME.light.elevated,
+  lightBorder: TRAMA_THEME.light.border,
 };

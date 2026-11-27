@@ -113,7 +113,7 @@ export const EstiloPropioCreator: React.FC<Props> = ({ estilo: inicial, model, o
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-6" onClick={onClose}>
-      <div className="w-full max-w-4xl h-[min(640px,90vh)] flex rounded-2xl border border-slate-700 bg-[#0B0D14] shadow-2xl overflow-hidden" onClick={(e) => e.stopPropagation()}>
+      <div className="w-full max-w-4xl h-[min(640px,90vh)] flex rounded-2xl border border-slate-700 bg-light-surface dark:bg-dark-base shadow-2xl overflow-hidden" onClick={(e) => e.stopPropagation()}>
         {/* Conversación con la directora de arte */}
         <div className="flex-1 flex flex-col min-w-0">
           <div className="flex items-center gap-2 px-4 py-3 border-b border-slate-800">
@@ -140,12 +140,12 @@ export const EstiloPropioCreator: React.FC<Props> = ({ estilo: inicial, model, o
             <input value={texto} onChange={(e) => setTexto(e.target.value)} disabled={pensando}
               placeholder={estilo ? 'Pide un cambio: más oscuro, otra tipografía, más sobrio…' : 'Describe tu estilo…'}
               className="flex-1 rounded-lg bg-slate-900 border border-slate-700 px-3 py-2 text-[12.5px] text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-amber-400/70" />
-            <button type="submit" disabled={pensando || !texto.trim()} className="px-3 rounded-lg bg-amber-500 text-slate-950 disabled:opacity-40" aria-label="Enviar"><Send className="w-4 h-4" /></button>
+            <button type="submit" disabled={pensando || !texto.trim()} className="px-3 rounded-lg bg-trama-500 text-[#F4F1EC] disabled:opacity-40" aria-label="Enviar"><Send className="w-4 h-4" /></button>
           </form>
         </div>
 
         {/* Vista previa y decisiones */}
-        <div className="w-[300px] flex-shrink-0 border-l border-slate-800 p-4 flex flex-col gap-3 bg-[#080A10] overflow-y-auto">
+        <div className="w-[300px] flex-shrink-0 border-l border-slate-800 p-4 flex flex-col gap-3 bg-light-surface dark:bg-dark-base overflow-y-auto">
           {estilo ? (
             <>
               <div className="flex justify-center"><MuestraEstilo estilo={estilo} alto={320} /></div>
@@ -156,7 +156,7 @@ export const EstiloPropioCreator: React.FC<Props> = ({ estilo: inicial, model, o
                 {estilo.direccion.evitar.length ? <div><dt className="inline text-slate-500">Nunca: </dt><dd className="inline">{estilo.direccion.evitar.slice(0, 3).join(', ')}</dd></div> : null}
               </dl>
               <div className="mt-auto flex flex-col gap-2">
-                <button type="button" onClick={guardar} className="flex items-center justify-center gap-1.5 py-2 rounded-lg bg-amber-500 text-slate-950 text-[12px] font-extrabold hover:bg-amber-400">
+                <button type="button" onClick={guardar} className="flex items-center justify-center gap-1.5 py-2 rounded-lg bg-trama-500 text-[#F4F1EC] text-[12px] font-extrabold hover:bg-amber-400">
                   <Check className="w-3.5 h-3.5" /> {estilo.estado === 'guardado' ? 'Usar en este video' : 'Guardar y usar'}
                 </button>
                 {confirmarBorrar ? (

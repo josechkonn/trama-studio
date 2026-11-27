@@ -342,6 +342,7 @@ test('OmniVoice envía parámetros calibrados de alta fidelidad (raw, denoise=fa
     });
     assert.equal(forms[0].get('effect_preset'), 'raw');
     assert.equal(forms[0].get('denoise'), 'false');
+    assert.equal(forms[0].get('max_chunk_chars'), '260');
     assert.equal(forms[0].get('num_step'), '40');
     assert.equal(forms[0].get('guidance_scale'), '2.2');
     assert.equal(forms[0].get('t_shift'), '0.15');
@@ -355,6 +356,69 @@ test('OmniVoice envía parámetros calibrados de alta fidelidad (raw, denoise=fa
       salida: outVox
     });
     assert.equal(forms[1].get('instruct'), null);
+  } finally {
+    await fs.rm(tmp, { recursive: true, force: true });
+  }
+});
+
+test('sintetizar divide textos largos (>1500 chars) en lotes para no exceder el compute-time budget de VoiceStudio', async () => {
+  const tmp = await fs.mkdtemp(join(os.tmpdir(), 'trama-vs-lotes-'));
+  const sampleWav = join(tmp, 'sample.wav');
+  const outLong = join(tmp, 'out-long.wav');
+
+  try {
+    await execFileAsync('ffmpeg', [
+      '-nostdin', '-y', '-v', 'error',
+      '-f', 'lavfi', '-i', 'sine=frequency=440:duration=1.0',
+      '-ar', '24000', '-ac', '1', '-c:a', 'pcm_s16le',
+      sampleWav
+    ]);
+    const wavBytes = await fs.readFile(sampleWav);
+    const generateCalls = [];
+    const mockFetch = async (url, opts = {}) => {
+      const u = String(url);
+      if (u.endsWith('/health')) return new Response(JSON.stringify({ status: 'ok', engine: 'omnivoice' }), { status: 200 });
+      if (u.endsWith('/profiles')) {
+        return new Response(JSON.stringify([
+          { id: 'b0dcf34f', name: 'Bity', language: 'Spanish', kind: 'clone', is_demo: 0, ref_text: 'Hola Bity', audio_url: '/profiles/b0dcf34f/audio?v=2' }
+        ]), { status: 200 });
+      }
+      if (u.endsWith('/engines')) {
+        return new Response(JSON.stringify({
+          tts: {
+            active: 'omnivoice',
+            backends: [
+              { id: 'omnivoice', display_name: 'OmniVoice', available: true, supports_cloning: true, expression_caps: { emotion: 'none' } }
+            ]
+          }
+        }), { status: 200 });
+      }
+      if (u.endsWith('/setup/status')) return new Response(JSON.stringify({ models_ready: true, missing: [] }), { status: 200 });
+      if (u.endsWith('/generate') && opts.method === 'POST') {
+        generateCalls.push(String(opts.body.get('text') || ''));
+        return new Response(wavBytes, { status: 200, headers: { 'content-type': 'audio/wav', 'x-audio-duration': '1.0' } });
+      }
+      return new Response('not found', { status: 404 });
+    };
+
+    const oracion = 'Esta es una oración de prueba para verificar que los guiones largos se dividen en lotes seguros. ';
+    const textoLargo = oracion.repeat(24).trim();
+    assert.ok(textoLargo.length > 2000);
+
+    const motor = crearMotorVoiceStudio(tmp, { fetchImpl: mockFetch, userDataDir: tmp });
+    const res = await motor.sintetizar({
+      texto: textoLargo,
+      voiceName: 'Bity',
+      engine: 'omnivoice',
+      salida: outLong
+    });
+
+    assert.ok(generateCalls.length >= 2, `Se esperaban >=2 lotes, llegaron ${generateCalls.length}`);
+    for (const lote of generateCalls) {
+      assert.ok(lote.length <= 1500, `Lote excedió 1500 chars: ${lote.length}`);
+    }
+    assert.ok(existsSync(outLong));
+    assert.ok(res.segundos >= 1.8, `Duración esperada >=1.8s al concatenar lotes, fue ${res.segundos}`);
   } finally {
     await fs.rm(tmp, { recursive: true, force: true });
   }

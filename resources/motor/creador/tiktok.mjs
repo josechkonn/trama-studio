@@ -401,8 +401,8 @@ export function crearMotorCreador(appSupport, { workspaceRoot = () => '' } = {})
   const respondeCDP = () =>
     fetch(`http://127.0.0.1:${PUERTO_CDP_TIKTOK}/json/version`).then((r) => r.ok, () => false)
 
-  async function abrirChromeTikTok(urlInicial, visible = true) {
-    if (await respondeCDP()) {
+  async function abrirChromeTikTok(urlInicial, visible = true, { conectar = true } = {}) {
+    if (conectar && await respondeCDP()) {
       const existente = await chromium.connectOverCDP(`http://127.0.0.1:${PUERTO_CDP_TIKTOK}`).catch(() => null)
       if (existente) return existente
     }
@@ -420,7 +420,7 @@ export function crearMotorCreador(appSupport, { workspaceRoot = () => '' } = {})
       '--no-first-run',
       '--no-default-browser-check',
       '--disable-blink-features=AutomationControlled',
-      ...(visible ? [urlInicial] : ['--headless=new', urlInicial])
+      ...(visible ? [urlInicial] : ['--headless=new', '--window-size=1280,860', urlInicial])
     ]
     if (process.platform === 'darwin' && visible) {
       spawn('open', ['-na', exe.replace(/\/Contents\/MacOS\/.*$/, ''), '--args', ...args], { detached: true, stdio: 'ignore' }).unref()
@@ -431,6 +431,7 @@ export function crearMotorCreador(appSupport, { workspaceRoot = () => '' } = {})
     for (let i = 0; i < 40; i++) {
       await espera(500)
       if (await respondeCDP()) {
+        if (!conectar) return null
         const b = await chromium.connectOverCDP(`http://127.0.0.1:${PUERTO_CDP_TIKTOK}`).catch(() => null)
         if (b) return b
       }
@@ -1418,19 +1419,32 @@ export function crearMotorCreador(appSupport, { workspaceRoot = () => '' } = {})
     await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 40000 })
     let previo = -1
     let texto = ''
-    for (let i = 0; i < 24; i++) {
-      await espera(750)
+    for (let i = 0; i < 28; i++) {
+      await espera(800)
       if (/\/login/i.test(page.url())) return { login: true }
+      // TikTok Studio es una SPA: a veces un contenedor parcial tiene solo "Upload" o el sidebar.
+      // Tomamos el texto más completo entre main, body y posibles iframes internos.
       texto = await page.evaluate(() => {
-        const raiz = document.querySelector('main') || document.querySelector('[class*="content" i]') || document.body
-        return raiz?.innerText || ''
+        const candidatos = [
+          document.querySelector('main')?.innerText || '',
+          document.body?.innerText || ''
+        ].filter(Boolean)
+        return candidatos.sort((a, b) => b.length - a.length)[0] || ''
       }).catch(() => '')
+      if (texto.length < 120) {
+        for (const f of page.frames()) {
+          if (f === page.mainFrame()) continue
+          const ft = await f.evaluate(() => document.body?.innerText || '').catch(() => '')
+          if (ft.length > texto.length) texto = ft
+        }
+      }
       if (/drag the slider|fit the puzzle|verify to continue|verifica para continuar/i.test(texto)) return { captcha: true }
-      if (i >= 5 && texto.length === previo && /\d/.test(texto)) break
+      if (i >= 6 && texto.length === previo && texto.length >= 80 && /\d/.test(texto)) break
       previo = texto.length
     }
     const limpio = texto.split('\n').map((l) => l.trim()).filter(Boolean)
       .filter((l, i, arr) => l !== arr[i - 1]).join('\n').slice(0, 3500)
+    if (limpio.length < 60 || !/\d/.test(limpio)) return { vacio: true }
     return { texto: limpio }
   }
 
@@ -1442,8 +1456,10 @@ export function crearMotorCreador(appSupport, { workspaceRoot = () => '' } = {})
       const general = await textoDelPanel(page, 'https://www.tiktok.com/tiktokstudio/analytics')
       if (general.login) return { necesitaLogin: true }
       if (general.captcha) return { necesitaVerificacion: true }
+      if (general.vacio || !general.texto) return { vacio: true, error: 'TikTok Studio no cargó los datos de Analytics a tiempo; vuelve a intentarlo.' }
       const paneles = { general: general.texto }
       for (const [clave, url] of [['contenido', 'https://www.tiktok.com/tiktokstudio/analytics/content'], ['espectadores', 'https://www.tiktok.com/tiktokstudio/analytics/viewers'], ['seguidores', 'https://www.tiktok.com/tiktokstudio/analytics/followers']]) {
+        await espera(550 + Math.round(Math.random() * 450))
         const r = await textoDelPanel(page, url).catch(() => ({}))
         if (r.texto && r.texto !== general.texto) paneles[clave] = r.texto
       }
@@ -1453,6 +1469,7 @@ export function crearMotorCreador(appSupport, { workspaceRoot = () => '' } = {})
         .slice(0, maxVideos)
       const videos = []
       for (const v of propios) {
+        await espera(550 + Math.round(Math.random() * 450))
         const r = await textoDelPanel(page, `https://www.tiktok.com/tiktokstudio/analytics/${v.id}`).catch((e) => ({ error: e.message }))
         if (r.login) return { necesitaLogin: true }
         if (r.texto) videos.push({ id: String(v.id), titulo: String(v.titulo || '').slice(0, 110), publicadoEn: v.publicadoEn || null, texto: r.texto })
@@ -1486,63 +1503,86 @@ export function crearMotorCreador(appSupport, { workspaceRoot = () => '' } = {})
     return stdout.split('\n').map((x) => Number(x.trim())).filter(Boolean)
   }
 
-  /** ¿Hay cookie de sesión de TikTok en el perfil? Lee solo los nombres (no los valores) de una copia de la base. */
+  /** ¿Hay cookie de sesión de TikTok en el perfil? Lee solo los nombres (no los valores) de una copia de la base (+ WAL). */
   async function sesionEnPerfil() {
     const origen = join(rutas().perfilChrome, 'Default', 'Cookies')
     if (!existsSync(origen)) return false
     const copia = join(rutas().base, '.cookies-copia.sqlite')
     try {
       copyFileSync(origen, copia)
+      for (const suf of ['-wal', '-shm']) {
+        if (existsSync(`${origen}${suf}`)) copyFileSync(`${origen}${suf}`, `${copia}${suf}`)
+      }
       const { stdout } = await execFileAsync('sqlite3', [copia, "select count(*) from cookies where host_key like '%tiktok.com' and name in ('sessionid','sessionid_ss','sid_tt') and expires_utc > 0"])
       return Number(stdout.trim()) > 0
-    } catch { return false } finally { try { rmSync(copia, { force: true }) } catch {} }
+    } catch { return false } finally {
+      for (const f of [copia, `${copia}-wal`, `${copia}-shm`]) { try { rmSync(f, { force: true }) } catch {} }
+    }
+  }
+
+  /** Comprueba por HTTP (sin adjuntar CDP/Playwright) si alguna pestaña ya salió del login hacia TikTok Studio. */
+  async function pestanaEnStudio() {
+    try {
+      const r = await fetch(`http://127.0.0.1:${PUERTO_CDP_TIKTOK}/json/list`)
+      if (!r.ok) return false
+      const tabs = await r.json()
+      return Array.isArray(tabs) && tabs.some((t) => typeof t.url === 'string' && t.url.includes('tiktok.com/tiktokstudio') && !/\/login/i.test(t.url))
+    } catch { return false }
   }
 
   /**
-   * Inicio de sesión en TikTok Studio con un Chrome NORMAL (sin depuración remota ni nada conectado): TikTok
-   * desconfía de los navegadores controlados y bloquea el login («demasiados intentos»). Cuando aparece la cookie
-   * de sesión (o el usuario cierra Chrome), se cierra la ventana y Analytics se lee después en segundo plano.
+   * Inicio de sesión guiado en TikTok Studio: abre Chrome visible sin adjuntar Playwright durante el login
+   * (evita detección de automatización). Al detectar la sesión, se conecta al vuelo para leer Analytics
+   * desde esa misma ventana y la cierra al terminar.
    */
   function conectarStudio({ onFin = () => {} } = {}) {
     if (conectandoStudio) return { conectando: true }
     conectandoStudio = true
     ;(async () => {
+      let browser = null
       let resultado = null
       try {
-        const exe = NAVEGADORES.find((p) => existsSync(p))
-        if (!exe) throw new Error('No se encontró Google Chrome instalado.')
-        // Si quedó abierto un Chrome de este perfil (p. ej. el controlado de antes), se cierra para liberar el perfil.
-        for (const pid of await pidsChromePerfil()) { try { process.kill(pid, 'SIGTERM') } catch {} }
-        for (let i = 0; i < 20 && (await pidsChromePerfil()).length; i++) await espera(300)
-        const perfil = rutas().perfilChrome
-        mkdirSync(perfil, { recursive: true })
-        for (const lock of ['SingletonLock', 'SingletonCookie', 'SingletonSocket']) { try { rmSync(join(perfil, lock), { force: true }) } catch {} }
-        const url = 'https://www.tiktok.com/login?redirect_url=https%3A%2F%2Fwww.tiktok.com%2Ftiktokstudio%2Fanalytics'
-        const args = [`--user-data-dir=${perfil}`, '--no-first-run', '--no-default-browser-check', url]
-        if (process.platform === 'darwin') spawn('open', ['-na', exe.replace(/\/Contents\/MacOS\/.*$/, ''), '--args', ...args], { detached: true, stdio: 'ignore' }).unref()
-        else spawn(exe, args, { detached: true, stdio: 'ignore' }).unref()
-
-        let abierto = false
-        let sesion = false
-        for (let i = 0; i < 200; i++) { // hasta ~10 min
-          await espera(3000)
-          const pids = await pidsChromePerfil()
-          if (pids.length) abierto = true
-          if (await sesionEnPerfil()) { sesion = true; break }
-          if (abierto && !pids.length) break // lo cerró el usuario
-          if (!abierto && i > 10) throw new Error('No se pudo abrir Chrome.')
+        if (await respondeCDP()) {
+          try { const b = await chromium.connectOverCDP(`http://127.0.0.1:${PUERTO_CDP_TIKTOK}`); await cerrarChromeTikTok(b) } catch {}
         }
-        if (sesion) await espera(4000) // deja que TikTok termine de guardar la sesión antes de cerrar
         for (const pid of await pidsChromePerfil()) { try { process.kill(pid, 'SIGTERM') } catch {} }
-        for (let i = 0; i < 30 && (await pidsChromePerfil()).length; i++) await espera(300)
-        if (!sesion && !(await sesionEnPerfil())) throw new Error('No se detectó el inicio de sesión en TikTok.')
-        conectandoStudio = false
-        resultado = await sincronizarAnalyticsStudio()
+        for (let i = 0; i < 15 && (await pidsChromePerfil()).length; i++) await espera(250)
+
+        const url = 'https://www.tiktok.com/login?redirect_url=https%3A%2F%2Fwww.tiktok.com%2Ftiktokstudio%2Fanalytics'
+        await abrirChromeTikTok(url, true, { conectar: false })
+
+        let sesion = false
+        for (let i = 0; i < 150; i++) { // hasta ~5 min
+          await espera(2000)
+          if (!(await respondeCDP()) && !(await pidsChromePerfil()).length) {
+            throw new Error('Se cerró la ventana antes de iniciar sesión.')
+          }
+          if ((await sesionEnPerfil()) || (await pestanaEnStudio())) { sesion = true; break }
+        }
+        if (!sesion) throw new Error('No se inició sesión en TikTok a tiempo (5 min).')
+
+        await espera(2000)
+        browser = await chromium.connectOverCDP(`http://127.0.0.1:${PUERTO_CDP_TIKTOK}`).catch(() => null)
+        if (!browser) throw new Error('No se pudo conectar con la ventana de Chrome después del login.')
+        const ctx = browser.contexts()[0]
+        for (let i = 0; i < 5 && !(await tieneSesion(ctx)); i++) await espera(1500)
+        if (!(await tieneSesion(ctx))) throw new Error('No se detectó la sesión de TikTok tras iniciar sesión.')
+
+        resultado = await leerPanelesStudio(browser)
         if (resultado?.necesitaLogin) resultado = { error: 'TikTok no dejó usar la sesión iniciada; vuelve a intentarlo en un rato.' }
-        if (resultado?.necesitaVerificacion) resultado = { error: 'TikTok pidió una verificación al leer Analytics; inténtalo de nuevo más tarde.' }
+        if (resultado?.necesitaVerificacion) resultado = { error: 'TikTok pidió una verificación al leer Analytics; inténtalo de nuevo.' }
+        if (resultado?.error) {
+          syncEstado.error = `TikTok Studio: ${resultado.error}`
+        } else if (resultado?.ok) {
+          syncEstado.error = ''
+          syncEstado.aviso = ''
+          syncEstado.terminado = new Date().toISOString()
+        }
       } catch (e) {
         resultado = { error: e.message }
+        syncEstado.error = `TikTok Studio: ${e.message}`
       } finally {
+        if (browser) await cerrarChromeTikTok(browser)
         conectandoStudio = false
         try { onFin(resultado) } catch {}
       }
@@ -1550,10 +1590,47 @@ export function crearMotorCreador(appSupport, { workspaceRoot = () => '' } = {})
     return { conectando: true }
   }
 
+  const syncEstado = { activo: false, fase: '', error: '', aviso: '', terminado: null }
+
+  /** Sincroniza cuenta propia (videos públicos) + TikTok Studio Analytics en un solo flujo compartido. */
+  async function sincronizarTodo({ conAnalytics = true, onFin = () => {} } = {}) {
+    if (syncEstado.activo) return { ocupado: true, sync: { ...syncEstado } }
+    Object.assign(syncEstado, { activo: true, fase: 'Leyendo tus videos de TikTok…', error: '', aviso: '' })
+    let cuentaRes = null
+    let analyticsRes = null
+    try {
+      try {
+        cuentaRes = await sincronizarCuentaPropia()
+        if (cuentaRes?.avisos?.length) syncEstado.aviso = 'No se pudieron leer videos nuevos; se usan los ya guardados.'
+      } catch (e) {
+        syncEstado.error = e.message
+      }
+      if (conAnalytics) {
+        syncEstado.fase = 'Leyendo TikTok Studio Analytics…'
+        try {
+          analyticsRes = await sincronizarAnalyticsStudio()
+          if (analyticsRes?.necesitaLogin) {
+            syncEstado.aviso = [syncEstado.aviso, 'Para ver Analytics, conecta TikTok Studio (inicia sesión una vez).'].filter(Boolean).join(' ')
+          }
+          if (analyticsRes?.necesitaVerificacion) {
+            syncEstado.aviso = [syncEstado.aviso, 'TikTok pidió una verificación: pulsa «Conectar TikTok Studio» y resuélvela en la ventana.'].filter(Boolean).join(' ')
+          }
+        } catch (e) {
+          syncEstado.aviso = [syncEstado.aviso, `Analytics: ${e.message}`].filter(Boolean).join(' ')
+        }
+      }
+      try { onFin({ cuenta: cuentaRes, analytics: analyticsRes }) } catch {}
+      return { ok: !syncEstado.error, cuenta: cuentaRes, analytics: analyticsRes, sync: { ...syncEstado } }
+    } finally {
+      Object.assign(syncEstado, { activo: false, fase: '', terminado: new Date().toISOString() })
+    }
+  }
+
   return {
     conectarConChrome,
     conectarHandle,
     sincronizarCuentaPropia,
+    sincronizarTodo,
     importarVideosPropios,
     desconectarTikTok,
     ejecutarPulsoTendencias,
@@ -1563,6 +1640,7 @@ export function crearMotorCreador(appSupport, { workspaceRoot = () => '' } = {})
     leerAnalyticsStudio,
     sincronizarAnalyticsStudio,
     conectarStudio,
-    estadoStudio: () => ({ leyendo: leyendoAnalytics, conectando: conectandoStudio })
+    estadoStudio: () => ({ leyendo: leyendoAnalytics, conectando: conectandoStudio }),
+    estadoSync: () => ({ ...syncEstado })
   }
 }

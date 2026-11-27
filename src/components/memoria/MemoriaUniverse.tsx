@@ -664,7 +664,7 @@ export const MemoriaUniverse: React.FC<MemoriaUniverseProps> = ({
             onClick={() => setViewMode('blackhole')}
             className={`h-7 px-2.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-all ${
               viewMode === 'blackhole'
-                ? 'bg-amber-500 text-slate-950 shadow-sm'
+                ? 'bg-trama-500 text-[#F4F1EC] shadow-sm'
                 : 'text-zinc-300 hover:text-white hover:bg-white/[0.06]'
             }`}
           >
@@ -676,7 +676,7 @@ export const MemoriaUniverse: React.FC<MemoriaUniverseProps> = ({
             onClick={() => setViewMode('obsidian')}
             className={`h-7 px-2.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-all ${
               viewMode === 'obsidian'
-                ? 'bg-amber-500 text-slate-950 shadow-sm'
+                ? 'bg-trama-500 text-[#F4F1EC] shadow-sm'
                 : 'text-zinc-300 hover:text-white hover:bg-white/[0.06]'
             }`}
             title="Ver toda la bóveda completa con la estética interactiva de Obsidian"
@@ -689,7 +689,7 @@ export const MemoriaUniverse: React.FC<MemoriaUniverseProps> = ({
             onClick={() => abrirConNotaPorDefecto('local')}
             className={`h-7 px-2.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-all ${
               viewMode === 'local'
-                ? 'bg-amber-500 text-slate-950 shadow-sm'
+                ? 'bg-trama-500 text-[#F4F1EC] shadow-sm'
                 : 'text-zinc-300 hover:text-white hover:bg-white/[0.06]'
             }`}
             title={selectedPath ? 'Ver grafo local de este bloque (estilo Obsidian)' : 'Abrir grafo local de _INDICE.md'}
@@ -702,7 +702,7 @@ export const MemoriaUniverse: React.FC<MemoriaUniverseProps> = ({
             onClick={() => abrirConNotaPorDefecto('markdown')}
             className={`h-7 px-2.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-all ${
               viewMode === 'markdown'
-                ? 'bg-amber-500 text-slate-950 shadow-sm'
+                ? 'bg-trama-500 text-[#F4F1EC] shadow-sm'
                 : 'text-zinc-300 hover:text-white hover:bg-white/[0.06]'
             }`}
             title={selectedPath ? 'Ver o editar el archivo .md real' : 'Abrir _INDICE.md'}
@@ -920,7 +920,7 @@ export const MemoriaUniverse: React.FC<MemoriaUniverseProps> = ({
               <button
                 type="button"
                 onClick={() => setNewNoteOpen(true)}
-                className="w-full h-8 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors"
+                className="w-full h-8 rounded-lg bg-trama-500 hover:bg-trama-400 text-[#F4F1EC] text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors"
               >
                 <Plus className="w-3.5 h-3.5" />
                 <span>Nueva nota .md</span>
@@ -1109,7 +1109,7 @@ export const MemoriaUniverse: React.FC<MemoriaUniverseProps> = ({
                         setSelectedPath(selectedBhNode.path);
                         setViewMode('local');
                       }}
-                      className="h-8 px-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold inline-flex items-center justify-center gap-1.5"
+                      className="h-8 px-2.5 rounded-xl bg-trama-500 hover:bg-trama-400 text-[#F4F1EC] text-xs font-bold inline-flex items-center justify-center gap-1.5"
                     >
                       <Network className="w-3.5 h-3.5" />
                       <span>Grafo Local</span>
@@ -1204,7 +1204,7 @@ export const MemoriaUniverse: React.FC<MemoriaUniverseProps> = ({
                   <button
                     type="button"
                     onClick={() => setViewMode('markdown')}
-                    className="h-7 px-2.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-[11px] font-bold inline-flex items-center gap-1.5"
+                    className="h-7 px-2.5 rounded-lg bg-trama-500 hover:bg-trama-400 text-[#F4F1EC] text-[11px] font-bold inline-flex items-center gap-1.5"
                   >
                     <FileText className="w-3.5 h-3.5" />
                     <span>Ver como .md</span>
@@ -1242,7 +1242,7 @@ export const MemoriaUniverse: React.FC<MemoriaUniverseProps> = ({
                         type="button"
                         onClick={() => setMdTab('preview')}
                         className={`h-7 px-2.5 rounded-md text-xs font-medium inline-flex items-center gap-1.5 ${
-                          mdTab === 'preview' ? 'bg-amber-500 text-slate-950 font-bold' : 'text-zinc-300 hover:text-white'
+                          mdTab === 'preview' ? 'bg-trama-500 text-[#F4F1EC] font-bold' : 'text-zinc-300 hover:text-white'
                         }`}
                       >
                         <Eye className="w-3.5 h-3.5" />
@@ -1252,7 +1252,7 @@ export const MemoriaUniverse: React.FC<MemoriaUniverseProps> = ({
                         type="button"
                         onClick={() => setMdTab('edit')}
                         className={`h-7 px-2.5 rounded-md text-xs font-medium inline-flex items-center gap-1.5 ${
-                          mdTab === 'edit' ? 'bg-amber-500 text-slate-950 font-bold' : 'text-zinc-300 hover:text-white'
+                          mdTab === 'edit' ? 'bg-trama-500 text-[#F4F1EC] font-bold' : 'text-zinc-300 hover:text-white'
                         }`}
                       >
                         <Edit3 className="w-3.5 h-3.5" />

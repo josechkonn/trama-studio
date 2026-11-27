@@ -84,14 +84,14 @@ export const LiveMonitor: React.FC<LiveMonitorProps> = ({
   const formatTime = (seconds: number) => `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
 
   return (
-    <div className="flex-1 flex flex-col h-full overflow-hidden select-none bg-[#070A12] text-slate-200">
+    <div className="flex-1 flex flex-col h-full overflow-hidden select-none bg-light-surface dark:bg-dark-base text-slate-200">
       <div className={`px-6 py-3 border-b flex items-center gap-3 ${darkMode ? 'bg-slate-900/50 border-slate-800' : 'bg-white border-slate-200 text-slate-800'}`}>
         <Film className="w-4 h-4 text-amber-400 flex-shrink-0" />
         <span className="text-sm font-semibold truncate">{hasVideo ? 'Video del proyecto' : 'Monitor del proyecto'}</span>
         <span className="ml-auto text-xs text-slate-400">{hasVideo ? 'Archivo de video' : project.audioLocucionUrl ? 'Locución disponible' : 'Esperando montaje'}</span>
       </div>
 
-      <div className="flex-1 flex items-center justify-center p-6 bg-[#05070D] min-h-0">
+      <div className="flex-1 flex items-center justify-center p-6 bg-light-surface dark:bg-dark-base min-h-0">
         {hasVideo ? (
           <video
             key={`${project.id}:${mediaUrl}`}
@@ -131,7 +131,7 @@ export const LiveMonitor: React.FC<LiveMonitorProps> = ({
 
       <div className="border-t border-slate-800 bg-slate-900/70 px-6 py-4 space-y-3">
         <div className="flex items-center gap-3">
-          <button onClick={togglePlayback} disabled={!playable} aria-label={isPlaying ? 'Pausar' : 'Reproducir'} className="p-2 rounded-xl bg-amber-500 text-slate-950 disabled:opacity-40">
+          <button onClick={togglePlayback} disabled={!playable} aria-label={isPlaying ? 'Pausar' : 'Reproducir'} className="p-2 rounded-xl bg-trama-500 text-[#F4F1EC] disabled:opacity-40">
             {isPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
           </button>
           <button onClick={() => seek(0)} disabled={!playable} aria-label="Volver al inicio" className="p-2 rounded-xl bg-slate-800 disabled:opacity-40"><RotateCcw className="w-4 h-4" /></button>

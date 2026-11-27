@@ -52,6 +52,14 @@ import { ffmpegBin, masterVideo, measureLoudness } from '../medicion.mjs'
 import { repararCuadrosRotos } from '../flujo/reparar-cuadros.mjs'
 import { comprobarVideoPropio, detectarSilenciosAudio, POLITICA_SONORIDAD_FINAL } from './comprobar-video-propio.mjs'
 import { analizarSincronizacionAudio } from './sincronizar.mjs'
+import {
+  escribirMetaCache,
+  firmaArchivoRapida,
+  firmaDirectorio,
+  hashObjeto,
+  leerMetaCache,
+  renderIncremental
+} from '../render-incremental.mjs'
 
 const exec = promisify(execFile)
 const MOTOR_DIR = dirname(fileURLToPath(import.meta.url)).replace(/app\.asar(?=\/|$)/, 'app.asar.unpacked')
@@ -1120,20 +1128,41 @@ export async function prepararMontaje({ dir, planPath = 'edicion/plan-montaje.js
   const { plan } = a
   const vertical = plan.formato !== 'horizontal'
 
-  log('Cámara a 30 fps CFR…')
   const camara = join(pub, 'rec', 'rec-camara-30fps.mp4')
   await fs.mkdir(dirname(camara), { recursive: true })
   const videoFuenteReal = resolverRutaSegura(dirReal, plan.fuente.video)
-  await exec(ffmpegBin(), ['-v', 'error', '-y', '-i', videoFuenteReal, '-an', '-vf', 'fps=30,format=yuv420p', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '16', '-g', '15', camara], { maxBuffer: 32 * 1024 * 1024 })
+  const camMetaPath = join(pub, 'rec', '.camara-30fps-cache.json')
+  const camFirma = await firmaArchivoRapida(videoFuenteReal)
+  const camCache = await leerMetaCache(camMetaPath, camara)
+  if (camFirma && camCache?.firma === camFirma) {
+    log('Cámara 30 fps CFR reutilizada del caché.')
+  } else {
+    log('Cámara a 30 fps CFR…')
+    await exec(ffmpegBin(), ['-v', 'error', '-y', '-i', videoFuenteReal, '-an', '-vf', 'fps=30,format=yuv420p', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '16', '-g', '15', camara], { maxBuffer: 32 * 1024 * 1024 })
+    if (camFirma) await escribirMetaCache(camMetaPath, { firma: camFirma })
+  }
 
-  log('Voz cortada sin pausas (exacto por muestras)…')
   await fs.mkdir(join(dirReal, 'edicion'), { recursive: true })
   const voz = join(dirReal, 'edicion', 'voz-editada.wav')
   const vozFuenteReal = resolverRutaSegura(dirReal, plan.fuente.voz || plan.fuente.video)
-  await cortarVoz(vozFuenteReal, a.piezas, voz, {
+  const vozMetaPath = join(dirReal, 'edicion', '.voz-editada-cache.json')
+  const vozClave = hashObjeto({
+    fuente: await firmaArchivoRapida(vozFuenteReal),
+    piezas: a.piezas,
     speedRatio: a.alineacionInfo?.speedRatio ?? 1,
     driftPpm: a.alineacionInfo?.driftPpm ?? 0
   })
+  const vozCache = await leerMetaCache(vozMetaPath, voz)
+  if (vozCache?.clave === vozClave) {
+    log('Voz editada reutilizada del caché.')
+  } else {
+    log('Voz cortada sin pausas (exacto por muestras)…')
+    await cortarVoz(vozFuenteReal, a.piezas, voz, {
+      speedRatio: a.alineacionInfo?.speedRatio ?? 1,
+      driftPpm: a.alineacionInfo?.driftPpm ?? 0
+    })
+    await escribirMetaCache(vozMetaPath, { clave: vozClave })
+  }
 
   // Recursos -> public/rec con nombre propio y contención verificada
   const mapa = {}
@@ -1211,6 +1240,76 @@ async function mezclar({ voz, efectos, musica, total, salida }) {
   return usados
 }
 
+async function construirSegmentosVideoPropio(raiz, datos, totalFrames) {
+  const pub = join(raiz, 'public')
+  const codeHash = await firmaDirectorio(join(raiz, 'src'), { excluir: ['datos/montaje.json'] })
+  const camHash = await firmaArchivoRapida(join(pub, datos.camara))
+  const fuenteHash = datos.marca?.fuente ? await firmaArchivoRapida(join(pub, datos.marca.fuente)) : null
+  const recHashes = new Map()
+  for (const tr of datos.tramos || []) {
+    if (tr.recurso?.src && !recHashes.has(tr.recurso.src)) {
+      recHashes.set(tr.recurso.src, await firmaArchivoRapida(join(pub, tr.recurso.src)))
+    }
+  }
+  const baseGlobal = {
+    v: 1,
+    codeHash,
+    camHash,
+    fuenteHash,
+    formato: datos.formato,
+    ancho: datos.ancho,
+    alto: datos.alto,
+    fps: datos.fps,
+    cara: datos.cara,
+    escalaCerrado: datos.escalaCerrado,
+    marcaAcento: datos.marca?.acento || null,
+    crf: 17,
+    x264Preset: 'medium'
+  }
+  const ganchoFrames = datos.gancho ? Math.max(1, Math.round(datos.gancho.hasta * datos.fps)) : 0
+  const tramos = datos.tramos || []
+  if (!tramos.length) {
+    return [{ id: 'completo', start: 0, end: totalFrames - 1, clave: hashObjeto({ baseGlobal, datos }) }]
+  }
+  const segmentos = []
+  let cursor = 0
+  for (let i = 0; i < tramos.length && cursor < totalFrames; i++) {
+    const tr = tramos[i]
+    const esUltimo = i === tramos.length - 1
+    const f1Esperado = Math.round(tr.f1 ?? (tr.t1 * datos.fps))
+    const end = esUltimo
+      ? totalFrames - 1
+      : Math.min(totalFrames - 1, Math.max(cursor, f1Esperado - 1))
+    const start = cursor
+    cursor = end + 1
+    const planosTramo = (datos.planos || []).filter((p) => p.t1 > tr.t0 && p.t0 < tr.t1)
+    const camPiezasTramo = (datos.camaraPiezas || []).filter((pz) => pz.tramo === tr.indice)
+    const subtitulosTramo = (datos.subtitulos || []).filter((b) => b.fin > tr.t0 && b.inicio < tr.t1)
+    const ganchoAfecta = datos.gancho && start < ganchoFrames ? datos.gancho : null
+    const { recurso, ...trSinRec } = tr
+    const clave = hashObjeto({
+      baseGlobal,
+      start,
+      end,
+      tr: trSinRec,
+      recurso: recurso ? { video: recurso.video, hash: recHashes.get(recurso.src) || recurso.src } : null,
+      prevComp: i > 0 ? tramos[i - 1].composicion : null,
+      nextComp: i < tramos.length - 1 ? tramos[i + 1].composicion : null,
+      planosTramo,
+      camPiezasTramo,
+      subtitulosTramo,
+      ganchoAfecta
+    })
+    segmentos.push({ id: `tramo-${i}`, start, end, clave })
+  }
+  if (cursor < totalFrames && segmentos.length) {
+    const ult = segmentos[segmentos.length - 1]
+    ult.end = totalFrames - 1
+    ult.clave = hashObjeto({ base: ult.clave, tailEnd: ult.end })
+  }
+  return segmentos
+}
+
 export async function renderizarMontaje({ dir, preparado, runtime, salida = join(dir, 'propio-salida', 'video.mp4'), log = () => {} }) {
   const dirReal = realpathSync(resolve(dir))
   const req = createRequire(join(runtime, 'package.json'))
@@ -1223,35 +1322,66 @@ export async function renderizarMontaje({ dir, preparado, runtime, salida = join
   await fs.mkdir(trabajo, { recursive: true })
   await fs.mkdir(dirname(salida), { recursive: true })
 
-  log('Compilando composición…')
   const raiz = join(dirReal, 'montaje')
-  const serveUrl = await bundle({ entryPoint: join(raiz, 'src', 'index.tsx'), rootDir: raiz, publicDir: join(raiz, 'public'), outDir: join(trabajo, 'bundle') })
-  const chromiumOptions = { gl: 'angle' }
-  const navegador = await openBrowser('chrome', { browserExecutable, chromiumOptions, logLevel: 'error' })
+  const datos = preparado.datos || JSON.parse(await fs.readFile(join(raiz, 'src', 'datos', 'montaje.json'), 'utf8'))
+  const totalFrames = Math.max(1, Math.round(datos.duracion * datos.fps))
+  const segmentos = await construirSegmentosVideoPropio(raiz, datos, totalFrames)
+  const cacheDir = join(raiz, 'render-cache')
   const soloVideo = join(trabajo, 'video-solo.mp4')
+  const chromiumOptions = { gl: 'angle' }
+  const concurrency = Math.max(2, Math.min(8, Math.floor(os.cpus().length / 2)))
+
+  // Compilar bundle y abrir Chrome SOLO si al menos 1 tramo necesita renderizarse
+  let serveUrl = null
+  let navegador = null
+  let composition = null
+  let totalReparados = 0
+  const asegurarMotor = async () => {
+    if (composition) return
+    log('Compilando composición…')
+    serveUrl = await bundle({ entryPoint: join(raiz, 'src', 'index.tsx'), rootDir: raiz, publicDir: join(raiz, 'public'), outDir: join(trabajo, 'bundle') })
+    navegador = await openBrowser('chrome', { browserExecutable, chromiumOptions, logLevel: 'error' })
+    composition = await selectComposition({ serveUrl, id: 'VideoPropio', browserExecutable, chromiumOptions, puppeteerInstance: navegador })
+  }
+
   try {
-    const composition = await selectComposition({ serveUrl, id: 'VideoPropio', browserExecutable, chromiumOptions, puppeteerInstance: navegador })
-    const concurrency = Math.max(2, Math.min(8, Math.floor(os.cpus().length / 2)))
-    log(`Renderizando ${composition.durationInFrames} cuadros (${concurrency} hilos)…`)
-    await renderMedia({
-      serveUrl, composition, browserExecutable, chromiumOptions, puppeteerInstance: navegador, codec: 'h264', crf: 17,
-      pixelFormat: 'yuv420p', colorSpace: 'bt709', x264Preset: 'medium', muted: true, outputLocation: soloVideo, concurrency,
-      timeoutInMilliseconds: 120000, logLevel: 'error'
+    const resInc = await renderIncremental({
+      cacheDir,
+      segmentos,
+      totalFrames,
+      salida: soloVideo,
+      renderSegmento: async (seg, tmpPath) => {
+        await asegurarMotor()
+        log(`Renderizando ${seg.id} (cuadros ${seg.start}–${seg.end}, ${concurrency} hilos)…`)
+        await renderMedia({
+          serveUrl, composition, browserExecutable, chromiumOptions, puppeteerInstance: navegador,
+          codec: 'h264', crf: 17, pixelFormat: 'yuv420p', colorSpace: 'bt709', x264Preset: 'medium',
+          muted: true, outputLocation: tmpPath, concurrency, timeoutInMilliseconds: 120000, logLevel: 'error',
+          frameRange: [seg.start, seg.end]
+        })
+      },
+      verificarSegmento: async (seg, segPath) => {
+        const rotos = await repararCuadrosRotos({
+          video: segPath,
+          trabajo: join(trabajo, `rotos-${seg.id}`),
+          renderCuadro: (localFrame, output) => renderStill({
+            serveUrl, composition, browserExecutable, chromiumOptions, puppeteerInstance: navegador,
+            output, frame: seg.start + localFrame, imageFormat: 'png', overwrite: true
+          })
+        })
+        totalReparados += rotos.reparados.length
+      }
     })
-    log('Comprobando y reparando cuadros rotos de GPU…')
-    const rotos = await repararCuadrosRotos({
-      video: soloVideo,
-      trabajo,
-      renderCuadro: (frame, output) => renderStill({
-        serveUrl, composition, browserExecutable, chromiumOptions, puppeteerInstance: navegador,
-        output, frame, imageFormat: 'png', overwrite: true
-      })
-    })
-    if (rotos.reparados.length) {
-      log(`Reparados ${rotos.reparados.length} cuadro(s) roto(s) automáticamente.`)
+    if (resInc.reutilizados > 0) {
+      log(`Render incremental: ${resInc.reutilizados}/${resInc.totalSegmentos} tramos reutilizados del caché (${resInc.framesReutilizados}/${resInc.framesTotales} cuadros sin re-renderizar).`)
+    } else {
+      log(`Render completado: ${resInc.framesTotales} cuadros en ${resInc.totalSegmentos} tramos.`)
+    }
+    if (totalReparados > 0) {
+      log(`Reparados ${totalReparados} cuadro(s) roto(s) automáticamente.`)
     }
   } finally {
-    await navegador.close({ silent: true }).catch(() => {})
+    if (navegador) await navegador.close({ silent: true }).catch(() => {})
   }
 
   log('Mezclando voz, efectos y música…')

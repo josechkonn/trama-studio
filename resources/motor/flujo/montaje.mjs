@@ -23,9 +23,11 @@ import { pintarMiniatura, tituloCorto } from '../miniatura.mjs'
 import { recortarSilencios } from '../tutorial-web/montaje.mjs'
 import { FPS, anclarPartitura, auditarPartitura, normalizarPartitura } from './partitura.mjs'
 import { analizar, leerCuadros, medir } from './comprobar-movimiento.mjs'
+import { comprobarLayout } from './comprobar-layout.mjs'
 import { revisar } from './revisar.mjs'
 import { repararCuadrosRotos } from './reparar-cuadros.mjs'
 import { colocar, leerPlan, mezclarSonido, resumirInforme, sonidosKit } from '../sonido/motor.mjs'
+import { firmaDirectorio, hashObjeto, renderIncremental } from '../render-incremental.mjs'
 
 const exec = promisify(execFile)
 const pythons = {}
@@ -258,6 +260,59 @@ export async function prepararFlujo({ dir, partituraJson, investigacion = null, 
   return { manifest, partitura: resuelta, auditoria }
 }
 
+async function construirSegmentosFlujo(dir, partitura, composition) {
+  const totalFrames = composition.durationInFrames
+  const fps = composition.fps
+  const codeHash = await firmaDirectorio(join(dir, 'src'), { excluir: ['datos/partitura.json'] })
+  const publicHash = await firmaDirectorio(join(dir, 'public'))
+  const { escenas = [], ...globalPartitura } = partitura
+  const baseGlobal = {
+    v: 1,
+    codeHash,
+    publicHash,
+    width: composition.width,
+    height: composition.height,
+    fps,
+    crf: 17,
+    x264Preset: 'medium',
+    globalPartitura
+  }
+  if (!escenas.length) {
+    return [{ id: 'completo', start: 0, end: totalFrames - 1, clave: hashObjeto({ baseGlobal, partitura }) }]
+  }
+  const segmentos = []
+  let cursor = 0
+  for (let i = 0; i < escenas.length && cursor < totalFrames; i++) {
+    const e = escenas[i]
+    const esUltima = i === escenas.length - 1
+    const end = esUltima
+      ? totalFrames - 1
+      : Math.min(totalFrames - 1, Math.max(cursor, Math.round(e.fin * fps) - 1))
+    const start = cursor
+    cursor = end + 1
+    const prev = i > 0 ? escenas[i - 1] : null
+    const next = i < escenas.length - 1 ? escenas[i + 1] : null
+    // Si hay transición orgánica (no corte duro), los bordes dependen de la escena adyacente.
+    const prevAfecta = prev && prev.transicion && prev.transicion.tipo !== 'corte' ? prev : null
+    const nextAfecta = next && e.transicion && e.transicion.tipo !== 'corte' ? next : null
+    const clave = hashObjeto({
+      baseGlobal,
+      start,
+      end,
+      escena: e,
+      prevAfecta,
+      nextAfecta
+    })
+    segmentos.push({ id: e.id || `escena-${i}`, start, end, clave })
+  }
+  if (cursor < totalFrames && segmentos.length) {
+    const ult = segmentos[segmentos.length - 1]
+    ult.end = totalFrames - 1
+    ult.clave = hashObjeto({ base: ult.clave, tailEnd: ult.end })
+  }
+  return segmentos
+}
+
 /** Renderiza un proyecto ya preparado. Devuelve los datos del video (ruta, portada, hoja, auditorías). */
 export async function renderizarFlujo({ dir, manifest, runtime, motorDir, send = () => {}, cancelado = () => false }) {
   const req = createRequire(join(runtime, 'package.json'))
@@ -280,23 +335,69 @@ export async function renderizarFlujo({ dir, manifest, runtime, motorDir, send =
   const navegador = await openBrowser('chrome', { browserExecutable, chromiumOptions, logLevel: 'error' })
   try {
     const composition = await selectComposition({ serveUrl, id: 'FlujoVideo', browserExecutable, chromiumOptions, puppeteerInstance: navegador })
+    herramienta(send, 't_layout', 'Auditoría de layout', 'comprobar-layout.mjs: texto en contenedores, bordes y solapes en cada escena')
+    let layout = { errores: [], avisos: [], metricas: null, detalles: [] }
+    try {
+      layout = await comprobarLayout({ serveUrl, composition, partitura, browserExecutable })
+    } catch (e) {
+      layout.avisos.push(`No se pudo comprobar el layout DOM: ${e.message}`)
+    }
+    terminada(send, 't_layout', [
+      layout.metricas ? `${layout.metricas.escenasRevisadas} escenas revisadas · ${layout.metricas.problemasTotales} problema(s) de texto/contenedor.` : '',
+      ...layout.errores.map((e) => `✘ ${e}`),
+      ...layout.avisos.map((a) => `⚠ ${a}`)
+    ].filter(Boolean).join('\n'))
     const concurrency = Math.max(2, Math.min(8, Math.floor(os.cpus().length / 2)))
-    herramienta(send, 't_render', 'Remotion', `${composition.durationInFrames} cuadros a ${composition.fps} FPS · ${composition.width}×${composition.height} · ${concurrency} hilos`)
+    const segmentos = await construirSegmentosFlujo(dir, partitura, composition)
+    const cacheDir = join(dir, 'render-cache-flujo')
+    herramienta(send, 't_render', 'Remotion', `${composition.durationInFrames} cuadros (${segmentos.length} escenas) a ${composition.fps} FPS · ${composition.width}×${composition.height} · ${concurrency} hilos`)
     const soloVideo = join(trabajo, 'video-solo.mp4')
+    const rotos = { reparados: [], sinArreglo: [] }
     let ultimo = 0
-    await renderMedia({
-      serveUrl, composition, browserExecutable, chromiumOptions, puppeteerInstance: navegador, codec: 'h264', crf: 17, pixelFormat: 'yuv420p', colorSpace: 'bt709',
-      x264Preset: 'medium', muted: true, outputLocation: soloVideo, concurrency, timeoutInMilliseconds: 120000, logLevel: 'error',
-      onProgress: ({ progress }) => { if (Date.now() - ultimo > 250) { ultimo = Date.now(); send({ type: 'progress', stage: 'render', progress }) } if (cancelado()) throw new Error('Render cancelado.') }
+    const resInc = await renderIncremental({
+      cacheDir,
+      segmentos,
+      totalFrames: composition.durationInFrames,
+      salida: soloVideo,
+      cancelado,
+      onProgress: (progress) => {
+        if (Date.now() - ultimo > 250 || progress >= 1) {
+          ultimo = Date.now()
+          send({ type: 'progress', stage: 'render', progress })
+        }
+      },
+      renderSegmento: async (seg, tmpPath, onSegProgress) => {
+        await renderMedia({
+          serveUrl, composition, browserExecutable, chromiumOptions, puppeteerInstance: navegador,
+          codec: 'h264', crf: 17, pixelFormat: 'yuv420p', colorSpace: 'bt709', x264Preset: 'medium',
+          muted: true, outputLocation: tmpPath, concurrency, timeoutInMilliseconds: 120000, logLevel: 'error',
+          frameRange: [seg.start, seg.end],
+          onProgress: ({ progress }) => { onSegProgress(progress); if (cancelado()) throw new Error('Render cancelado.') }
+        })
+      },
+      verificarSegmento: async (seg, segPath) => {
+        const r = await repararCuadrosRotos({
+          video: segPath,
+          trabajo: join(trabajo, `rotos-${seg.id}`),
+          renderCuadro: (localF, output) => renderStill({
+            serveUrl, composition, browserExecutable, chromiumOptions, puppeteerInstance: navegador,
+            output, frame: seg.start + localF, imageFormat: 'png', overwrite: true
+          })
+        })
+        rotos.reparados.push(...r.reparados.map((f) => seg.start + f))
+        rotos.sinArreglo.push(...r.sinArreglo.map((f) => seg.start + f))
+      }
     })
-    terminada(send, 't_render', `${composition.durationInFrames} cuadros renderizados.`)
+    terminada(
+      send,
+      't_render',
+      resInc.reutilizados > 0
+        ? `Render incremental: ${resInc.reutilizados}/${resInc.totalSegmentos} escenas reutilizadas del caché (${resInc.framesRenderizados} cuadros nuevos de ${resInc.framesTotales}).`
+        : `${composition.durationInFrames} cuadros renderizados en ${resInc.totalSegmentos} escenas.`
+    )
 
-    // Cuadros rotos: Chrome a veces captura uno con la GPU a medio pintar (un mosaico, un destello). Se rehacen solos.
-    herramienta(send, 't_rotos', 'Cuadros rotos', 'busca destellos de un cuadro y los vuelve a renderizar')
-    const rotos = await repararCuadrosRotos({
-      video: soloVideo, trabajo,
-      renderCuadro: (frame, output) => renderStill({ serveUrl, composition, browserExecutable, chromiumOptions, puppeteerInstance: navegador, output, frame, imageFormat: 'png', overwrite: true })
-    })
+    // Cuadros rotos: ya se verificaron y repararon solo en las escenas nuevas antes de guardarlas en caché.
+    herramienta(send, 't_rotos', 'Cuadros rotos', 'verificación en escenas recién renderizadas')
     terminada(send, 't_rotos', [
       rotos.reparados.length ? `${rotos.reparados.length} cuadro(s) roto(s) rehecho(s): ${rotos.reparados.map((f) => `${(f / composition.fps).toFixed(2)} s`).join(', ')}.` : 'Ningún cuadro roto.',
       ...(rotos.sinArreglo.length ? [`⚠ No se pudieron rehacer: ${rotos.sinArreglo.map((f) => `${(f / composition.fps).toFixed(2)} s`).join(', ')}.`] : [])
@@ -410,15 +511,15 @@ export async function renderizarFlujo({ dir, manifest, runtime, motorDir, send =
       }
     } catch (e) { estilo.avisos.push(`No se pudo medir el estilo: ${e.message}`) }
     terminada(send, 't_estilo', ['Solo como referencia, no como meta: el video no tiene que parecerse a los anuncios originales.', ...[...estilo.errores, ...estilo.avisos].map((x) => `· ${x.replace(/^Estilo · /, '')}`)].join('\n'))
-    await fs.writeFile(join(salida, 'auditoria.json'), JSON.stringify({ partitura: manifest.auditoria, movimiento: { errores: movimiento.errores, avisos: movimiento.avisos, metricas: movimiento.metricas }, revision: { errores: revision.errores, avisos: revision.avisos, metricas: revision.metricas }, estilo, pulso }, null, 2))
+    await fs.writeFile(join(salida, 'auditoria.json'), JSON.stringify({ partitura: manifest.auditoria, layout: { errores: layout.errores, avisos: layout.avisos, metricas: layout.metricas, detalles: layout.detalles }, movimiento: { errores: movimiento.errores, avisos: movimiento.avisos, metricas: movimiento.metricas }, revision: { errores: revision.errores, avisos: revision.avisos, metricas: revision.metricas }, estilo, pulso }, null, 2))
     await fs.rm(trabajo, { recursive: true, force: true }).catch(() => {})
     return {
       videoPath: finalVideo, videoUrl: `/api/workspace/file?path=${encodeURIComponent(finalVideo)}`,
       portadaPath: join(salida, 'portada.png'), hojaPath: join(salida, 'hoja.png'), hojaUrl: `/api/workspace/file?path=${encodeURIComponent(join(salida, 'hoja.png'))}`,
       duration: await duracion(finalVideo), engine: 'flujo', fps: composition.fps, width: composition.width, height: composition.height,
       sizeBytes: statSync(finalVideo).size, revision: manifest.revision, exportedAt: new Date().toISOString(), loudness: sonoridad,
-      movimiento: movimiento.metricas, revisionVisual: revision.metricas, revisionPath: revision.hoja,
-      avisos: [...movimiento.errores, ...revision.errores, ...movimiento.avisos, ...revision.avisos], pulso, audioPath: manifest.audio?.path ?? null, previewOnly: false
+      movimiento: movimiento.metricas, revisionVisual: revision.metricas, layout: layout.metricas, revisionPath: revision.hoja,
+      avisos: [...layout.errores, ...movimiento.errores, ...revision.errores, ...layout.avisos, ...movimiento.avisos, ...revision.avisos], pulso, audioPath: manifest.audio?.path ?? null, previewOnly: false
     }
   } finally {
     await navegador.close({ silent: true }).catch(() => {})

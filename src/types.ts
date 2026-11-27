@@ -229,6 +229,9 @@ export interface CreadorGrafoComprobacion {
 export interface CreadorEstadoPublico {
   listo: boolean;
   conectandoChrome?: boolean;
+  conectandoStudio?: boolean;
+  studioSync?: { activo: boolean; fase: string; error: string; aviso: string; terminado: string | null };
+  studioAnalytics?: { actualizadoEn: string; videos: number; paneles: string[] } | null;
   activoPorDefecto: boolean;
   recomendarAntesDeGenerar: boolean;
   deconstruirRitmo: boolean;

@@ -43,7 +43,7 @@ export function CodexSettings({ selectedModel, setSelectedModel }: { selectedMod
       <p className="text-xs text-slate-400">Se comparte la sesión local de Codex. Cambiar de cuenta aquí también cambia esa sesión. El plan y los modelos los informa OpenAI.</p>
       <div className="flex flex-wrap gap-2">
         <button type="button" disabled={loading || connecting} onClick={() => { void refresh(); window.dispatchEvent(new Event('trama-codex-updated')); }} className="px-3 py-2 rounded-lg border border-slate-600 disabled:opacity-50">{loading ? 'Consultando…' : 'Actualizar cuenta y límites'}</button>
-        <button type="button" disabled={connecting || !!loginUrl} onClick={login} className="px-3 py-2 rounded-lg bg-amber-500 text-slate-950 font-semibold disabled:opacity-50">{connecting ? 'Conectando…' : status?.account ? 'Cambiar cuenta' : 'Iniciar sesión con ChatGPT'}</button>
+        <button type="button" disabled={connecting || !!loginUrl} onClick={login} className="px-3 py-2 rounded-lg bg-trama-500 text-[#F4F1EC] font-semibold disabled:opacity-50">{connecting ? 'Conectando…' : status?.account ? 'Cambiar cuenta' : 'Iniciar sesión con ChatGPT'}</button>
       </div>
       {loginUrl && <div className="space-y-2">
         <a href={loginUrl} target="_blank" rel="noreferrer" className="text-amber-500 underline">Abrir inicio de sesión de ChatGPT</a>

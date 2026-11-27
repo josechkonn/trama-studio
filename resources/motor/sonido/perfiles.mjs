@@ -157,12 +157,12 @@ ${efectos}`
 }
 
 /** La parte del prompt del director que trata el sonido (va cuando la IA tiene el MCP sonido-trama). */
-export function instruccionesSonido(estilo, { epidemic = false } = {}) {
+export function instruccionesSonido(estilo, { catalogoLibre = true } = {}) {
   const p = perfilDe(estilo)
   if (!p) return ''
-  const buscar = epidemic
-    ? `3. Con Epidemic Sound (conectado): busca la música con SearchRecordings usando sus filtros (ánimo, género, BPM) a partir de «Qué buscar» y del tono de TU guion; si te sirve una referencia, SearchSimilarToRecording. Para cada categoría de efecto que mejore el video, SearchSoundEffects. Prefiere efectos cortos que suenen al instante. Descarga lo elegido con traer_de_epidemic (lo deja en sonido/ y te dice cuándo arranca y dónde golpea).`
-    : `3. Epidemic Sound no está conectado: sin catálogo, el estilo usa su kit de efectos. Si el criterio pide música y no hay pista, pon usar=false y dilo en el motivo.`
+  const buscar = catalogoLibre
+    ? `3. Con la biblioteca libre sin copyright (Openverse · Freesound CC0 + Jamendo + Wikimedia, activa y gratuita): busca la música con buscar_musica usando palabras clave cortas en inglés a partir de «Qué buscar» y del tono de TU guion. Para cada categoría de efecto que mejore el video, usa buscar_efectos (CC0 / dominio público). Prefiere efectos cortos que suenen al instante. Descarga lo elegido con descargar_sonido (lo deja en sonido/ y te dice cuándo arranca y dónde golpea).`
+    : `3. La biblioteca libre de sonido está en pausa: el estilo usa su kit local de efectos. Si el criterio pide música y no hay pista, pon usar=false y dilo en el motivo.`
   const mezcla = p.montaje === 'motor'
     ? 'El motor del estilo pone cada efecto en el cuadro de su evento, baja la música bajo la voz y la sube en los silencios, y lo COMPRUEBA midiendo la mezcla. No pongas tiempos de efectos tú.'
     : p.montaje === 'remotion'
