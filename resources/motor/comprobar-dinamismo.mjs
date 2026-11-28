@@ -5,6 +5,7 @@
 // Sale con código 1 si algo no alcanza el dinamismo mínimo. Imprime JSON.
 import fs from 'node:fs/promises';
 import {existsSync,statSync} from 'node:fs';
+import { ampliarPath } from './plataforma.mjs';
 import {join,resolve} from 'node:path';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
@@ -15,7 +16,7 @@ const objetivo=args[0];
 if(!objetivo){console.error('Uso: node comprobar-dinamismo.mjs <proyecto|video.mp4> [--recorte x,y,w,h] [--muestras 4]');process.exit(2);}
 const opt=(n,d)=>{const i=args.indexOf(n);return i>=0?args[i+1]:d;};
 const ruta=resolve(objetivo);
-async function py(a){try{const {stdout}=await run(resolvePythonBin(),[DINAMISMO_PY,...a],{maxBuffer:16<<20,env:{...process.env,PATH:`/opt/homebrew/bin:/usr/local/bin:${process.env.PATH||''}`}});return JSON.parse(stdout);}catch(e){if(e.stdout)return JSON.parse(e.stdout);throw e;}}
+async function py(a){try{const {stdout}=await run(resolvePythonBin(),[DINAMISMO_PY,...a],{maxBuffer:16<<20,env:{...process.env,PATH:ampliarPath(process.env.PATH)}});return JSON.parse(stdout);}catch(e){if(e.stdout)return JSON.parse(e.stdout);throw e;}}
 let salida;
 if(statSync(ruta).isDirectory()){
  const manifest=JSON.parse(await fs.readFile(join(ruta,'manifest.json'),'utf8'));

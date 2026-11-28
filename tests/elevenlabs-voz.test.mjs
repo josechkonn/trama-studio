@@ -211,7 +211,8 @@ test('auto-detecta clave desde apis-recursos, enmascara clave y controla cuota +
 
     // Permisos 0600 en elevenlabs.json
     const mode = statSync(join(dir, 'data', 'voz', 'elevenlabs.json')).mode & 0o777;
-    assert.equal(mode, 0o600);
+    // Windows has no POSIX file modes (always 0o666); the app still calls chmod 600 where it exists.
+    if (process.platform !== 'win32') assert.equal(mode, 0o600);
     assert.ok(readFileSync(salida).subarray(0, 4).toString('ascii') === 'RIFF');
   } finally {
     rmSync(dir, { recursive: true, force: true });

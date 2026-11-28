@@ -3,11 +3,12 @@
 // El guion nunca lleva los valores: lleva marcadores ({{usuario}}, {{clave}}) que el navegador cambia al escribir,
 // y en el video el campo queda tapado con un cuadro negro.
 import { existsSync, mkdirSync, readFileSync, writeFileSync, chmodSync, rmSync } from 'node:fs'
+import { appDataDir } from '../plataforma.mjs'
 import { join, resolve } from 'node:path'
 import { createHash } from 'node:crypto'
 import { homedir } from 'node:os'
 
-const carpeta = () => join(process.platform === 'darwin' ? join(homedir(), 'Library', 'Application Support', 'TRAMA Studio') : join(homedir(), '.trama-studio'), 'credenciales')
+const carpeta = () => join(appDataDir(), 'credenciales')
 const archivo = (proyecto) => join(carpeta(), createHash('sha256').update(resolve(String(proyecto))).digest('hex').slice(0, 24) + '.json')
 
 /** Nombres aceptados de cada marcador: {{usuario}} {{correo}} {{clave}} {{contraseña}} {{password}}. */

@@ -23,13 +23,14 @@
  */
 import fs from 'node:fs/promises'
 import { existsSync, realpathSync, statSync } from 'node:fs'
+import { resolverPython } from '../plataforma.mjs'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import os from 'node:os'
 import { randomUUID } from 'node:crypto'
-import { ffmpegBin } from '../medicion.mjs'
+import { ffmpegBin, ffprobeBin } from '../medicion.mjs'
 import { mejorarVozEstudio } from './limpiar-voz.mjs'
 
 const exec = promisify(execFile)
@@ -41,18 +42,9 @@ const r3 = (v) => Math.round(v * 1000) / 1000
 const EXTS_VIDEO = new Set(['.mp4', '.mov', '.m4v', '.webm', '.mkv', '.avi'])
 const EXTS_AUDIO = new Set(['.wav', '.mp3', '.m4a', '.aac', '.flac', '.ogg', '.opus', '.aif', '.aiff'])
 
-function ffprobeBin() {
-  return ffmpegBin().replace(/ffmpeg$/, 'ffprobe')
-}
 
 export function encontrarPythonSincronizacion() {
-  const candidatos = [
-    process.env.TRAMA_PYTHON_BIN,
-    join(os.homedir(), 'Library', 'Application Support', 'TRAMA Studio', 'python', 'venv', 'bin', 'python3'),
-    '/opt/homebrew/bin/python3',
-    '/usr/bin/python3'
-  ].filter(Boolean)
-  return candidatos.find((p) => existsSync(p)) || 'python3'
+  return resolverPython()
 }
 
 function rutaScriptPython() {

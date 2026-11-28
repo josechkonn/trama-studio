@@ -33,7 +33,9 @@ import {
   Power,
   ShieldCheck,
   Upload,
-  PlaySquare
+  PlaySquare,
+  FolderSearch,
+  Download
 } from 'lucide-react';
 import { TripoConfig, AIStudioStatus, ElevenLabsStatus, VoiceStudioStatus } from '../types';
 import { FEATURE_FLAGS } from '../featureFlags';
@@ -1378,7 +1380,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         VoiceStudio Local
                         <Status t={t} ok={Boolean(vsStatus?.ejecutando && vsStatus?.modeloListo)}>
                           {vsStatus?.ejecutando
-                            ? vsStatus.modeloListo ? 'Listo · Apple Silicon' : 'Descargando modelo…'
+                            ? vsStatus.modeloListo ? 'Listo' : 'Descargando modelo…'
+                            : vsStatus?.incompleta ? 'Instalación incompleta'
+                            : vsStatus?.etapa === 'installing' || vsStatus?.etapa === 'setup_required' ? 'Configuración pendiente'
                             : vsStatus?.instalado ? 'Instalado (en reposo)' : 'No instalado'}
                         </Status>
                         {vsStatus?.motorActivo && (
@@ -1391,13 +1395,19 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     hint={
                       vsStatus?.ejecutando
                         ? `${vsStatus.url} · ${vsStatus.vocesClonadas} voz(ces) clonada(s) · 0 tokens por generación`
+                        : vsStatus?.etapa === 'installing'
+                          ? 'VoiceStudio está instalando su entorno local (varios GB). Espera a que termine en su ventana.'
+                        : vsStatus?.etapa === 'setup_required'
+                          ? 'VoiceStudio necesita terminar su instalación: ábrelo y sigue sus pasos. En Windows puede pedir «Microsoft Visual C++ Redistributable (x64)».'
+                        : vsStatus?.incompleta
+                          ? `Falta ${vsStatus.exeEsperado || 'el ejecutable de VoiceStudio'}. Reinstálalo con «Descargar VoiceStudio» o elige dónde está.`
                         : vsStatus?.instalado
-                          ? `${vsStatus.appPath || 'VoiceStudio.app'} · Se enciende en segundo plano al generar o con «Iniciar».`
+                          ? `${vsStatus.appPath || 'VoiceStudio'} · Se enciende en segundo plano al generar o con «Iniciar». La primera vez, ábrelo y pulsa «Instalar entorno local».`
                           : 'Instala VoiceStudio desde github.com/debpalash/VoiceStudio o indica una URL remota abajo.'
                     }
                   >
                     <div className="flex items-center gap-1.5">
-                      {!vsStatus?.ejecutando && vsStatus?.instalado && (
+                      {!vsStatus?.ejecutando && vsStatus?.instalado && !vsStatus?.incompleta && (
                         <button
                           type="button"
                           disabled={!!vsBusy}
@@ -1435,6 +1445,54 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         <RefreshCw className={`w-3.5 h-3.5 ${vsBusy === 'refresh' ? 'animate-spin' : ''}`} />
                         Actualizar
                       </button>
+                      {/* VoiceStudio installed somewhere TRAMA does not look: let the user point at it. */}
+                      <button
+                        type="button"
+                        disabled={!!vsBusy}
+                        title="Elige VoiceStudio.app (Mac), VoiceStudio.exe o su carpeta (Windows) o el AppImage (Linux)"
+                        onClick={async () => {
+                          const native = (window as any).tramaNative;
+                          const ruta: string | null = native?.selectApp
+                            ? await native.selectApp({ titulo: 'Buscar VoiceStudio', nombre: 'VoiceStudio' })
+                            : prompt('Ruta completa de VoiceStudio (la app, el ejecutable o su carpeta):', vsStatus?.appPath || '');
+                          if (!ruta) return;
+                          setVsBusy('ubicacion');
+                          setVsMsg(null);
+                          try {
+                            const d = await postJson('/api/voicestudio/config', { rutaManual: ruta });
+                            if (d?.success) {
+                              setVsStatus(d);
+                              setVsMsg({ ok: true, text: `VoiceStudio encontrado en ${d.appPath || d.cliPath || ruta}.` });
+                              window.dispatchEvent(new CustomEvent('trama_voicestudio_updated', { detail: d }));
+                            } else {
+                              setVsMsg({ ok: false, text: d?.error || 'No encontré VoiceStudio en esa ubicación.' });
+                            }
+                          } catch (e: any) {
+                            setVsMsg({ ok: false, text: e.message });
+                          } finally {
+                            setVsBusy('');
+                          }
+                        }}
+                        className={btnGhost}
+                      >
+                        <FolderSearch className="w-3.5 h-3.5" />
+                        {vsStatus?.instalado ? 'Cambiar ubicación' : 'Buscar ubicación…'}
+                      </button>
+                      {(!vsStatus?.instalado || vsStatus?.incompleta) && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const url = vsStatus?.urlDescarga || 'https://github.com/debpalash/VoiceStudio/releases/latest';
+                            const native = (window as any).tramaNative;
+                            if (native?.openExternal) native.openExternal(url);
+                            else window.open(url, '_blank', 'noopener');
+                          }}
+                          className={btnPrimary}
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                          Descargar VoiceStudio
+                        </button>
+                      )}
                     </div>
                   </Row>
 

@@ -7,11 +7,10 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { extname, join } from 'node:path';
 import { MODELOS_NANO_BANANA } from '../poses-ia.mjs';
-import { ffmpegBin } from '../medicion.mjs';
+import { ffmpegBin, ffprobeBin } from '../medicion.mjs';
 
 const exec = promisify(execFile);
 const MIME = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp' };
-const ffprobeBin = () => ffmpegBin().replace(/ffmpeg$/, 'ffprobe');
 
 /** Personajes del espacio de trabajo: `personajes/<nombre>/*.png`. Devuelve {nombre, imagenes[]}. */
 export function listarPersonajes(workspaceRoot) {

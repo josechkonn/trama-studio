@@ -7,11 +7,10 @@ import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { createHash } from 'node:crypto'
 import { join, resolve, extname, relative, isAbsolute, sep } from 'node:path'
-import { ffmpegBin } from '../medicion.mjs'
+import { ffmpegBin, ffprobeBin } from '../medicion.mjs'
 import { comprobarVideoPropio, POLITICA_SONORIDAD_FINAL } from './comprobar-video-propio.mjs'
 
 const execFileAsync = promisify(execFile)
-const ffprobeBin = () => ffmpegBin().replace(/ffmpeg$/, 'ffprobe')
 const fileUrl = (p) => `/api/workspace/file?path=${encodeURIComponent(p)}&t=${Date.now()}`
 
 const dentroDe = (raiz, candidato) => {

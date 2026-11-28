@@ -1,4 +1,5 @@
 import test from 'node:test'
+import { resolverBinario } from '../resources/motor/plataforma.mjs'
 import assert from 'node:assert/strict'
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
@@ -183,7 +184,7 @@ test('auditarAudioWav y auditarAudioProyecto detectan bordes cortados, silencere
 test('auditarParpadeoVideo detecta parpadeos de 1 frame y aprueba video continuo', async () => {
   const tmp = mkdtempSync(join(os.tmpdir(), 'trama-flicker-audit-'))
   try {
-    const ffmpeg = '/opt/homebrew/bin/ffmpeg'
+    const ffmpeg = resolverBinario('ffmpeg')
     const smoothMp4 = join(tmp, 'smooth.mp4')
     const flickerMp4 = join(tmp, 'flicker.mp4')
 

@@ -41,6 +41,8 @@
  */
 import fs from 'node:fs/promises'
 import { existsSync, realpathSync, statSync } from 'node:fs'
+import { argsH264Intermedio, perfilActual } from '../hardware.mjs'
+import { appDataDir, candidatosNavegador } from '../plataforma.mjs'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { createRequire } from 'node:module'
@@ -48,7 +50,7 @@ import { createHash } from 'node:crypto'
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import os from 'node:os'
-import { ffmpegBin, masterVideo, measureLoudness } from '../medicion.mjs'
+import { ffmpegBin, ffprobeBin, masterVideo, measureLoudness } from '../medicion.mjs'
 import { repararCuadrosRotos } from '../flujo/reparar-cuadros.mjs'
 import { comprobarVideoPropio, detectarSilenciosAudio, POLITICA_SONORIDAD_FINAL } from './comprobar-video-propio.mjs'
 import { analizarSincronizacionAudio } from './sincronizar.mjs'
@@ -769,7 +771,7 @@ const esArchivoRegular = (p) => {
 }
 
 async function probeInfo(p) {
-  const { stdout } = await exec(ffmpegBin().replace(/ffmpeg$/, 'ffprobe'), [
+  const { stdout } = await exec(ffprobeBin(), [
     '-v', 'error', '-show_entries', 'format=duration:stream=codec_type,width,height', '-of', 'json', p
   ])
   const j = JSON.parse(stdout)
@@ -1138,7 +1140,7 @@ export async function prepararMontaje({ dir, planPath = 'edicion/plan-montaje.js
     log('Cámara 30 fps CFR reutilizada del caché.')
   } else {
     log('Cámara a 30 fps CFR…')
-    await exec(ffmpegBin(), ['-v', 'error', '-y', '-i', videoFuenteReal, '-an', '-vf', 'fps=30,format=yuv420p', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '16', '-g', '15', camara], { maxBuffer: 32 * 1024 * 1024 })
+    await exec(ffmpegBin(), ['-v', 'error', '-y', '-i', videoFuenteReal, '-an', '-vf', 'fps=30,format=yuv420p', ...argsH264Intermedio(), '-g', '15', camara], { maxBuffer: 32 * 1024 * 1024 })
     if (camFirma) await escribirMetaCache(camMetaPath, { firma: camFirma })
   }
 
@@ -1206,7 +1208,7 @@ export async function prepararMontaje({ dir, planPath = 'edicion/plan-montaje.js
 
 // ───────────────────────── Render + sonido + auditoría ─────────────────────────
 
-const CHROME = ['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/Volumes/Externo/Applications/Google Chrome.app/Contents/MacOS/Google Chrome']
+const CHROME = candidatosNavegador()
 
 async function mezclar({ voz, efectos, musica, total, salida }) {
   const entradas = ['-i', voz]
@@ -1328,8 +1330,8 @@ export async function renderizarMontaje({ dir, preparado, runtime, salida = join
   const segmentos = await construirSegmentosVideoPropio(raiz, datos, totalFrames)
   const cacheDir = join(raiz, 'render-cache')
   const soloVideo = join(trabajo, 'video-solo.mp4')
-  const chromiumOptions = { gl: 'angle' }
-  const concurrency = Math.max(2, Math.min(8, Math.floor(os.cpus().length / 2)))
+  const chromiumOptions = { gl: perfilActual().remotion.gl }
+  const concurrency = perfilActual().remotion.concurrencia
 
   // Compilar bundle y abrir Chrome SOLO si al menos 1 tramo necesita renderizarse
   let serveUrl = null
@@ -1455,8 +1457,7 @@ function buscarRuntime() {
   const candidatos = [
     process.env.TRAMA_VIDEO_RUNTIME,
     join(MOTOR_DIR, '..', '..', 'video-runtime'),
-    '/Volumes/Externo/Proyectos/trama-studio/resources/video-runtime',
-    '/Volumes/Externo/Applications/TRAMA Studio.app/Contents/Resources/video-runtime'
+    join(appDataDir(), 'video-runtime')
   ].filter(Boolean)
   return candidatos.find((c) => existsSync(join(c, 'node_modules', 'remotion', 'package.json'))) || null
 }

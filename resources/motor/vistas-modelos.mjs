@@ -1,5 +1,6 @@
 import fs from 'node:fs/promises';
 import {existsSync} from 'node:fs';
+import { candidatosNavegador } from './plataforma.mjs';
 import {join,basename} from 'node:path';
 import {tmpdir} from 'node:os';
 import {createRequire} from 'node:module';
@@ -37,7 +38,7 @@ export async function generateModelPreviews({projectDir,workspaceRoot,runtimeRoo
   const require=createRequire(join(runtimeRoot,'package.json'));
   const {bundle}=require('@remotion/bundler');
   const {renderStill,selectComposition,openBrowser}=require('@remotion/renderer');
-  const chrome=['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome','/Volumes/Externo/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'].find(existsSync);
+  const chrome=candidatosNavegador().find(existsSync);
   if(!chrome)throw new Error('Google Chrome no está disponible para las vistas 3D.');
   const serveUrl=await bundle({entryPoint:join(staging,'src','index.tsx'),rootDir:staging,publicDir:join(staging,'public'),outDir:join(staging,'bundle')});
   const browser=await openBrowser('chrome',{browserExecutable:chrome,chromiumOptions:{gl:'angle'},logLevel:'error'});

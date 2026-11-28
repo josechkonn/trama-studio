@@ -10,6 +10,7 @@
 #            golpes caigan sobre los eventos visuales. Imprime {"inicio": s, "acierto": %}.
 # eventos.json: [{"t": s, "peso": 1}]  (peso 2 = transición o golpe; 1 = entrada; 0,5 = detalle)
 import json, os, subprocess, sys
+import shutil
 import numpy as np
 from scipy import signal
 
@@ -18,7 +19,7 @@ sys.path.insert(0, os.path.join(AQUI, "..", "cartoon", "sonido"))
 from dsp import SR, ns, tt, rng, lp, hp, bp, pan, place, fades, dbg, integrated, write_wav, make_ir, convolve_st  # noqa: E402
 import instruments as I  # noqa: E402
 
-FF = "/opt/homebrew/bin/ffmpeg" if os.path.exists("/opt/homebrew/bin/ffmpeg") else "ffmpeg"
+FF = os.environ.get("TRAMA_FFMPEG_BIN") or shutil.which("ffmpeg") or "ffmpeg"
 FPS = 30.0
 
 

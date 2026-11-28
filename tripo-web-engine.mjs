@@ -8,6 +8,7 @@
 
 import { spawn, execFile } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { liberarPuerto, navegadoresSistema } from './resources/motor/plataforma.mjs';
 import { join, dirname, basename } from 'node:path';
 import os from 'node:os';
 import { chromium } from 'playwright-core';
@@ -16,24 +17,7 @@ const PUERTO_CDP_TRIPO = Number(process.env.TRAMA_TRIPO_CDP_PORT || 9345);
 const URL_TRIPO_STUDIO = 'https://studio.tripo3d.ai';
 const URL_LOGIN_TRIPO = 'https://studio.tripo3d.ai/login';
 
-const NAVEGADORES_SISTEMA =
-  process.platform === 'win32'
-    ? [
-        'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
-        'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe',
-        'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe'
-      ]
-    : process.platform === 'darwin'
-      ? [
-          '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-          '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
-          '/Applications/Brave Browser.app/Contents/MacOS/Brave Browser'
-        ]
-      : [
-          '/opt/google/chrome/chrome',
-          '/usr/bin/google-chrome',
-          '/usr/bin/chromium'
-        ];
+const NAVEGADORES_SISTEMA = navegadoresSistema();
 
 const espera = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -57,7 +41,7 @@ export function crearMotorTripoWeb(appSupportDir) {
   async function matarProcesoCDP() {
     try {
       const { execSync } = await import('node:child_process');
-      execSync(`lsof -ti:${PUERTO_CDP_TRIPO} | xargs kill -9`, { stdio: 'ignore' });
+      liberarPuerto(PUERTO_CDP_TRIPO);
     } catch {}
     for (let i = 0; i < 10 && (await respondeCDP()); i++) {
       await espera(200);

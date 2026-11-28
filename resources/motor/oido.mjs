@@ -7,10 +7,9 @@ import {randomUUID} from 'node:crypto';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import {join} from 'node:path';
-import {ffmpegBin, findModelsDir, findTranscriptionPython, measureLoudness, runProcess} from './medicion.mjs';
+import {ffmpegBin, ffprobeBin, findModelsDir, findTranscriptionPython, measureLoudness, runProcess} from './medicion.mjs';
 
 const exec = promisify(execFile);
-const ffprobeBin = () => ffmpegBin().replace(/ffmpeg$/, 'ffprobe');
 
 const EXTENSIONES = {mpeg: 'mp3', mp3: 'mp3', wav: 'wav', 'x-wav': 'wav', wave: 'wav', ogg: 'ogg', webm: 'webm', mp4: 'm4a', 'x-m4a': 'm4a', m4a: 'm4a', aac: 'aac', flac: 'flac', 'x-flac': 'flac', opus: 'opus', aiff: 'aiff', 'x-aiff': 'aiff', amr: 'amr'};
 
@@ -37,9 +36,15 @@ async function silencios(path, duracion) {
 }
 
 async function transcribir(wav, procesosDir, signal) {
-  const pythons = findTranscriptionPython();
-  const modelos = findModelsDir();
-  if (!pythons.length || !modelos) throw new Error('no hay Parakeet instalado (Python de Sloth o modelos)');
+  let pythons = findTranscriptionPython();
+  let modelos = findModelsDir();
+  if (!pythons.length || !modelos) {
+    // First use on this PC: install Python + onnx_asr and the Parakeet model (once).
+    const {asegurarTranscripcion} = await import('./python-piezas.mjs');
+    const listo = await asegurarTranscripcion({procesosDir});
+    pythons = [listo.python];
+    modelos = listo.modelos;
+  }
   const peticion = JSON.stringify({files: [wav], options: {modelos}});
   let ultimo;
   for (const bin of pythons) {

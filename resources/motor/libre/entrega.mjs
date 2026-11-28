@@ -9,6 +9,7 @@
 //      PanelEntrega y GalleryView muestren el video como una producción de primera clase.
 import fs from 'node:fs/promises'
 import { existsSync, statSync, readdirSync } from 'node:fs'
+import { resolverBinario } from '../plataforma.mjs'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { join, resolve, extname, relative, isAbsolute } from 'node:path'
@@ -18,10 +19,7 @@ import { auditarParpadeoVideo } from '../verificar-parpadeo.mjs'
 
 const execFileAsync = promisify(execFile)
 
-const binDe = (nombre, fallback) => {
-  const cands = [`/opt/homebrew/bin/${nombre}`, `/usr/local/bin/${nombre}`]
-  return cands.find((p) => existsSync(p)) || fallback
-}
+const binDe = (nombre) => resolverBinario(nombre)
 
 async function probeVideo(videoPath) {
   const ffprobe = binDe('ffprobe', 'ffprobe')

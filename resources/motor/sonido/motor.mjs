@@ -10,7 +10,7 @@ import { existsSync } from 'node:fs'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { isAbsolute, join, resolve, extname, relative } from 'node:path'
-import { ffmpegBin } from '../medicion.mjs'
+import { ffmpegBin, ffprobeBin } from '../medicion.mjs'
 import { perfilDe } from './perfiles.mjs'
 
 const exec = promisify(execFile)
@@ -27,7 +27,7 @@ export const rutaPlan = (proyecto) => join(proyecto, 'sonido', 'plan.json')
 
 /** Cuántos canales tiene un audio (1 si no se sabe). */
 export async function canales(archivo) {
-  const ffprobe = ffmpegBin().replace(/ffmpeg$/, 'ffprobe')
+  const ffprobe = ffprobeBin()
   try {
     const { stdout } = await exec(ffprobe, ['-v', 'error', '-select_streams', 'a:0', '-show_entries', 'stream=channels', '-of', 'csv=p=0', archivo])
     return Number(stdout.trim()) || 1

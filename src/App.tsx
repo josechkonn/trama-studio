@@ -8,6 +8,7 @@ import { Models3DView } from './components/Models3DView';
 import { MemoriaUniverse } from './components/memoria/MemoriaUniverse';
 import { Laboratorio } from './components/laboratorio/Laboratorio';
 import { SettingsModal, type SettingsSection } from './components/SettingsModal';
+import { PrimerArranque } from './components/PrimerArranque';
 import { VideoProject, ChatMessage, Stage, RenderedVideo, GalleryImage, Model3DItem, ToolCall, WorkTimeEntry, CreadorRecomendacion } from './types';
 
 
@@ -31,6 +32,8 @@ export const App: React.FC = () => {
     } catch {}
   }, [darkMode]);
   const [storageReady, setStorageReady] = useState(false);
+  // First run: download ffmpeg / render Chrome / core Python if this PC lacks them (skipped when all are ready).
+  const [piezasListas, setPiezasListas] = useState(false);
   const [storageError, setStorageError] = useState('');
   const [activeTab, setActiveTab] = useState<TabId>('director');
   const [isDirectorMonitorOpen, setIsDirectorMonitorOpen] = useState(false);
@@ -1981,6 +1984,8 @@ Puedes revisar el desglose en el panel central o elegir una opción rápida para
       handleSendMessage(`Quiero producir un video con este tema del Radar (${source}): "${topic}". Investiga y prepara el guion.`);
     }, 100);
   };
+
+  if (!piezasListas) return <PrimerArranque darkMode={darkMode} onListo={() => setPiezasListas(true)} />;
 
   if (!storageReady) return <div className="h-screen bg-light-base dark:bg-dark-base text-[#575760] dark:text-[#A1A1AA] flex items-center justify-center text-sm">Abriendo proyectos…</div>;
 

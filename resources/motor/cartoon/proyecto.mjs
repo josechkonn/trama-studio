@@ -5,6 +5,8 @@
 // La usan montaje.mjs (la app), probar.mjs y fotos.mjs (las comprobaciones sin la app).
 import fs from 'node:fs/promises'
 import { existsSync, readFileSync } from 'node:fs'
+import { candidatosNavegador } from '../plataforma.mjs'
+import { candidatosPython } from '../plataforma.mjs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -12,7 +14,7 @@ export const AQUI = dirname(fileURLToPath(import.meta.url)).replace(/app\.asar(?
 export const PLANTILLA = join(AQUI, 'plantilla')
 export const COMPOSICION = 'CartoonShort'
 export const FPS = 30
-export const CHROME = ['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/Volumes/Externo/Applications/Google Chrome.app/Contents/MacOS/Google Chrome']
+export const CHROME = candidatosNavegador()
 
 /** El runtime de video (node_modules con remotion, three y postprocessing). */
 export function buscarRuntime(motorDir = resolve(AQUI, '..')) {
@@ -163,10 +165,18 @@ export async function pythonConNumpy(extra = []) {
   const { execFileSync } = await import('node:child_process')
   let propios = []
   try { propios = (await import('../medicion.mjs')).findTranscriptionPython() } catch {}
-  for (const bin of [process.env.TRAMA_PYTHON, ...propios, '/opt/homebrew/bin/python3', '/usr/local/bin/python3', '/usr/bin/python3', 'python3'].filter(Boolean)) {
+  for (const bin of [process.env.TRAMA_PYTHON, ...candidatosPython(undefined, propios)].filter(Boolean)) {
     try { execFileSync(bin, ['-c', ['import numpy, scipy, PIL', ...extra.map((m) => `import ${m}`)].join('; ')], { stdio: 'ignore', timeout: 30000 }); pythonCache.set(clave, bin); return bin } catch {}
   }
-  throw new Error(`Hace falta Python 3 con numpy, scipy y Pillow${extra.length ? ` (y ${extra.join(', ')})` : ''} para el sonido y las comprobaciones.`)
+  // No Python on this machine has them: install TRAMA's own Python with the needed groups (first use only).
+  try {
+    const { asegurarPython, gruposParaModulos } = await import('../python-piezas.mjs')
+    const { python } = await asegurarPython({ grupos: gruposParaModulos(['numpy', 'scipy', 'PIL', ...extra]) })
+    pythonCache.set(clave, python)
+    return python
+  } catch (err) {
+    throw new Error(`Hace falta Python 3 con numpy, scipy y Pillow${extra.length ? ` (y ${extra.join(', ')})` : ''} para el sonido y las comprobaciones. No se pudo instalar: ${err.message}`)
+  }
 }
 
 /**

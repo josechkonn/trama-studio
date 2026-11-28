@@ -12,6 +12,7 @@ Sale con 1 si hay errores (✘).
 `
 import { spawnSync } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
+import { resolverBinario } from '../plataforma.mjs'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -21,8 +22,8 @@ export const UMBRAL_QUIETO = 0.35
 /** Lo medido en las cuatro referencias (ver REFERENCIAS.md). */
 export const REFERENCIA = { movimientoMedio: [1.3, 4.6], quietoPorCiento: [21, 30], tramoQuietoMax: 0.72 }
 
-const ffmpeg = () => ['/opt/homebrew/bin/ffmpeg', '/usr/local/bin/ffmpeg'].find(existsSync) || 'ffmpeg'
-const ffprobe = () => ['/opt/homebrew/bin/ffprobe', '/usr/local/bin/ffprobe'].find(existsSync) || 'ffprobe'
+const ffmpeg = () => resolverBinario('ffmpeg')
+const ffprobe = () => resolverBinario('ffprobe')
 
 /** Cuadros en gris a 96×96 y sus fps. */
 export function leerCuadros(video) {

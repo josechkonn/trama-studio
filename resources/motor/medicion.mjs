@@ -3,18 +3,20 @@
 // y quien llama decide qué hacer (y lo dice en la interfaz).
 import fs from 'node:fs/promises';
 import {existsSync, readdirSync, statSync} from 'node:fs';
-import {join} from 'node:path';
+import { resolverBinario, appDataDir, nombreEjecutable } from './plataforma.mjs';
+import {dirname, join} from 'node:path';
 import os from 'node:os';
 import {spawn, execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {randomUUID} from 'node:crypto';
 
 const exec = promisify(execFile);
-export const ffmpegBin = () => existsSync('/opt/homebrew/bin/ffmpeg') ? '/opt/homebrew/bin/ffmpeg' : 'ffmpeg';
+export const ffmpegBin = () => resolverBinario('ffmpeg');
+export const ffprobeBin = () => resolverBinario('ffprobe');
 
 // ───────────────────────── Transcripción ─────────────────────────
 
-const appData = () => join(os.homedir(), 'Library', 'Application Support');
+const appData = () => dirname(appDataDir());
 
 /** Un Python con onnx_asr (Parakeet) y, si hay, torch para el alineador. El más reciente de los entornos conocidos. */
 export function findTranscriptionPython() {
@@ -23,7 +25,7 @@ export function findTranscriptionPython() {
   for (const root of roots) {
     if (!existsSync(root)) continue;
     for (const version of readdirSync(root)) {
-      const bin = join(root, version, 'python', 'bin', 'python3');
+      const bin = process.platform === 'win32' ? join(root, version, 'python', nombreEjecutable('python')) : join(root, version, 'python', 'bin', 'python3');
       if (existsSync(bin)) found.push({bin, mtime: statSync(bin).mtimeMs});
     }
   }
@@ -74,10 +76,15 @@ export function runProcess(bin, args, input, {cwd, timeout = 15 * 60 * 1000, onP
  */
 export function crearTranscriptor({procesosDir}) {
   const transcribe = async (audioPath, {onProgress, signal, terminos = [], cifrasEnLetra = false} = {}) => {
-    const pythons = findTranscriptionPython();
-    const models = findModelsDir();
-    if (!pythons.length) throw new Error('No hay un entorno de Python con Parakeet instalado para medir la voz.');
-    if (!models) throw new Error('No están descargados los modelos de transcripción (Parakeet).');
+    let pythons = findTranscriptionPython();
+    let models = findModelsDir();
+    if (!pythons.length || !models) {
+      // First use on this PC: install Python + onnx_asr and the Parakeet model (once).
+      const {asegurarTranscripcion} = await import('./python-piezas.mjs');
+      const listo = await asegurarTranscripcion({procesosDir});
+      pythons = [listo.python];
+      models = listo.modelos;
+    }
     const temp = join(os.tmpdir(), `trama-voz-${randomUUID()}.wav`);
     try {
       await exec(ffmpegBin(), ['-v', 'error', '-y', '-i', audioPath, '-ar', '16000', '-ac', '1', '-c:a', 'pcm_s16le', temp]);

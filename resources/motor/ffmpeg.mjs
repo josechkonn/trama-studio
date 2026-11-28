@@ -4,6 +4,7 @@ import { spawn, spawnSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
 
 const FFMPEG_BIN = (() => {
+  if (process.env.TRAMA_FFMPEG_BIN && existsSync(process.env.TRAMA_FFMPEG_BIN)) return process.env.TRAMA_FFMPEG_BIN;
   for (const c of ['ffmpeg', '/opt/homebrew/bin/ffmpeg', '/usr/local/bin/ffmpeg', '/opt/local/bin/ffmpeg', '/usr/bin/ffmpeg']) {
     if (c === 'ffmpeg') {
       try {
@@ -18,6 +19,7 @@ const FFMPEG_BIN = (() => {
 })();
 
 const FFPROBE_BIN = (() => {
+  if (process.env.TRAMA_FFPROBE_BIN && existsSync(process.env.TRAMA_FFPROBE_BIN)) return process.env.TRAMA_FFPROBE_BIN;
   for (const c of ['ffprobe', '/opt/homebrew/bin/ffprobe', '/usr/local/bin/ffprobe', '/opt/local/bin/ffprobe', '/usr/bin/ffprobe']) {
     if (c === 'ffprobe') {
       try {

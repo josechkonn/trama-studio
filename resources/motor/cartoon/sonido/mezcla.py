@@ -17,6 +17,7 @@
 import json
 import math
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -453,7 +454,7 @@ def lufs(x):
 
 
 def cargar_voz(path, N):
-    ff = "/opt/homebrew/bin/ffmpeg" if os.path.exists("/opt/homebrew/bin/ffmpeg") else "ffmpeg"
+    ff = os.environ.get("TRAMA_FFMPEG_BIN") or shutil.which("ffmpeg") or "ffmpeg"
     raw = subprocess.run([ff, "-v", "error", "-i", path, "-f", "f32le", "-ac", "1", "-ar", str(SR), "-"], capture_output=True, check=True).stdout
     v = np.frombuffer(raw, np.float32).astype(np.float64)
     out = np.zeros(N)

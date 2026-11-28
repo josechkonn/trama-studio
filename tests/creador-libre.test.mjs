@@ -191,7 +191,8 @@ test('config: guarda con permisos 600, enmascara claves y parsea CSV de TikTok S
       claves: { apify: 'apify_api_supersecreto_123456' }
     })
     const modo = statSync(rutasCreador().config).mode & 0o777
-    assert.equal(modo, 0o600)
+    // Windows has no POSIX file modes (always 0o666); the app still calls chmod 600 where it exists.
+    if (process.platform !== 'win32') assert.equal(modo, 0o600)
 
     const cfgReal = leerConfigCreador()
     assert.deepEqual(cfgReal.nicho.hashtags, ['#ia', '#negocios'])

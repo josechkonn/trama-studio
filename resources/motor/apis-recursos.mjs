@@ -3,10 +3,11 @@
 // la carpeta de datos de TRAMA, fuera del proyecto y de git; nunca van en un prompt: el buscador de recursos las lee
 // de aquí. Ninguna es obligatoria: sin ellas, Flujo sigue usando Openverse, Wikimedia, Iconify y LottieFiles.
 import { existsSync, mkdirSync, readFileSync, writeFileSync, chmodSync } from 'node:fs'
+import { appDataDir } from './plataforma.mjs'
 import { dirname, join } from 'node:path'
 import os from 'node:os'
 
-export const RUTA_APIS = process.env.TRAMA_APIS_RECURSOS || join(os.homedir(), 'Library', 'Application Support', 'TRAMA Studio', 'data', 'apis-recursos.json')
+export const RUTA_APIS = process.env.TRAMA_APIS_RECURSOS || join(appDataDir(), 'data', 'apis-recursos.json')
 
 /** Cada API: para qué la usa la IA, dónde se saca la clave y cómo se comprueba. */
 export const APIS = [

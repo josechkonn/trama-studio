@@ -107,7 +107,8 @@ function main() {
     ]
     const tieneDrawtext = (() => {
       try {
-        ffmpeg(['-f', 'lavfi', '-i', 'nullsrc', '-vf', 'drawtext=text=t', '-f', 'null', '-'])
+        // One frame: nullsrc has no end, so with an ffmpeg that has drawtext this probe never returned.
+        ffmpeg(['-f', 'lavfi', '-i', 'nullsrc', '-frames:v', '1', '-vf', 'drawtext=text=t', '-f', 'null', '-'])
         return true
       } catch {
         return false

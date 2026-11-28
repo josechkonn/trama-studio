@@ -91,6 +91,10 @@ import { catalogoParaIA } from './resources/motor/fondos-catalogo.mjs';
 import { leerGuionDeDisco } from './resources/motor/guion-en-disco.mjs';
 import { auditarGuion, REGLAS_COHERENCIA_GUION_COMPACTAS } from './resources/motor/verificar-guion.mjs';
 import { cambiarRaiz, leerPreferencias, guardarPreferencias, volumenDe, espacio, validarDestino, moverContenido, reescribirRutas, rutaVigente, ARCHIVO_PROYECTOS } from './resources/motor/almacenamiento.mjs';
+import { prepararPerfil, perfilActual, reiniciarPerfil } from './resources/motor/hardware.mjs';
+import { asegurarFfmpeg, asegurarNavegadorRender, estadoFfmpeg, estadoNavegadorRender } from './resources/motor/piezas.mjs';
+import { asegurarPython, asegurarTranscripcion, estadoPython, estadoTranscripcion } from './resources/motor/python-piezas.mjs';
+import { abrir, appDataDir, workspaceDir, prepararPath, exportarBinarios, resolverPython, pythonDeVenv } from './resources/motor/plataforma.mjs';
 
 const execFileAsync = promisify(execFile);
 
@@ -99,28 +103,16 @@ const FEATURE_FLAGS = {
   youtube: process.env.TRAMA_FF_YOUTUBE === '1' || process.env.TRAMA_FF_YOUTUBE === 'true',
 };
 
-// Asegurar rutas estándar de macOS en PATH (Homebrew Apple Silicon, Homebrew Intel, MacPorts, etc.)
-const standardPaths = [
-  '/opt/homebrew/bin',
-  '/opt/homebrew/sbin',
-  '/usr/local/bin',
-  '/usr/local/sbin',
-  '/opt/local/bin',
-  join(os.homedir(), '.local', 'bin'),
-  join(os.homedir(), 'bin')
-];
-const currentPaths = (process.env.PATH || '').split(':');
-for (const p of standardPaths) {
-  if (!currentPaths.includes(p)) {
-    currentPaths.unshift(p);
-  }
-}
-process.env.PATH = currentPaths.filter(Boolean).join(':');
+// Usual tool folders of each OS (Homebrew, ~/.local/bin, the app's bundled bin dir) go before the system PATH.
+prepararPath();
+exportarBinarios();
+// Hardware profile (cores, RAM, working GPU encoders): cached per machine, so startup stays fast.
+prepararPerfil().catch((err) => console.warn('[hardware] detection failed, using software profile:', err.message));
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 
-const TRAMA_APP_SUPPORT = join(os.homedir(), 'Library', 'Application Support', 'TRAMA Studio');
+const TRAMA_APP_SUPPORT = appDataDir();
 const APP_SUPPORT = TRAMA_APP_SUPPORT;
 
 const ACP_BIN_CANDIDATES = [
@@ -130,22 +122,21 @@ const ACP_BIN_CANDIDATES = [
 const TRAMA_ACP_BIN = ACP_BIN_CANDIDATES.find(p => existsSync(p)) || ACP_BIN_CANDIDATES[0];
 
 function getDefaultWorkspace() {
-  const tramaWorkspace = join(os.homedir(), 'Movies', 'TRAMA Studio');
-  if (existsSync(tramaWorkspace)) return tramaWorkspace;
-  return tramaWorkspace;
+  return workspaceDir();
 }
+
+const DENTRO_DE_ASAR = /\.asar[\\/]/;
 
 function resolveExternalPath(...segments) {
   const candidates = [
-    join(__dirname.replace(/app\.asar(?=\/|$)/, 'app.asar.unpacked'), ...segments),
+    join(__dirname.replace(/app\.asar(?=[\\/]|$)/, 'app.asar.unpacked'), ...segments),
     ...(process.resourcesPath ? [join(process.resourcesPath, ...segments), join(process.resourcesPath, ...segments.slice(1))] : []),
     join(TRAMA_APP_SUPPORT, ...segments),
     join(__dirname, '..', ...segments),
-    join('/Volumes/Externo/Proyectos/trama-studio', ...segments),
     join(__dirname, ...segments)
   ];
   for (const candidate of candidates) {
-    if (!candidate.includes('.asar/') && existsSync(candidate)) {
+    if (!DENTRO_DE_ASAR.test(candidate) && existsSync(candidate)) {
       return candidate;
     }
   }
@@ -155,8 +146,6 @@ function resolveExternalPath(...segments) {
 function resolveVideoRuntime() {
   const candidates = [
     ...(process.resourcesPath ? [join(process.resourcesPath, 'video-runtime'), join(process.resourcesPath, 'resources', 'video-runtime')] : []),
-    '/Volumes/Externo/Applications/TRAMA Studio.app/Contents/Resources/video-runtime',
-    '/Volumes/Externo/Proyectos/trama-studio/resources/video-runtime',
     join(TRAMA_APP_SUPPORT, 'video-runtime'),
     join(TRAMA_APP_SUPPORT, 'resources', 'video-runtime'),
     join(__dirname, 'resources', 'video-runtime'),
@@ -164,7 +153,7 @@ function resolveVideoRuntime() {
     resolve('resources/video-runtime')
   ];
   for (const candidate of candidates) {
-    if (!candidate.includes('.asar/') && existsSync(join(candidate, 'node_modules', 'remotion', 'package.json'))) {
+    if (!DENTRO_DE_ASAR.test(candidate) && existsSync(join(candidate, 'node_modules', 'remotion', 'package.json'))) {
       return candidate;
     }
   }
@@ -172,15 +161,7 @@ function resolveVideoRuntime() {
 }
 
 const TRAMA_SKILLS_DIR = resolveExternalPath('resources', 'skills');
-const PYTHON_CANDIDATES = [
-  process.env.TRAMA_PYTHON_BIN,
-  join(TRAMA_APP_SUPPORT, 'piezas', 'python', 'venv', 'bin', 'python3'),
-  join(TRAMA_APP_SUPPORT, 'python', 'venv', 'bin', 'python3'),
-  join(os.homedir(), '.venv', 'bin', 'python3'),
-  '/usr/bin/python3',
-  'python3'
-].filter(Boolean);
-const TRAMA_PYTHON_BIN = PYTHON_CANDIDATES.find(p => existsSync(p)) || 'python3';
+const TRAMA_PYTHON_BIN = resolverPython();
 const TRAMA_MOTOR_DIR = resolveExternalPath('resources', 'motor');
 
 // Instrucciones de sistema de TRAMA Studio
@@ -277,6 +258,68 @@ app.use(express.urlencoded({ limit: '100mb', extended: true }));
 const motorVoz = crearMotorVozAIStudio(APP_SUPPORT);
 
 // Biblioteca abierta de sonido sin copyright (Openverse: Freesound CC0 + Jamendo + Wikimedia). Activa por defecto, 100% gratis.
+// Detected machine profile: tier, render threads, GL backend and video encoder.
+app.get('/api/equipo', (req, res) => res.json({ success: true, perfil: perfilActual() }));
+
+// First-run pieces: each one is kept from the system when usable, otherwise downloaded into app data.
+//   ffmpeg    → <appData>/bin (complete build with every filter the app uses)
+//   navegador → <appData>/piezas/remotion (Remotion's headless Chrome, only if no Chromium browser is installed)
+const PIEZAS = {
+  ffmpeg: {
+    estado: () => estadoFfmpeg(),
+    asegurar: (onProgreso) => asegurarFfmpeg({ onProgreso }),
+    despues: async () => { reiniciarPerfil(); await prepararPerfil().catch(() => {}); }
+  },
+  navegador: {
+    estado: () => estadoNavegadorRender(),
+    asegurar: (onProgreso) => asegurarNavegadorRender({ runtimeDir: resolveVideoRuntime(), onProgreso })
+  },
+  //   python    → TRAMA's own Python 3.12 in <appData>/piezas/python; body { grupos: [...] } (default: nucleo)
+  python: {
+    estado: () => estadoPython(),
+    asegurar: (onProgreso, cuerpo) => asegurarPython({ grupos: Array.isArray(cuerpo?.grupos) && cuerpo.grupos.length ? cuerpo.grupos : ['nucleo'], onProgreso })
+  },
+  //   transcripcion → Python with onnx_asr + the Parakeet model (~640 MB) used to sync voice, scenes and subtitles
+  transcripcion: {
+    estado: () => estadoTranscripcion(),
+    asegurar: (onProgreso) => asegurarTranscripcion({ procesosDir: join(TRAMA_MOTOR_DIR, '..', 'python', 'procesos'), onProgreso })
+  }
+};
+const instalaciones = Object.fromEntries(Object.keys(PIEZAS).map((k) => [k, { activa: false, progreso: null, error: null, resultado: null }]));
+
+app.get('/api/piezas', async (req, res) => {
+  try {
+    const estados = {};
+    for (const [nombre, pieza] of Object.entries(PIEZAS)) estados[nombre] = { estado: await pieza.estado(), instalacion: instalaciones[nombre] };
+    res.json({ success: true, piezas: estados });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+app.get('/api/piezas/:pieza', async (req, res) => {
+  const pieza = PIEZAS[req.params.pieza];
+  if (!pieza) return res.status(404).json({ success: false, error: `Pieza desconocida: ${req.params.pieza}` });
+  try {
+    res.json({ success: true, estado: await pieza.estado(), instalacion: instalaciones[req.params.pieza] });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+app.post('/api/piezas/:pieza', (req, res) => {
+  const nombre = req.params.pieza;
+  const pieza = PIEZAS[nombre];
+  if (!pieza) return res.status(404).json({ success: false, error: `Pieza desconocida: ${nombre}` });
+  const inst = instalaciones[nombre];
+  if (!inst.activa) {
+    Object.assign(inst, { activa: true, progreso: null, error: null, resultado: null });
+    pieza.asegurar((p) => { inst.progreso = p; }, req.body)
+      .then(async (resultado) => { inst.resultado = resultado; await pieza.despues?.(); })
+      .catch((err) => { inst.error = err.message; })
+      .finally(() => { inst.activa = false; });
+  }
+  res.status(202).json({ success: true, instalacion: inst });
+});
+
 const configSonidoLibre = crearConfigSonidoLibre(APP_SUPPORT);
 const responderSonido = (res, fn) => Promise.resolve().then(fn).then(cuenta => res.json({ success: true, cuenta, catalogoUrl: OPENVERSE_WEB_URL }), e => res.status(e.status || 500).json({ success: false, error: e.message, cuenta: configSonidoLibre.estado() }));
 app.get('/api/sonido/cuenta', (req, res) => res.json({ success: true, cuenta: configSonidoLibre.estado(), catalogoUrl: OPENVERSE_WEB_URL,
@@ -799,7 +842,7 @@ app.post('/api/antigravity/iniciar-oauth', async (req, res) => {
   try {
     const { authUrl, port } = await gestorCuentas.iniciarLoginOAuth();
     try {
-      execFile('open', [String(authUrl)], () => {});
+      abrir(String(authUrl)).catch(() => {});
     } catch {}
     res.json({ success: true, authUrl, port });
   } catch (err) {
@@ -1167,10 +1210,9 @@ app.post('/api/workspace/open', async (req, res) => {
   }
   folder = resolve(String(folder || workspaceConfig.rootPath)); // absoluta: nunca empieza por "-" (opción de open)
   await fs.mkdir(folder, { recursive: true }).catch(() => {});
-  execFile('open', [folder], (err) => {
-    if (err) return res.status(500).json({ error: err.message });
-    res.json({ success: true, opened: folder });
-  });
+  abrir(folder)
+    .then(() => res.json({ success: true, opened: folder }))
+    .catch((err) => res.status(500).json({ error: err.message }));
 });
 
 const WORKSPACE_MIME_TYPES = {
@@ -2010,9 +2052,7 @@ app.post('/api/voice/synthesize-stream', async (req, res) => {
     );
 
     const cifrasPath = resolveExternalPath('scripts', 'cifras.py');
-    const pythonBin = existsSync(TRAMA_PYTHON_BIN)
-      ? TRAMA_PYTHON_BIN
-      : (existsSync('~/.venv/bin/python3') ? '~/.venv/bin/python3' : 'python3');
+    const pythonBin = TRAMA_PYTHON_BIN;
 
     const ejecutarFlujoVoiceStudio = async ({ phoneticTextYaListo = null, motivoRespaldo = null } = {}) => {
       const audioOutVs = join(audioDir, `locucion_${safeTitle}_vs_${slugVoice}.wav`);
@@ -6798,10 +6838,9 @@ ${(data.idea.cifrasClave || []).map(c => `- **${c.dato}**: ${c.valor} (${c.fuent
     // FASE 1.5: AUTOMATIZACIÓN DETERMINISTA LOCAL EN EL BACKEND (Cero turnos de LLM, 100% de Calidad)
     const pythonCandidates = [
       TRAMA_PYTHON_BIN,
-      join(os.homedir(), 'Library', 'Application Support', 'Sloth', 'python', 'venv', 'bin', 'python3'),
-      'python3'
+      pythonDeVenv(join(dirname(TRAMA_APP_SUPPORT), 'Sloth', 'python', 'venv'))
     ];
-    const pythonBin = pythonCandidates.find(p => p && existsSync(p)) || 'python3';
+    const pythonBin = pythonCandidates.find(p => p && existsSync(p)) || TRAMA_PYTHON_BIN;
 
     // 1. Normalización fonética con cifras.py (Punto 6)
     const cifrasScript = join(__dirname, 'scripts', 'cifras.py');

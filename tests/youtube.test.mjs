@@ -66,7 +66,8 @@ test('motor YouTube guarda credenciales con permisos 600 y enmascara clientId', 
   assert.equal(st.conectado, false)
   assert.ok(st.clientIdMask.includes('…'))
   const modo = statSync(join(dir, 'credenciales', 'youtube.json')).mode & 0o777
-  assert.equal(modo, 0o600)
+  // Windows has no POSIX file modes (always 0o666); the app still calls chmod 600 where it exists.
+  if (process.platform !== 'win32') assert.equal(modo, 0o600)
 })
 
 test('buildCreadorRecomendacionPrompt cruza TikTok + Shorts en 9:16 y prioriza YouTube Largo en 16:9', () => {
