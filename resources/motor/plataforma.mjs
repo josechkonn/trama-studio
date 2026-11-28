@@ -19,6 +19,7 @@ export const APP_NAME = 'TRAMA Studio';
 function ctx(c = {}) {
   return {
     platform: c.platform || process.platform,
+    arch: c.arch || process.arch,
     env: c.env || process.env,
     home: c.home || os.homedir(),
     binDir: c.binDir ?? process.env.TRAMA_BIN_DIR ?? '',
@@ -195,9 +196,35 @@ export function navegadoresSistema(c) {
   ];
 }
 
+/** Folder whose package.json makes Remotion download its Chrome into `<it>/node_modules/.remotion` (writable app data). */
+export function carpetaRemotion(c) {
+  const { platform } = ctx(c);
+  return rutas(platform).join(appDataDir(c), 'piezas', 'remotion');
+}
+
+/** Remotion's platform names for its Chrome downloads. */
+export function plataformaRemotion(c) {
+  const { platform, arch } = ctx(c);
+  if (platform === 'darwin') return arch === 'arm64' ? 'mac-arm64' : 'mac-x64';
+  if (platform === 'win32') return 'win64';
+  return arch === 'arm64' ? 'linux-arm64' : 'linux64';
+}
+
+/** Path of the headless Chrome Remotion downloads into carpetaRemotion(), mirroring its BrowserFetcher layout. */
+export function rutaHeadlessShell(c) {
+  const { platform, existe } = ctx(c);
+  const p = rutas(platform);
+  const plat = plataformaRemotion(c);
+  const carpeta = p.join(carpetaRemotion(c), 'node_modules', '.remotion', 'chrome-headless-shell', plat, `chrome-headless-shell-${plat}`);
+  const parcheada = p.join(carpeta, 'headless_shell');
+  if (existe(parcheada)) return parcheada;
+  return p.join(carpeta, platform === 'win32' ? 'chrome-headless-shell.exe' : 'chrome-headless-shell');
+}
+
+/** Browsers for renders and captures: override, installed ones, then the downloaded headless Chrome. */
 export function candidatosNavegador(c) {
   const { env } = ctx(c);
-  return [env.TRAMA_CHROME, ...navegadoresSistema(c)].filter(Boolean);
+  return [env.TRAMA_CHROME, ...navegadoresSistema(c), rutaHeadlessShell(c)].filter(Boolean);
 }
 
 export function buscarNavegador(c) {

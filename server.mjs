@@ -92,7 +92,7 @@ import { leerGuionDeDisco } from './resources/motor/guion-en-disco.mjs';
 import { auditarGuion, REGLAS_COHERENCIA_GUION_COMPACTAS } from './resources/motor/verificar-guion.mjs';
 import { cambiarRaiz, leerPreferencias, guardarPreferencias, volumenDe, espacio, validarDestino, moverContenido, reescribirRutas, rutaVigente, ARCHIVO_PROYECTOS } from './resources/motor/almacenamiento.mjs';
 import { prepararPerfil, perfilActual, reiniciarPerfil } from './resources/motor/hardware.mjs';
-import { asegurarFfmpeg, estadoFfmpeg } from './resources/motor/piezas.mjs';
+import { asegurarFfmpeg, asegurarNavegadorRender, estadoFfmpeg, estadoNavegadorRender } from './resources/motor/piezas.mjs';
 import { abrir, appDataDir, workspaceDir, prepararPath, exportarBinarios, resolverPython, pythonDeVenv } from './resources/motor/plataforma.mjs';
 
 const execFileAsync = promisify(execFile);
@@ -260,28 +260,53 @@ const motorVoz = crearMotorVozAIStudio(APP_SUPPORT);
 // Detected machine profile: tier, render threads, GL backend and video encoder.
 app.get('/api/equipo', (req, res) => res.json({ success: true, perfil: perfilActual() }));
 
-// ffmpeg for this machine: kept from the system when complete, otherwise downloaded into <appData>/bin.
-const instalacionFfmpeg = { activa: false, progreso: null, error: null, resultado: null };
-app.get('/api/piezas/ffmpeg', async (req, res) => {
+// First-run pieces: each one is kept from the system when usable, otherwise downloaded into app data.
+//   ffmpeg    → <appData>/bin (complete build with every filter the app uses)
+//   navegador → <appData>/piezas/remotion (Remotion's headless Chrome, only if no Chromium browser is installed)
+const PIEZAS = {
+  ffmpeg: {
+    estado: () => estadoFfmpeg(),
+    asegurar: (onProgreso) => asegurarFfmpeg({ onProgreso }),
+    despues: async () => { reiniciarPerfil(); await prepararPerfil().catch(() => {}); }
+  },
+  navegador: {
+    estado: () => estadoNavegadorRender(),
+    asegurar: (onProgreso) => asegurarNavegadorRender({ runtimeDir: resolveVideoRuntime(), onProgreso })
+  }
+};
+const instalaciones = Object.fromEntries(Object.keys(PIEZAS).map((k) => [k, { activa: false, progreso: null, error: null, resultado: null }]));
+
+app.get('/api/piezas', async (req, res) => {
   try {
-    res.json({ success: true, estado: await estadoFfmpeg(), instalacion: instalacionFfmpeg });
+    const estados = {};
+    for (const [nombre, pieza] of Object.entries(PIEZAS)) estados[nombre] = { estado: await pieza.estado(), instalacion: instalaciones[nombre] };
+    res.json({ success: true, piezas: estados });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
 });
-app.post('/api/piezas/ffmpeg', (req, res) => {
-  if (!instalacionFfmpeg.activa) {
-    Object.assign(instalacionFfmpeg, { activa: true, progreso: null, error: null, resultado: null });
-    asegurarFfmpeg({ onProgreso: (p) => { instalacionFfmpeg.progreso = p; } })
-      .then(async (resultado) => {
-        instalacionFfmpeg.resultado = resultado;
-        reiniciarPerfil();
-        await prepararPerfil().catch(() => {});
-      })
-      .catch((err) => { instalacionFfmpeg.error = err.message; })
-      .finally(() => { instalacionFfmpeg.activa = false; });
+app.get('/api/piezas/:pieza', async (req, res) => {
+  const pieza = PIEZAS[req.params.pieza];
+  if (!pieza) return res.status(404).json({ success: false, error: `Pieza desconocida: ${req.params.pieza}` });
+  try {
+    res.json({ success: true, estado: await pieza.estado(), instalacion: instalaciones[req.params.pieza] });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
   }
-  res.status(202).json({ success: true, instalacion: instalacionFfmpeg });
+});
+app.post('/api/piezas/:pieza', (req, res) => {
+  const nombre = req.params.pieza;
+  const pieza = PIEZAS[nombre];
+  if (!pieza) return res.status(404).json({ success: false, error: `Pieza desconocida: ${nombre}` });
+  const inst = instalaciones[nombre];
+  if (!inst.activa) {
+    Object.assign(inst, { activa: true, progreso: null, error: null, resultado: null });
+    pieza.asegurar((p) => { inst.progreso = p; })
+      .then(async (resultado) => { inst.resultado = resultado; await pieza.despues?.(); })
+      .catch((err) => { inst.error = err.message; })
+      .finally(() => { inst.activa = false; });
+  }
+  res.status(202).json({ success: true, instalacion: inst });
 });
 
 const configSonidoLibre = crearConfigSonidoLibre(APP_SUPPORT);

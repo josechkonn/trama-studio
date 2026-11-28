@@ -14,6 +14,7 @@ import {
   navegadoresSistema,
   buscarNavegador,
   candidatosNavegador,
+  rutaHeadlessShell,
   carpetasAplicacionesMac,
   volumenesMontados,
   comandoLiberarPuerto,
@@ -135,6 +136,22 @@ test('candidatosNavegador puts TRAMA_CHROME first, for code that keeps a candida
   const lista = candidatosNavegador({ ...linux, env: { TRAMA_CHROME: '/x/chrome' } })
   assert.equal(lista[0], '/x/chrome')
   assert.ok(lista.includes('/usr/bin/google-chrome'))
+})
+
+test('rutaHeadlessShell follows the folder layout Remotion uses for its downloaded Chrome', () => {
+  assert.equal(rutaHeadlessShell({ ...mac, arch: 'arm64', existe: () => false }),
+    '/Users/ana/Library/Application Support/TRAMA Studio/piezas/remotion/node_modules/.remotion/chrome-headless-shell/mac-arm64/chrome-headless-shell-mac-arm64/chrome-headless-shell')
+  assert.equal(rutaHeadlessShell({ ...win, arch: 'x64', existe: () => false }),
+    'C:\\Users\\ana\\AppData\\Roaming\\TRAMA Studio\\piezas\\remotion\\node_modules\\.remotion\\chrome-headless-shell\\win64\\chrome-headless-shell-win64\\chrome-headless-shell.exe')
+  assert.match(rutaHeadlessShell({ ...linux, arch: 'arm64', existe: () => false }), /linux-arm64\/chrome-headless-shell-linux-arm64\/chrome-headless-shell$/)
+  const parcheada = '/Users/ana/Library/Application Support/TRAMA Studio/piezas/remotion/node_modules/.remotion/chrome-headless-shell/mac-x64/chrome-headless-shell-mac-x64/headless_shell'
+  assert.equal(rutaHeadlessShell({ ...mac, arch: 'x64', existe: p => p === parcheada }), parcheada, 'Remotion-patched build name wins when present')
+})
+
+test('candidatosNavegador keeps system browsers first and the downloaded headless Chrome as last resort', () => {
+  const lista = candidatosNavegador({ ...linux, arch: 'x64' })
+  assert.match(lista.at(-1), /chrome-headless-shell-linux64\/chrome-headless-shell$/)
+  assert.ok(lista.indexOf('/usr/bin/google-chrome') < lista.length - 1)
 })
 
 test('buscarNavegador honors TRAMA_CHROME, then returns the first installed browser or null', () => {
