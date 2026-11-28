@@ -311,7 +311,9 @@ test('integración algoritmo + prompts + MCP creador-trama con Grafo de Memoria'
       memoriaGrafo
     })
     assert.ok(pRec.includes('GRAFO DE MEMORIA ANTI-REPETICIÓN'))
-    assert.ok(pRec.includes('REGLA ANTI-REPETICIÓN ESTRICTA'))
+    // c7d95d8 replaced the strict anti-repetition rule with niche lock + smart repetition (a flexible guide, not a ban).
+    assert.ok(pRec.includes('CANDADO ESTRICTO DE NICHO (NO NEGOCIABLE)'))
+    assert.ok(pRec.includes('guía flexible, NO prohibición rígida'))
     assert.ok(pRec.includes('PROHIBIDO reciclarlas'))
 
     const pSec = seccionModoCreador({
