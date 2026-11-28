@@ -1,0 +1,153 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { createServer } from 'node:http'
+import { createHash } from 'node:crypto'
+import { execFileSync } from 'node:child_process'
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, statSync, rmSync, chmodSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import {
+  MANIFIESTO_FFMPEG,
+  FILTROS_REQUERIDOS,
+  ffmpegCompleto,
+  descargar,
+  instalarFfmpeg,
+  asegurarFfmpeg
+} from '../resources/motor/piezas.mjs'
+
+const sha = (buf) => createHash('sha256').update(buf).digest('hex')
+
+function fakeFfmpegScript({ sinDrawtext = false } = {}) {
+  const filtros = FILTROS_REQUERIDOS.filter(f => !(sinDrawtext && f === 'drawtext')).map(f => ` ... ${f}  V->V  x`).join('\n')
+  return `#!/bin/sh
+case "$*" in
+  *-filters*) printf '%s\\n' "${filtros.replace(/\n/g, '\\n')}" ;;
+  *-encoders*) printf ' V..... libx264  x264\\n A..... aac  AAC\\n' ;;
+  *) echo "ffmpeg version test" ;;
+esac
+`
+}
+
+function servir(archivos) {
+  return new Promise(ok => {
+    const srv = createServer((req, res) => {
+      const cuerpo = archivos[req.url]
+      if (!cuerpo) { res.writeHead(404); return res.end() }
+      res.writeHead(200, { 'content-length': cuerpo.length })
+      res.end(cuerpo)
+    }).listen(0, '127.0.0.1', () => ok({ srv, base: `http://127.0.0.1:${srv.address().port}` }))
+  })
+}
+
+test('the pinned manifest covers every supported OS/arch with https URLs and sha256', () => {
+  for (const clave of ['darwin-arm64', 'darwin-x64', 'win32-x64', 'win32-arm64', 'linux-x64', 'linux-arm64']) {
+    const piezas = MANIFIESTO_FFMPEG[clave]
+    assert.ok(piezas?.length, `missing ${clave}`)
+    for (const p of piezas) {
+      assert.match(p.url, /^https:\/\//)
+      assert.match(p.sha256, /^[0-9a-f]{64}$/)
+    }
+    const nombres = piezas.flatMap(p => p.contiene)
+    assert.ok(nombres.includes('ffmpeg') && nombres.includes('ffprobe'), `${clave} needs ffmpeg and ffprobe`)
+  }
+})
+
+test('ffmpegCompleto reports the missing filters (e.g. Homebrew without drawtext) and a missing binary', async () => {
+  const ejecutar = async (bin, args) => ({ stdout: args.includes('-filters')
+    ? FILTROS_REQUERIDOS.filter(f => f !== 'drawtext').map(f => ` T.. ${f}  V->V`).join('\n')
+    : ' V..... libx264 x264\n A..... aac AAC\n' })
+  assert.deepEqual(await ffmpegCompleto('ffmpeg', { ejecutar }), { ok: false, faltan: ['drawtext'] })
+  const nada = await ffmpegCompleto('ffmpeg', { ejecutar: async () => { throw new Error('ENOENT') } })
+  assert.equal(nada.ok, false)
+  assert.deepEqual(nada.faltan, ['ffmpeg'])
+})
+
+test('descargar verifies sha256, reports progress, and leaves nothing behind on a bad hash', async () => {
+  const cuerpo = Buffer.from('x'.repeat(200_000))
+  const { srv, base } = await servir({ '/a.bin': cuerpo })
+  const dir = mkdtempSync(join(tmpdir(), 'trama-dl-'))
+  try {
+    const progreso = []
+    const destino = join(dir, 'a.bin')
+    await descargar(`${base}/a.bin`, destino, { sha256: sha(cuerpo), onProgreso: p => progreso.push(p) })
+    assert.equal(readFileSync(destino).length, cuerpo.length)
+    assert.ok(progreso.length > 0 && progreso.at(-1).bajados === cuerpo.length && progreso.at(-1).total === cuerpo.length)
+
+    const malo = join(dir, 'b.bin')
+    await assert.rejects(descargar(`${base}/a.bin`, malo, { sha256: '0'.repeat(64) }), /sha256/)
+    assert.ok(!existsSync(malo) && !existsSync(`${malo}.part`))
+    await assert.rejects(descargar(`${base}/no-existe`, join(dir, 'c.bin'), { sha256: sha(cuerpo) }), /404/)
+  } finally {
+    srv.close()
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+function empaquetar(dir, opciones) {
+  const raiz = join(dir, 'src', 'ffmpeg-build', 'bin')
+  mkdirSync(raiz, { recursive: true })
+  for (const n of ['ffmpeg', 'ffprobe']) { writeFileSync(join(raiz, n), fakeFfmpegScript(opciones)); chmodSync(join(raiz, n), 0o755) }
+  const archivo = join(dir, 'build.tar.gz')
+  execFileSync('tar', ['-czf', archivo, '-C', join(dir, 'src'), 'ffmpeg-build'])
+  return readFileSync(archivo)
+}
+
+test('instalarFfmpeg downloads, verifies, extracts nested binaries into the bin dir and publishes them', { skip: process.platform === 'win32' }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'trama-ff-'))
+  const tar = empaquetar(dir)
+  const { srv, base } = await servir({ '/build.tar.gz': tar })
+  const env = {}
+  try {
+    const manifiesto = { 'test-x': [{ url: `${base}/build.tar.gz`, sha256: sha(tar), contiene: ['ffmpeg', 'ffprobe'] }] }
+    const bin = join(dir, 'bin')
+    const r = await instalarFfmpeg({ dir: bin, clave: 'test-x', manifiesto, env, plataforma: 'linux' })
+    assert.equal(r.ffmpeg, join(bin, 'ffmpeg'))
+    assert.equal(r.ffprobe, join(bin, 'ffprobe'))
+    assert.ok(statSync(r.ffmpeg).mode & 0o111, 'executable')
+    assert.equal(env.TRAMA_FFMPEG_BIN, r.ffmpeg)
+    assert.equal(env.TRAMA_FFPROBE_BIN, r.ffprobe)
+    assert.ok(existsSync(join(bin, 'ffmpeg.json')))
+    assert.ok(!existsSync(join(bin, '.descarga')), 'temporary files removed')
+  } finally {
+    srv.close()
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('instalarFfmpeg refuses a build that lacks required filters', { skip: process.platform === 'win32' }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'trama-ff-'))
+  const tar = empaquetar(dir, { sinDrawtext: true })
+  const { srv, base } = await servir({ '/build.tar.gz': tar })
+  try {
+    const manifiesto = { 'test-x': [{ url: `${base}/build.tar.gz`, sha256: sha(tar), contiene: ['ffmpeg', 'ffprobe'] }] }
+    await assert.rejects(instalarFfmpeg({ dir: join(dir, 'bin'), clave: 'test-x', manifiesto, env: {}, plataforma: 'linux' }), /drawtext/)
+    assert.ok(!existsSync(join(dir, 'bin', 'ffmpeg')), 'an incomplete build is not left installed')
+  } finally {
+    srv.close()
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('instalarFfmpeg fails clearly when there is no build for this OS', async () => {
+  await assert.rejects(instalarFfmpeg({ dir: tmpdir(), clave: 'sunos-sparc', manifiesto: {}, env: {} }), /sunos-sparc/)
+})
+
+test('asegurarFfmpeg keeps a complete system ffmpeg and downloads nothing', async () => {
+  let descargas = 0
+  const r = await asegurarFfmpeg({
+    actual: '/usr/bin/ffmpeg',
+    comprobar: async () => ({ ok: true, faltan: [] }),
+    instalar: async () => { descargas++; return {} }
+  })
+  assert.equal(descargas, 0)
+  assert.deepEqual(r, { origen: 'sistema', ffmpeg: '/usr/bin/ffmpeg', descargado: false })
+})
+
+test('asegurarFfmpeg downloads when the system ffmpeg is incomplete', async () => {
+  const r = await asegurarFfmpeg({
+    actual: '/opt/homebrew/bin/ffmpeg',
+    comprobar: async () => ({ ok: false, faltan: ['drawtext'] }),
+    instalar: async () => ({ ffmpeg: '/app/bin/ffmpeg', ffprobe: '/app/bin/ffprobe' })
+  })
+  assert.deepEqual(r, { origen: 'descarga', ffmpeg: '/app/bin/ffmpeg', ffprobe: '/app/bin/ffprobe', descargado: true, faltabanEnSistema: ['drawtext'] })
+})

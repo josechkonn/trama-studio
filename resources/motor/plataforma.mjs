@@ -65,7 +65,8 @@ export function workspaceDir(c) {
 export function carpetasHerramientas(c) {
   const { platform, home, binDir } = ctx(c);
   const p = rutas(platform);
-  const propias = binDir ? [binDir] : [];
+  // The app's own bin folder (downloaded ffmpeg, deep-filter) unless TRAMA_BIN_DIR / binDir points elsewhere.
+  const propias = [binDir || p.join(appDataDir(c), 'bin')];
   if (platform === 'win32') return propias;
   const comunes = ['/usr/local/bin', '/usr/local/sbin', p.join(home, '.local', 'bin'), p.join(home, 'bin')];
   if (platform === 'darwin') return [...propias, '/opt/homebrew/bin', '/opt/homebrew/sbin', ...comunes, '/opt/local/bin'];

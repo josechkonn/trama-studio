@@ -59,6 +59,13 @@ test('ampliarPath prepends tool folders with the right separator and no duplicat
   assert.ok(!ampliarPath('', linux).includes('/opt/homebrew'))
 })
 
+test('resolverBinario looks in the app bin folder (where ffmpeg is downloaded) by default, before Homebrew', () => {
+  const descargado = '/Users/ana/Library/Application Support/TRAMA Studio/bin/ffmpeg'
+  const existe = p => p === descargado || p === '/opt/homebrew/bin/ffmpeg'
+  assert.equal(resolverBinario('ffmpeg', { ...mac, existe }), descargado)
+  assert.equal(resolverBinario('ffmpeg', { ...win, existe: p => p === 'C:\\Users\\ana\\AppData\\Roaming\\TRAMA Studio\\bin\\ffmpeg.exe' }), 'C:\\Users\\ana\\AppData\\Roaming\\TRAMA Studio\\bin\\ffmpeg.exe')
+})
+
 test('nombreEjecutable adds .exe only on Windows', () => {
   assert.equal(nombreEjecutable('ffmpeg', 'win32'), 'ffmpeg.exe')
   assert.equal(nombreEjecutable('ffmpeg.exe', 'win32'), 'ffmpeg.exe')
