@@ -10,11 +10,10 @@ import { existsSync } from 'node:fs'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { join } from 'node:path'
-import { alignScenes, ffmpegBin } from '../medicion.mjs'
+import { alignScenes, ffmpegBin, ffprobeBin } from '../medicion.mjs'
 import { detectarSilenciosAudio } from './comprobar-video-propio.mjs'
 
 const execFileAsync = promisify(execFile)
-const ffprobeBin = () => ffmpegBin().replace(/ffmpeg$/, 'ffprobe')
 const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100
 
 const UNIDADES_ES = [
