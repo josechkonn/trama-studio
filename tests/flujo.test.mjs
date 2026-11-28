@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 import { anclarPartitura, auditarPartitura, normalizarPartitura, tramosQuietos, vozEstimada } from '../resources/motor/flujo/partitura.mjs'
 import { analizar, cuadrosRotos, UMBRAL_QUIETO } from '../resources/motor/flujo/comprobar-movimiento.mjs'
 import { planEfectos } from '../resources/motor/flujo/montaje.mjs'
@@ -100,7 +101,7 @@ test('las partituras de ejemplo de la skill pasan la auditoría sin errores', ()
     const json = JSON.parse(readFileSync(new URL(`../resources/skills/video-flujo/ejemplos/apps/guiones/${archivo}`, import.meta.url), 'utf8'))
     const { errores: e1 } = normalizarPartitura(json, { formato })
     assert.deepEqual(e1, [])
-    const { errores, metricas } = auditarPartitura(resolver(json, formato), { base: new URL('../resources/skills/video-flujo/ejemplos/apps/', import.meta.url).pathname })
+    const { errores, metricas } = auditarPartitura(resolver(json, formato), { base: fileURLToPath(new URL('../resources/skills/video-flujo/ejemplos/apps/', import.meta.url)) })
     assert.deepEqual(errores, [], `${archivo}: ${errores.join(' · ')}`)
     // MEDIDAS.md: las referencias meten golpes de color declarados (la R1, 10); el resto, orgánicas
     assert.ok(metricas.organicasPorCiento >= 80, `${archivo}: ${metricas.organicasPorCiento} % orgánicas`)
@@ -127,7 +128,7 @@ test('el medidor de movimiento marca lo quieto y los cortes no declarados, no lo
 })
 
 test('el sonido: whoosh en las transiciones orgánicas, golpe en los cortes, ninguno en el fundido', () => {
-  const sfx = new URL('../resources/skills/video-flujo/sfx/', import.meta.url).pathname
+  const sfx = fileURLToPath(new URL('../resources/skills/video-flujo/sfx/', import.meta.url))
   const escenas = [
     { fin: 2, transicion: { tipo: 'zoom', dura: 0.7 }, elementos: [{ entra: { t: 0.2, como: 'escala' }, acciones: [] }] },
     { fin: 4, transicion: { tipo: 'corte', dura: 0.04, motivo: 'x' }, elementos: [] },

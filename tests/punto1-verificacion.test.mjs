@@ -6,7 +6,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { execFile, spawnSync } from 'node:child_process';
 import { promisify } from 'node:util';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const exec = promisify(execFile);
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -64,7 +64,7 @@ test('PUNTO 1.2: Ejecución real de masterizar.mjs con audio y calibración LUFS
     assert.match(stdout, /-14\.0 LUFS/, 'El output debe indicar que alcanzó -14.0 LUFS');
 
     // Medición independiente con ffprobe/ffmpeg ebur128
-    const { ffmpeg, sonoridad } = await import(path.join(ROOT, 'scripts', 'ffmpeg.mjs'));
+    const { ffmpeg, sonoridad } = await import(pathToFileURL(path.join(ROOT, 'scripts', 'ffmpeg.mjs')).href);
     const medicion = sonoridad(outputWav);
     assert.ok(Math.abs(medicion.lufs - (-14.0)) <= 0.5, `LUFS medido (${medicion.lufs}) debe ser ~ -14.0`);
     assert.ok(medicion.pico <= -1.0 + 0.05, `True peak (${medicion.pico}) debe ser <= -1.0 dBTP`);

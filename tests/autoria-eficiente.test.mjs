@@ -26,7 +26,7 @@ async function fakeBinary() {
   return {dir, bin};
 }
 
-test('keepOpen reuses the same agent session across review rounds', async () => {
+test('keepOpen reuses the same agent session across review rounds', { skip: process.platform === 'win32' && 'the fake agent is a #!/usr/bin/env node script, which Windows cannot spawn' }, async () => {
   const {dir, bin} = await fakeBinary();
   try {
     const first = await runAcpSession({cwd: dir, binary: bin, userPrompt: 'construye', keepOpen: true});
@@ -60,7 +60,7 @@ test('a measurement is reused only for the same code, camera plan and parameters
   } finally { await fs.rm(dir, {recursive: true, force: true}); }
 });
 
-test('a saved conversation is reloaded and only receives what is missing', async () => {
+test('a saved conversation is reloaded and only receives what is missing', { skip: process.platform === 'win32' && 'the fake agent is a #!/usr/bin/env node script, which Windows cannot spawn' }, async () => {
   const {dir, bin} = await fakeBinary();
   try {
     const img = join(dir, 'f.png');
