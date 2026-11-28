@@ -1,0 +1,126 @@
+# Builds TRAMA Studio installers for macOS (Apple Silicon + Intel), Windows and Linux on every push to main.
+# Each OS builds on its own runner because npm only installs the host's native binaries
+# (Claude engine, Remotion compositor, esbuild, rspack).
+#
+# A GitHub Release is created only when package.json has a version without a tag yet:
+# bump "version" in package.json to publish v<version>. Otherwise the installers stay as run artifacts.
+name: Release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macOS Apple Silicon
+            runner: macos-15
+            package: npx electron-builder --mac dmg --arm64 --publish never
+          - name: macOS Intel
+            runner: macos-15-intel
+            package: npx electron-builder --mac dmg --x64 --publish never
+          - name: Windows x64
+            runner: windows-latest
+            package: npx electron-builder --win nsis --x64 --publish never
+          - name: Linux x64
+            runner: ubuntu-22.04
+            package: npx electron-builder --linux AppImage deb --x64 --publish never
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            resources/video-runtime/package-lock.json
+
+      - name: Install dependencies
+        run: |
+          npm ci --no-audit --no-fund
+          npm ci --prefix resources/video-runtime --no-audit --no-fund
+
+      - name: Typecheck and build the UI
+        run: npm run build
+
+      - name: Cross-platform tests
+        run: node --test tests/plataforma.test.mjs tests/hardware.test.mjs tests/piezas.test.mjs tests/python-piezas.test.mjs tests/primer-arranque.test.mjs
+
+      - name: First-run downloads work on this OS (ffmpeg, Python, Chrome)
+        run: node scripts/verificar-piezas.mjs --runtime resources/video-runtime
+
+      - name: Package
+        run: ${{ matrix.package }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installers-${{ runner.os }}-${{ runner.arch }}
+          path: |
+            release/*.dmg
+            release/*.exe
+            release/*.AppImage
+            release/*.deb
+          if-no-files-found: error
+          retention-days: 14
+
+  release:
+    name: Publish GitHub Release
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Is this version new?
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          if gh release view "v$VERSION" > /dev/null 2>&1; then
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+            echo "v$VERSION already released; bump package.json version to publish a new release."
+          else
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/download-artifact@v4
+        if: steps.version.outputs.publish == 'true'
+        with:
+          path: installers
+          merge-multiple: true
+
+      - uses: softprops/action-gh-release@v2
+        if: steps.version.outputs.publish == 'true'
+        with:
+          tag_name: v${{ steps.version.outputs.version }}
+          target_commitish: ${{ github.sha }}
+          name: TRAMA Studio ${{ steps.version.outputs.version }}
+          files: installers/*
+          body: |
+            Installers for macOS (Apple Silicon and Intel), Windows and Linux.
+
+            The first time it opens, TRAMA Studio downloads what this computer is missing
+            (full FFmpeg, its Python, and Chrome for rendering if none is installed).
+
+            **First open (unsigned builds):**
+            - macOS: right-click the app → Open → Open. Only needed once.
+            - Windows: on "Windows protected your PC", click "More info" → "Run anyway".
+            - Linux (AppImage): `chmod +x TRAMA-Studio-*.AppImage` and run it.
