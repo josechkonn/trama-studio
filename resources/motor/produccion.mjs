@@ -5,7 +5,7 @@ import fs from 'node:fs/promises';
 import {existsSync, createReadStream} from 'node:fs';
 import { perfilActual } from './hardware.mjs';
 import { resolverBinario, ampliarPath, appDataDir, candidatosNavegador, resolverPython } from './plataforma.mjs';
-import {join, resolve, extname, isAbsolute} from 'node:path';
+import {join, resolve, extname, isAbsolute, relative, sep} from 'node:path';
 import {createHash, randomUUID} from 'node:crypto';
 import {createRequire} from 'node:module';
 import {execFile} from 'node:child_process';
@@ -87,12 +87,14 @@ export function registrarProduccion(app,{workspaceRoot,runtimeRoot,motorDir,gene
   if(typeof media.path!=='string' || !media.path)throw failure('Ruta multimedia inválida.');
   let source;
   if(isAbsolute(media.path))source=media.path;
-  else {source=resolve(dir,'public',media.path);const base=resolve(dir,'public')+'/';if(!source.startsWith(base))throw failure('La ruta multimedia sale del proyecto.');}
+  else {source=resolve(dir,'public',media.path);const rel=relative(resolve(dir,'public'),source);if(!rel||rel.startsWith('..')||isAbsolute(rel))throw failure('La ruta multimedia sale del proyecto.');}
   source=await fs.realpath(source);const publicRoot=await fs.realpath(join(dir,'public'));
   const stat=await fs.stat(source);if(!stat.isFile())throw failure('La ruta multimedia no es un archivo.');
   const extension=extname(source).toLowerCase();
   if(!allowed.includes(extension))throw failure('Formato multimedia no admitido.');
-  if(source.startsWith(join(publicRoot,'assets')+'/'))return {...media,path:'assets/'+source.slice((join(publicRoot,'assets')+'/').length)};
+  // OS separator for the check, '/' in the stored relative path (Windows paths use '\\').
+  const assetsRoot=join(publicRoot,'assets')+sep;
+  if(source.startsWith(assetsRoot))return {...media,path:'assets/'+source.slice(assetsRoot.length).split(sep).join('/')};
   const name=`assets/${hash(source+stat.size+stat.mtimeMs)}${extension}`;
   const dest=join(dir,'public',name);if(source!==dest)await fs.copyFile(source,dest);
   return {...media,path:name};

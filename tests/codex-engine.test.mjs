@@ -113,7 +113,7 @@ test('status keeps unknown limits unknown, login lifecycle does not expose crede
   const after=await invoke('/api/codex/status');assert.equal(after.login,null);assert.equal(after.loginError,'Cancelled');
   connection.close();assert.equal(rpc.closed,true);
 });
-test('stdio handshake, request errors, permission denial and process exit',async()=>{
+test('stdio handshake, request errors, permission denial and process exit',{ skip: process.platform === 'win32' && 'the fake codex is a #!/usr/bin/env node script, which Windows cannot spawn' },async()=>{
   const dir=await mkdtemp(join(tmpdir(),'focal-codex-test-'));const script=join(dir,'fake-codex');
   await writeFile(script,`#!/usr/bin/env node
 const rl=require('node:readline').createInterface({input:process.stdin});

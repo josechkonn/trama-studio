@@ -26,7 +26,9 @@ test('moverContenido no sobrescribe y reescribe rutas', async () => {
   await mkdir(join(b, 'video-projects', 'p1'), { recursive: true });
   await writeFile(join(a, 'video-projects', 'p1', 'manifest.json'), JSON.stringify({ video: join(a, 'video-projects', 'p1', 'final.mp4') }));
   await writeFile(join(b, 'video-projects', 'p1', 'manifest.json'), 'ya existía con otro contenido');
-  await symlink('/tmp', join(a, 'video-projects', 'p1', 'node_modules'));
+  // Symlinks need extra privileges on Windows; the link-preserving part is checked where they exist.
+  const conEnlaces = process.platform !== 'win32';
+  if (conEnlaces) await symlink('/tmp', join(a, 'video-projects', 'p1', 'node_modules'));
 
   const resumen = await moverContenido(a, b);
   await reescribirRutas(b, a, b);
@@ -36,7 +38,7 @@ test('moverContenido no sobrescribe y reescribe rutas', async () => {
   assert.equal(await readFile(join(b, 'video-projects', 'p1', 'manifest.json'), 'utf8'), 'ya existía con otro contenido');
   const llegado = JSON.parse(await readFile(join(b, 'video-projects', 'p1', 'manifest (2).json'), 'utf8'));
   assert.equal(llegado.video, join(b, 'video-projects', 'p1', 'final.mp4'));
-  assert.equal(await readlink(join(b, 'video-projects', 'p1', 'node_modules')), '/tmp');
+  if (conEnlaces) assert.equal(await readlink(join(b, 'video-projects', 'p1', 'node_modules')), '/tmp');
   assert.equal(rutaVigente(join(a, 'video-projects'), b, [a]), join(b, 'video-projects'));
   assert.ok((await readdir(b)).includes('video-projects'));
 });
