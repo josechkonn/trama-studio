@@ -17,7 +17,7 @@
  * Availability comes from a pip dry-run with --only-binary=:all: per platform on the same date.
  */
 
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { existsSync, mkdirSync, renameSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import path from 'node:path';
@@ -199,16 +199,55 @@ export async function estadoPython({
 }
 
 // Runs in the processes folder so `modelos_transcripcion` (pinned repo + revision + file sizes) is importable.
+// Downloads in a thread and prints `PROGRESO <bytes on disk> <expected total>` every second.
 const SCRIPT_PARAKEET = [
-  'import os',
+  'import os, threading',
   'from pathlib import Path',
   'import modelos_transcripcion as m',
   "d = Path(os.environ['TRAMA_MODELOS'])",
-  'if not m.PARAKEET.installed(d):',
+  'p = m.PARAKEET',
+  'if not p.installed(d):',
   '    d.mkdir(parents=True, exist_ok=True)',
-  '    m.PARAKEET.download(d)',
-  "print('listo')"
+  '    errores = []',
+  '    def bajar():',
+  '        try:',
+  '            p.download(d)',
+  '        except BaseException as e:',
+  '            errores.append(e)',
+  '    hilo = threading.Thread(target=bajar, daemon=True)',
+  '    hilo.start()',
+  '    total = p.size()',
+  '    while hilo.is_alive():',
+  "        print(f'PROGRESO {min(m.downloaded_bytes(d, p), total)} {total}', flush=True)",
+  '        hilo.join(1)',
+  '    if errores:',
+  '        raise errores[0]',
+  "    print(f'PROGRESO {total} {total}', flush=True)",
+  "print('listo', flush=True)"
 ].join('\n');
+
+/** Runs a process, handing each stdout line to `onLinea`; rejects with the stderr tail on failure. */
+function ejecutarConLineas(bin, args, { cwd, env, onLinea = () => {}, timeout = 60 * 60 * 1000 } = {}) {
+  return new Promise((ok, mal) => {
+    const hijo = spawn(bin, args, { cwd, env, stdio: ['ignore', 'pipe', 'pipe'] });
+    const limite = setTimeout(() => hijo.kill(), timeout);
+    let resto = '', stdout = '', stderr = '';
+    hijo.stdout.on('data', (trozo) => {
+      stdout += trozo;
+      resto += trozo;
+      const lineas = resto.split('\n');
+      resto = lineas.pop();
+      lineas.forEach((l) => onLinea(l.trim()));
+    });
+    hijo.stderr.on('data', (t) => { stderr = (stderr + t).slice(-4000); });
+    hijo.on('error', (e) => { clearTimeout(limite); mal(e); });
+    hijo.on('close', (codigo) => {
+      clearTimeout(limite);
+      if (resto) onLinea(resto.trim());
+      codigo === 0 ? ok({ stdout }) : mal(new Error(stderr.trim().split('\n').pop() || `código ${codigo}`));
+    });
+  });
+}
 
 /**
  * Transcription on first use: a Python with onnx_asr (an existing one, or TRAMA's own with the
@@ -222,7 +261,7 @@ export async function asegurarTranscripcion({
   buscarPythons,
   tiene = (py, modulos) => tieneModulos(py, modulos),
   asegurarPy = (o) => asegurarPython(o),
-  ejecutar = (bin, args, opciones) => promisify(execFile)(bin, args, { timeout: 60 * 60 * 1000, maxBuffer: 8 * 1024 * 1024, ...opciones })
+  ejecutar = ejecutarConLineas
 } = {}) {
   const medicion = await import('./medicion.mjs');
   const candidatos = (buscarPythons || medicion.findTranscriptionPython)();
@@ -234,6 +273,30 @@ export async function asegurarTranscripcion({
 
   const carpeta = modelos || medicion.findModelsDir() || join(appDataDir(), 'modelos');
   onProgreso({ fase: 'modelos', modelo: 'parakeet' });
-  await ejecutar(python, ['-E', '-s', '-c', SCRIPT_PARAKEET], { cwd: procesosDir, env: { ...process.env, TRAMA_MODELOS: carpeta, HF_HUB_DISABLE_TELEMETRY: '1' } });
+  await ejecutar(python, ['-E', '-s', '-c', SCRIPT_PARAKEET], {
+    cwd: procesosDir,
+    env: { ...process.env, TRAMA_MODELOS: carpeta, HF_HUB_DISABLE_TELEMETRY: '1' },
+    onLinea: (linea) => {
+      const m = linea.match(/^PROGRESO (\d+) (\d+)$/);
+      if (m) onProgreso({ fase: 'modelos', bajados: Number(m[1]), total: Number(m[2]) });
+    }
+  });
   return { python, modelos: carpeta };
+}
+
+/** For the setup screen: transcription is ready when a Python with onnx_asr and the Parakeet folder exist. */
+export async function estadoTranscripcion({
+  clave = claveActual(),
+  buscarPythons,
+  tiene = (py, modulos) => tieneModulos(py, modulos),
+  carpetaModelos
+} = {}) {
+  if (!grupoDisponible('transcripcion', clave)) return { disponible: false, python: null, modelos: null, listo: false };
+  const medicion = (buscarPythons && carpetaModelos) ? null : await import('./medicion.mjs');
+  let python = null;
+  for (const py of (buscarPythons || medicion.findTranscriptionPython)()) {
+    if (await tiene(py, GRUPOS_PYTHON.transcripcion.modulos)) { python = py; break; }
+  }
+  const modelos = (carpetaModelos || medicion.findModelsDir)() || null;
+  return { disponible: true, python, modelos, listo: Boolean(python && modelos) };
 }

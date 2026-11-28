@@ -93,7 +93,7 @@ import { auditarGuion, REGLAS_COHERENCIA_GUION_COMPACTAS } from './resources/mot
 import { cambiarRaiz, leerPreferencias, guardarPreferencias, volumenDe, espacio, validarDestino, moverContenido, reescribirRutas, rutaVigente, ARCHIVO_PROYECTOS } from './resources/motor/almacenamiento.mjs';
 import { prepararPerfil, perfilActual, reiniciarPerfil } from './resources/motor/hardware.mjs';
 import { asegurarFfmpeg, asegurarNavegadorRender, estadoFfmpeg, estadoNavegadorRender } from './resources/motor/piezas.mjs';
-import { asegurarPython, estadoPython } from './resources/motor/python-piezas.mjs';
+import { asegurarPython, asegurarTranscripcion, estadoPython, estadoTranscripcion } from './resources/motor/python-piezas.mjs';
 import { abrir, appDataDir, workspaceDir, prepararPath, exportarBinarios, resolverPython, pythonDeVenv } from './resources/motor/plataforma.mjs';
 
 const execFileAsync = promisify(execFile);
@@ -278,6 +278,11 @@ const PIEZAS = {
   python: {
     estado: () => estadoPython(),
     asegurar: (onProgreso, cuerpo) => asegurarPython({ grupos: Array.isArray(cuerpo?.grupos) && cuerpo.grupos.length ? cuerpo.grupos : ['nucleo'], onProgreso })
+  },
+  //   transcripcion → Python with onnx_asr + the Parakeet model (~640 MB) used to sync voice, scenes and subtitles
+  transcripcion: {
+    estado: () => estadoTranscripcion(),
+    asegurar: (onProgreso) => asegurarTranscripcion({ procesosDir: join(TRAMA_MOTOR_DIR, '..', 'python', 'procesos'), onProgreso })
   }
 };
 const instalaciones = Object.fromEntries(Object.keys(PIEZAS).map((k) => [k, { activa: false, progreso: null, error: null, resultado: null }]));

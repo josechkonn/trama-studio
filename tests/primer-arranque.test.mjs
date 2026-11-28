@@ -7,12 +7,13 @@ const libre = { activa: false, progreso: null, error: null, resultado: null }
 const listo = {
   ffmpeg: { estado: { completo: true, faltan: [] }, instalacion: libre },
   navegador: { estado: { necesitaDescarga: false, ruta: '/Applications/Google Chrome.app/x' }, instalacion: libre },
-  python: { estado: { grupos: { nucleo: { disponible: true, instalado: true } } }, instalacion: libre }
+  python: { estado: { grupos: { nucleo: { disponible: true, instalado: true } } }, instalacion: libre },
+  transcripcion: { estado: { disponible: true, listo: true }, instalacion: libre }
 }
 
 test('a machine with everything ready needs no setup screen', () => {
   const items = resumirPiezas(listo)
-  assert.deepEqual(items.map(i => [i.id, i.estado]), [['ffmpeg', 'listo'], ['navegador', 'listo'], ['python', 'listo']])
+  assert.deepEqual(items.map(i => [i.id, i.estado]), [['ffmpeg', 'listo'], ['navegador', 'listo'], ['python', 'listo'], ['transcripcion', 'listo']])
   assert.equal(necesitaPreparar(items), false)
   assert.equal(siguientePorInstalar(items), null)
 })
@@ -23,7 +24,7 @@ test('missing pieces are listed in install order and the first missing one is ne
     ffmpeg: { estado: { completo: false, faltan: ['drawtext'] }, instalacion: libre },
     python: { estado: { grupos: { nucleo: { disponible: true, instalado: false } } }, instalacion: libre }
   })
-  assert.deepEqual(items.map(i => i.estado), ['falta', 'listo', 'falta'])
+  assert.deepEqual(items.map(i => i.estado), ['falta', 'listo', 'falta', 'listo'])
   assert.equal(necesitaPreparar(items), true)
   assert.equal(siguientePorInstalar(items), 'ffmpeg')
 })
@@ -72,7 +73,17 @@ test('a failed install shows the server error and is not retried automatically',
 
 test('an unknown or partial server answer degrades to "missing", never crashes', () => {
   const items = resumirPiezas({})
-  assert.deepEqual(items.map(i => i.estado), ['falta', 'falta', 'falta'])
+  assert.deepEqual(items.map(i => i.estado), ['falta', 'falta', 'falta', 'falta'])
+})
+
+test('transcription is the fourth step, and a PC that cannot run it is not blocked', () => {
+  const items = resumirPiezas({ ...listo, transcripcion: { estado: { disponible: false, listo: false }, instalacion: libre } })
+  const t = items.find(i => i.id === 'transcripcion')
+  assert.equal(t.estado, 'listo')
+  assert.match(t.detalle, /no disponible/i)
+  assert.equal(necesitaPreparar(items), false)
+  const falta = resumirPiezas({ ...listo, transcripcion: { estado: { disponible: true, listo: false }, instalacion: libre } })
+  assert.equal(siguientePorInstalar(falta), 'transcripcion')
 })
 
 test('formatoBytes uses MB with one decimal', () => {

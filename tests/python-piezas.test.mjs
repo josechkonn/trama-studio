@@ -18,7 +18,8 @@ import {
   asegurarPython,
   gruposParaModulos,
   estadoPython,
-  asegurarTranscripcion
+  asegurarTranscripcion,
+  estadoTranscripcion
 } from '../resources/motor/python-piezas.mjs'
 
 const CLAVES = ['darwin-arm64', 'darwin-x64', 'win32-x64', 'win32-arm64', 'linux-x64', 'linux-arm64']
@@ -91,10 +92,40 @@ test('asegurarTranscripcion reuses a Python with onnx_asr and only checks the Pa
   assert.deepEqual(r, { python: '/sloth/python3', modelos: '/data/modelos' })
   assert.equal(llamadas.length, 1)
   assert.equal(llamadas[0].bin, '/sloth/python3')
-  assert.match(llamadas[0].args.at(-1), /PARAKEET\.installed/)
-  assert.match(llamadas[0].args.at(-1), /PARAKEET\.download/)
+  assert.match(llamadas[0].args.at(-1), /m\.PARAKEET\b/)
+  assert.match(llamadas[0].args.at(-1), /\.installed\(d\)/)
+  assert.match(llamadas[0].args.at(-1), /\.download\(d\)/)
   assert.equal(llamadas[0].opciones.cwd, '/app/procesos', 'imports modelos_transcripcion from the processes folder')
   assert.equal(llamadas[0].opciones.env.TRAMA_MODELOS, '/data/modelos')
+})
+
+test('asegurarTranscripcion reports the Parakeet download in bytes from the script progress lines', async () => {
+  const progreso = []
+  await asegurarTranscripcion({
+    procesosDir: '/p', modelos: '/m',
+    buscarPythons: () => ['/py'], tiene: async () => true,
+    onProgreso: (p) => progreso.push(p),
+    ejecutar: async (bin, args, opciones) => {
+      opciones.onLinea('PROGRESO 0 671088640')
+      opciones.onLinea('basura que no es progreso')
+      opciones.onLinea('PROGRESO 335544320 671088640')
+      opciones.onLinea('listo')
+      return { stdout: 'listo' }
+    }
+  })
+  assert.deepEqual(progreso.filter(p => p.bajados !== undefined), [
+    { fase: 'modelos', bajados: 0, total: 671088640 },
+    { fase: 'modelos', bajados: 335544320, total: 671088640 }
+  ])
+})
+
+test('estadoTranscripcion is ready with a Python that has onnx_asr and the Parakeet folder, and says when the PC cannot run it', async () => {
+  const listo = await estadoTranscripcion({ clave: 'darwin-arm64', buscarPythons: () => ['/py'], tiene: async () => true, carpetaModelos: () => '/m' })
+  assert.deepEqual(listo, { disponible: true, python: '/py', modelos: '/m', listo: true })
+  const sinModelo = await estadoTranscripcion({ clave: 'linux-x64', buscarPythons: () => ['/py'], tiene: async () => true, carpetaModelos: () => null })
+  assert.equal(sinModelo.listo, false)
+  const intel = await estadoTranscripcion({ clave: 'darwin-x64', buscarPythons: () => [], tiene: async () => false, carpetaModelos: () => null })
+  assert.deepEqual(intel, { disponible: false, python: null, modelos: null, listo: false })
 })
 
 test('asegurarTranscripcion installs the transcripcion group when no Python has onnx_asr', async () => {
