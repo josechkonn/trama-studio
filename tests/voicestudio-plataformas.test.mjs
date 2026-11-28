@@ -46,6 +46,7 @@ test('detectarInstalacionVoiceStudio finds a Windows install and reads backend.j
   assert.equal(inst.exePath, exe)
   assert.equal(inst.cliPath, cli)
   assert.equal(inst.urlDescubierta, 'http://127.0.0.1:3911')
+  assert.equal(inst.incompleta, false)
   assert.deepEqual(leidos, ['C:\\Users\\ana\\AppData\\Roaming\\VoiceStudio\\backend.json'])
 })
 
@@ -55,8 +56,11 @@ test('detectarInstalacionVoiceStudio reports not installed and the default URL w
   assert.equal(inst.urlDescubierta, 'http://127.0.0.1:3900')
 })
 
-test('comandoArrancarVoiceStudio: CLI first, then open -g on macOS or the executable in background elsewhere', () => {
+test('comandoArrancarVoiceStudio: macOS uses the CLI first, then open -g; elsewhere the executable in background', () => {
   assert.deepEqual(comandoArrancarVoiceStudio({ cliPath: '/c/voicestudio', appPath: '/A.app' }, 'darwin'), ['/c/voicestudio', ['voices', 'list', '--json']])
+  // The bundled CLI only wakes the desktop app, so on Windows and Linux the executable goes first.
+  assert.deepEqual(comandoArrancarVoiceStudio({ cliPath: 'C:\\VS\\resources\\cli\\voicestudio.exe', appPath: 'C:\\VS', exePath: 'C:\\VS\\VoiceStudio.exe' }, 'win32'), ['C:\\VS\\VoiceStudio.exe', ['--background']])
+  assert.deepEqual(comandoArrancarVoiceStudio({ cliPath: '/usr/bin/voicestudio', appPath: null, exePath: null }, 'linux'), ['/usr/bin/voicestudio', ['voices', 'list', '--json']])
   assert.deepEqual(comandoArrancarVoiceStudio({ cliPath: null, appPath: '/Applications/VoiceStudio.app' }, 'darwin'), ['open', ['-g', '-a', '/Applications/VoiceStudio.app', '--args', '--background']])
   assert.deepEqual(comandoArrancarVoiceStudio({ cliPath: null, appPath: 'C:\\VS', exePath: 'C:\\VS\\VoiceStudio.exe' }, 'win32'), ['C:\\VS\\VoiceStudio.exe', ['--background']])
   assert.equal(comandoArrancarVoiceStudio({ cliPath: null, appPath: null, exePath: null }, 'linux'), null)
@@ -86,4 +90,23 @@ test('a saved manual location is tried before the default places', () => {
 
 test('the download link points at the VoiceStudio releases page', () => {
   assert.equal(URL_DESCARGA_VOICESTUDIO, 'https://github.com/debpalash/VoiceStudio/releases/latest')
+})
+
+test('detectarInstalacionVoiceStudio flags a Windows install whose VoiceStudio.exe is missing as incomplete', () => {
+  const dir = 'C:\\Users\\ana\\AppData\\Local\\Programs\\VoiceStudio'
+  const cli = dir + '\\resources\\cli\\voicestudio.exe'
+  const inst = detectarInstalacionVoiceStudio({ ctx: win, existe: p => p === dir || p === cli, leer: () => { throw new Error('ENOENT') } })
+  assert.equal(inst.instalado, true)
+  assert.equal(inst.exePath, null)
+  assert.equal(inst.incompleta, true)
+  assert.equal(inst.exeEsperado, dir + '\\VoiceStudio.exe')
+})
+
+test('detectarInstalacionVoiceStudio does not flag a CLI-only or macOS install as incomplete', () => {
+  const app = '/Applications/VoiceStudio.app'
+  const mac1 = detectarInstalacionVoiceStudio({ ctx: mac, existe: p => p === app || p === app + '/Contents/Resources/cli/voicestudio', leer: () => '{}' })
+  assert.equal(mac1.incompleta, false)
+  const soloCli = detectarInstalacionVoiceStudio({ ctx: linux, existe: p => p === '/usr/local/bin/voicestudio', leer: () => '{}' })
+  assert.equal(soloCli.instalado, true)
+  assert.equal(soloCli.incompleta, false)
 })

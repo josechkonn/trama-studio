@@ -623,8 +623,12 @@ export function detectarInstalacionVoiceStudio({ userDataDir, rutaManual, ctx = 
     if (parsed && typeof parsed.url === 'string') backendRecord = parsed;
   } catch {}
 
+  // The app folder is there but its executable is not (an interrupted install, or one an antivirus cleaned up).
+  const incompleta = Boolean(appPath && instalacion?.exe && !exePath && existe(appPath));
   return {
     instalado: Boolean(appPath || cliPath),
+    incompleta,
+    exeEsperado: incompleta ? instalacion.exe : null,
     manual: usaManual,
     appPath,
     exePath,
@@ -634,11 +638,14 @@ export function detectarInstalacionVoiceStudio({ userDataDir, rutaManual, ctx = 
   };
 }
 
-/** How to start VoiceStudio in the background: its CLI, else `open -g` on macOS or the executable elsewhere. */
+/**
+ * How to start VoiceStudio in the background. On macOS its CLI, else `open -g`. Elsewhere the executable first:
+ * the bundled CLI only wakes the desktop app and fails with backend_stopped when it cannot find it.
+ */
 export function comandoArrancarVoiceStudio(inst, platform = process.platform) {
+  if (platform !== 'darwin' && inst.exePath) return [inst.exePath, ['--background']];
   if (inst.cliPath) return [inst.cliPath, ['voices', 'list', '--json']];
   if (platform === 'darwin' && inst.appPath) return ['open', ['-g', '-a', inst.appPath, '--args', '--background']];
-  if (inst.exePath) return [inst.exePath, ['--background']];
   return null;
 }
 
@@ -753,6 +760,9 @@ export function crearMotorVoiceStudio(appSupportDir, { fetchImpl, userDataDir } 
     if (!inst.instalado) {
       throw new Error('VoiceStudio no está instalado en este equipo. Descárgalo desde https://github.com/debpalash/VoiceStudio/releases, ábrelo una vez y vuelve a intentarlo.');
     }
+    if (inst.incompleta) {
+      throw new Error(`La instalación de VoiceStudio está incompleta: falta «${inst.exeEsperado}». Reinstálalo con «Descargar VoiceStudio» o elige dónde está con «Buscar ubicación…».`);
+    }
 
     // Lanzar VoiceStudio en segundo plano (sin robar foco) usando su CLI oficial o el bundle Electron
     const arranque = comandoArrancarVoiceStudio(inst);
@@ -771,7 +781,7 @@ export function crearMotorVoiceStudio(appSupportDir, { fetchImpl, userDataDir } 
         return { iniciado: true, yaEstabaActivo: false, url: baseAhora };
       }
     }
-    throw new Error('VoiceStudio tardó demasiado en arrancar su backend local. Ábrelo una vez para comprobar que el modelo esté descargado.');
+    throw new Error('VoiceStudio no levantó su motor local a tiempo. Ábrelo y, si es la primera vez, pulsa «Instalar entorno local» y espera a que termine; luego vuelve a intentarlo.');
   }
 
   async function estadoPublico({ refrescar = false } = {}) {
@@ -787,6 +797,8 @@ export function crearMotorVoiceStudio(appSupportDir, { fetchImpl, userDataDir } 
     if (!vivo) {
       const res = {
         instalado: inst.instalado,
+        incompleta: inst.incompleta,
+        exeEsperado: inst.exeEsperado,
         appPath: inst.appPath,
         cliPath: inst.cliPath,
         exePath: inst.exePath,
@@ -795,7 +807,7 @@ export function crearMotorVoiceStudio(appSupportDir, { fetchImpl, userDataDir } 
         ejecutando: false,
         listo: false,
         modeloListo: false,
-        etapa: inst.backendRecord?.stage || (inst.instalado ? 'stopped' : 'not_installed'),
+        etapa: inst.incompleta ? 'incomplete' : inst.backendRecord?.stage || (inst.instalado ? 'stopped' : 'not_installed'),
         url: baseUrl,
         urlPersonalizada: cfg.urlPersonalizada,
         respaldoAutomaticoElevenLabs: cfg.respaldoAutomaticoElevenLabs,
@@ -858,6 +870,7 @@ export function crearMotorVoiceStudio(appSupportDir, { fetchImpl, userDataDir } 
 
     const res = {
       instalado: true,
+      incompleta: false,
       appPath: inst.appPath,
       cliPath: inst.cliPath,
       exePath: inst.exePath,

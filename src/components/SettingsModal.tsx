@@ -1380,7 +1380,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         VoiceStudio Local
                         <Status t={t} ok={Boolean(vsStatus?.ejecutando && vsStatus?.modeloListo)}>
                           {vsStatus?.ejecutando
-                            ? vsStatus.modeloListo ? 'Listo · Apple Silicon' : 'Descargando modelo…'
+                            ? vsStatus.modeloListo ? 'Listo' : 'Descargando modelo…'
+                            : vsStatus?.incompleta ? 'Instalación incompleta'
                             : vsStatus?.instalado ? 'Instalado (en reposo)' : 'No instalado'}
                         </Status>
                         {vsStatus?.motorActivo && (
@@ -1393,13 +1394,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     hint={
                       vsStatus?.ejecutando
                         ? `${vsStatus.url} · ${vsStatus.vocesClonadas} voz(ces) clonada(s) · 0 tokens por generación`
+                        : vsStatus?.incompleta
+                          ? `Falta ${vsStatus.exeEsperado || 'el ejecutable de VoiceStudio'}. Reinstálalo con «Descargar VoiceStudio» o elige dónde está.`
                         : vsStatus?.instalado
-                          ? `${vsStatus.appPath || 'VoiceStudio.app'} · Se enciende en segundo plano al generar o con «Iniciar».`
+                          ? `${vsStatus.appPath || 'VoiceStudio'} · Se enciende en segundo plano al generar o con «Iniciar». La primera vez, ábrelo y pulsa «Instalar entorno local».`
                           : 'Instala VoiceStudio desde github.com/debpalash/VoiceStudio o indica una URL remota abajo.'
                     }
                   >
                     <div className="flex items-center gap-1.5">
-                      {!vsStatus?.ejecutando && vsStatus?.instalado && (
+                      {!vsStatus?.ejecutando && vsStatus?.instalado && !vsStatus?.incompleta && (
                         <button
                           type="button"
                           disabled={!!vsBusy}
@@ -1470,7 +1473,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         <FolderSearch className="w-3.5 h-3.5" />
                         {vsStatus?.instalado ? 'Cambiar ubicación' : 'Buscar ubicación…'}
                       </button>
-                      {!vsStatus?.instalado && (
+                      {(!vsStatus?.instalado || vsStatus?.incompleta) && (
                         <button
                           type="button"
                           onClick={() => {
