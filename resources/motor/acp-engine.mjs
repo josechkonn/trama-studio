@@ -1,5 +1,6 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync, statSync, rmSync } from 'node:fs';
+import { appDataDir } from './plataforma.mjs';
 import { rm } from 'node:fs/promises';
 import { tmpdir, homedir } from 'node:os';
 import { dirname, join, extname, resolve } from 'node:path';
@@ -301,12 +302,12 @@ function formatearSalida(u) {
 /**
  * Lanza el servidor ACP de Antigravity garantizando autenticación OAuth personal
  */
-export function lanzarAgyAcp(baseAppSupport = join(homedir(), 'Library', 'Application Support', 'TRAMA Studio'), binary = process.env.TRAMA_ACP_BIN) {
+export function lanzarAgyAcp(baseAppSupport = appDataDir(), binary = process.env.TRAMA_ACP_BIN) {
   const exeCandidates = [
     ...(binary ? [binary] : []),
     join(baseAppSupport, 'piezas', 'agentes', 'antigravity', '1.4.1', 'agy_acp_server.par'),
-    join(homedir(), 'Library', 'Application Support', 'Sloth', 'piezas', 'agentes', 'antigravity', '1.4.1', 'agy_acp_server.par'),
-    '/Volumes/Externo/Applications/TRAMA Studio.app/Contents/Resources/agy_acp_server.par'
+    join(dirname(appDataDir()), 'Sloth', 'piezas', 'agentes', 'antigravity', '1.4.1', 'agy_acp_server.par'),
+    ...(process.resourcesPath ? [join(process.resourcesPath, 'agy_acp_server.par')] : [])
   ];
 
   const exe = binary || exeCandidates.find(p => existsSync(p));
@@ -326,7 +327,7 @@ export function lanzarAgyAcp(baseAppSupport = join(homedir(), 'Library', 'Applic
 
   // Si no hay token de ACP, importarlo desde jetski o Sloth
   if (!existsSync(tokenFile)) {
-    const slothToken = join(homedir(), 'Library', 'Application Support', 'Sloth', 'data', 'antigravity', 'antigravity-acp', 'acp_token.json');
+    const slothToken = join(dirname(appDataDir()), 'Sloth', 'data', 'antigravity', 'antigravity-acp', 'acp_token.json');
     if (existsSync(slothToken)) {
       writeFileSync(tokenFile, readFileSync(slothToken));
     } else {
@@ -355,7 +356,7 @@ export function lanzarAgyAcp(baseAppSupport = join(homedir(), 'Library', 'Applic
   const harnessCandidates = [
     join(dirname(exe), 'localharness_external'),
     join(baseAppSupport, 'piezas', 'agentes', 'antigravity', '1.4.1', 'localharness_external'),
-    join(homedir(), 'Library', 'Application Support', 'Sloth', 'piezas', 'agentes', 'antigravity', '1.4.1', 'localharness_external')
+    join(dirname(appDataDir()), 'Sloth', 'piezas', 'agentes', 'antigravity', '1.4.1', 'localharness_external')
   ];
   const harness = harnessCandidates.find(p => existsSync(p)) || 'localharness_external';
 

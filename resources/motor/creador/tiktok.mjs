@@ -14,6 +14,7 @@
 import { spawn, execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { copyFileSync, existsSync, mkdirSync, rmSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
+import { comandoBuscarProcesos, navegadoresSistema } from '../plataforma.mjs'
 import { join } from 'node:path'
 import { chromium } from 'playwright-core'
 import {
@@ -46,14 +47,7 @@ import {
 
 const PUERTO_CDP_TIKTOK = Number(process.env.TRAMA_TIKTOK_CDP_PORT || 9355)
 
-const NAVEGADORES = process.platform === 'darwin'
-  ? [
-      '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-      '/Volumes/Externo/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-      '/Applications/Brave Browser.app/Contents/MacOS/Brave Browser',
-      '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge'
-    ]
-  : ['/usr/bin/google-chrome', '/usr/bin/chromium']
+const NAVEGADORES = navegadoresSistema()
 
 const espera = (ms) => new Promise((r) => setTimeout(r, ms))
 
@@ -1499,7 +1493,8 @@ export function crearMotorCreador(appSupport, { workspaceRoot = () => '' } = {})
 
   // Chrome del perfil dedicado que esté corriendo (con o sin depuración remota).
   const pidsChromePerfil = async () => {
-    const { stdout } = await execFileAsync('pgrep', ['-f', `user-data-dir=${rutas().perfilChrome}`]).catch(() => ({ stdout: '' }))
+    const [cmdProcesos, argsProcesos] = comandoBuscarProcesos(`user-data-dir=${rutas().perfilChrome}`)
+    const { stdout } = await execFileAsync(cmdProcesos, argsProcesos).catch(() => ({ stdout: '' }))
     return stdout.split('\n').map((x) => Number(x.trim())).filter(Boolean)
   }
 

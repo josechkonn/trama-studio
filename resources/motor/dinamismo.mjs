@@ -2,7 +2,7 @@
 // Renderiza muestras reales de cada escena con telemetría de piezas y las analiza con python/procesos/dinamismo.py.
 import fs from 'node:fs/promises';
 import {existsSync} from 'node:fs';
-import { resolverPython, ampliarPath } from './plataforma.mjs';
+import { resolverPython, ampliarPath, buscarNavegador } from './plataforma.mjs';
 import {join,resolve} from 'node:path';
 import os from 'node:os';
 import {createRequire} from 'node:module';
@@ -79,7 +79,7 @@ async function py(args){
 }
 
 export function browserExecutable(){
- return [process.env.TRAMA_CHROME,'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome','/Volumes/Externo/Applications/Google Chrome.app/Contents/MacOS/Google Chrome','/usr/bin/google-chrome'].find(p=>p&&existsSync(p));
+ return buscarNavegador()||undefined;
 }
 
 /**

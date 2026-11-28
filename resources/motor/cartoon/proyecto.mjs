@@ -5,6 +5,7 @@
 // La usan montaje.mjs (la app), probar.mjs y fotos.mjs (las comprobaciones sin la app).
 import fs from 'node:fs/promises'
 import { existsSync, readFileSync } from 'node:fs'
+import { candidatosNavegador } from '../plataforma.mjs'
 import { candidatosPython } from '../plataforma.mjs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -13,7 +14,7 @@ export const AQUI = dirname(fileURLToPath(import.meta.url)).replace(/app\.asar(?
 export const PLANTILLA = join(AQUI, 'plantilla')
 export const COMPOSICION = 'CartoonShort'
 export const FPS = 30
-export const CHROME = ['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/Volumes/Externo/Applications/Google Chrome.app/Contents/MacOS/Google Chrome']
+export const CHROME = candidatosNavegador()
 
 /** El runtime de video (node_modules con remotion, three y postprocessing). */
 export function buscarRuntime(motorDir = resolve(AQUI, '..')) {

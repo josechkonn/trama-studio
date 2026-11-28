@@ -12,6 +12,7 @@
 //              9. portada, hoja de revisión, auditoría técnica y medición de movimiento
 import fs from 'node:fs/promises'
 import { existsSync, statSync } from 'node:fs'
+import { candidatosNavegador } from '../plataforma.mjs'
 import { resolverBinario } from '../plataforma.mjs'
 import { basename, dirname, extname, isAbsolute, join, resolve } from 'node:path'
 import { createHash } from 'node:crypto'
@@ -52,7 +53,7 @@ async function duracion(path) {
 async function atomico(path, valor) { const tmp = `${path}.${process.pid}.tmp`; await fs.writeFile(tmp, JSON.stringify(valor, null, 2)); await fs.rename(tmp, path) }
 const herramienta = (send, id, name, target, input = {}) => send({ type: 'tool_start', tool: { id, name, target, status: 'running', input } })
 const terminada = (send, id, output) => send({ type: 'tool_complete', toolId: id, output })
-const CHROME = ['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/Volumes/Externo/Applications/Google Chrome.app/Contents/MacOS/Google Chrome']
+const CHROME = candidatosNavegador()
 
 // ───────────────────────── Recursos ─────────────────────────
 

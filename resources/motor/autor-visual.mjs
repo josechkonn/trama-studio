@@ -1,6 +1,6 @@
 import fs from 'node:fs/promises';
 import {existsSync} from 'node:fs';
-import { ampliarPath } from './plataforma.mjs';
+import { ampliarPath, appDataDir, candidatosNavegador, resolverPython } from './plataforma.mjs';
 import {join} from 'node:path';
 import os from 'node:os';
 import {createHash,randomUUID} from 'node:crypto';
@@ -19,14 +19,7 @@ function resolveUnpackedPath(relativeUrl) {
 }
 
 function resolvePythonBin() {
- const candidates = [
-  process.env.TRAMA_PYTHON_BIN,
-  join(os.homedir(), '.venv', 'bin', 'python3'),
-  join(os.homedir(), 'Library', 'Application Support', 'TRAMA Studio', 'python', 'venv', 'bin', 'python3'),
-  '/usr/bin/python3',
-  'python3'
- ];
- return candidates.find(p => p && existsSync(p)) || 'python3';
+ return resolverPython();
 }
 
 function visualPlanEntries(plan) {
@@ -46,7 +39,7 @@ async function renderVisualAudit({dir,manifest,round,runId}) {
  const auditDir=join(dir,'visual-audit',`run-${runId}`,`round-${round}`);
  await fs.mkdir(auditDir,{recursive:true});
  const serveUrl=await bundle({entryPoint:join(dir,'src','index.tsx'),rootDir:dir,publicDir:join(dir,'public'),outDir:join(dir,'.visual-audit-bundle',`run-${runId}`,`round-${round}`)});
- const browserExecutable=['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome','/Volumes/Externo/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'].find(existsSync);
+ const browserExecutable=candidatosNavegador().find(existsSync);
  if(!browserExecutable)throw new Error('Hace falta Google Chrome para revisar el render de los modelos 3D.');
  const chromiumOptions={gl:'angle'};
  const browser=await openBrowser('chrome',{browserExecutable,chromiumOptions,logLevel:'error'});

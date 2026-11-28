@@ -4,6 +4,8 @@
 
 import fs from 'node:fs/promises';
 import {existsSync} from 'node:fs';
+import { appDataDir } from './plataforma.mjs';
+import { volumenesMontados } from './plataforma.mjs';
 import {join, basename, extname, dirname, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {randomUUID} from 'node:crypto';
@@ -222,9 +224,7 @@ export async function findSystemResources(query) {
 
   // 2. find en volúmenes montados y carpetas comunes de usuario
   const roots = [
-    '/Volumes/Externo/Proyectos de diseño',
-    '/Volumes/Externo/Proyectos de diseño',
-    '/Volumes/Externo',
+    ...volumenesMontados(),
     join(os.homedir(), 'Documents'),
     join(os.homedir(), 'Downloads'),
     join(os.homedir(), 'Desktop'),
@@ -351,7 +351,7 @@ export async function buscarCarpetaPorNombre(nombre) {
       for (const l of stdout.split('\n')) if (l.trim()) encontrados.add(l.trim());
     } catch {}
   }
-  const raices = ['/Volumes/Externo', join(os.homedir(), 'Documents'), join(os.homedir(), 'Downloads'), join(os.homedir(), 'Desktop'), join(os.homedir(), 'Pictures'), join(os.homedir(), 'Movies')].filter(existsSync);
+  const raices = [...volumenesMontados(), join(os.homedir(), 'Documents'), join(os.homedir(), 'Downloads'), join(os.homedir(), 'Desktop'), join(os.homedir(), 'Pictures'), join(os.homedir(), 'Movies')].filter(existsSync);
   for (const r of raices) {
     try {
       const { stdout } = await exec('find', [r, '-maxdepth', '5', '-type', 'd', '-iname', `*${consultas[0]}*`], { timeout: 5000 });
@@ -434,18 +434,17 @@ export async function resolveCharacterAssets(publicDir, characterQuery = null, c
     const resolvedPoses = {};
     const skillsCandidates = [
       process.resourcesPath ? join(process.resourcesPath, 'app.asar.unpacked', 'resources', 'skills') : null,
-      '/Volumes/Externo/Proyectos/trama-studio/resources/skills',
-      join(os.homedir(), 'Library', 'Application Support', 'TRAMA Studio', 'resources', 'skills'),
-      join(os.homedir(), 'Library', 'Application Support', 'Sloth', 'skills'),
+      join(appDataDir(), 'resources', 'skills'),
+      join(dirname(appDataDir()), 'Sloth', 'skills'),
       resolve(dirname(fileURLToPath(import.meta.url)).replace(/\.asar(?:\/.*)?$/, ''), '..', 'skills')
     ].filter(Boolean);
     const skills = skillsCandidates.find(s => existsSync(s) && !s.includes('.asar/')) || skillsCandidates[0];
 
     const stickerCandidates = [
       process.resourcesPath ? join(process.resourcesPath, 'app.asar.unpacked', 'scripts', 'sticker.py') : null,
-      '/Volumes/Externo/Proyectos/trama-studio/scripts/sticker.py',
+      fileURLToPath(new URL('../../scripts/sticker.py', import.meta.url)),
       join(skills, 'video-explicativo', 'plantilla', 'scripts', 'sticker.py'),
-      join(os.homedir(), 'Library', 'Application Support', 'Sloth', 'skills', 'video-explicativo', 'plantilla', 'scripts', 'sticker.py')
+      join(dirname(appDataDir()), 'Sloth', 'skills', 'video-explicativo', 'plantilla', 'scripts', 'sticker.py')
     ].filter(Boolean);
     const sticker = stickerCandidates.find(s => existsSync(s) && !s.includes('.asar/')) || stickerCandidates[0];
     const python = process.env.TRAMA_PYTHON_BIN || (existsSync(join(os.homedir(),'.venv','bin','python3')) ? join(os.homedir(),'.venv','bin','python3') : 'python3');

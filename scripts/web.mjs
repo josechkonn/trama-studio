@@ -113,7 +113,6 @@ function navegador() {
     process.env.CHROME,
     "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
     "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
-    "/Volumes/Externo/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
     "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe",
     "C:/Program Files/Microsoft/Edge/Application/msedge.exe",
     join(local, "Microsoft", "Edge", "Application", "msedge.exe"),

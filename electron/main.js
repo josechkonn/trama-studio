@@ -143,7 +143,7 @@ app.on('second-instance', () => {
 });
 
 app.whenReady().then(async () => {
-  const appSupportDir = join(os.homedir(), 'Library', 'Application Support', 'TRAMA Studio');
+  const appSupportDir = join(appDataDir());
   await iniciarNavegadorVoz(appSupportDir).catch((e) => {
     console.error('Error iniciando navegador integrado de voz:', e);
   });

@@ -7,6 +7,7 @@
  *   node croquis.mjs <guiones/croquis.json> <croquis_dir> [--formato vertical|horizontal] [--json]
  */
 import { existsSync } from 'node:fs'
+import { candidatosNavegador } from '../plataforma.mjs'
 import fs from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -17,12 +18,7 @@ import { ffmpegBin } from '../medicion.mjs'
 
 const execFileAsync = promisify(execFile)
 
-const CHROME_PATHS = [
-  process.env.TRAMA_CHROME,
-  '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-  '/Volumes/Externo/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-  '/Applications/Chromium.app/Contents/MacOS/Chromium'
-].filter(Boolean)
+const CHROME_PATHS = candidatosNavegador()
 
 const escaparXml = (t) =>
   String(t ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))
