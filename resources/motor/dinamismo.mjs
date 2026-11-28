@@ -2,6 +2,7 @@
 // Renderiza muestras reales de cada escena con telemetría de piezas y las analiza con python/procesos/dinamismo.py.
 import fs from 'node:fs/promises';
 import {existsSync} from 'node:fs';
+import { perfilActual } from './hardware.mjs';
 import { resolverPython, ampliarPath, buscarNavegador } from './plataforma.mjs';
 import {join,resolve} from 'node:path';
 import os from 'node:os';
@@ -86,7 +87,7 @@ export function browserExecutable(){
  * Renderiza ~muestrasPorSeg fotogramas por segundo de cada escena 3D y mide su dinamismo.
  * Devuelve {passed, scenes:[{scene, tira, frames, pixeles, piezas, passed, issues}]}.
  */
-export async function auditarDinamismo({dir,manifest,outDir,muestrasPorSeg=4,scale=.5,serveUrl,gl='angle',onProgress=()=>{}}){
+export async function auditarDinamismo({dir,manifest,outDir,muestrasPorSeg=4,scale=.5,serveUrl,gl=perfilActual().remotion.gl,onProgress=()=>{}}){
  const require=createRequire(join(dir,'package.json'));
  const {bundle}=require('@remotion/bundler');
  const {selectComposition,renderFrames,openBrowser}=require('@remotion/renderer');

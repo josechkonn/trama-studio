@@ -12,6 +12,7 @@
 //              9. portada, hoja de revisión, auditoría técnica y medición de movimiento
 import fs from 'node:fs/promises'
 import { existsSync, statSync } from 'node:fs'
+import { perfilActual } from '../hardware.mjs'
 import { candidatosNavegador } from '../plataforma.mjs'
 import { resolverBinario } from '../plataforma.mjs'
 import { basename, dirname, extname, isAbsolute, join, resolve } from 'node:path'
@@ -326,7 +327,7 @@ export async function renderizarFlujo({ dir, manifest, runtime, motorDir, send =
   await fs.rm(trabajo, { recursive: true, force: true })
   await fs.mkdir(trabajo, { recursive: true })
   const partitura = JSON.parse(await fs.readFile(join(dir, 'src', 'datos', 'partitura.json'), 'utf8'))
-  const chromiumOptions = { gl: 'angle' }
+  const chromiumOptions = { gl: perfilActual().remotion.gl }
 
   herramienta(send, 't_bundle', 'Remotion', 'bundle src/index.tsx (motor Flujo)')
   send({ type: 'progress', stage: 'bundle', progress: 0 })
@@ -349,7 +350,7 @@ export async function renderizarFlujo({ dir, manifest, runtime, motorDir, send =
       ...layout.errores.map((e) => `✘ ${e}`),
       ...layout.avisos.map((a) => `⚠ ${a}`)
     ].filter(Boolean).join('\n'))
-    const concurrency = Math.max(2, Math.min(8, Math.floor(os.cpus().length / 2)))
+    const concurrency = perfilActual().remotion.concurrencia
     const segmentos = await construirSegmentosFlujo(dir, partitura, composition)
     const cacheDir = join(dir, 'render-cache-flujo')
     herramienta(send, 't_render', 'Remotion', `${composition.durationInFrames} cuadros (${segmentos.length} escenas) a ${composition.fps} FPS · ${composition.width}×${composition.height} · ${concurrency} hilos`)
