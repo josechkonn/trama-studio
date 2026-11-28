@@ -1382,6 +1382,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           {vsStatus?.ejecutando
                             ? vsStatus.modeloListo ? 'Listo' : 'Descargando modelo…'
                             : vsStatus?.incompleta ? 'Instalación incompleta'
+                            : vsStatus?.etapa === 'installing' || vsStatus?.etapa === 'setup_required' ? 'Configuración pendiente'
                             : vsStatus?.instalado ? 'Instalado (en reposo)' : 'No instalado'}
                         </Status>
                         {vsStatus?.motorActivo && (
@@ -1394,6 +1395,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     hint={
                       vsStatus?.ejecutando
                         ? `${vsStatus.url} · ${vsStatus.vocesClonadas} voz(ces) clonada(s) · 0 tokens por generación`
+                        : vsStatus?.etapa === 'installing'
+                          ? 'VoiceStudio está instalando su entorno local (varios GB). Espera a que termine en su ventana.'
+                        : vsStatus?.etapa === 'setup_required'
+                          ? 'VoiceStudio necesita terminar su instalación: ábrelo y sigue sus pasos. En Windows puede pedir «Microsoft Visual C++ Redistributable (x64)».'
                         : vsStatus?.incompleta
                           ? `Falta ${vsStatus.exeEsperado || 'el ejecutable de VoiceStudio'}. Reinstálalo con «Descargar VoiceStudio» o elige dónde está.`
                         : vsStatus?.instalado
