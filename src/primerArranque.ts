@@ -2,7 +2,7 @@
 // Pure functions (no React, no fetch) so they can be tested with node:test.
 
 export type EstadoPieza = 'listo' | 'falta' | 'instalando' | 'error';
-export type IdPieza = 'ffmpeg' | 'navegador' | 'python';
+export type IdPieza = 'ffmpeg' | 'navegador' | 'python' | 'transcripcion';
 
 export interface ItemPieza {
   id: IdPieza;
@@ -26,11 +26,18 @@ interface RespuestaPieza {
 
 export type RespuestaPiezas = Partial<Record<IdPieza, RespuestaPieza>>;
 
-/** Install order: ffmpeg first (everything uses it), then the render browser, then Python. */
-const ORDEN: { id: IdPieza; titulo: string; descripcion: string; lista: (estado: any) => boolean }[] = [
+/** Install order: ffmpeg first (everything uses it), then the render browser, Python, and transcription (needs Python). */
+const ORDEN: { id: IdPieza; titulo: string; descripcion: string; lista: (estado: any) => boolean; noDisponible?: (estado: any) => boolean }[] = [
   { id: 'ffmpeg', titulo: 'Motor de video', descripcion: 'FFmpeg completo para editar, mezclar y exportar.', lista: (e) => Boolean(e?.completo) },
   { id: 'navegador', titulo: 'Navegador de render', descripcion: 'Chrome para dibujar cada cuadro del video.', lista: (e) => e?.necesitaDescarga === false },
-  { id: 'python', titulo: 'Análisis de audio e imagen', descripcion: 'Python con los paquetes básicos de sonido y revisión.', lista: (e) => Boolean(e?.grupos?.nucleo?.instalado) }
+  { id: 'python', titulo: 'Análisis de audio e imagen', descripcion: 'Python con los paquetes básicos de sonido y revisión.', lista: (e) => Boolean(e?.grupos?.nucleo?.instalado) },
+  {
+    id: 'transcripcion',
+    titulo: 'Transcripción de voz',
+    descripcion: 'Parakeet, para sincronizar la voz con las escenas y los subtítulos.',
+    lista: (e) => Boolean(e?.listo),
+    noDisponible: (e) => e?.disponible === false
+  }
 ];
 
 export function formatoBytes(bytes: number): string {
@@ -49,11 +56,12 @@ function detalleProgreso(progreso: Instalacion['progreso']): { porcentaje: numbe
 }
 
 export function resumirPiezas(respuesta: RespuestaPiezas | null | undefined): ItemPieza[] {
-  return ORDEN.map(({ id, titulo, descripcion, lista }) => {
+  return ORDEN.map(({ id, titulo, descripcion, lista, noDisponible }) => {
     const pieza = respuesta?.[id];
     const inst = pieza?.instalacion;
     const base = { id, titulo, descripcion, porcentaje: null as number | null };
     if (inst?.activa) return { ...base, estado: 'instalando' as const, ...detalleProgreso(inst.progreso) };
+    if (noDisponible?.(pieza?.estado)) return { ...base, estado: 'listo' as const, detalle: 'No disponible en este equipo' };
     if (lista(pieza?.estado)) return { ...base, estado: 'listo' as const, detalle: 'Listo' };
     if (inst?.error) return { ...base, estado: 'error' as const, detalle: `No se pudo instalar: ${inst.error}` };
     return { ...base, estado: 'falta' as const, detalle: 'Se descargará ahora' };
