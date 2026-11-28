@@ -66,7 +66,7 @@ jobs:
         run: npm run build
 
       - name: Cross-platform tests
-        run: node --test tests/plataforma.test.mjs tests/hardware.test.mjs tests/piezas.test.mjs tests/python-piezas.test.mjs tests/primer-arranque.test.mjs tests/tiktok-sesion.test.mjs
+        run: node --test tests/plataforma.test.mjs tests/hardware.test.mjs tests/piezas.test.mjs tests/python-piezas.test.mjs tests/primer-arranque.test.mjs tests/tiktok-sesion.test.mjs tests/voicestudio-plataformas.test.mjs
 
       - name: First-run downloads work on this OS (ffmpeg, Python, Chrome)
         run: node scripts/verificar-piezas.mjs --runtime resources/video-runtime

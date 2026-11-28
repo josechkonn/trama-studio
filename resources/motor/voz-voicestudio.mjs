@@ -26,7 +26,8 @@ import {
 import http from 'node:http';
 import https from 'node:https';
 import os from 'node:os';
-import { basename, dirname, join } from 'node:path';
+import path, { basename, dirname, join } from 'node:path';
+import { carpetasAplicacionesMac } from './plataforma.mjs';
 
 const DEFAULT_VOICESTUDIO_URL = 'http://127.0.0.1:3900';
 const CACHE_ESTADO_MS = 8_000;
@@ -535,35 +536,78 @@ async function prepararAudioReferenciaClon({ entrada, salidaTmp, maxSegundos = 1
   });
 }
 
-export function detectarInstalacionVoiceStudio({ userDataDir } = {}) {
-  const home = os.homedir();
-  const candidatosApp = [
-    '/Volumes/Externo/Applications/VoiceStudio.app',
-    '/Applications/VoiceStudio.app',
-    join(home, 'Applications', 'VoiceStudio.app')
-  ];
-  const appPath = candidatosApp.find((p) => existsSync(p)) || null;
-  const candidatosCli = [
-    join(home, '.local', 'bin', 'voicestudio'),
-    appPath ? join(appPath, 'Contents', 'Resources', 'cli', 'voicestudio') : ''
-  ].filter(Boolean);
-  const cliPath = candidatosCli.find((p) => existsSync(p)) || null;
+/**
+ * Where VoiceStudio (Electron, productName "VoiceStudio", electron-builder) lives on each OS:
+ *  - macOS: VoiceStudio.app in any Applications folder (system, user, every mounted disk).
+ *  - Windows: per-user NSIS install (%LOCALAPPDATA%\Programs\VoiceStudio) or Program Files.
+ *  - Linux: deb in /opt/VoiceStudio (its `voicestudio` wrapper runs the CLI); AppImages are found via the CLI on PATH.
+ * The bundled CLI is <resources>/cli/voicestudio(.exe); backend.json sits in Electron's userData folder.
+ */
+export function rutasVoiceStudio(c = {}) {
+  const platform = c.platform || process.platform;
+  const env = c.env || process.env;
+  const home = c.home || os.homedir();
+  const p = platform === 'win32' ? path.win32 : path.posix;
+  if (platform === 'darwin') {
+    return {
+      instalaciones: carpetasAplicacionesMac(c).map((dir) => {
+        const app = p.join(dir, 'VoiceStudio.app');
+        return { app, exe: null, cli: p.join(app, 'Contents', 'Resources', 'cli', 'voicestudio') };
+      }),
+      clis: [p.join(home, '.local', 'bin', 'voicestudio'), '/usr/local/bin/voicestudio', '/opt/homebrew/bin/voicestudio'],
+      datos: p.join(home, 'Library', 'Application Support', 'VoiceStudio')
+    };
+  }
+  if (platform === 'win32') {
+    const raices = [p.join(env.LOCALAPPDATA || p.join(home, 'AppData', 'Local'), 'Programs'), env.ProgramFiles || 'C:\\Program Files'];
+    return {
+      instalaciones: raices.map((raiz) => {
+        const app = p.join(raiz, 'VoiceStudio');
+        return { app, exe: p.join(app, 'VoiceStudio.exe'), cli: p.join(app, 'resources', 'cli', 'voicestudio.exe') };
+      }),
+      clis: [],
+      datos: p.join(env.APPDATA || p.join(home, 'AppData', 'Roaming'), 'VoiceStudio')
+    };
+  }
+  const app = '/opt/VoiceStudio';
+  return {
+    instalaciones: [{ app, exe: p.join(app, 'voicestudio'), cli: p.join(app, 'resources', 'cli', 'voicestudio') }],
+    clis: [p.join(home, '.local', 'bin', 'voicestudio'), '/usr/local/bin/voicestudio', '/usr/bin/voicestudio'],
+    datos: p.join(env.XDG_CONFIG_HOME || p.join(home, '.config'), 'VoiceStudio')
+  };
+}
 
-  const vsUserData = userDataDir || join(home, 'Library', 'Application Support', 'VoiceStudio');
+export function detectarInstalacionVoiceStudio({ userDataDir, ctx = {}, existe = existsSync, leer = (f) => readFileSync(f, 'utf8') } = {}) {
+  const rutas = rutasVoiceStudio(ctx);
+  const sep = (ctx.platform || process.platform) === 'win32' ? path.win32 : path.posix;
+  const instalacion = rutas.instalaciones.find((i) => existe(i.app)) || null;
+  const appPath = instalacion?.app || null;
+  const exePath = instalacion?.exe && existe(instalacion.exe) ? instalacion.exe : null;
+  // A CLI the user put on PATH first (as before), then the one bundled with the app.
+  const cliPath = [...rutas.clis, instalacion?.cli].filter(Boolean).find((p) => existe(p)) || null;
+
   let backendRecord = null;
   try {
-    const raw = readFileSync(join(vsUserData, 'backend.json'), 'utf8');
-    const parsed = JSON.parse(raw);
+    const parsed = JSON.parse(leer(sep.join(userDataDir || rutas.datos, 'backend.json')));
     if (parsed && typeof parsed.url === 'string') backendRecord = parsed;
   } catch {}
 
   return {
     instalado: Boolean(appPath || cliPath),
     appPath,
+    exePath,
     cliPath,
     backendRecord,
     urlDescubierta: backendRecord?.url || DEFAULT_VOICESTUDIO_URL
   };
+}
+
+/** How to start VoiceStudio in the background: its CLI, else `open -g` on macOS or the executable elsewhere. */
+export function comandoArrancarVoiceStudio(inst, platform = process.platform) {
+  if (inst.cliPath) return [inst.cliPath, ['voices', 'list', '--json']];
+  if (platform === 'darwin' && inst.appPath) return ['open', ['-g', '-a', inst.appPath, '--args', '--background']];
+  if (inst.exePath) return [inst.exePath, ['--background']];
+  return null;
 }
 
 export function crearMotorVoiceStudio(appSupportDir, { fetchImpl, userDataDir } = {}) {
@@ -665,21 +709,14 @@ export function crearMotorVoiceStudio(appSupportDir, { fetchImpl, userDataDir } 
       return { iniciado: true, yaEstabaActivo: true, url: baseInicial };
     }
     if (!inst.instalado) {
-      throw new Error('VoiceStudio no está instalado en este Mac (/Volumes/Externo/Applications/VoiceStudio.app).');
+      throw new Error('VoiceStudio no está instalado en este equipo. Descárgalo desde https://github.com/debpalash/VoiceStudio/releases, ábrelo una vez y vuelve a intentarlo.');
     }
 
     // Lanzar VoiceStudio en segundo plano (sin robar foco) usando su CLI oficial o el bundle Electron
-    if (inst.cliPath) {
-      const child = spawn(inst.cliPath, ['voices', 'list', '--json'], {
-        detached: true,
-        stdio: 'ignore'
-      });
-      child.unref();
-    } else if (inst.appPath) {
-      const child = spawn('open', ['-g', '-a', inst.appPath, '--args', '--background'], {
-        detached: true,
-        stdio: 'ignore'
-      });
+    const arranque = comandoArrancarVoiceStudio(inst);
+    if (arranque) {
+      const child = spawn(arranque[0], arranque[1], { detached: true, stdio: 'ignore', windowsHide: true });
+      child.on('error', () => {});
       child.unref();
     }
 
