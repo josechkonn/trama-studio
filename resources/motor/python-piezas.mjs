@@ -22,7 +22,7 @@ import { existsSync, mkdirSync, renameSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import path from 'node:path';
 import { promisify } from 'node:util';
-import { VERSION_PYTHON, appDataDir, resolverPython } from './plataforma.mjs';
+import { VERSION_PYTHON, appDataDir, binarioTar, resolverPython } from './plataforma.mjs';
 import { descargar } from './piezas.mjs';
 
 const ejecutarPorDefecto = (bin, args) => promisify(execFile)(bin, args, { timeout: 60 * 60 * 1000, maxBuffer: 32 * 1024 * 1024 });
@@ -105,7 +105,7 @@ export async function instalarPython({
   try {
     const archivo = join(tmp, 'python.tar.gz');
     await descargar(pieza.url, archivo, { sha256: pieza.sha256, onProgreso: (p) => onProgreso({ fase: 'python', ...p }) });
-    await ejecutar('tar', ['-xzf', archivo, '-C', tmp]);
+    await ejecutar(binarioTar(), ['-xzf', archivo, '-C', tmp]);
     const extraido = join(tmp, 'python');
     if (!existsSync(pythonStandalone(tmp, plataforma))) throw new Error('El paquete de Python no trae el intérprete esperado.');
     rmSync(join(dir, 'python'), { recursive: true, force: true });

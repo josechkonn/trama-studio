@@ -10,6 +10,7 @@ import {
   candidatosPython,
   resolverBinario,
   comandoAbrir,
+  binarioTar,
   exportarBinarios,
   navegadoresSistema,
   buscarNavegador,
@@ -179,6 +180,13 @@ test('comandoBuscarProcesos finds processes by command line on every OS and esca
   assert.equal(cmd, 'powershell')
   assert.ok(args.at(-1).includes("o''neil"), 'single quotes doubled for PowerShell')
   assert.ok(args.at(-1).includes('ProcessId'))
+})
+
+test('binarioTar uses Windows own bsdtar (reads .zip, understands C:\\ paths), not Git GNU tar from PATH', () => {
+  assert.equal(binarioTar({ ...win, env: { SystemRoot: 'C:\\Windows' } }), 'C:\\Windows\\System32\\tar.exe')
+  assert.equal(binarioTar({ ...win, env: {} }), 'C:\\Windows\\System32\\tar.exe')
+  assert.equal(binarioTar(mac), 'tar')
+  assert.equal(binarioTar(linux), 'tar')
 })
 
 test('comandoAbrir uses the native opener of each OS', () => {

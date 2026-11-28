@@ -17,7 +17,7 @@ import { createHash } from 'node:crypto';
 import { createWriteStream, existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync, chmodSync, copyFileSync, writeFileSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
-import { appDataDir, carpetaRemotion, navegadoresSistema, nombreEjecutable, resolverBinario, rutaHeadlessShell } from './plataforma.mjs';
+import { appDataDir, binarioTar, carpetaRemotion, navegadoresSistema, nombreEjecutable, resolverBinario, rutaHeadlessShell } from './plataforma.mjs';
 
 const ejecutarPorDefecto = (bin, args) => promisify(execFile)(bin, args, { timeout: 20_000, maxBuffer: 8 * 1024 * 1024 });
 
@@ -138,7 +138,7 @@ export async function instalarFfmpeg({
       await descargar(pieza.url, archivo, { sha256: pieza.sha256, onProgreso: p => onProgreso({ ...p, pieza: i + 1, piezas: piezas.length }) });
       const destino = join(tmp, `x-${i}`);
       mkdirSync(destino);
-      await ejecutar('tar', ['-xf', archivo, '-C', destino]);
+      await ejecutar(binarioTar(), ['-xf', archivo, '-C', destino]);
       for (const nombre of pieza.contiene) {
         const hallado = buscarArchivo(destino, nombreEjecutable(nombre, plataforma));
         if (!hallado) throw new Error(`El paquete ${basename(archivo)} no trae ${nombre}.`);

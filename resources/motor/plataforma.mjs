@@ -290,3 +290,13 @@ export function abrir(destino, platform = process.platform) {
     });
   });
 }
+
+/**
+ * tar to extract downloads. On Windows, the system bsdtar (System32\tar.exe) reads .zip and
+ * understands C:\ paths; Git's GNU tar, often first on PATH, does neither.
+ */
+export function binarioTar(c) {
+  const { platform, env } = ctx(c);
+  if (platform !== 'win32') return 'tar';
+  return path.win32.join(env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe');
+}
