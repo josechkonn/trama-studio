@@ -36,9 +36,15 @@ async function silencios(path, duracion) {
 }
 
 async function transcribir(wav, procesosDir, signal) {
-  const pythons = findTranscriptionPython();
-  const modelos = findModelsDir();
-  if (!pythons.length || !modelos) throw new Error('no hay Parakeet instalado (Python de Sloth o modelos)');
+  let pythons = findTranscriptionPython();
+  let modelos = findModelsDir();
+  if (!pythons.length || !modelos) {
+    // First use on this PC: install Python + onnx_asr and the Parakeet model (once).
+    const {asegurarTranscripcion} = await import('./python-piezas.mjs');
+    const listo = await asegurarTranscripcion({procesosDir});
+    pythons = [listo.python];
+    modelos = listo.modelos;
+  }
   const peticion = JSON.stringify({files: [wav], options: {modelos}});
   let ultimo;
   for (const bin of pythons) {

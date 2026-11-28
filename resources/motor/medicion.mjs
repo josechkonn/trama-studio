@@ -76,10 +76,15 @@ export function runProcess(bin, args, input, {cwd, timeout = 15 * 60 * 1000, onP
  */
 export function crearTranscriptor({procesosDir}) {
   const transcribe = async (audioPath, {onProgress, signal, terminos = [], cifrasEnLetra = false} = {}) => {
-    const pythons = findTranscriptionPython();
-    const models = findModelsDir();
-    if (!pythons.length) throw new Error('No hay un entorno de Python con Parakeet instalado para medir la voz.');
-    if (!models) throw new Error('No están descargados los modelos de transcripción (Parakeet).');
+    let pythons = findTranscriptionPython();
+    let models = findModelsDir();
+    if (!pythons.length || !models) {
+      // First use on this PC: install Python + onnx_asr and the Parakeet model (once).
+      const {asegurarTranscripcion} = await import('./python-piezas.mjs');
+      const listo = await asegurarTranscripcion({procesosDir});
+      pythons = [listo.python];
+      models = listo.modelos;
+    }
     const temp = join(os.tmpdir(), `trama-voz-${randomUUID()}.wav`);
     try {
       await exec(ffmpegBin(), ['-v', 'error', '-y', '-i', audioPath, '-ar', '16000', '-ac', '1', '-c:a', 'pcm_s16le', temp]);
