@@ -6,6 +6,7 @@ import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { join } from 'node:path'
 import os from 'node:os'
+import { encontrarPythonSincronizacion } from '../resources/motor/video-propio/sincronizar.mjs'
 
 import { generarCroquisStoryboard } from '../resources/motor/video-propio/croquis.mjs'
 import { mejorarVozEstudio } from '../resources/motor/video-propio/limpiar-voz.mjs'
@@ -810,7 +811,8 @@ test('sincronizar.mjs + sincronizar_audio.py: 1 audio largo PC + N clips desorde
   const tmp = await fs.mkdtemp(join(os.tmpdir(), 'trama-sync-multi-'))
   try {
     const bins = detectarBinariosLocales()
-    const pyBin = join(os.homedir(), 'Library', 'Application Support', 'TRAMA Studio', 'python', 'venv', 'bin', 'python3')
+    // The same interpreter production uses (respects TRAMA_PYTHON_BIN), not a macOS-only path.
+    const pyBin = encontrarPythonSincronizacion()
     await fs.mkdir(join(tmp, 'fuentes', 'grabaciones'), { recursive: true })
 
     // Generar señales ricas pseudo-vocales (ruido filtrado + modulaciones únicas no periódicas) con Python/NumPy
