@@ -3,16 +3,18 @@ import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
 import { createHash } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, statSync, rmSync, chmodSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, statSync, rmSync, chmodSync, realpathSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, relative } from 'node:path'
 import {
   MANIFIESTO_FFMPEG,
   FILTROS_REQUERIDOS,
   ffmpegCompleto,
   descargar,
   instalarFfmpeg,
-  asegurarFfmpeg
+  asegurarFfmpeg,
+  instalarNavegadorRender,
+  asegurarNavegadorRender
 } from '../resources/motor/piezas.mjs'
 
 const sha = (buf) => createHash('sha256').update(buf).digest('hex')
@@ -130,6 +132,68 @@ test('instalarFfmpeg refuses a build that lacks required filters', { skip: proce
 
 test('instalarFfmpeg fails clearly when there is no build for this OS', async () => {
   await assert.rejects(instalarFfmpeg({ dir: tmpdir(), clave: 'sunos-sparc', manifiesto: {}, env: {} }), /sunos-sparc/)
+})
+
+function runtimeFalso(dir, cuerpo) {
+  const renderer = join(dir, 'runtime', 'node_modules', '@remotion', 'renderer')
+  mkdirSync(renderer, { recursive: true })
+  writeFileSync(join(renderer, 'package.json'), JSON.stringify({ name: '@remotion/renderer', main: 'index.js' }))
+  writeFileSync(join(renderer, 'index.js'), cuerpo)
+  return join(dir, 'runtime')
+}
+
+test('instalarNavegadorRender runs Remotion ensureBrowser from the app-data folder so Chrome lands there, with progress', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'trama-chrome-'))
+  try {
+    const runtimeDir = runtimeFalso(dir, `
+      const fs = require('node:fs'), path = require('node:path')
+      exports.ensureBrowser = async ({ onBrowserDownload }) => {
+        const { onProgress } = onBrowserDownload({ chromeMode: 'headless-shell' })
+        onProgress({ percent: 0.5, downloadedBytes: 50, totalSizeInBytes: 100 })
+        onProgress({ percent: 1, downloadedBytes: 100, totalSizeInBytes: 100 })
+        const exe = path.join(process.cwd(), 'node_modules', '.remotion', 'chrome-headless-shell', 'x', 'chrome-headless-shell')
+        fs.mkdirSync(path.dirname(exe), { recursive: true }); fs.writeFileSync(exe, '')
+        return { type: 'local-puppeteer-browser', path: exe }
+      }`)
+    const base = join(dir, 'piezas', 'remotion')
+    const progreso = []
+    const r = await instalarNavegadorRender({ runtimeDir, base, onProgreso: p => progreso.push(p) })
+    assert.equal(realpathSync(r.ruta), realpathSync(join(base, 'node_modules', '.remotion', 'chrome-headless-shell', 'x', 'chrome-headless-shell')))
+    assert.ok(existsSync(r.ruta))
+    assert.ok(existsSync(join(base, 'package.json')), 'package.json anchors the download folder')
+    assert.deepEqual(progreso.map(p => p.bajados), [50, 100])
+    assert.equal(progreso[0].total, 100)
+
+    const relativo = relative(process.cwd(), runtimeDir)
+    const r2 = await instalarNavegadorRender({ runtimeDir: relativo, base: join(dir, 'otra') })
+    assert.ok(existsSync(r2.ruta), 'a runtime path relative to the server cwd still works from the child cwd')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('instalarNavegadorRender reports Remotion errors and a missing runtime clearly', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'trama-chrome-'))
+  try {
+    const runtimeDir = runtimeFalso(dir, `exports.ensureBrowser = async () => { throw new Error('sin red') }`)
+    await assert.rejects(instalarNavegadorRender({ runtimeDir, base: join(dir, 'b') }), /sin red/)
+    await assert.rejects(instalarNavegadorRender({ runtimeDir: join(dir, 'no-existe'), base: join(dir, 'c') }), /runtime de video/)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('asegurarNavegadorRender downloads nothing when an installed browser or a previous download exists', async () => {
+  let instalaciones = 0
+  const instalar = async () => { instalaciones++; return { ruta: '/app/chrome-headless-shell' } }
+  assert.deepEqual(await asegurarNavegadorRender({ buscar: () => '/Applications/Google Chrome.app/x', descargado: () => null, instalar }),
+    { origen: 'sistema', ruta: '/Applications/Google Chrome.app/x', descargado: false })
+  assert.deepEqual(await asegurarNavegadorRender({ buscar: () => null, descargado: () => '/app/shell', instalar }),
+    { origen: 'descarga', ruta: '/app/shell', descargado: false })
+  assert.equal(instalaciones, 0)
+  assert.deepEqual(await asegurarNavegadorRender({ buscar: () => null, descargado: () => null, instalar }),
+    { origen: 'descarga', ruta: '/app/chrome-headless-shell', descargado: true })
+  assert.equal(instalaciones, 1)
 })
 
 test('asegurarFfmpeg keeps a complete system ffmpeg and downloads nothing', async () => {

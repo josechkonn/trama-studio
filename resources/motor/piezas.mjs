@@ -12,12 +12,12 @@
  * Each build was checked to contain every filter and encoder in FILTROS_REQUERIDOS / CODIFICADORES_REQUERIDOS.
  */
 
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createWriteStream, existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync, chmodSync, copyFileSync, writeFileSync } from 'node:fs';
-import { basename, join } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
-import { appDataDir, nombreEjecutable, resolverBinario } from './plataforma.mjs';
+import { appDataDir, carpetaRemotion, navegadoresSistema, nombreEjecutable, resolverBinario, rutaHeadlessShell } from './plataforma.mjs';
 
 const ejecutarPorDefecto = (bin, args) => promisify(execFile)(bin, args, { timeout: 20_000, maxBuffer: 8 * 1024 * 1024 });
 
@@ -186,4 +186,85 @@ export async function estadoFfmpeg({ dir = join(appDataDir(), 'bin'), actual = p
   let tamano = 0;
   try { tamano = statSync(actual).size; } catch {}
   return { ffmpeg: actual, completo: revision.ok, faltan: revision.faltan, descargado, tamano };
+}
+
+// Runs inside the child process: Remotion resolves its download folder from process.cwd().
+const SCRIPT_NAVEGADOR = `
+const renderer = require(process.env.TRAMA_REMOTION_RENDERER);
+renderer.ensureBrowser({
+  chromeMode: 'headless-shell',
+  logLevel: 'error',
+  onBrowserDownload: () => ({
+    version: null,
+    onProgress: (p) => console.log('PROGRESO ' + JSON.stringify({ bajados: p.downloadedBytes, total: p.totalSizeInBytes }))
+  })
+}).then(
+  (estado) => console.log('FIN ' + JSON.stringify(estado)),
+  (err) => { console.log('ERROR ' + JSON.stringify(String(err && err.message || err))); process.exit(1); }
+);
+`;
+
+/**
+ * Downloads Remotion's headless Chrome into `<base>/node_modules/.remotion` (app data, always writable),
+ * using the renderer of the bundled video runtime. Inside Electron it runs on Electron's own Node.
+ */
+export function instalarNavegadorRender({ runtimeDir, base = carpetaRemotion(), nodo = process.execPath, onProgreso = () => {} } = {}) {
+  const renderer = runtimeDir ? resolve(runtimeDir, 'node_modules', '@remotion', 'renderer') : '';
+  if (!renderer || !existsSync(join(renderer, 'package.json'))) {
+    return Promise.reject(new Error(`No encontré el runtime de video (${runtimeDir || 'sin ruta'}) para descargar Chrome.`));
+  }
+  mkdirSync(base, { recursive: true });
+  const ancla = join(base, 'package.json');
+  if (!existsSync(ancla)) writeFileSync(ancla, JSON.stringify({ name: 'trama-piezas-remotion', private: true }, null, 2));
+  return new Promise((ok, mal) => {
+    const hijo = spawn(nodo, ['-e', SCRIPT_NAVEGADOR], {
+      cwd: base,
+      env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', TRAMA_REMOTION_RENDERER: renderer },
+      stdio: ['ignore', 'pipe', 'pipe']
+    });
+    let resto = '', error = null, fin = null, stderr = '';
+    hijo.stdout.on('data', (trozo) => {
+      resto += trozo;
+      const lineas = resto.split('\n');
+      resto = lineas.pop();
+      for (const linea of lineas) {
+        if (linea.startsWith('PROGRESO ')) onProgreso(JSON.parse(linea.slice(9)));
+        else if (linea.startsWith('FIN ')) fin = JSON.parse(linea.slice(4));
+        else if (linea.startsWith('ERROR ')) error = JSON.parse(linea.slice(6));
+      }
+    });
+    hijo.stderr.on('data', (t) => { stderr = (stderr + t).slice(-2000); });
+    hijo.on('error', mal);
+    hijo.on('close', (codigo) => {
+      if (codigo === 0 && fin?.path && existsSync(fin.path)) return ok({ ruta: fin.path, tipo: fin.type });
+      mal(new Error(`No se pudo descargar Chrome para renderizar: ${error || stderr.trim() || `código ${codigo}`}`));
+    });
+  });
+}
+
+/** Status of the browser used for renders: an installed Chromium browser, or the downloaded headless Chrome. */
+export function estadoNavegadorRender() {
+  const sistema = buscarNavegadorSistema();
+  const shell = rutaHeadlessShell();
+  const descargado = existsSync(shell) ? shell : null;
+  return { ruta: sistema || descargado, sistema, descargado, necesitaDescarga: !sistema && !descargado };
+}
+
+/** Keeps an installed browser or a previous download; downloads Remotion's headless Chrome only when there is none. */
+export async function asegurarNavegadorRender({
+  buscar = buscarNavegadorSistema,
+  descargado = () => (existsSync(rutaHeadlessShell()) ? rutaHeadlessShell() : null),
+  instalar = instalarNavegadorRender,
+  ...opciones
+} = {}) {
+  const sistema = buscar();
+  if (sistema) return { origen: 'sistema', ruta: sistema, descargado: false };
+  const previo = descargado();
+  if (previo) return { origen: 'descarga', ruta: previo, descargado: false };
+  const { ruta } = await instalar(opciones);
+  return { origen: 'descarga', ruta, descargado: true };
+}
+
+function buscarNavegadorSistema() {
+  return [process.env.TRAMA_CHROME, ...navegadoresSistema()].filter(Boolean).find((p) => existsSync(p)) || null;
 }
