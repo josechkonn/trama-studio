@@ -20,12 +20,13 @@ Sale con 1 si hay errores (✘).
 `
 import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { candidatosNavegador } from '../plataforma.mjs'
 import { resolverBinario } from '../plataforma.mjs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const ffmpeg = () => resolverBinario('ffmpeg')
-const CHROME = ['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/Volumes/Externo/Applications/Google Chrome.app/Contents/MacOS/Google Chrome']
+const CHROME = candidatosNavegador()
 
 /** Diferencia media (0–255) entre dos cuadros de 24×24 en color por debajo de la cual dos escenas «se ven iguales». */
 export const UMBRAL_PARECIDO = 16

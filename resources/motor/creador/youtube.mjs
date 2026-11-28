@@ -5,6 +5,8 @@
 //   términos de búsqueda, curva de retención segundo a segundo) y comentarios recientes, separando Shorts vs. Largo.
 // - Sube videos con resumable upload + programación nativa (`publishAt`) + miniatura personalizada (`thumbnails.set`).
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync, chmodSync, renameSync } from 'node:fs'
+import { appDataDir } from '../plataforma.mjs'
+import { abrir } from '../plataforma.mjs'
 import fs from 'node:fs/promises'
 import http from 'node:http'
 import crypto from 'node:crypto'
@@ -12,7 +14,7 @@ import { execFile } from 'node:child_process'
 import { basename, extname, join } from 'node:path'
 import os from 'node:os'
 
-const DEFAULT_APP_SUPPORT = join(os.homedir(), 'Library', 'Application Support', 'TRAMA Studio')
+const DEFAULT_APP_SUPPORT = join(appDataDir())
 
 export const YOUTUBE_SCOPES = [
   'https://www.googleapis.com/auth/youtube.upload',
@@ -346,13 +348,7 @@ async function obtenerInfoCanal(token) {
 }
 
 function abrirEnNavegador(url) {
-  if (process.platform === 'darwin') {
-    execFile('open', [url], () => {})
-  } else if (process.platform === 'win32') {
-    execFile('cmd', ['/c', 'start', '', url], () => {})
-  } else {
-    execFile('xdg-open', [url], () => {})
-  }
+  abrir(url).catch(() => {})
 }
 
 // ───────────────────────── Motor stateful (OAuth + Sync + Upload) ─────────────────────────

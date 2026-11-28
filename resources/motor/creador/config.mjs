@@ -5,12 +5,13 @@
 // Nunca se envían enteras al navegador ni aparecen en un prompt: solo el servidor de TRAMA
 // y el MCP local `creador-trama` las leen desde aquí.
 import { existsSync, mkdirSync, readFileSync, writeFileSync, chmodSync } from 'node:fs'
+import { appDataDir } from '../plataforma.mjs'
 import { resolverBinario } from '../plataforma.mjs'
 import { execFileSync } from 'node:child_process'
 import { dirname, join } from 'node:path'
 import os from 'node:os'
 
-export const DEFAULT_CREADOR_DIR = join(os.homedir(), 'Library', 'Application Support', 'TRAMA Studio', 'data', 'creador')
+export const DEFAULT_CREADOR_DIR = join(appDataDir(), 'data', 'creador')
 
 export const PROVEEDORES_CREADOR = [
   {

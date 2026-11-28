@@ -9,7 +9,8 @@
  * tested for any OS from any OS. Without it, the current process is used.
  */
 
-import { existsSync } from 'node:fs';
+import { execFile, execFileSync } from 'node:child_process';
+import { existsSync, readdirSync, realpathSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -21,8 +22,18 @@ function ctx(c = {}) {
     env: c.env || process.env,
     home: c.home || os.homedir(),
     binDir: c.binDir ?? process.env.TRAMA_BIN_DIR ?? '',
-    existe: c.existe || existsSync
+    existe: c.existe || existsSync,
+    volumenes: c.volumenes || volumenesDelSistema
   };
+}
+
+/** Disks mounted under /Volumes, without the boot disk alias (it points back to /). */
+function volumenesDelSistema() {
+  try {
+    return readdirSync('/Volumes').filter(v => {
+      try { return realpathSync(path.posix.join('/Volumes', v)) !== '/'; } catch { return false; }
+    });
+  } catch { return []; }
 }
 
 function rutas(platform) {
@@ -139,9 +150,110 @@ export function exportarBinarios(c) {
   return env;
 }
 
+/** Mounted disks (macOS /Volumes/*); empty elsewhere. */
+export function volumenesMontados(c) {
+  const { platform, volumenes } = ctx(c);
+  return platform === 'darwin' ? volumenes().map(v => path.posix.join('/Volumes', v)) : [];
+}
+
+/** Every Applications folder on macOS: system, user and each mounted disk. Empty elsewhere. */
+export function carpetasAplicacionesMac(c) {
+  const { platform, home } = ctx(c);
+  if (platform !== 'darwin') return [];
+  return ['/Applications', path.posix.join(home, 'Applications'), ...volumenesMontados(c).map(v => path.posix.join(v, 'Applications'))];
+}
+
+const APPS_MAC = [
+  ['Google Chrome', 'Google Chrome'],
+  ['Microsoft Edge', 'Microsoft Edge'],
+  ['Brave Browser', 'Brave Browser'],
+  ['Chromium', 'Chromium']
+];
+
+/** Installed Chromium-family browsers (for visible logins and CDP), in preference order. */
+export function navegadoresSistema(c) {
+  const { platform, env, home } = ctx(c);
+  const p = rutas(platform);
+  if (platform === 'darwin') {
+    const carpetas = carpetasAplicacionesMac(c);
+    return APPS_MAC.flatMap(([app, exe]) => carpetas.map(dir => p.join(dir, `${app}.app`, 'Contents', 'MacOS', exe)));
+  }
+  if (platform === 'win32') {
+    const raices = [env.ProgramFiles || 'C:\\Program Files', env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)', env.LOCALAPPDATA || p.join(home, 'AppData', 'Local')];
+    const apps = [
+      ['Google', 'Chrome', 'Application', 'chrome.exe'],
+      ['Microsoft', 'Edge', 'Application', 'msedge.exe'],
+      ['BraveSoftware', 'Brave-Browser', 'Application', 'brave.exe']
+    ];
+    return apps.flatMap(partes => raices.map(r => p.join(r, ...partes)));
+  }
+  return [
+    '/opt/google/chrome/chrome', '/usr/bin/google-chrome', '/usr/bin/google-chrome-stable',
+    '/usr/bin/chromium', '/usr/bin/chromium-browser', '/snap/bin/chromium',
+    '/opt/microsoft/msedge/msedge', '/usr/bin/microsoft-edge', '/usr/bin/brave-browser'
+  ];
+}
+
+export function candidatosNavegador(c) {
+  const { env } = ctx(c);
+  return [env.TRAMA_CHROME, ...navegadoresSistema(c)].filter(Boolean);
+}
+
+export function buscarNavegador(c) {
+  const { existe } = ctx(c);
+  return candidatosNavegador(c).find(x => existe(x)) || null;
+}
+
+function puertoValido(puerto) {
+  const n = Number(puerto);
+  if (typeof puerto === 'string' && !/^\d+$/.test(puerto)) throw new Error(`Puerto inválido: ${puerto}`);
+  if (!Number.isInteger(n) || n < 1 || n > 65535) throw new Error(`Puerto inválido: ${puerto}`);
+  return n;
+}
+
+/** Command that kills whatever process listens on a local TCP port. */
+export function comandoLiberarPuerto(puerto, platform = process.platform) {
+  const n = puertoValido(puerto);
+  if (platform === 'win32') {
+    return ['powershell', ['-NoProfile', '-NonInteractive', '-Command',
+      `Get-NetTCPConnection -LocalPort ${n} -State Listen -ErrorAction SilentlyContinue | ForEach-Object { Stop-Process -Id $_.OwningProcess -Force -ErrorAction SilentlyContinue }`]];
+  }
+  return ['sh', ['-c', `lsof -ti:${n} | xargs kill -9`]];
+}
+
+export function liberarPuerto(puerto) {
+  const [cmd, args] = comandoLiberarPuerto(puerto);
+  try { execFileSync(cmd, args, { stdio: 'ignore', timeout: 10_000 }); } catch {}
+}
+
+/** Command that prints the PIDs (one per line) of processes whose command line contains `patron`. */
+export function comandoBuscarProcesos(patron, platform = process.platform) {
+  if (platform === 'win32') {
+    const seguro = String(patron).replace(/'/g, "''");
+    return ['powershell', ['-NoProfile', '-NonInteractive', '-Command',
+      `Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -and $_.CommandLine.Contains('${seguro}') } | ForEach-Object { $_.ProcessId }`]];
+  }
+  return ['pgrep', ['-f', String(patron)]];
+}
+
 /** Native command to open a file, folder or URL with the default app. */
 export function comandoAbrir(destino, platform = process.platform) {
   if (platform === 'darwin') return ['open', [destino]];
-  if (platform === 'win32') return ['cmd', ['/c', 'start', '""', destino]];
+  // explorer, not `cmd /c start`: cmd would split URLs at '&'.
+  if (platform === 'win32') return ['explorer', [destino]];
   return ['xdg-open', [destino]];
+}
+
+/**
+ * Opens a file, folder or URL with the default app. Rejects only when the opener cannot start;
+ * Windows `explorer` exits with 1 even on success, so its exit code is ignored.
+ */
+export function abrir(destino, platform = process.platform) {
+  const [cmd, args] = comandoAbrir(String(destino), platform);
+  return new Promise((ok, mal) => {
+    execFile(cmd, args, (err) => {
+      if (err && (err.code === 'ENOENT' || platform !== 'win32')) return mal(err);
+      ok();
+    });
+  });
 }

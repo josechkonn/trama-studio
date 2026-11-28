@@ -3,7 +3,7 @@ import {findTiledFrames} from './tile-audit.mjs';
 import {collectProductionInputs, fingerprintInputs} from './production-inputs.mjs';
 import fs from 'node:fs/promises';
 import {existsSync, createReadStream} from 'node:fs';
-import { resolverBinario, ampliarPath } from './plataforma.mjs';
+import { resolverBinario, ampliarPath, appDataDir, candidatosNavegador, resolverPython } from './plataforma.mjs';
 import {join, resolve, extname, isAbsolute} from 'node:path';
 import {createHash, randomUUID} from 'node:crypto';
 import {createRequire} from 'node:module';
@@ -64,9 +64,8 @@ export function registrarProduccion(app,{workspaceRoot,runtimeRoot,motorDir,gene
  const resolveValidRuntime = () => {
   const candidates = [
    resolve(typeof runtimeRoot === 'function' ? runtimeRoot() : runtimeRoot),
-   '/Volumes/Externo/Applications/TRAMA Studio.app/Contents/Resources/video-runtime',
-   '/Volumes/Externo/Proyectos/trama-studio/resources/video-runtime',
-   join(os.homedir(), 'Library', 'Application Support', 'TRAMA Studio', 'video-runtime'),
+   process.env.TRAMA_VIDEO_RUNTIME,
+   join(appDataDir(), 'video-runtime'),
    resolve('resources/video-runtime')
   ];
   for (const c of candidates) {
@@ -325,15 +324,7 @@ export function registrarProduccion(app,{workspaceRoot,runtimeRoot,motorDir,gene
    let voiceMotion=[];
    if(character) {
      const script=join(procesosDir,'voz_movimiento.py');
-     const pythonCandidates=[
-       process.env.TRAMA_PYTHON_BIN,
-       join(os.homedir(),'Library','Application Support','TRAMA Studio','piezas','python','venv','bin','python3'),
-       join(os.homedir(),'Library','Application Support','TRAMA Studio','python','venv','bin','python3'),
-       join(os.homedir(),'.venv','bin','python3'),
-       '/usr/bin/python3',
-       'python3'
-     ];
-     const pythonBin=pythonCandidates.find(p=>p&&existsSync(p))||'python3';
+     const pythonBin=resolverPython();
      const env={
        ...process.env,
        PATH:ampliarPath(process.env.PATH)
@@ -422,7 +413,7 @@ export function registrarProduccion(app,{workspaceRoot,runtimeRoot,motorDir,gene
    const require=createRequire(join(runtime,'package.json'));
    const {bundle}=require('@remotion/bundler');const {renderMedia,selectComposition,makeCancelSignal,renderStill,openBrowser}=require('@remotion/renderer');
    const {cancel,cancelSignal}=makeCancelSignal();job.cancel=()=>{cancel();job.controller.abort();if(job.browser){job.browser.close({silent:true}).catch(()=>{});job.browser=null;}};
-   const browserExecutable=['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome','/Volumes/Externo/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'].find(existsSync);
+   const browserExecutable=candidatosNavegador().find(existsSync);
    if(!browserExecutable)throw failure('Se requiere Google Chrome instalado para renderizar.',503);
    const chromiumOptions = { gl: 'angle' };
    if(!res.headersSent){res.setHeader('Content-Type','text/event-stream; charset=utf-8');res.setHeader('Cache-Control','no-cache');res.flushHeaders?.();}

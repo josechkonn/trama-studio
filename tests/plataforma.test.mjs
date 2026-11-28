@@ -10,7 +10,14 @@ import {
   candidatosPython,
   resolverBinario,
   comandoAbrir,
-  exportarBinarios
+  exportarBinarios,
+  navegadoresSistema,
+  buscarNavegador,
+  candidatosNavegador,
+  carpetasAplicacionesMac,
+  volumenesMontados,
+  comandoLiberarPuerto,
+  comandoBuscarProcesos
 } from '../resources/motor/plataforma.mjs'
 
 const mac = { platform: 'darwin', env: {}, home: '/Users/ana' }
@@ -93,8 +100,62 @@ test('exportarBinarios publishes resolved ffmpeg/ffprobe for child processes wit
   assert.equal(env.TRAMA_FFPROBE_BIN, '/user/ffprobe')
 })
 
+test('navegadoresSistema lists installed Chromium browsers per OS, including Applications folders on any mounted Mac disk', () => {
+  const macLista = navegadoresSistema({ ...mac, volumenes: () => ['Externo'] })
+  assert.ok(macLista.includes('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'))
+  assert.ok(macLista.includes('/Users/ana/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'))
+  assert.ok(macLista.includes('/Volumes/Externo/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'))
+  assert.ok(macLista.includes('/Applications/Brave Browser.app/Contents/MacOS/Brave Browser'))
+  const winLista = navegadoresSistema({ ...win, env: { ...win.env, LOCALAPPDATA: 'C:\\Users\\ana\\AppData\\Local', ProgramFiles: 'C:\\Program Files', 'ProgramFiles(x86)': 'C:\\Program Files (x86)' } })
+  assert.ok(winLista.includes('C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe'))
+  assert.ok(winLista.includes('C:\\Users\\ana\\AppData\\Local\\Google\\Chrome\\Application\\chrome.exe'))
+  assert.ok(winLista.includes('C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe'))
+  const linuxLista = navegadoresSistema(linux)
+  assert.ok(linuxLista.includes('/usr/bin/google-chrome'))
+  assert.ok(linuxLista.includes('/snap/bin/chromium'))
+  assert.ok(!linuxLista.some(x => x.includes('.app/')))
+})
+
+test('carpetasAplicacionesMac and volumenesMontados cover every mounted disk, only on macOS', () => {
+  const c = { ...mac, volumenes: () => ['Externo', 'Backup'] }
+  assert.deepEqual(volumenesMontados(c), ['/Volumes/Externo', '/Volumes/Backup'])
+  assert.deepEqual(carpetasAplicacionesMac(c), ['/Applications', '/Users/ana/Applications', '/Volumes/Externo/Applications', '/Volumes/Backup/Applications'])
+  assert.deepEqual(volumenesMontados({ ...linux, volumenes: () => ['x'] }), [])
+  assert.deepEqual(carpetasAplicacionesMac(win), [])
+})
+
+test('candidatosNavegador puts TRAMA_CHROME first, for code that keeps a candidate list', () => {
+  const lista = candidatosNavegador({ ...linux, env: { TRAMA_CHROME: '/x/chrome' } })
+  assert.equal(lista[0], '/x/chrome')
+  assert.ok(lista.includes('/usr/bin/google-chrome'))
+})
+
+test('buscarNavegador honors TRAMA_CHROME, then returns the first installed browser or null', () => {
+  const chrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+  assert.equal(buscarNavegador({ ...mac, env: { TRAMA_CHROME: '/x/chrome' }, existe: p => p === '/x/chrome' || p === chrome, volumenes: () => [] }), '/x/chrome')
+  assert.equal(buscarNavegador({ ...mac, existe: p => p === chrome, volumenes: () => [] }), chrome)
+  assert.equal(buscarNavegador({ ...linux, existe: () => false }), null)
+})
+
+test('comandoLiberarPuerto kills whatever listens on a port with native tools and rejects non-numeric ports', () => {
+  assert.deepEqual(comandoLiberarPuerto(9339, 'darwin'), ['sh', ['-c', 'lsof -ti:9339 | xargs kill -9']])
+  const [cmd, args] = comandoLiberarPuerto(9339, 'win32')
+  assert.equal(cmd, 'powershell')
+  assert.ok(args.at(-1).includes('Get-NetTCPConnection -LocalPort 9339'))
+  assert.throws(() => comandoLiberarPuerto('9339; rm -rf /', 'linux'))
+})
+
+test('comandoBuscarProcesos finds processes by command line on every OS and escapes the pattern', () => {
+  assert.deepEqual(comandoBuscarProcesos('user-data-dir=/a/perfil', 'darwin'), ['pgrep', ['-f', 'user-data-dir=/a/perfil']])
+  const [cmd, args] = comandoBuscarProcesos("user-data-dir=C:\\Users\\o'neil\\perfil", 'win32')
+  assert.equal(cmd, 'powershell')
+  assert.ok(args.at(-1).includes("o''neil"), 'single quotes doubled for PowerShell')
+  assert.ok(args.at(-1).includes('ProcessId'))
+})
+
 test('comandoAbrir uses the native opener of each OS', () => {
   assert.deepEqual(comandoAbrir('/a/b.mp4', 'darwin'), ['open', ['/a/b.mp4']])
-  assert.deepEqual(comandoAbrir('C:\\a\\b.mp4', 'win32'), ['cmd', ['/c', 'start', '""', 'C:\\a\\b.mp4']])
+  assert.deepEqual(comandoAbrir('C:\\a\\b.mp4', 'win32'), ['explorer', ['C:\\a\\b.mp4']])
+  assert.deepEqual(comandoAbrir('https://x.com/?a=1&b=2', 'win32'), ['explorer', ['https://x.com/?a=1&b=2']], 'no cmd parsing of &')
   assert.deepEqual(comandoAbrir('/a/b.mp4', 'linux'), ['xdg-open', ['/a/b.mp4']])
 })

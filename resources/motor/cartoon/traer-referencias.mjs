@@ -5,13 +5,14 @@
 //
 //   node traer-referencias.mjs            → imprime la carpeta (la baja si no está)
 import { existsSync } from 'node:fs'
+import { appDataDir } from '../plataforma.mjs'
 import fs from 'node:fs/promises'
 import { execFileSync } from 'node:child_process'
 import os from 'node:os'
 import { join } from 'node:path'
 
 const REPO = 'https://github.com/mromidev/claude-animated-shorts.git'
-const destino = join(os.homedir(), 'Library', 'Application Support', 'TRAMA Studio', 'cartoon-referencias')
+const destino = join(appDataDir(), 'cartoon-referencias')
 const cuadros = join(destino, 'references', 'frames')
 if (!existsSync(cuadros)) {
   await fs.mkdir(join(destino, '..'), { recursive: true })

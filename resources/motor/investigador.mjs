@@ -2,6 +2,7 @@ import https from 'node:https';
 import fs from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { execFile, execFileSync } from 'node:child_process';
 import { promisify } from 'node:util';
 
@@ -124,7 +125,7 @@ export async function normalizeCifrasReal(text, pythonProcesosDir) {
   const candidates = [
     join(pythonProcesosDir, 'cifras.py'),
     join(pythonProcesosDir, 'procesos', 'cifras.py'),
-    '/Volumes/Externo/Proyectos/trama-studio/scripts/cifras.py'
+    fileURLToPath(new URL('../../scripts/cifras.py', import.meta.url))
   ];
   let targetScript = candidates.find(p => existsSync(p));
 

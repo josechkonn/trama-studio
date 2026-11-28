@@ -41,6 +41,7 @@
  */
 import fs from 'node:fs/promises'
 import { existsSync, realpathSync, statSync } from 'node:fs'
+import { appDataDir, candidatosNavegador } from '../plataforma.mjs'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { createRequire } from 'node:module'
@@ -1206,7 +1207,7 @@ export async function prepararMontaje({ dir, planPath = 'edicion/plan-montaje.js
 
 // ───────────────────────── Render + sonido + auditoría ─────────────────────────
 
-const CHROME = ['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/Volumes/Externo/Applications/Google Chrome.app/Contents/MacOS/Google Chrome']
+const CHROME = candidatosNavegador()
 
 async function mezclar({ voz, efectos, musica, total, salida }) {
   const entradas = ['-i', voz]
@@ -1455,8 +1456,7 @@ function buscarRuntime() {
   const candidatos = [
     process.env.TRAMA_VIDEO_RUNTIME,
     join(MOTOR_DIR, '..', '..', 'video-runtime'),
-    '/Volumes/Externo/Proyectos/trama-studio/resources/video-runtime',
-    '/Volumes/Externo/Applications/TRAMA Studio.app/Contents/Resources/video-runtime'
+    join(appDataDir(), 'video-runtime')
   ].filter(Boolean)
   return candidatos.find((c) => existsSync(join(c, 'node_modules', 'remotion', 'package.json'))) || null
 }
