@@ -19,7 +19,8 @@ import { basename, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { appDataDir, binarioTar, carpetaRemotion, navegadoresSistema, nombreEjecutable, resolverBinario, rutaHeadlessShell } from './plataforma.mjs';
 
-const ejecutarPorDefecto = (bin, args) => promisify(execFile)(bin, args, { timeout: 20_000, maxBuffer: 8 * 1024 * 1024 });
+// Generous timeout: extracting the 185 MB Windows build on a slow disk can take minutes.
+const ejecutarPorDefecto = (bin, args) => promisify(execFile)(bin, args, { timeout: 10 * 60 * 1000, maxBuffer: 8 * 1024 * 1024 });
 
 /** Filters the motor, scripts and Python steps use (counted with grep on 2026-11-27). */
 export const FILTROS_REQUERIDOS = [
