@@ -76,8 +76,16 @@ jobs:
       - name: First-run downloads work on this OS (ffmpeg, Python, Chrome)
         run: node scripts/verificar-piezas.mjs --runtime resources/video-runtime
 
+      # The video runtime ships ~23k files; macOS runners' default open-file limit can hit EMFILE while packaging.
+      - name: Raise open-file limit (macOS)
+        if: runner.os == 'macOS'
+        run: sudo launchctl limit maxfiles 65536 200000
+
       - name: Package
-        run: ${{ matrix.package }}
+        shell: bash
+        run: |
+          ulimit -n 65536 2>/dev/null || ulimit -n "$(ulimit -Hn)" || true
+          ${{ matrix.package }}
 
       - uses: actions/upload-artifact@v4
         with:
