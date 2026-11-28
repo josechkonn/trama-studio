@@ -181,7 +181,11 @@ export async function estadoPython({
   clave = claveActual(),
   tiene = tieneModulos,
   // Groups whose feature runs with other interpreters too (transcription looks in piezas/python/<version>).
-  pythonsDeGrupo = { transcripcion: () => import('./medicion.mjs').then((m) => m.findTranscriptionPython()) }
+  pythonsDeGrupo = {
+    transcripcion: () => import('./medicion.mjs').then((m) => m.findTranscriptionPython()),
+    // transcribir.py loads the aligner (torch/whisperx) in the same interpreter as transcription.
+    alineador: () => import('./medicion.mjs').then((m) => m.findTranscriptionPython())
+  }
 } = {}) {
   const entradas = await Promise.all(Object.entries(GRUPOS_PYTHON).map(async ([nombre, g]) => {
     const disponible = grupoDisponible(nombre, clave);
