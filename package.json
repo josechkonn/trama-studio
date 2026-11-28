@@ -10,7 +10,10 @@
     "preview": "vite preview",
     "server": "node server.mjs",
     "package:mac": "npm run build && CSC_IDENTITY_AUTO_DISCOVERY=false electron-builder --mac dir",
-    "video:setup": "npm install --prefix resources/video-runtime --no-audit --no-fund"
+    "video:setup": "npm install --prefix resources/video-runtime --no-audit --no-fund",
+    "package:mac:dmg": "npm run build && electron-builder --mac dmg --publish never",
+    "package:win": "npm run build && electron-builder --win nsis --publish never",
+    "package:linux": "npm run build && electron-builder --linux AppImage deb --publish never"
   },
   "build": {
     "appId": "com.trama.studio",
@@ -18,9 +21,12 @@
     "mac": {
       "category": "public.app-category.video",
       "target": [
-        "dir"
+        "dmg"
       ],
-      "icon": "build/icon.icns"
+      "icon": "build/icon.icns",
+      "identity": "-",
+      "hardenedRuntime": false,
+      "gatekeeperAssess": false
     },
     "files": [
       "dist/**/*",
@@ -58,10 +64,38 @@
         "to": "video-runtime/node_modules",
         "filter": [
           "**/*",
-          "!.cache/**/*"
+          "!.cache/**",
+          "!.remotion/**"
         ]
       }
-    ]
+    ],
+    "artifactName": "TRAMA-Studio-${version}-${os}-${arch}.${ext}",
+    "dmg": {
+      "title": "${productName} ${version}"
+    },
+    "win": {
+      "target": [
+        "nsis"
+      ],
+      "icon": "build/icon.png"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "TRAMA Studio"
+    },
+    "linux": {
+      "target": [
+        "AppImage",
+        "deb"
+      ],
+      "icon": "build/icon.png",
+      "category": "AudioVideo",
+      "synopsis": "Estudio de producción audiovisual con IA"
+    }
   },
   "dependencies": {
     "@anthropic-ai/claude-agent-sdk": "^0.3.319",
@@ -87,5 +121,6 @@
     "tailwindcss": "^3.4.19",
     "typescript": "^5.9.3",
     "vite": "^6.4.5"
-  }
+  },
+  "description": "Estudio de producción audiovisual con IA."
 }
