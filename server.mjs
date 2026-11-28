@@ -91,7 +91,8 @@ import { catalogoParaIA } from './resources/motor/fondos-catalogo.mjs';
 import { leerGuionDeDisco } from './resources/motor/guion-en-disco.mjs';
 import { auditarGuion, REGLAS_COHERENCIA_GUION_COMPACTAS } from './resources/motor/verificar-guion.mjs';
 import { cambiarRaiz, leerPreferencias, guardarPreferencias, volumenDe, espacio, validarDestino, moverContenido, reescribirRutas, rutaVigente, ARCHIVO_PROYECTOS } from './resources/motor/almacenamiento.mjs';
-import { prepararPerfil, perfilActual } from './resources/motor/hardware.mjs';
+import { prepararPerfil, perfilActual, reiniciarPerfil } from './resources/motor/hardware.mjs';
+import { asegurarFfmpeg, estadoFfmpeg } from './resources/motor/piezas.mjs';
 import { abrir, appDataDir, workspaceDir, prepararPath, exportarBinarios, resolverPython, pythonDeVenv } from './resources/motor/plataforma.mjs';
 
 const execFileAsync = promisify(execFile);
@@ -258,6 +259,30 @@ const motorVoz = crearMotorVozAIStudio(APP_SUPPORT);
 // Biblioteca abierta de sonido sin copyright (Openverse: Freesound CC0 + Jamendo + Wikimedia). Activa por defecto, 100% gratis.
 // Detected machine profile: tier, render threads, GL backend and video encoder.
 app.get('/api/equipo', (req, res) => res.json({ success: true, perfil: perfilActual() }));
+
+// ffmpeg for this machine: kept from the system when complete, otherwise downloaded into <appData>/bin.
+const instalacionFfmpeg = { activa: false, progreso: null, error: null, resultado: null };
+app.get('/api/piezas/ffmpeg', async (req, res) => {
+  try {
+    res.json({ success: true, estado: await estadoFfmpeg(), instalacion: instalacionFfmpeg });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+app.post('/api/piezas/ffmpeg', (req, res) => {
+  if (!instalacionFfmpeg.activa) {
+    Object.assign(instalacionFfmpeg, { activa: true, progreso: null, error: null, resultado: null });
+    asegurarFfmpeg({ onProgreso: (p) => { instalacionFfmpeg.progreso = p; } })
+      .then(async (resultado) => {
+        instalacionFfmpeg.resultado = resultado;
+        reiniciarPerfil();
+        await prepararPerfil().catch(() => {});
+      })
+      .catch((err) => { instalacionFfmpeg.error = err.message; })
+      .finally(() => { instalacionFfmpeg.activa = false; });
+  }
+  res.status(202).json({ success: true, instalacion: instalacionFfmpeg });
+});
 
 const configSonidoLibre = crearConfigSonidoLibre(APP_SUPPORT);
 const responderSonido = (res, fn) => Promise.resolve().then(fn).then(cuenta => res.json({ success: true, cuenta, catalogoUrl: OPENVERSE_WEB_URL }), e => res.status(e.status || 500).json({ success: false, error: e.message, cuenta: configSonidoLibre.estado() }));
