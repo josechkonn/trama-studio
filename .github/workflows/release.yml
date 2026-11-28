@@ -9,6 +9,9 @@ name: Release
 on:
   push:
     branches: [main]
+  # Pull requests to main build and test all installers but never publish (the release job only runs on main).
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 
 # Never cancel a running release: a cancel between creating the tag and uploading the installers
