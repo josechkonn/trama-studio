@@ -51,6 +51,23 @@ const NAVEGADORES = navegadoresSistema()
 
 const espera = (ms) => new Promise((r) => setTimeout(r, ms))
 
+/**
+ * TikTok session cookies (names only, never values) in a copy of Chrome's Cookies database.
+ * Uses Node's built-in SQLite (Node 22.5+; Electron 45 ships Node 24), so it works where the
+ * `sqlite3` command does not exist, such as stock Windows. Loaded lazily to keep startup quiet.
+ */
+export function contarCookiesSesion(archivo) {
+  if (!existsSync(archivo)) return 0
+  const { DatabaseSync } = process.getBuiltinModule('node:sqlite')
+  const db = new DatabaseSync(archivo)
+  try {
+    const fila = db.prepare("select count(*) as n from cookies where host_key like '%tiktok.com' and name in ('sessionid','sessionid_ss','sid_tt') and expires_utc > 0").get()
+    return Number(fila?.n) || 0
+  } finally {
+    db.close()
+  }
+}
+
 /** Lee los últimos proyectos guardados en el workspace de TRAMA para cruzar fórmulas/estilos repetidos. */
 export function leerHistorialTrama(workspaceRoot) {
   if (!workspaceRoot) return []
@@ -1508,8 +1525,7 @@ export function crearMotorCreador(appSupport, { workspaceRoot = () => '' } = {})
       for (const suf of ['-wal', '-shm']) {
         if (existsSync(`${origen}${suf}`)) copyFileSync(`${origen}${suf}`, `${copia}${suf}`)
       }
-      const { stdout } = await execFileAsync('sqlite3', [copia, "select count(*) from cookies where host_key like '%tiktok.com' and name in ('sessionid','sessionid_ss','sid_tt') and expires_utc > 0"])
-      return Number(stdout.trim()) > 0
+      return contarCookiesSesion(copia) > 0
     } catch { return false } finally {
       for (const f of [copia, `${copia}-wal`, `${copia}-shm`]) { try { rmSync(f, { force: true }) } catch {} }
     }
