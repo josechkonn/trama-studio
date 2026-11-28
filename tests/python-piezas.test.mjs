@@ -110,6 +110,17 @@ test('asegurarTranscripcion installs the transcripcion group when no Python has 
   assert.equal(r.python, '/propio/python3')
 })
 
+test('estadoPython also checks the Pythons a group really runs with (transcription uses its own)', async () => {
+  const e = await estadoPython({
+    python: '/venv/python3', clave: 'darwin-arm64',
+    pythonsDeGrupo: { transcripcion: () => ['/piezas/3.12.15/python3'] },
+    tiene: async (py, modulos) => py === '/piezas/3.12.15/python3' ? modulos.includes('onnx_asr') : modulos.includes('numpy')
+  })
+  assert.deepEqual(e.grupos.transcripcion, { disponible: true, instalado: true })
+  assert.deepEqual(e.grupos.nucleo, { disponible: true, instalado: true })
+  assert.deepEqual(e.grupos.recorte, { disponible: true, instalado: false })
+})
+
 test('tieneModulos imports the modules with that Python and reports failure as false', async () => {
   const llamadas = []
   assert.equal(await tieneModulos('/py', ['numpy', 'PIL'], { ejecutar: async (b, a) => { llamadas.push([b, a]); return { stdout: '' } } }), true)

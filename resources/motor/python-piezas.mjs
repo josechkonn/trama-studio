@@ -176,10 +176,20 @@ export function gruposParaModulos(modulos) {
 }
 
 /** For the UI: the Python in use and, per group, whether it is available on this PC and already importable. */
-export async function estadoPython({ python = process.env.TRAMA_PYTHON_BIN || resolverPython(), clave = claveActual(), tiene = tieneModulos } = {}) {
+export async function estadoPython({
+  python = process.env.TRAMA_PYTHON_BIN || resolverPython(),
+  clave = claveActual(),
+  tiene = tieneModulos,
+  // Groups whose feature runs with other interpreters too (transcription looks in piezas/python/<version>).
+  pythonsDeGrupo = { transcripcion: () => import('./medicion.mjs').then((m) => m.findTranscriptionPython()) }
+} = {}) {
   const entradas = await Promise.all(Object.entries(GRUPOS_PYTHON).map(async ([nombre, g]) => {
     const disponible = grupoDisponible(nombre, clave);
-    return [nombre, { disponible, instalado: disponible && (await tiene(python, g.modulos)) }];
+    if (!disponible) return [nombre, { disponible, instalado: false }];
+    const candidatos = [python, ...((await pythonsDeGrupo[nombre]?.()) || [])];
+    let instalado = false;
+    for (const py of candidatos) if (!instalado && (await tiene(py, g.modulos))) instalado = true;
+    return [nombre, { disponible, instalado }];
   }));
   return { python, propio: python === pythonStandalone(), grupos: Object.fromEntries(entradas) };
 }
