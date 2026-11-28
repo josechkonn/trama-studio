@@ -126,6 +126,31 @@ ipcMain.handle('select-media', async (_event, kind) => {
   return result.canceled ? null : result.filePaths[0] || null;
 });
 
+// Pick an installed app (e.g. VoiceStudio): the .app bundle on macOS, the .exe on Windows, an AppImage or
+// executable on Linux. On macOS openFile accepts .app bundles; elsewhere files and folders cannot be mixed.
+ipcMain.handle('select-app', async (_event, { titulo = 'Buscar aplicación', nombre = 'Aplicación' } = {}) => {
+  if (!mainWindow) return null;
+  const filtros = process.platform === 'win32'
+    ? [{ name: nombre, extensions: ['exe'] }]
+    : process.platform === 'darwin'
+      ? [{ name: nombre, extensions: ['app'] }]
+      : [];
+  const result = await dialog.showOpenDialog(mainWindow, {
+    properties: ['openFile'],
+    title: titulo,
+    defaultPath: process.platform === 'darwin' ? '/Applications' : app.getPath('home'),
+    filters: filtros
+  });
+  return result.canceled ? null : result.filePaths[0] || null;
+});
+
+// Open a web page in the default browser (https only).
+ipcMain.handle('open-external', async (_event, url) => {
+  if (typeof url !== 'string' || !/^https:\/\//i.test(url)) return false;
+  await shell.openExternal(url);
+  return true;
+});
+
 // IPC para abrir cualquier carpeta o archivo en Finder
 ipcMain.handle('open-path', async (event, folderPath) => {
   if (folderPath) {
