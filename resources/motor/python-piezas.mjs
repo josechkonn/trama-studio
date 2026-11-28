@@ -10,7 +10,7 @@
  *   nucleo        numpy, scipy, Pillow                   — sound mix, checks, measuring (pythonConNumpy)
  *   voz           pedalboard, pyloudnorm, soundfile, noisereduce — studio voice cleanup (mejorar_voz.py)
  *   estilo        opencv-python-headless                — Flujo style audit (medir-estilo.py)
- *   transcripcion onnx-asr, huggingface_hub             — Parakeet transcription
+ *   transcripcion onnx-asr, onnxruntime, huggingface_hub — Parakeet transcription
  *   recorte       rembg, onnxruntime                    — cutouts and stickers
  *   alineador     torch, torchaudio, whisperx, transformers — forced aligner / Whisper (CPU torch on Linux)
  * Versions are the ones already running with this code on the development Mac (2026-11-27).
@@ -46,7 +46,8 @@ export const GRUPOS_PYTHON = {
   nucleo: { paquetes: ['numpy==2.5.4', 'scipy==1.18.1', 'pillow==13.0.0'], modulos: ['numpy', 'scipy', 'PIL'] },
   voz: { paquetes: ['pedalboard==0.9.26', 'pyloudnorm==0.2.0', 'soundfile==0.14.0', 'noisereduce==3.0.3'], modulos: ['pedalboard', 'pyloudnorm', 'soundfile', 'noisereduce'], sinRuedas: ['win32-arm64'] },
   estilo: { paquetes: ['opencv-python-headless==5.0.0.93'], modulos: ['cv2'], sinRuedas: ['darwin-x64', 'win32-arm64'] },
-  transcripcion: { paquetes: ['onnx-asr==0.12.0', 'huggingface_hub==0.36.2'], modulos: ['onnx_asr', 'huggingface_hub'] },
+  // onnx-asr leaves onnxruntime as an optional extra, so it is pinned here (no macOS Intel wheel for 1.31.1).
+  transcripcion: { paquetes: ['onnx-asr==0.12.0', 'onnxruntime==1.31.1', 'huggingface_hub==0.36.2'], modulos: ['onnx_asr', 'onnxruntime', 'huggingface_hub'], sinRuedas: ['darwin-x64'] },
   recorte: { paquetes: ['rembg==2.0.87', 'onnxruntime==1.31.1'], modulos: ['rembg', 'onnxruntime'], sinRuedas: ['darwin-x64'] },
   alineador: {
     paquetes: ['torch==2.8.0', 'torchaudio==2.8.0', 'whisperx==3.8.6', 'transformers==4.57.6'],
@@ -181,4 +182,44 @@ export async function estadoPython({ python = process.env.TRAMA_PYTHON_BIN || re
     return [nombre, { disponible, instalado: disponible && (await tiene(python, g.modulos)) }];
   }));
   return { python, propio: python === pythonStandalone(), grupos: Object.fromEntries(entradas) };
+}
+
+// Runs in the processes folder so `modelos_transcripcion` (pinned repo + revision + file sizes) is importable.
+const SCRIPT_PARAKEET = [
+  'import os',
+  'from pathlib import Path',
+  'import modelos_transcripcion as m',
+  "d = Path(os.environ['TRAMA_MODELOS'])",
+  'if not m.PARAKEET.installed(d):',
+  '    d.mkdir(parents=True, exist_ok=True)',
+  '    m.PARAKEET.download(d)',
+  "print('listo')"
+].join('\n');
+
+/**
+ * Transcription on first use: a Python with onnx_asr (an existing one, or TRAMA's own with the
+ * `transcripcion` group) and the Parakeet model (~640 MB, pinned revision) in the models folder.
+ * Parakeet runs without torch, so the aligner group is not needed.
+ */
+export async function asegurarTranscripcion({
+  procesosDir,
+  modelos,
+  onProgreso = () => {},
+  buscarPythons,
+  tiene = (py, modulos) => tieneModulos(py, modulos),
+  asegurarPy = (o) => asegurarPython(o),
+  ejecutar = (bin, args, opciones) => promisify(execFile)(bin, args, { timeout: 60 * 60 * 1000, maxBuffer: 8 * 1024 * 1024, ...opciones })
+} = {}) {
+  const medicion = await import('./medicion.mjs');
+  const candidatos = (buscarPythons || medicion.findTranscriptionPython)();
+  let python = null;
+  for (const py of candidatos) {
+    if (await tiene(py, GRUPOS_PYTHON.transcripcion.modulos)) { python = py; break; }
+  }
+  if (!python) python = (await asegurarPy({ grupos: ['transcripcion'], onProgreso })).python;
+
+  const carpeta = modelos || medicion.findModelsDir() || join(appDataDir(), 'modelos');
+  onProgreso({ fase: 'modelos', modelo: 'parakeet' });
+  await ejecutar(python, ['-E', '-s', '-c', SCRIPT_PARAKEET], { cwd: procesosDir, env: { ...process.env, TRAMA_MODELOS: carpeta, HF_HUB_DISABLE_TELEMETRY: '1' } });
+  return { python, modelos: carpeta };
 }

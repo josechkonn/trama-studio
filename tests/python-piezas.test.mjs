@@ -17,7 +17,8 @@ import {
   instalarGrupoPython,
   asegurarPython,
   gruposParaModulos,
-  estadoPython
+  estadoPython,
+  asegurarTranscripcion
 } from '../resources/motor/python-piezas.mjs'
 
 const CLAVES = ['darwin-arm64', 'darwin-x64', 'win32-x64', 'win32-arm64', 'linux-x64', 'linux-arm64']
@@ -46,6 +47,10 @@ test('grupoDisponible reflects which wheels exist per platform', () => {
   assert.equal(grupoDisponible('alineador', 'linux-arm64'), false)
   assert.equal(grupoDisponible('alineador', 'linux-x64'), true)
   assert.equal(grupoDisponible('no-existe', 'linux-x64'), false)
+  // onnx-asr does not depend on onnxruntime (it is an extra): the group pins it, and it has no macOS Intel wheel.
+  assert.ok(GRUPOS_PYTHON.transcripcion.modulos.includes('onnxruntime'))
+  assert.ok(argsPip('transcripcion', 'linux-x64').includes('onnxruntime==1.31.1'))
+  assert.equal(grupoDisponible('transcripcion', 'darwin-x64'), false)
 })
 
 test('argsPip installs binary wheels only, and CPU-only torch on Linux', () => {
@@ -70,6 +75,39 @@ test('estadoPython reports each group as available/installed for the Python in u
   assert.deepEqual(e.grupos.nucleo, { disponible: true, instalado: true })
   assert.deepEqual(e.grupos.voz, { disponible: true, instalado: false })
   assert.deepEqual(e.grupos.alineador, { disponible: false, instalado: false }, 'unavailable groups are never probed as installed')
+})
+
+test('asegurarTranscripcion reuses a Python with onnx_asr and only checks the Parakeet model', async () => {
+  const llamadas = []
+  let pythonInstalado = false
+  const r = await asegurarTranscripcion({
+    procesosDir: '/app/procesos', modelos: '/data/modelos',
+    buscarPythons: () => ['/viejo/python3', '/sloth/python3'],
+    tiene: async (py) => py === '/sloth/python3',
+    asegurarPy: async () => { pythonInstalado = true; return { python: '/nuevo' } },
+    ejecutar: async (bin, args, opciones) => { llamadas.push({ bin, args, opciones }); return { stdout: 'listo\n' } }
+  })
+  assert.equal(pythonInstalado, false)
+  assert.deepEqual(r, { python: '/sloth/python3', modelos: '/data/modelos' })
+  assert.equal(llamadas.length, 1)
+  assert.equal(llamadas[0].bin, '/sloth/python3')
+  assert.match(llamadas[0].args.at(-1), /PARAKEET\.installed/)
+  assert.match(llamadas[0].args.at(-1), /PARAKEET\.download/)
+  assert.equal(llamadas[0].opciones.cwd, '/app/procesos', 'imports modelos_transcripcion from the processes folder')
+  assert.equal(llamadas[0].opciones.env.TRAMA_MODELOS, '/data/modelos')
+})
+
+test('asegurarTranscripcion installs the transcripcion group when no Python has onnx_asr', async () => {
+  const grupos = []
+  const r = await asegurarTranscripcion({
+    procesosDir: '/p', modelos: '/m',
+    buscarPythons: () => [],
+    tiene: async () => false,
+    asegurarPy: async ({ grupos: g }) => { grupos.push(...g); return { python: '/propio/python3' } },
+    ejecutar: async () => ({ stdout: 'listo' })
+  })
+  assert.deepEqual(grupos, ['transcripcion'])
+  assert.equal(r.python, '/propio/python3')
 })
 
 test('tieneModulos imports the modules with that Python and reports failure as false', async () => {
