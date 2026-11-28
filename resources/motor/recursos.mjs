@@ -4,7 +4,7 @@
 
 import fs from 'node:fs/promises';
 import {existsSync} from 'node:fs';
-import { appDataDir } from './plataforma.mjs';
+import { appDataDir, resolverPython } from './plataforma.mjs';
 import { volumenesMontados } from './plataforma.mjs';
 import {join, basename, extname, dirname, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -14,6 +14,20 @@ import {promisify} from 'node:util';
 import os from 'node:os';
 
 const exec = promisify(execFile);
+
+/**
+ * Python with rembg (plus numpy/Pillow) for cutouts and stickers: TRAMA's own one with the `recorte`
+ * group is installed on first use when no Python has it; if that fails, the usual Python is tried.
+ * Shared by concurrent calls; a failure is not cached so the next use retries.
+ */
+let pythonRecorte = null;
+export function pythonParaRecorte() {
+  pythonRecorte ??= import('./python-piezas.mjs')
+    .then((m) => m.asegurarPython({ grupos: ['recorte'] }))
+    .then((r) => r.python)
+    .catch(() => { pythonRecorte = null; return process.env.TRAMA_PYTHON_BIN || resolverPython(); });
+  return pythonRecorte;
+}
 import {poseMasCercana,elegirReferencias,generarPoseNanoBanana,quitarFondo,slugPersonaje,describirPose} from './poses-ia.mjs';
 
 // Diccionario de marcas y dominios de referencia para resolución inmediata de logos vectoriales / alta resolución
@@ -370,7 +384,6 @@ export async function resolveCharacterAssets(publicDir, characterQuery = null, c
     await fs.mkdir(destDir, { recursive: true });
 
     let inspection = null;
-    const pythonBin = process.env.TRAMA_PYTHON_BIN || (existsSync(join(os.homedir(),'.venv','bin','python3')) ? join(os.homedir(),'.venv','bin','python3') : 'python3');
 
     async function crearPersonajeNuevo() {
       const apiKey = await Promise.resolve(obtenerApiKey()).catch(() => null);
@@ -390,7 +403,7 @@ export async function resolveCharacterAssets(publicDir, characterQuery = null, c
         await fs.mkdir(dir, {recursive: true});
         const destino = join(dir, 'normal.png');
         const {ruta, modelo} = await generarPoseNanoBanana({apiKey, personaje: nombre, pose: 'normal', salida: destino, signal, descripcion});
-        await quitarFondo(pythonBin, ruta, destino);
+        await quitarFondo(await pythonParaRecorte(), ruta, destino);
         await fs.rm(ruta, {force: true});
         const url = `http://localhost:4949/api/workspace/file?path=${encodeURIComponent(destino)}&t=${Date.now()}`;
         onEvent({type: 'tool_complete', toolId, output: `Personaje «${nombre}» creado con ${modelo}. Guardado en ${dir}; sus demás poses se generan a partir de esta imagen.`, images: [url]});
@@ -447,7 +460,6 @@ export async function resolveCharacterAssets(publicDir, characterQuery = null, c
       join(dirname(appDataDir()), 'Sloth', 'skills', 'video-explicativo', 'plantilla', 'scripts', 'sticker.py')
     ].filter(Boolean);
     const sticker = stickerCandidates.find(s => existsSync(s) && !s.includes('.asar/')) || stickerCandidates[0];
-    const python = process.env.TRAMA_PYTHON_BIN || (existsSync(join(os.homedir(),'.venv','bin','python3')) ? join(os.homedir(),'.venv','bin','python3') : 'python3');
     const available = {...inspection.poses};
     // Poses generadas antes con Nano Banana para este personaje (biblioteca del workspace).
     const slug = slugPersonaje(characterQuery || basename(inspection.dir));
@@ -520,7 +532,7 @@ export async function resolveCharacterAssets(publicDir, characterQuery = null, c
           await fs.mkdir(dirGeneradas, {recursive: true});
           const destino = join(dirGeneradas, `${slugPersonaje(pose)}.png`);
           const {ruta, modelo} = await generarPoseNanoBanana({apiKey, referencias, personaje: nombreVisible, pose, salida: destino, signal});
-          await quitarFondo(python, ruta, destino);
+          await quitarFondo(await pythonParaRecorte(), ruta, destino);
           await fs.rm(ruta, {force: true});
           const key = slugPersonaje(pose);
           available[key] = {file: basename(destino), fullPath: destino, generada: true};
@@ -557,8 +569,8 @@ export async function resolveCharacterAssets(publicDir, characterQuery = null, c
         if (!['auto', 'reuse', 'sticker'].includes(mode)) throw new Error(`Modo de pose inválido: ${mode}`);
         const ready = mode === 'reuse' || (mode === 'auto' && /(?:_sticker|_cutout)\.(?:png|webp)$/i.test(info.file));
         if (ready) await fs.copyFile(info.fullPath,temp);
-        else await exec(python,['-B',sticker,info.fullPath,temp,'--lado','840'],{env:{...process.env,SLOTH_SKILLS:skills},maxBuffer:4*1024*1024});
-        await exec(python,['-B','-c',
+        else await exec(await pythonParaRecorte(),['-B',sticker,info.fullPath,temp,'--lado','840'],{env:{...process.env,SLOTH_SKILLS:skills},maxBuffer:4*1024*1024});
+        await exec(await pythonParaRecorte(),['-B','-c',
           'from PIL import Image, ImageOps; import sys; p=sys.argv[1]; im=Image.open(p).convert("RGBA"); im=ImageOps.contain(im,(940,940)); out=Image.new("RGBA",(960,960)); out.alpha_composite(im,((960-im.width)//2,960-im.height)); out.save(p)',temp]);
         await fs.rename(temp,destFile);
       } finally { await fs.rm(temp,{force:true}); }
