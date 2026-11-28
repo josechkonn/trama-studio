@@ -577,10 +577,41 @@ export function rutasVoiceStudio(c = {}) {
   };
 }
 
-export function detectarInstalacionVoiceStudio({ userDataDir, ctx = {}, existe = existsSync, leer = (f) => readFileSync(f, 'utf8') } = {}) {
+export const URL_DESCARGA_VOICESTUDIO = 'https://github.com/debpalash/VoiceStudio/releases/latest';
+
+/**
+ * Turns a location the user picked (Buscar ubicación…) into app / executable / CLI:
+ * the macOS .app, the Windows .exe or its folder, a Linux AppImage, wrapper or folder, or the bundled CLI itself.
+ */
+export function instalacionDesdeRuta(ruta, platform = process.platform) {
+  const p = platform === 'win32' ? path.win32 : path.posix;
+  const limpia = String(ruta || '').replace(/[\\/]+$/, '');
+  const nombre = p.basename(limpia).toLowerCase();
+  const enCli = p.basename(p.dirname(limpia)).toLowerCase() === 'cli';
+  if (enCli && (nombre === 'voicestudio' || nombre === 'voicestudio.exe')) return { app: null, exe: null, cli: limpia };
+  if (platform === 'darwin') {
+    const app = nombre.endsWith('.app') ? limpia : p.join(limpia, 'VoiceStudio.app');
+    return { app, exe: null, cli: p.join(app, 'Contents', 'Resources', 'cli', 'voicestudio') };
+  }
+  if (platform === 'win32') {
+    const app = nombre.endsWith('.exe') ? p.dirname(limpia) : limpia;
+    return { app, exe: nombre.endsWith('.exe') ? limpia : p.join(app, 'VoiceStudio.exe'), cli: p.join(app, 'resources', 'cli', 'voicestudio.exe') };
+  }
+  if (nombre.endsWith('.appimage')) return { app: limpia, exe: limpia, cli: null };
+  if (nombre === 'voicestudio' || nombre === 'voicestudio-desktop') {
+    const app = p.dirname(limpia);
+    return { app, exe: limpia, cli: p.join(app, 'resources', 'cli', 'voicestudio') };
+  }
+  return { app: limpia, exe: p.join(limpia, 'voicestudio'), cli: p.join(limpia, 'resources', 'cli', 'voicestudio') };
+}
+
+export function detectarInstalacionVoiceStudio({ userDataDir, rutaManual, ctx = {}, existe = existsSync, leer = (f) => readFileSync(f, 'utf8') } = {}) {
   const rutas = rutasVoiceStudio(ctx);
   const sep = (ctx.platform || process.platform) === 'win32' ? path.win32 : path.posix;
-  const instalacion = rutas.instalaciones.find((i) => existe(i.app)) || null;
+  // A location the user picked comes first; then the usual install places.
+  const manual = rutaManual ? instalacionDesdeRuta(rutaManual, ctx.platform || process.platform) : null;
+  const usaManual = Boolean(manual && ((manual.app && existe(manual.app)) || (manual.cli && existe(manual.cli))));
+  const instalacion = (usaManual ? manual : null) || rutas.instalaciones.find((i) => existe(i.app)) || null;
   const appPath = instalacion?.app || null;
   const exePath = instalacion?.exe && existe(instalacion.exe) ? instalacion.exe : null;
   // A CLI the user put on PATH first (as before), then the one bundled with the app.
@@ -594,6 +625,7 @@ export function detectarInstalacionVoiceStudio({ userDataDir, ctx = {}, existe =
 
   return {
     instalado: Boolean(appPath || cliPath),
+    manual: usaManual,
     appPath,
     exePath,
     cliPath,
@@ -629,7 +661,8 @@ export function crearMotorVoiceStudio(appSupportDir, { fetchImpl, userDataDir } 
         vozPorDefectoId: String(raw.vozPorDefectoId || '').trim(),
         vozPorDefectoNombre: String(raw.vozPorDefectoNombre || '').trim(),
         idiomaPorDefecto: String(raw.idiomaPorDefecto || 'Spanish').trim() || 'Spanish',
-        motorPorDefecto: String(raw.motorPorDefecto || '').trim()
+        motorPorDefecto: String(raw.motorPorDefecto || '').trim(),
+        rutaManual: String(raw.rutaManual || '').trim()
       };
     } catch {
       return {
@@ -638,13 +671,21 @@ export function crearMotorVoiceStudio(appSupportDir, { fetchImpl, userDataDir } 
         vozPorDefectoId: '',
         vozPorDefectoNombre: '',
         idiomaPorDefecto: 'Spanish',
-        motorPorDefecto: ''
+        motorPorDefecto: '',
+        rutaManual: ''
       };
     }
   }
 
   function guardarConfig(parcial = {}) {
     const actual = leerConfig();
+    // «Buscar ubicación…»: only a location where VoiceStudio really is gets saved ('' clears it).
+    if (parcial.rutaManual !== undefined && String(parcial.rutaManual || '').trim()) {
+      const ruta = String(parcial.rutaManual).trim();
+      if (!detectarInstalacionVoiceStudio({ userDataDir, rutaManual: ruta }).manual) {
+        throw new Error(`No encontré VoiceStudio en «${ruta}». Elige VoiceStudio.app (Mac), VoiceStudio.exe o su carpeta (Windows), o el AppImage (Linux).`);
+      }
+    }
     const nuevo = {
       ...actual,
       ...(parcial.urlPersonalizada !== undefined ? { urlPersonalizada: String(parcial.urlPersonalizada || '').trim().replace(/\/+$/, '') } : {}),
@@ -653,6 +694,7 @@ export function crearMotorVoiceStudio(appSupportDir, { fetchImpl, userDataDir } 
       ...(parcial.vozPorDefectoNombre !== undefined ? { vozPorDefectoNombre: String(parcial.vozPorDefectoNombre || '').trim() } : {}),
       ...(parcial.idiomaPorDefecto !== undefined ? { idiomaPorDefecto: String(parcial.idiomaPorDefecto || 'Spanish').trim() || 'Spanish' } : {}),
       ...(parcial.motorPorDefecto !== undefined ? { motorPorDefecto: String(parcial.motorPorDefecto || '').trim() } : {}),
+      ...(parcial.rutaManual !== undefined ? { rutaManual: String(parcial.rutaManual || '').trim() } : {}),
       actualizadoEn: new Date().toISOString()
     };
     guardarAtomico(archivoConfig, JSON.stringify(nuevo, null, 2));
@@ -663,7 +705,7 @@ export function crearMotorVoiceStudio(appSupportDir, { fetchImpl, userDataDir } 
   function resolverBaseUrl() {
     const cfg = leerConfig();
     if (cfg.urlPersonalizada) return cfg.urlPersonalizada.replace(/\/+$/, '');
-    const inst = detectarInstalacionVoiceStudio({ userDataDir });
+    const inst = detectarInstalacionVoiceStudio({ userDataDir, rutaManual: leerConfig().rutaManual });
     return (inst.urlDescubierta || DEFAULT_VOICESTUDIO_URL).replace(/\/+$/, '');
   }
 
@@ -702,7 +744,7 @@ export function crearMotorVoiceStudio(appSupportDir, { fetchImpl, userDataDir } 
   }
 
   async function iniciarServidorLocal({ timeoutMs = 35_000 } = {}) {
-    const inst = detectarInstalacionVoiceStudio({ userDataDir });
+    const inst = detectarInstalacionVoiceStudio({ userDataDir, rutaManual: leerConfig().rutaManual });
     const baseInicial = resolverBaseUrl();
     if (await comprobarSalud(baseInicial)) {
       cacheEstado = { ts: 0, data: null };
@@ -737,7 +779,7 @@ export function crearMotorVoiceStudio(appSupportDir, { fetchImpl, userDataDir } 
       return cacheEstado.data;
     }
     const cfg = leerConfig();
-    const inst = detectarInstalacionVoiceStudio({ userDataDir });
+    const inst = detectarInstalacionVoiceStudio({ userDataDir, rutaManual: leerConfig().rutaManual });
     const baseUrl = resolverBaseUrl();
     const salud = await obtenerSalud(baseUrl);
     const vivo = salud.ok;
@@ -747,6 +789,9 @@ export function crearMotorVoiceStudio(appSupportDir, { fetchImpl, userDataDir } 
         instalado: inst.instalado,
         appPath: inst.appPath,
         cliPath: inst.cliPath,
+        exePath: inst.exePath,
+        ubicacionManual: inst.manual,
+        urlDescarga: URL_DESCARGA_VOICESTUDIO,
         ejecutando: false,
         listo: false,
         modeloListo: false,
@@ -815,6 +860,9 @@ export function crearMotorVoiceStudio(appSupportDir, { fetchImpl, userDataDir } 
       instalado: true,
       appPath: inst.appPath,
       cliPath: inst.cliPath,
+      exePath: inst.exePath,
+      ubicacionManual: inst.manual,
+      urlDescarga: URL_DESCARGA_VOICESTUDIO,
       ejecutando: true,
       listo: true,
       modeloListo,

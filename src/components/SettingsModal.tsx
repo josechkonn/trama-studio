@@ -33,7 +33,9 @@ import {
   Power,
   ShieldCheck,
   Upload,
-  PlaySquare
+  PlaySquare,
+  FolderSearch,
+  Download
 } from 'lucide-react';
 import { TripoConfig, AIStudioStatus, ElevenLabsStatus, VoiceStudioStatus } from '../types';
 import { FEATURE_FLAGS } from '../featureFlags';
@@ -1435,6 +1437,54 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         <RefreshCw className={`w-3.5 h-3.5 ${vsBusy === 'refresh' ? 'animate-spin' : ''}`} />
                         Actualizar
                       </button>
+                      {/* VoiceStudio installed somewhere TRAMA does not look: let the user point at it. */}
+                      <button
+                        type="button"
+                        disabled={!!vsBusy}
+                        title="Elige VoiceStudio.app (Mac), VoiceStudio.exe o su carpeta (Windows) o el AppImage (Linux)"
+                        onClick={async () => {
+                          const native = (window as any).tramaNative;
+                          const ruta: string | null = native?.selectApp
+                            ? await native.selectApp({ titulo: 'Buscar VoiceStudio', nombre: 'VoiceStudio' })
+                            : prompt('Ruta completa de VoiceStudio (la app, el ejecutable o su carpeta):', vsStatus?.appPath || '');
+                          if (!ruta) return;
+                          setVsBusy('ubicacion');
+                          setVsMsg(null);
+                          try {
+                            const d = await postJson('/api/voicestudio/config', { rutaManual: ruta });
+                            if (d?.success) {
+                              setVsStatus(d);
+                              setVsMsg({ ok: true, text: `VoiceStudio encontrado en ${d.appPath || d.cliPath || ruta}.` });
+                              window.dispatchEvent(new CustomEvent('trama_voicestudio_updated', { detail: d }));
+                            } else {
+                              setVsMsg({ ok: false, text: d?.error || 'No encontré VoiceStudio en esa ubicación.' });
+                            }
+                          } catch (e: any) {
+                            setVsMsg({ ok: false, text: e.message });
+                          } finally {
+                            setVsBusy('');
+                          }
+                        }}
+                        className={btnGhost}
+                      >
+                        <FolderSearch className="w-3.5 h-3.5" />
+                        {vsStatus?.instalado ? 'Cambiar ubicación' : 'Buscar ubicación…'}
+                      </button>
+                      {!vsStatus?.instalado && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const url = vsStatus?.urlDescarga || 'https://github.com/debpalash/VoiceStudio/releases/latest';
+                            const native = (window as any).tramaNative;
+                            if (native?.openExternal) native.openExternal(url);
+                            else window.open(url, '_blank', 'noopener');
+                          }}
+                          className={btnPrimary}
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                          Descargar VoiceStudio
+                        </button>
+                      )}
                     </div>
                   </Row>
 

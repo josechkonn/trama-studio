@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { rutasVoiceStudio, detectarInstalacionVoiceStudio, comandoArrancarVoiceStudio } from '../resources/motor/voz-voicestudio.mjs'
+import { rutasVoiceStudio, detectarInstalacionVoiceStudio, comandoArrancarVoiceStudio, instalacionDesdeRuta, URL_DESCARGA_VOICESTUDIO } from '../resources/motor/voz-voicestudio.mjs'
 
 const mac = { platform: 'darwin', env: {}, home: '/Users/ana', volumenes: () => ['Externo'] }
 const win = { platform: 'win32', env: { APPDATA: 'C:\\Users\\ana\\AppData\\Roaming', LOCALAPPDATA: 'C:\\Users\\ana\\AppData\\Local', ProgramFiles: 'C:\\Program Files' }, home: 'C:\\Users\\ana' }
@@ -60,4 +60,30 @@ test('comandoArrancarVoiceStudio: CLI first, then open -g on macOS or the execut
   assert.deepEqual(comandoArrancarVoiceStudio({ cliPath: null, appPath: '/Applications/VoiceStudio.app' }, 'darwin'), ['open', ['-g', '-a', '/Applications/VoiceStudio.app', '--args', '--background']])
   assert.deepEqual(comandoArrancarVoiceStudio({ cliPath: null, appPath: 'C:\\VS', exePath: 'C:\\VS\\VoiceStudio.exe' }, 'win32'), ['C:\\VS\\VoiceStudio.exe', ['--background']])
   assert.equal(comandoArrancarVoiceStudio({ cliPath: null, appPath: null, exePath: null }, 'linux'), null)
+})
+
+test('instalacionDesdeRuta accepts whatever the user picks: the .app, the .exe, its folder, the AppImage or the CLI', () => {
+  assert.deepEqual(instalacionDesdeRuta('/Volumes/X/VoiceStudio.app', 'darwin'),
+    { app: '/Volumes/X/VoiceStudio.app', exe: null, cli: '/Volumes/X/VoiceStudio.app/Contents/Resources/cli/voicestudio' })
+  assert.deepEqual(instalacionDesdeRuta('D:\\Apps\\VS\\VoiceStudio.exe', 'win32'),
+    { app: 'D:\\Apps\\VS', exe: 'D:\\Apps\\VS\\VoiceStudio.exe', cli: 'D:\\Apps\\VS\\resources\\cli\\voicestudio.exe' })
+  assert.deepEqual(instalacionDesdeRuta('D:\\Apps\\VS', 'win32'),
+    { app: 'D:\\Apps\\VS', exe: 'D:\\Apps\\VS\\VoiceStudio.exe', cli: 'D:\\Apps\\VS\\resources\\cli\\voicestudio.exe' })
+  assert.deepEqual(instalacionDesdeRuta('/home/ana/Apps/VoiceStudio-1.2.AppImage', 'linux'),
+    { app: '/home/ana/Apps/VoiceStudio-1.2.AppImage', exe: '/home/ana/Apps/VoiceStudio-1.2.AppImage', cli: null })
+  assert.deepEqual(instalacionDesdeRuta('/opt/VoiceStudio/resources/cli/voicestudio', 'linux'),
+    { app: null, exe: null, cli: '/opt/VoiceStudio/resources/cli/voicestudio' })
+})
+
+test('a saved manual location is tried before the default places', () => {
+  const exe = 'D:\\Apps\\VS\\VoiceStudio.exe'
+  const inst = detectarInstalacionVoiceStudio({ ctx: win, rutaManual: exe, existe: p => p === exe || p === 'D:\\Apps\\VS', leer: () => { throw new Error('ENOENT') } })
+  assert.equal(inst.instalado, true)
+  assert.equal(inst.appPath, 'D:\\Apps\\VS')
+  assert.equal(inst.exePath, exe)
+  assert.equal(inst.manual, true)
+})
+
+test('the download link points at the VoiceStudio releases page', () => {
+  assert.equal(URL_DESCARGA_VOICESTUDIO, 'https://github.com/debpalash/VoiceStudio/releases/latest')
 })
