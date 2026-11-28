@@ -30,7 +30,7 @@ import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } 
 import { fileURLToPath } from 'node:url'
 import os from 'node:os'
 import { randomUUID } from 'node:crypto'
-import { ffmpegBin } from '../medicion.mjs'
+import { ffmpegBin, ffprobeBin } from '../medicion.mjs'
 import { mejorarVozEstudio } from './limpiar-voz.mjs'
 
 const exec = promisify(execFile)
@@ -42,9 +42,6 @@ const r3 = (v) => Math.round(v * 1000) / 1000
 const EXTS_VIDEO = new Set(['.mp4', '.mov', '.m4v', '.webm', '.mkv', '.avi'])
 const EXTS_AUDIO = new Set(['.wav', '.mp3', '.m4a', '.aac', '.flac', '.ogg', '.opus', '.aif', '.aiff'])
 
-function ffprobeBin() {
-  return ffmpegBin().replace(/ffmpeg$/, 'ffprobe')
-}
 
 export function encontrarPythonSincronizacion() {
   return resolverPython()

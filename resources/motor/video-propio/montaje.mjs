@@ -50,7 +50,7 @@ import { createHash } from 'node:crypto'
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import os from 'node:os'
-import { ffmpegBin, masterVideo, measureLoudness } from '../medicion.mjs'
+import { ffmpegBin, ffprobeBin, masterVideo, measureLoudness } from '../medicion.mjs'
 import { repararCuadrosRotos } from '../flujo/reparar-cuadros.mjs'
 import { comprobarVideoPropio, detectarSilenciosAudio, POLITICA_SONORIDAD_FINAL } from './comprobar-video-propio.mjs'
 import { analizarSincronizacionAudio } from './sincronizar.mjs'
@@ -771,7 +771,7 @@ const esArchivoRegular = (p) => {
 }
 
 async function probeInfo(p) {
-  const { stdout } = await exec(ffmpegBin().replace(/ffmpeg$/, 'ffprobe'), [
+  const { stdout } = await exec(ffprobeBin(), [
     '-v', 'error', '-show_entries', 'format=duration:stream=codec_type,width,height', '-of', 'json', p
   ])
   const j = JSON.parse(stdout)

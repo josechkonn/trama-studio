@@ -113,6 +113,15 @@ test('exportarBinarios publishes resolved ffmpeg/ffprobe for child processes wit
   assert.equal(env.TRAMA_FFPROBE_BIN, '/user/ffprobe')
 })
 
+test('exportarBinarios makes child Pythons write UTF-8 (Windows consoles default to cp1252 and choke on ✘)', () => {
+  const env = {}
+  exportarBinarios({ ...win, env, existe: () => false })
+  assert.equal(env.PYTHONUTF8, '1')
+  const propio = { PYTHONUTF8: '0' }
+  exportarBinarios({ ...win, env: propio, existe: () => false })
+  assert.equal(propio.PYTHONUTF8, '0', 'a value the user set is kept')
+})
+
 test('navegadoresSistema lists installed Chromium browsers per OS, including Applications folders on any mounted Mac disk', () => {
   const macLista = navegadoresSistema({ ...mac, volumenes: () => ['Externo'] })
   assert.ok(macLista.includes('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'))

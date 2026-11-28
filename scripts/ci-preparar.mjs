@@ -16,7 +16,8 @@ const ff = await asegurarFfmpeg({});
 const ffmpeg = ff.ffmpeg;
 const ffprobe = ff.ffprobe || resolverBinario('ffprobe');
 console.log(`ffmpeg (${ff.origen}): ${ffmpeg}\nffprobe: ${ffprobe}`);
-exportar([`TRAMA_FFMPEG_BIN=${ffmpeg}`, `TRAMA_FFPROBE_BIN=${ffprobe}`]);
+// The app sets PYTHONUTF8 at startup (exportarBinarios); tests launch Python directly, so CI sets it too.
+exportar([`TRAMA_FFMPEG_BIN=${ffmpeg}`, `TRAMA_FFPROBE_BIN=${ffprobe}`, 'PYTHONUTF8=1']);
 exportar([dirname(ffmpeg)], process.env.GITHUB_PATH);
 
 const grupos = ['nucleo', 'voz', 'estilo'].filter((g) => grupoDisponible(g));

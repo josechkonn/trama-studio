@@ -154,6 +154,8 @@ export function exportarBinarios(c) {
     const clave = `TRAMA_${nombre.toUpperCase()}_BIN`;
     if (!env[clave]) env[clave] = resolverBinario(nombre, c);
   }
+  // Python scripts print UTF-8 (✔, ✘, accents); Windows consoles default to cp1252 and would crash.
+  if (env.PYTHONUTF8 === undefined) env.PYTHONUTF8 = '1';
   return env;
 }
 
