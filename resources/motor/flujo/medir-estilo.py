@@ -16,12 +16,13 @@
 #   composición   ocupación, márgenes del contenido, centro de masa, número de elementos
 #   ritmo         golpes del audio (flujo espectral), tempo, y a cuántos cuadros cae cada golpe visual del golpe sonoro
 import json, os, subprocess, sys, tempfile
+import shutil
 import numpy as np
 import cv2
 from scipy import ndimage, signal
 
-FF = "/opt/homebrew/bin/ffmpeg" if os.path.exists("/opt/homebrew/bin/ffmpeg") else "ffmpeg"
-FP = "/opt/homebrew/bin/ffprobe" if os.path.exists("/opt/homebrew/bin/ffprobe") else "ffprobe"
+FF = os.environ.get("TRAMA_FFMPEG_BIN") or shutil.which("ffmpeg") or "ffmpeg"
+FP = os.environ.get("TRAMA_FFPROBE_BIN") or shutil.which("ffprobe") or "ffprobe"
 AQUI = os.path.dirname(os.path.abspath(__file__))
 
 

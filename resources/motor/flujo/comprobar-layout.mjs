@@ -11,6 +11,7 @@
 //   node comprobar-layout.mjs <carpeta-proyecto-video> [--runtime <video-runtime>] [--json]
 // Sale con 1 si detecta problemas (✘).
 import { existsSync, readFileSync, rmSync, statSync } from 'node:fs'
+import { appDataDir, candidatosNavegador } from '../plataforma.mjs'
 import http from 'node:http'
 import { createRequire } from 'node:module'
 import { extname, join, resolve } from 'node:path'
@@ -18,10 +19,7 @@ import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright-core'
 import { momentos } from './revisar.mjs'
 
-const CHROME = [
-  '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-  '/Volumes/Externo/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
-]
+const CHROME = candidatosNavegador()
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -357,9 +355,10 @@ export async function comprobarLayout({ serveUrl, composition, partitura, browse
 function resolverRuntime(opt) {
   if (opt && existsSync(join(opt, 'package.json'))) return resolve(opt)
   const candidatos = [
-    '/Volumes/Externo/Applications/TRAMA Studio.app/Contents/Resources/video-runtime',
+    process.env.TRAMA_VIDEO_RUNTIME,
+    join(appDataDir(), 'video-runtime'),
     resolve(fileURLToPath(new URL('../../video-runtime', import.meta.url)))
-  ]
+  ].filter(Boolean)
   return candidatos.find((c) => existsSync(join(c, 'package.json'))) || candidatos[0]
 }
 

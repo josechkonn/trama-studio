@@ -12,6 +12,9 @@
 //              9. portada, hoja de revisión, auditoría técnica y medición de movimiento
 import fs from 'node:fs/promises'
 import { existsSync, statSync } from 'node:fs'
+import { perfilActual } from '../hardware.mjs'
+import { candidatosNavegador } from '../plataforma.mjs'
+import { resolverBinario } from '../plataforma.mjs'
 import { basename, dirname, extname, isAbsolute, join, resolve } from 'node:path'
 import { createHash } from 'node:crypto'
 import { createRequire } from 'node:module'
@@ -39,7 +42,7 @@ async function pythonParaPulso(extra = []) {
   return pythons[k]
 }
 const redondear = (v, d = 3) => Math.round(v * 10 ** d) / 10 ** d
-const ffprobeBin = () => (existsSync('/opt/homebrew/bin/ffprobe') ? '/opt/homebrew/bin/ffprobe' : 'ffprobe')
+const ffprobeBin = () => resolverBinario('ffprobe')
 const hash = (v) => createHash('sha256').update(v).digest('hex').slice(0, 16)
 async function digest(path) { return createHash('sha256').update(await fs.readFile(path)).digest('hex') }
 async function duracion(path) {
@@ -51,7 +54,7 @@ async function duracion(path) {
 async function atomico(path, valor) { const tmp = `${path}.${process.pid}.tmp`; await fs.writeFile(tmp, JSON.stringify(valor, null, 2)); await fs.rename(tmp, path) }
 const herramienta = (send, id, name, target, input = {}) => send({ type: 'tool_start', tool: { id, name, target, status: 'running', input } })
 const terminada = (send, id, output) => send({ type: 'tool_complete', toolId: id, output })
-const CHROME = ['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/Volumes/Externo/Applications/Google Chrome.app/Contents/MacOS/Google Chrome']
+const CHROME = candidatosNavegador()
 
 // ───────────────────────── Recursos ─────────────────────────
 
@@ -324,7 +327,7 @@ export async function renderizarFlujo({ dir, manifest, runtime, motorDir, send =
   await fs.rm(trabajo, { recursive: true, force: true })
   await fs.mkdir(trabajo, { recursive: true })
   const partitura = JSON.parse(await fs.readFile(join(dir, 'src', 'datos', 'partitura.json'), 'utf8'))
-  const chromiumOptions = { gl: 'angle' }
+  const chromiumOptions = { gl: perfilActual().remotion.gl }
 
   herramienta(send, 't_bundle', 'Remotion', 'bundle src/index.tsx (motor Flujo)')
   send({ type: 'progress', stage: 'bundle', progress: 0 })
@@ -347,7 +350,7 @@ export async function renderizarFlujo({ dir, manifest, runtime, motorDir, send =
       ...layout.errores.map((e) => `✘ ${e}`),
       ...layout.avisos.map((a) => `⚠ ${a}`)
     ].filter(Boolean).join('\n'))
-    const concurrency = Math.max(2, Math.min(8, Math.floor(os.cpus().length / 2)))
+    const concurrency = perfilActual().remotion.concurrencia
     const segmentos = await construirSegmentosFlujo(dir, partitura, composition)
     const cacheDir = join(dir, 'render-cache-flujo')
     herramienta(send, 't_render', 'Remotion', `${composition.durationInFrames} cuadros (${segmentos.length} escenas) a ${composition.fps} FPS · ${composition.width}×${composition.height} · ${concurrency} hilos`)

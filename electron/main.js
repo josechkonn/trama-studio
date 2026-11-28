@@ -5,32 +5,19 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { iniciarNavegadorVoz, vincularVentanaNavegadorVoz } from './navegador-voz.js';
 import { independizarDeFocal } from './independizar.js';
+import { appDataDir, archivoPreferenciasAlmacenamiento, exportarBinarios, prepararPath } from '../resources/motor/plataforma.mjs';
 
-// Asegurar rutas estándar de macOS en PATH (Homebrew Apple Silicon, Homebrew Intel, MacPorts, etc.)
-const standardPaths = [
-  '/opt/homebrew/bin',
-  '/opt/homebrew/sbin',
-  '/usr/local/bin',
-  '/usr/local/sbin',
-  '/opt/local/bin',
-  join(os.homedir(), '.local', 'bin'),
-  join(os.homedir(), 'bin')
-];
-const currentPaths = (process.env.PATH || '').split(':');
-for (const p of standardPaths) {
-  if (!currentPaths.includes(p)) {
-    currentPaths.unshift(p);
-  }
-}
-process.env.PATH = currentPaths.filter(Boolean).join(':');
+// Usual tool folders of each OS (Homebrew, ~/.local/bin, the app's bundled bin dir) go before the system PATH.
+prepararPath();
+exportarBinarios();
 
-// Los datos de TRAMA pueden vivir en un disco externo (enlazados desde Application Support y la carpeta de
+// Los datos de TRAMA pueden vivir en un disco externo (enlazados desde la carpeta de datos de la app y la carpeta de
 // trabajo elegida en Opciones). Si ese disco no está conectado, se avisa en vez de arrancar sin datos.
 {
-  const appData = join(os.homedir(), 'Library', 'Application Support');
+  const appData = dirname(appDataDir());
   const enlaces = [join(appData, 'TRAMA Studio'), join(appData, 'trama-studio')];
   let raizTrabajo = '';
-  try { raizTrabajo = JSON.parse(readFileSync(join(os.homedir(), 'Library', 'Preferences', 'com.trama.studio.almacenamiento.json'), 'utf8')).rootPath || ''; } catch {}
+  try { raizTrabajo = JSON.parse(readFileSync(archivoPreferenciasAlmacenamiento(), 'utf8')).rootPath || ''; } catch {}
   const faltante = enlaces.find(p => { try { return lstatSync(p).isSymbolicLink() && !existsSync(p); } catch { return false; } })
     || (/^\/Volumes\/[^/]+/.test(raizTrabajo) && !existsSync(raizTrabajo.match(/^\/Volumes\/[^/]+/)[0]) ? raizTrabajo : null);
   if (faltante) {
@@ -139,6 +126,31 @@ ipcMain.handle('select-media', async (_event, kind) => {
   return result.canceled ? null : result.filePaths[0] || null;
 });
 
+// Pick an installed app (e.g. VoiceStudio): the .app bundle on macOS, the .exe on Windows, an AppImage or
+// executable on Linux. On macOS openFile accepts .app bundles; elsewhere files and folders cannot be mixed.
+ipcMain.handle('select-app', async (_event, { titulo = 'Buscar aplicación', nombre = 'Aplicación' } = {}) => {
+  if (!mainWindow) return null;
+  const filtros = process.platform === 'win32'
+    ? [{ name: nombre, extensions: ['exe'] }]
+    : process.platform === 'darwin'
+      ? [{ name: nombre, extensions: ['app'] }]
+      : [];
+  const result = await dialog.showOpenDialog(mainWindow, {
+    properties: ['openFile'],
+    title: titulo,
+    defaultPath: process.platform === 'darwin' ? '/Applications' : app.getPath('home'),
+    filters: filtros
+  });
+  return result.canceled ? null : result.filePaths[0] || null;
+});
+
+// Open a web page in the default browser (https only).
+ipcMain.handle('open-external', async (_event, url) => {
+  if (typeof url !== 'string' || !/^https:\/\//i.test(url)) return false;
+  await shell.openExternal(url);
+  return true;
+});
+
 // IPC para abrir cualquier carpeta o archivo en Finder
 ipcMain.handle('open-path', async (event, folderPath) => {
   if (folderPath) {
@@ -156,7 +168,7 @@ app.on('second-instance', () => {
 });
 
 app.whenReady().then(async () => {
-  const appSupportDir = join(os.homedir(), 'Library', 'Application Support', 'TRAMA Studio');
+  const appSupportDir = join(appDataDir());
   await iniciarNavegadorVoz(appSupportDir).catch((e) => {
     console.error('Error iniciando navegador integrado de voz:', e);
   });

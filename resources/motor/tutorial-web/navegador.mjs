@@ -9,6 +9,7 @@
 //     la palabra que la nombra.
 import { chromium } from 'playwright-core'
 import { existsSync, mkdirSync, writeFileSync, readFileSync, cpSync, rmSync, readdirSync, statSync } from 'node:fs'
+import { appDataDir, buscarNavegador } from '../plataforma.mjs'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { spawn } from 'node:child_process'
@@ -26,22 +27,14 @@ export const LIENZOS = {
 }
 
 export function perfilPorDefecto() {
-  const base = process.platform === 'darwin'
-    ? join(homedir(), 'Library', 'Application Support', 'TRAMA Studio')
-    : join(homedir(), '.trama-studio')
-  return join(base, 'navegador-tutorial')
+  return join(appDataDir(), 'navegador-tutorial')
 }
 
 const espera = (ms) => new Promise((r) => setTimeout(r, Math.max(0, ms)))
 const ahora = () => Date.now() / 1000
 
 function chromeDelSistema() {
-  const candidatos = process.platform === 'darwin'
-    ? ['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', join(homedir(), 'Applications/Google Chrome.app/Contents/MacOS/Google Chrome'), '/Applications/Chromium.app/Contents/MacOS/Chromium', '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge']
-    : process.platform === 'win32'
-      ? ['C:/Program Files/Google/Chrome/Application/chrome.exe', join(process.env.LOCALAPPDATA || '', 'Google/Chrome/Application/chrome.exe'), 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe']
-      : ['/usr/bin/google-chrome', '/opt/google/chrome/chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser']
-  return [process.env.TRAMA_CHROME, ...candidatos].filter(Boolean).find((p) => existsSync(p)) || null
+  return buscarNavegador()
 }
 
 // El cursor y sus efectos viven en <html>, fuera de <body>: no los borra un framework que re-renderiza el body y no se

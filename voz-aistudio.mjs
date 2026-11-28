@@ -31,6 +31,7 @@ import {
   writeFileSync
 } from 'node:fs';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
+import { liberarPuerto, navegadoresSistema } from './resources/motor/plataforma.mjs';
 import { chromium } from 'playwright-core';
 
 const URL_VOZ = 'https://aistudio.google.com/generate-speech?hl=en';
@@ -38,29 +39,7 @@ const URL_ENTRAR = `https://accounts.google.com/ServiceLogin?continue=${encodeUR
 const PUERTO_CDP = Number(process.env.TRAMA_VOZ_CDP_PORT || 9339);
 const ESPERA_MAXIMA_MS = 50_000;
 
-const NAVEGADORES_SISTEMA =
-  process.platform === 'win32'
-    ? [
-        'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
-        'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe',
-        'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
-        'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe'
-      ]
-    : process.platform === 'darwin'
-      ? [
-          '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-          '/Volumes/Externo/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-          '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
-          '/Applications/Brave Browser.app/Contents/MacOS/Brave Browser',
-          '/Volumes/Externo/Applications/Brave Browser.app/Contents/MacOS/Brave Browser',
-          '/Applications/Chromium.app/Contents/MacOS/Chromium'
-        ]
-      : [
-          '/opt/google/chrome/chrome',
-          '/usr/bin/google-chrome',
-          '/opt/microsoft/msedge/msedge',
-          '/usr/bin/chromium'
-        ];
+const NAVEGADORES_SISTEMA = navegadoresSistema();
 
 // Las 30 voces preconstruidas clásicas de Google AI Studio / Gemini TTS (incluyendo Achird)
 export const VOCES_CLASICAS_AISTUDIO = [
@@ -403,7 +382,7 @@ export function crearMotorVozAIStudio(appSupportDir) {
   async function matarProcesoCDP() {
     try {
       const { execSync } = await import('node:child_process');
-      execSync(`lsof -ti:${PUERTO_CDP} | xargs kill -9`, { stdio: 'ignore' });
+      liberarPuerto(PUERTO_CDP);
     } catch {}
     for (let i = 0; i < 15 && (await respondeCDP()); i++) {
       await espera(200);

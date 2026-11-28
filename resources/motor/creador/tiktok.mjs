@@ -14,6 +14,7 @@
 import { spawn, execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { copyFileSync, existsSync, mkdirSync, rmSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
+import { comandoBuscarProcesos, navegadoresSistema } from '../plataforma.mjs'
 import { join } from 'node:path'
 import { chromium } from 'playwright-core'
 import {
@@ -46,16 +47,26 @@ import {
 
 const PUERTO_CDP_TIKTOK = Number(process.env.TRAMA_TIKTOK_CDP_PORT || 9355)
 
-const NAVEGADORES = process.platform === 'darwin'
-  ? [
-      '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-      '/Volumes/Externo/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-      '/Applications/Brave Browser.app/Contents/MacOS/Brave Browser',
-      '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge'
-    ]
-  : ['/usr/bin/google-chrome', '/usr/bin/chromium']
+const NAVEGADORES = navegadoresSistema()
 
 const espera = (ms) => new Promise((r) => setTimeout(r, ms))
+
+/**
+ * TikTok session cookies (names only, never values) in a copy of Chrome's Cookies database.
+ * Uses Node's built-in SQLite (Node 22.5+; Electron 45 ships Node 24), so it works where the
+ * `sqlite3` command does not exist, such as stock Windows. Loaded lazily to keep startup quiet.
+ */
+export function contarCookiesSesion(archivo) {
+  if (!existsSync(archivo)) return 0
+  const { DatabaseSync } = process.getBuiltinModule('node:sqlite')
+  const db = new DatabaseSync(archivo)
+  try {
+    const fila = db.prepare("select count(*) as n from cookies where host_key like '%tiktok.com' and name in ('sessionid','sessionid_ss','sid_tt') and expires_utc > 0").get()
+    return Number(fila?.n) || 0
+  } finally {
+    db.close()
+  }
+}
 
 /** Lee los últimos proyectos guardados en el workspace de TRAMA para cruzar fórmulas/estilos repetidos. */
 export function leerHistorialTrama(workspaceRoot) {
@@ -1499,7 +1510,8 @@ export function crearMotorCreador(appSupport, { workspaceRoot = () => '' } = {})
 
   // Chrome del perfil dedicado que esté corriendo (con o sin depuración remota).
   const pidsChromePerfil = async () => {
-    const { stdout } = await execFileAsync('pgrep', ['-f', `user-data-dir=${rutas().perfilChrome}`]).catch(() => ({ stdout: '' }))
+    const [cmdProcesos, argsProcesos] = comandoBuscarProcesos(`user-data-dir=${rutas().perfilChrome}`)
+    const { stdout } = await execFileAsync(cmdProcesos, argsProcesos).catch(() => ({ stdout: '' }))
     return stdout.split('\n').map((x) => Number(x.trim())).filter(Boolean)
   }
 
@@ -1513,8 +1525,7 @@ export function crearMotorCreador(appSupport, { workspaceRoot = () => '' } = {})
       for (const suf of ['-wal', '-shm']) {
         if (existsSync(`${origen}${suf}`)) copyFileSync(`${origen}${suf}`, `${copia}${suf}`)
       }
-      const { stdout } = await execFileAsync('sqlite3', [copia, "select count(*) from cookies where host_key like '%tiktok.com' and name in ('sessionid','sessionid_ss','sid_tt') and expires_utc > 0"])
-      return Number(stdout.trim()) > 0
+      return contarCookiesSesion(copia) > 0
     } catch { return false } finally {
       for (const f of [copia, `${copia}-wal`, `${copia}-shm`]) { try { rmSync(f, { force: true }) } catch {} }
     }

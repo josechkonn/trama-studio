@@ -17,6 +17,7 @@
 import argparse
 import json
 import os
+import shutil
 import subprocess
 import sys
 
@@ -28,7 +29,7 @@ sys.path.insert(0, os.path.join(HERE, "sonido"))
 from dsp import SR, dbg, fades, integrated, lra, ns, read_wav, st, true_peak, write_wav
 from mezcla import CEIL_DBTP, limiter, lufs, speech_spans
 
-FFMPEG = "/opt/homebrew/bin/ffmpeg" if os.path.exists("/opt/homebrew/bin/ffmpeg") else "ffmpeg"
+FFMPEG = os.environ.get("TRAMA_FFMPEG_BIN") or shutil.which("ffmpeg") or "ffmpeg"
 
 
 def detectar_habla(voz, words=None):

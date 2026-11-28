@@ -2,6 +2,8 @@
 // Renderiza muestras reales de cada escena con telemetría de piezas y las analiza con python/procesos/dinamismo.py.
 import fs from 'node:fs/promises';
 import {existsSync} from 'node:fs';
+import { perfilActual } from './hardware.mjs';
+import { resolverPython, ampliarPath, buscarNavegador } from './plataforma.mjs';
 import {join,resolve} from 'node:path';
 import os from 'node:os';
 import {createRequire} from 'node:module';
@@ -62,10 +64,9 @@ const unpacked=rel=>fileURLToPath(new URL(rel,import.meta.url)).replace(/app\.as
 export const DINAMISMO_PY=unpacked('../python/procesos/dinamismo.py');
 
 export function resolvePythonBin(){
- const candidates=[process.env.TRAMA_PYTHON_BIN,join(os.homedir(),'.venv','bin','python3'),join(os.homedir(),'Library','Application Support','TRAMA Studio','python','venv','bin','python3'),'/opt/homebrew/bin/python3','/usr/local/bin/python3','/usr/bin/python3'];
- return candidates.find(p=>p&&existsSync(p))||'python3';
+ return resolverPython();
 }
-const ENV={...process.env,PATH:`/opt/homebrew/bin:/usr/local/bin:${process.env.PATH||''}`};
+const ENV={...process.env,PATH:ampliarPath(process.env.PATH)};
 
 async function py(args){
  try{
@@ -79,14 +80,14 @@ async function py(args){
 }
 
 export function browserExecutable(){
- return [process.env.TRAMA_CHROME,'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome','/Volumes/Externo/Applications/Google Chrome.app/Contents/MacOS/Google Chrome','/usr/bin/google-chrome'].find(p=>p&&existsSync(p));
+ return buscarNavegador()||undefined;
 }
 
 /**
  * Renderiza ~muestrasPorSeg fotogramas por segundo de cada escena 3D y mide su dinamismo.
  * Devuelve {passed, scenes:[{scene, tira, frames, pixeles, piezas, passed, issues}]}.
  */
-export async function auditarDinamismo({dir,manifest,outDir,muestrasPorSeg=4,scale=.5,serveUrl,gl='angle',onProgress=()=>{}}){
+export async function auditarDinamismo({dir,manifest,outDir,muestrasPorSeg=4,scale=.5,serveUrl,gl=perfilActual().remotion.gl,onProgress=()=>{}}){
  const require=createRequire(join(dir,'package.json'));
  const {bundle}=require('@remotion/bundler');
  const {selectComposition,renderFrames,openBrowser}=require('@remotion/renderer');

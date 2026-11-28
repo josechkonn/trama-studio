@@ -485,8 +485,16 @@ export interface VoiceStudioEngineOption {
 
 export interface VoiceStudioStatus {
   instalado: boolean;
+  /** The app folder exists but its executable is missing (interrupted install or removed by an antivirus). */
+  incompleta?: boolean;
+  exeEsperado?: string | null;
   appPath?: string | null;
   cliPath?: string | null;
+  exePath?: string | null;
+  /** The location was picked with «Buscar ubicación…» instead of being found automatically. */
+  ubicacionManual?: boolean;
+  /** VoiceStudio releases page (Descargar VoiceStudio). */
+  urlDescarga?: string;
   ejecutando: boolean;
   listo: boolean;
   modeloListo: boolean;

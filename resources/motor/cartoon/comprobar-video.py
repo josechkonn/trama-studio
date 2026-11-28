@@ -6,6 +6,7 @@
 #   tomas.json: lo escribe comprobar-historia.mjs --tomas ({"shots": [...], "xfade": [...], "flash": [a, b], "planned": [...]})
 # Sale con código 1 si hay algo que arreglar (✘); los ⚠ se miran.
 import json, os, subprocess, sys
+import shutil
 import numpy as np
 from PIL import Image, ImageDraw
 
@@ -26,8 +27,8 @@ for a, b in meta.get("xfade", []) + meta.get("planned", []) + ([meta["flash"]] i
 for s in shots:
     planned.update((s["a"] - 1, s["a"]))
 os.makedirs(out, exist_ok=True)
-FFMPEG = "/opt/homebrew/bin/ffmpeg" if os.path.exists("/opt/homebrew/bin/ffmpeg") else "ffmpeg"
-FFPROBE = "/opt/homebrew/bin/ffprobe" if os.path.exists("/opt/homebrew/bin/ffprobe") else "ffprobe"
+FFMPEG = os.environ.get("TRAMA_FFMPEG_BIN") or shutil.which("ffmpeg") or "ffmpeg"
+FFPROBE = os.environ.get("TRAMA_FFPROBE_BIN") or shutil.which("ffprobe") or "ffprobe"
 run = lambda *a: subprocess.run(a, capture_output=True, text=True)
 R, MAL, AVISO = [], [], []
 

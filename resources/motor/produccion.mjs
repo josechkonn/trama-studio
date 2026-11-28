@@ -3,7 +3,9 @@ import {findTiledFrames} from './tile-audit.mjs';
 import {collectProductionInputs, fingerprintInputs} from './production-inputs.mjs';
 import fs from 'node:fs/promises';
 import {existsSync, createReadStream} from 'node:fs';
-import {join, resolve, extname, isAbsolute} from 'node:path';
+import { perfilActual } from './hardware.mjs';
+import { resolverBinario, ampliarPath, appDataDir, candidatosNavegador, resolverPython } from './plataforma.mjs';
+import {join, resolve, extname, isAbsolute, relative, sep} from 'node:path';
 import {createHash, randomUUID} from 'node:crypto';
 import {createRequire} from 'node:module';
 import {execFile} from 'node:child_process';
@@ -39,7 +41,7 @@ const hash = value => createHash('sha256').update(value).digest('hex').slice(0,2
 const color = value => typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value);
 const safeText = (value, max=12000) => String(value ?? '').slice(0,max);
 export async function probeMedia(path) {
- const {stdout} = await exec(existsSync('/opt/homebrew/bin/ffprobe')?'/opt/homebrew/bin/ffprobe':'ffprobe',['-v','error','-show_streams','-show_format','-of','json',path],{maxBuffer:4*1024*1024});
+ const {stdout} = await exec(resolverBinario('ffprobe'),['-v','error','-show_streams','-show_format','-of','json',path],{maxBuffer:4*1024*1024});
  const data = JSON.parse(stdout); const duration = Number(data.format?.duration);
  if (!Number.isFinite(duration) || duration<=0) throw failure('El archivo no tiene una duración medible.');
  return {data,duration};
@@ -63,9 +65,8 @@ export function registrarProduccion(app,{workspaceRoot,runtimeRoot,motorDir,gene
  const resolveValidRuntime = () => {
   const candidates = [
    resolve(typeof runtimeRoot === 'function' ? runtimeRoot() : runtimeRoot),
-   '/Volumes/Externo/Applications/TRAMA Studio.app/Contents/Resources/video-runtime',
-   '/Volumes/Externo/Proyectos/trama-studio/resources/video-runtime',
-   join(os.homedir(), 'Library', 'Application Support', 'TRAMA Studio', 'video-runtime'),
+   process.env.TRAMA_VIDEO_RUNTIME,
+   join(appDataDir(), 'video-runtime'),
    resolve('resources/video-runtime')
   ];
   for (const c of candidates) {
@@ -86,12 +87,14 @@ export function registrarProduccion(app,{workspaceRoot,runtimeRoot,motorDir,gene
   if(typeof media.path!=='string' || !media.path)throw failure('Ruta multimedia inválida.');
   let source;
   if(isAbsolute(media.path))source=media.path;
-  else {source=resolve(dir,'public',media.path);const base=resolve(dir,'public')+'/';if(!source.startsWith(base))throw failure('La ruta multimedia sale del proyecto.');}
+  else {source=resolve(dir,'public',media.path);const rel=relative(resolve(dir,'public'),source);if(!rel||rel.startsWith('..')||isAbsolute(rel))throw failure('La ruta multimedia sale del proyecto.');}
   source=await fs.realpath(source);const publicRoot=await fs.realpath(join(dir,'public'));
   const stat=await fs.stat(source);if(!stat.isFile())throw failure('La ruta multimedia no es un archivo.');
   const extension=extname(source).toLowerCase();
   if(!allowed.includes(extension))throw failure('Formato multimedia no admitido.');
-  if(source.startsWith(join(publicRoot,'assets')+'/'))return {...media,path:'assets/'+source.slice((join(publicRoot,'assets')+'/').length)};
+  // OS separator for the check, '/' in the stored relative path (Windows paths use '\\').
+  const assetsRoot=join(publicRoot,'assets')+sep;
+  if(source.startsWith(assetsRoot))return {...media,path:'assets/'+source.slice(assetsRoot.length).split(sep).join('/')};
   const name=`assets/${hash(source+stat.size+stat.mtimeMs)}${extension}`;
   const dest=join(dir,'public',name);if(source!==dest)await fs.copyFile(source,dest);
   return {...media,path:name};
@@ -324,18 +327,10 @@ export function registrarProduccion(app,{workspaceRoot,runtimeRoot,motorDir,gene
    let voiceMotion=[];
    if(character) {
      const script=join(procesosDir,'voz_movimiento.py');
-     const pythonCandidates=[
-       process.env.TRAMA_PYTHON_BIN,
-       join(os.homedir(),'Library','Application Support','TRAMA Studio','piezas','python','venv','bin','python3'),
-       join(os.homedir(),'Library','Application Support','TRAMA Studio','python','venv','bin','python3'),
-       join(os.homedir(),'.venv','bin','python3'),
-       '/usr/bin/python3',
-       'python3'
-     ];
-     const pythonBin=pythonCandidates.find(p=>p&&existsSync(p))||'python3';
+     const pythonBin=resolverPython();
      const env={
        ...process.env,
-       PATH:`/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:/usr/local/sbin:${process.env.PATH||''}`
+       PATH:ampliarPath(process.env.PATH)
      };
      const {stdout}=await exec(pythonBin,[script,body.audioPath,'30'],{maxBuffer:20*1024*1024,env});
      voiceMotion=JSON.parse(stdout);
@@ -409,7 +404,7 @@ export function registrarProduccion(app,{workspaceRoot,runtimeRoot,motorDir,gene
   if(rendering)throw failure('Ya hay un render en curso.',409);
   if(locks.has(dir))throw failure('El proyecto está ocupado.',409);
   locks.add(dir);const job={dir,cancelled:false,cancel:null,controller:new AbortController()};rendering=job;
-  const run=(bin,args,options={})=>exec(bin,args,{...options,env:{...process.env,PATH:`/opt/homebrew/bin:/usr/local/bin:${process.env.PATH||''}`,ELECTRON_RUN_AS_NODE:'1',...options.env},signal:job.controller.signal});
+  const run=(bin,args,options={})=>exec(bin,args,{...options,env:{...process.env,PATH:ampliarPath(process.env.PATH),ELECTRON_RUN_AS_NODE:'1',...options.env},signal:job.controller.signal});
   let temp;
   const send=data=>{if(!res.destroyed)res.write(`data: ${JSON.stringify(data)}\n\n`);};
   res.on('close',()=>{if(!res.writableEnded&&!job.committing){job.cancelled=true;job.cancel?.();}});
@@ -421,9 +416,9 @@ export function registrarProduccion(app,{workspaceRoot,runtimeRoot,motorDir,gene
    const require=createRequire(join(runtime,'package.json'));
    const {bundle}=require('@remotion/bundler');const {renderMedia,selectComposition,makeCancelSignal,renderStill,openBrowser}=require('@remotion/renderer');
    const {cancel,cancelSignal}=makeCancelSignal();job.cancel=()=>{cancel();job.controller.abort();if(job.browser){job.browser.close({silent:true}).catch(()=>{});job.browser=null;}};
-   const browserExecutable=['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome','/Volumes/Externo/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'].find(existsSync);
+   const browserExecutable=candidatosNavegador().find(existsSync);
    if(!browserExecutable)throw failure('Se requiere Google Chrome instalado para renderizar.',503);
-   const chromiumOptions = { gl: 'angle' };
+   const chromiumOptions = { gl: perfilActual().remotion.gl };
    if(!res.headersSent){res.setHeader('Content-Type','text/event-stream; charset=utf-8');res.setHeader('Cache-Control','no-cache');res.flushHeaders?.();}
    temp=join(dir,`.render-${randomUUID()}`);await fs.mkdir(temp);
    send({type:'tool_start',tool:{id:'t_bundle',name:'Bash',target:'npx remotion bundle src/index.tsx',status:'running',input:{entryPoint:'src/index.tsx',outDir:join(temp,'bundle')}}});

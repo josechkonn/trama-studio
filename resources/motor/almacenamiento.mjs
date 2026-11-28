@@ -5,8 +5,9 @@ import fs from 'node:fs/promises';
 import { existsSync, readFileSync, writeFileSync, mkdirSync, statfsSync } from 'node:fs';
 import os from 'node:os';
 import { join, dirname, resolve, relative, extname, isAbsolute, sep } from 'node:path';
+import { archivoPreferenciasAlmacenamiento } from './plataforma.mjs';
 
-export const ARCHIVO_PREFERENCIAS = join(os.homedir(), 'Library', 'Preferences', 'com.trama.studio.almacenamiento.json');
+export const ARCHIVO_PREFERENCIAS = archivoPreferenciasAlmacenamiento();
 export const ARCHIVO_PROYECTOS = 'trama-proyectos.json';
 
 export function leerPreferencias() {
@@ -51,8 +52,15 @@ export function validarDestino(origen, destino) {
 const escapar = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 /** Cambia la raíz `viejo` por `nuevo` solo cuando es la carpeta completa (no «TRAMA Studio Old»). */
 export function cambiarRaiz(texto, viejo, nuevo) {
-  if (!viejo || viejo === nuevo || !texto.includes(viejo)) return texto;
-  return texto.replace(new RegExp(escapar(viejo) + '(?=[/"\'\\\\]|$)', 'gm'), nuevo);
+  if (!viejo || viejo === nuevo) return texto;
+  // Windows paths appear as typed (C:\a) and JSON-escaped (C:\\a) in manifests: rewrite both forms.
+  const pares = [[viejo, nuevo]];
+  if (viejo.includes('\\')) pares.push([viejo.replace(/\\/g, '\\\\'), nuevo.replace(/\\/g, '\\\\')]);
+  let resultado = texto;
+  for (const [v, n] of pares) {
+    if (resultado.includes(v)) resultado = resultado.replace(new RegExp(escapar(v) + '(?=[/"\'\\\\]|$)', 'gm'), () => n);
+  }
+  return resultado;
 }
 
 const TEXTO = new Set(['.json', '.md', '.txt', '.html', '.js', '.mjs', '.ts', '.tsx', '.css', '.srt', '.vtt', '.yaml', '.yml']);

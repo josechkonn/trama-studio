@@ -26,7 +26,8 @@ import {
 import http from 'node:http';
 import https from 'node:https';
 import os from 'node:os';
-import { basename, dirname, join } from 'node:path';
+import path, { basename, dirname, join } from 'node:path';
+import { carpetasAplicacionesMac } from './plataforma.mjs';
 
 const DEFAULT_VOICESTUDIO_URL = 'http://127.0.0.1:3900';
 const CACHE_ESTADO_MS = 8_000;
@@ -535,35 +536,117 @@ async function prepararAudioReferenciaClon({ entrada, salidaTmp, maxSegundos = 1
   });
 }
 
-export function detectarInstalacionVoiceStudio({ userDataDir } = {}) {
-  const home = os.homedir();
-  const candidatosApp = [
-    '/Volumes/Externo/Applications/VoiceStudio.app',
-    '/Applications/VoiceStudio.app',
-    join(home, 'Applications', 'VoiceStudio.app')
-  ];
-  const appPath = candidatosApp.find((p) => existsSync(p)) || null;
-  const candidatosCli = [
-    join(home, '.local', 'bin', 'voicestudio'),
-    appPath ? join(appPath, 'Contents', 'Resources', 'cli', 'voicestudio') : ''
-  ].filter(Boolean);
-  const cliPath = candidatosCli.find((p) => existsSync(p)) || null;
+/**
+ * Where VoiceStudio (Electron, productName "VoiceStudio", electron-builder) lives on each OS:
+ *  - macOS: VoiceStudio.app in any Applications folder (system, user, every mounted disk).
+ *  - Windows: per-user NSIS install (%LOCALAPPDATA%\Programs\VoiceStudio) or Program Files.
+ *  - Linux: deb in /opt/VoiceStudio (its `voicestudio` wrapper runs the CLI); AppImages are found via the CLI on PATH.
+ * The bundled CLI is <resources>/cli/voicestudio(.exe); backend.json sits in Electron's userData folder.
+ */
+export function rutasVoiceStudio(c = {}) {
+  const platform = c.platform || process.platform;
+  const env = c.env || process.env;
+  const home = c.home || os.homedir();
+  const p = platform === 'win32' ? path.win32 : path.posix;
+  if (platform === 'darwin') {
+    return {
+      instalaciones: carpetasAplicacionesMac(c).map((dir) => {
+        const app = p.join(dir, 'VoiceStudio.app');
+        return { app, exe: null, cli: p.join(app, 'Contents', 'Resources', 'cli', 'voicestudio') };
+      }),
+      clis: [p.join(home, '.local', 'bin', 'voicestudio'), '/usr/local/bin/voicestudio', '/opt/homebrew/bin/voicestudio'],
+      datos: p.join(home, 'Library', 'Application Support', 'VoiceStudio')
+    };
+  }
+  if (platform === 'win32') {
+    const raices = [p.join(env.LOCALAPPDATA || p.join(home, 'AppData', 'Local'), 'Programs'), env.ProgramFiles || 'C:\\Program Files'];
+    return {
+      instalaciones: raices.map((raiz) => {
+        const app = p.join(raiz, 'VoiceStudio');
+        return { app, exe: p.join(app, 'VoiceStudio.exe'), cli: p.join(app, 'resources', 'cli', 'voicestudio.exe') };
+      }),
+      clis: [],
+      datos: p.join(env.APPDATA || p.join(home, 'AppData', 'Roaming'), 'VoiceStudio')
+    };
+  }
+  const app = '/opt/VoiceStudio';
+  return {
+    instalaciones: [{ app, exe: p.join(app, 'voicestudio'), cli: p.join(app, 'resources', 'cli', 'voicestudio') }],
+    clis: [p.join(home, '.local', 'bin', 'voicestudio'), '/usr/local/bin/voicestudio', '/usr/bin/voicestudio'],
+    datos: p.join(env.XDG_CONFIG_HOME || p.join(home, '.config'), 'VoiceStudio')
+  };
+}
 
-  const vsUserData = userDataDir || join(home, 'Library', 'Application Support', 'VoiceStudio');
+export const URL_DESCARGA_VOICESTUDIO = 'https://github.com/debpalash/VoiceStudio/releases/latest';
+
+/**
+ * Turns a location the user picked (Buscar ubicación…) into app / executable / CLI:
+ * the macOS .app, the Windows .exe or its folder, a Linux AppImage, wrapper or folder, or the bundled CLI itself.
+ */
+export function instalacionDesdeRuta(ruta, platform = process.platform) {
+  const p = platform === 'win32' ? path.win32 : path.posix;
+  const limpia = String(ruta || '').replace(/[\\/]+$/, '');
+  const nombre = p.basename(limpia).toLowerCase();
+  const enCli = p.basename(p.dirname(limpia)).toLowerCase() === 'cli';
+  if (enCli && (nombre === 'voicestudio' || nombre === 'voicestudio.exe')) return { app: null, exe: null, cli: limpia };
+  if (platform === 'darwin') {
+    const app = nombre.endsWith('.app') ? limpia : p.join(limpia, 'VoiceStudio.app');
+    return { app, exe: null, cli: p.join(app, 'Contents', 'Resources', 'cli', 'voicestudio') };
+  }
+  if (platform === 'win32') {
+    const app = nombre.endsWith('.exe') ? p.dirname(limpia) : limpia;
+    return { app, exe: nombre.endsWith('.exe') ? limpia : p.join(app, 'VoiceStudio.exe'), cli: p.join(app, 'resources', 'cli', 'voicestudio.exe') };
+  }
+  if (nombre.endsWith('.appimage')) return { app: limpia, exe: limpia, cli: null };
+  if (nombre === 'voicestudio' || nombre === 'voicestudio-desktop') {
+    const app = p.dirname(limpia);
+    return { app, exe: limpia, cli: p.join(app, 'resources', 'cli', 'voicestudio') };
+  }
+  return { app: limpia, exe: p.join(limpia, 'voicestudio'), cli: p.join(limpia, 'resources', 'cli', 'voicestudio') };
+}
+
+export function detectarInstalacionVoiceStudio({ userDataDir, rutaManual, ctx = {}, existe = existsSync, leer = (f) => readFileSync(f, 'utf8') } = {}) {
+  const rutas = rutasVoiceStudio(ctx);
+  const sep = (ctx.platform || process.platform) === 'win32' ? path.win32 : path.posix;
+  // A location the user picked comes first; then the usual install places.
+  const manual = rutaManual ? instalacionDesdeRuta(rutaManual, ctx.platform || process.platform) : null;
+  const usaManual = Boolean(manual && ((manual.app && existe(manual.app)) || (manual.cli && existe(manual.cli))));
+  const instalacion = (usaManual ? manual : null) || rutas.instalaciones.find((i) => existe(i.app)) || null;
+  const appPath = instalacion?.app || null;
+  const exePath = instalacion?.exe && existe(instalacion.exe) ? instalacion.exe : null;
+  // A CLI the user put on PATH first (as before), then the one bundled with the app.
+  const cliPath = [...rutas.clis, instalacion?.cli].filter(Boolean).find((p) => existe(p)) || null;
+
   let backendRecord = null;
   try {
-    const raw = readFileSync(join(vsUserData, 'backend.json'), 'utf8');
-    const parsed = JSON.parse(raw);
+    const parsed = JSON.parse(leer(sep.join(userDataDir || rutas.datos, 'backend.json')));
     if (parsed && typeof parsed.url === 'string') backendRecord = parsed;
   } catch {}
 
+  // The app folder is there but its executable is not (an interrupted install, or one an antivirus cleaned up).
+  const incompleta = Boolean(appPath && instalacion?.exe && !exePath && existe(appPath));
   return {
     instalado: Boolean(appPath || cliPath),
+    incompleta,
+    exeEsperado: incompleta ? instalacion.exe : null,
+    manual: usaManual,
     appPath,
+    exePath,
     cliPath,
     backendRecord,
     urlDescubierta: backendRecord?.url || DEFAULT_VOICESTUDIO_URL
   };
+}
+
+/**
+ * How to start VoiceStudio in the background. On macOS its CLI, else `open -g`. Elsewhere the executable first:
+ * the bundled CLI only wakes the desktop app and fails with backend_stopped when it cannot find it.
+ */
+export function comandoArrancarVoiceStudio(inst, platform = process.platform) {
+  if (platform !== 'darwin' && inst.exePath) return [inst.exePath, ['--background']];
+  if (inst.cliPath) return [inst.cliPath, ['voices', 'list', '--json']];
+  if (platform === 'darwin' && inst.appPath) return ['open', ['-g', '-a', inst.appPath, '--args', '--background']];
+  return null;
 }
 
 export function crearMotorVoiceStudio(appSupportDir, { fetchImpl, userDataDir } = {}) {
@@ -585,7 +668,8 @@ export function crearMotorVoiceStudio(appSupportDir, { fetchImpl, userDataDir } 
         vozPorDefectoId: String(raw.vozPorDefectoId || '').trim(),
         vozPorDefectoNombre: String(raw.vozPorDefectoNombre || '').trim(),
         idiomaPorDefecto: String(raw.idiomaPorDefecto || 'Spanish').trim() || 'Spanish',
-        motorPorDefecto: String(raw.motorPorDefecto || '').trim()
+        motorPorDefecto: String(raw.motorPorDefecto || '').trim(),
+        rutaManual: String(raw.rutaManual || '').trim()
       };
     } catch {
       return {
@@ -594,13 +678,21 @@ export function crearMotorVoiceStudio(appSupportDir, { fetchImpl, userDataDir } 
         vozPorDefectoId: '',
         vozPorDefectoNombre: '',
         idiomaPorDefecto: 'Spanish',
-        motorPorDefecto: ''
+        motorPorDefecto: '',
+        rutaManual: ''
       };
     }
   }
 
   function guardarConfig(parcial = {}) {
     const actual = leerConfig();
+    // «Buscar ubicación…»: only a location where VoiceStudio really is gets saved ('' clears it).
+    if (parcial.rutaManual !== undefined && String(parcial.rutaManual || '').trim()) {
+      const ruta = String(parcial.rutaManual).trim();
+      if (!detectarInstalacionVoiceStudio({ userDataDir, rutaManual: ruta }).manual) {
+        throw new Error(`No encontré VoiceStudio en «${ruta}». Elige VoiceStudio.app (Mac), VoiceStudio.exe o su carpeta (Windows), o el AppImage (Linux).`);
+      }
+    }
     const nuevo = {
       ...actual,
       ...(parcial.urlPersonalizada !== undefined ? { urlPersonalizada: String(parcial.urlPersonalizada || '').trim().replace(/\/+$/, '') } : {}),
@@ -609,6 +701,7 @@ export function crearMotorVoiceStudio(appSupportDir, { fetchImpl, userDataDir } 
       ...(parcial.vozPorDefectoNombre !== undefined ? { vozPorDefectoNombre: String(parcial.vozPorDefectoNombre || '').trim() } : {}),
       ...(parcial.idiomaPorDefecto !== undefined ? { idiomaPorDefecto: String(parcial.idiomaPorDefecto || 'Spanish').trim() || 'Spanish' } : {}),
       ...(parcial.motorPorDefecto !== undefined ? { motorPorDefecto: String(parcial.motorPorDefecto || '').trim() } : {}),
+      ...(parcial.rutaManual !== undefined ? { rutaManual: String(parcial.rutaManual || '').trim() } : {}),
       actualizadoEn: new Date().toISOString()
     };
     guardarAtomico(archivoConfig, JSON.stringify(nuevo, null, 2));
@@ -619,7 +712,7 @@ export function crearMotorVoiceStudio(appSupportDir, { fetchImpl, userDataDir } 
   function resolverBaseUrl() {
     const cfg = leerConfig();
     if (cfg.urlPersonalizada) return cfg.urlPersonalizada.replace(/\/+$/, '');
-    const inst = detectarInstalacionVoiceStudio({ userDataDir });
+    const inst = detectarInstalacionVoiceStudio({ userDataDir, rutaManual: leerConfig().rutaManual });
     return (inst.urlDescubierta || DEFAULT_VOICESTUDIO_URL).replace(/\/+$/, '');
   }
 
@@ -658,28 +751,24 @@ export function crearMotorVoiceStudio(appSupportDir, { fetchImpl, userDataDir } 
   }
 
   async function iniciarServidorLocal({ timeoutMs = 35_000 } = {}) {
-    const inst = detectarInstalacionVoiceStudio({ userDataDir });
+    const inst = detectarInstalacionVoiceStudio({ userDataDir, rutaManual: leerConfig().rutaManual });
     const baseInicial = resolverBaseUrl();
     if (await comprobarSalud(baseInicial)) {
       cacheEstado = { ts: 0, data: null };
       return { iniciado: true, yaEstabaActivo: true, url: baseInicial };
     }
     if (!inst.instalado) {
-      throw new Error('VoiceStudio no está instalado en este Mac (/Volumes/Externo/Applications/VoiceStudio.app).');
+      throw new Error('VoiceStudio no está instalado en este equipo. Descárgalo desde https://github.com/debpalash/VoiceStudio/releases, ábrelo una vez y vuelve a intentarlo.');
+    }
+    if (inst.incompleta) {
+      throw new Error(`La instalación de VoiceStudio está incompleta: falta «${inst.exeEsperado}». Reinstálalo con «Descargar VoiceStudio» o elige dónde está con «Buscar ubicación…».`);
     }
 
     // Lanzar VoiceStudio en segundo plano (sin robar foco) usando su CLI oficial o el bundle Electron
-    if (inst.cliPath) {
-      const child = spawn(inst.cliPath, ['voices', 'list', '--json'], {
-        detached: true,
-        stdio: 'ignore'
-      });
-      child.unref();
-    } else if (inst.appPath) {
-      const child = spawn('open', ['-g', '-a', inst.appPath, '--args', '--background'], {
-        detached: true,
-        stdio: 'ignore'
-      });
+    const arranque = comandoArrancarVoiceStudio(inst);
+    if (arranque) {
+      const child = spawn(arranque[0], arranque[1], { detached: true, stdio: 'ignore', windowsHide: true });
+      child.on('error', () => {});
       child.unref();
     }
 
@@ -692,7 +781,7 @@ export function crearMotorVoiceStudio(appSupportDir, { fetchImpl, userDataDir } 
         return { iniciado: true, yaEstabaActivo: false, url: baseAhora };
       }
     }
-    throw new Error('VoiceStudio tardó demasiado en arrancar su backend local. Ábrelo una vez para comprobar que el modelo esté descargado.');
+    throw new Error('VoiceStudio no levantó su motor local a tiempo. Ábrelo y, si es la primera vez, pulsa «Instalar entorno local» y espera a que termine; luego vuelve a intentarlo.');
   }
 
   async function estadoPublico({ refrescar = false } = {}) {
@@ -700,7 +789,7 @@ export function crearMotorVoiceStudio(appSupportDir, { fetchImpl, userDataDir } 
       return cacheEstado.data;
     }
     const cfg = leerConfig();
-    const inst = detectarInstalacionVoiceStudio({ userDataDir });
+    const inst = detectarInstalacionVoiceStudio({ userDataDir, rutaManual: leerConfig().rutaManual });
     const baseUrl = resolverBaseUrl();
     const salud = await obtenerSalud(baseUrl);
     const vivo = salud.ok;
@@ -708,12 +797,17 @@ export function crearMotorVoiceStudio(appSupportDir, { fetchImpl, userDataDir } 
     if (!vivo) {
       const res = {
         instalado: inst.instalado,
+        incompleta: inst.incompleta,
+        exeEsperado: inst.exeEsperado,
         appPath: inst.appPath,
         cliPath: inst.cliPath,
+        exePath: inst.exePath,
+        ubicacionManual: inst.manual,
+        urlDescarga: URL_DESCARGA_VOICESTUDIO,
         ejecutando: false,
         listo: false,
         modeloListo: false,
-        etapa: inst.backendRecord?.stage || (inst.instalado ? 'stopped' : 'not_installed'),
+        etapa: inst.incompleta ? 'incomplete' : inst.backendRecord?.stage || (inst.instalado ? 'stopped' : 'not_installed'),
         url: baseUrl,
         urlPersonalizada: cfg.urlPersonalizada,
         respaldoAutomaticoElevenLabs: cfg.respaldoAutomaticoElevenLabs,
@@ -776,8 +870,12 @@ export function crearMotorVoiceStudio(appSupportDir, { fetchImpl, userDataDir } 
 
     const res = {
       instalado: true,
+      incompleta: false,
       appPath: inst.appPath,
       cliPath: inst.cliPath,
+      exePath: inst.exePath,
+      ubicacionManual: inst.manual,
+      urlDescarga: URL_DESCARGA_VOICESTUDIO,
       ejecutando: true,
       listo: true,
       modeloListo,

@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
+import { carpetasAplicacionesMac } from './plataforma.mjs';
 import { homedir } from 'node:os';
 import { join, delimiter } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -9,7 +10,7 @@ export function findCodexBinary() {
   if (process.env.TRAMA_CODEX_BIN) return process.env.TRAMA_CODEX_BIN;
   const executable = process.platform === 'win32' ? 'codex.exe' : 'codex';
   const paths = (process.env.PATH || '').split(delimiter).map(dir => join(dir, executable));
-  for (const root of ['/Applications', join(homedir(), 'Applications'), '/Volumes/Externo/Applications']) {
+  for (const root of carpetasAplicacionesMac()) {
     for (const app of ['Codex', 'ChatGPT']) {
       paths.push(join(root, `${app}.app`, 'Contents/Resources/codex'));
       paths.push(join(root, `${app}.app`, 'Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex'));

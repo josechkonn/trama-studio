@@ -15,12 +15,11 @@ import { existsSync } from 'node:fs'
 import fs from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { ffmpegBin, measureLoudness } from '../medicion.mjs'
+import { ffmpegBin, ffprobeBin, measureLoudness } from '../medicion.mjs'
 import { leerCuadros, medir, parpadeos, cuadrosRotos } from '../flujo/comprobar-movimiento.mjs'
 
 const execFileAsync = promisify(execFile)
 const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100
-const ffprobeBin = () => ffmpegBin().replace(/ffmpeg$/, 'ffprobe')
 
 export const POLITICA_SONORIDAD_FINAL = {
   lufsObjetivo: -14,

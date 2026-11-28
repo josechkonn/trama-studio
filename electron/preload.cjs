@@ -6,5 +6,7 @@ contextBridge.exposeInMainWorld('tramaNative', {
   isMac: process.platform === 'darwin',
   selectMedia: (kind) => ipcRenderer.invoke('select-media', kind),
   selectDirectory: (defaultPath) => ipcRenderer.invoke('select-directory', defaultPath),
-  openPath: (folderPath) => ipcRenderer.invoke('open-path', folderPath)
+  openPath: (folderPath) => ipcRenderer.invoke('open-path', folderPath),
+  selectApp: (opciones) => ipcRenderer.invoke('select-app', opciones),
+  openExternal: (url) => ipcRenderer.invoke('open-external', url)
 });

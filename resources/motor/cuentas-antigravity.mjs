@@ -1,5 +1,6 @@
 import http from 'node:http';
 import fs from 'node:fs';
+import { appDataDir } from './plataforma.mjs';
 import path from 'node:path';
 import os from 'node:os';
 import { RpcLineas, lanzarAgyAcp, listarModelosAntigravity } from './acp-engine.mjs';
@@ -22,7 +23,7 @@ export function duracionReset(texto) {
 }
 
 export class GestorCuentasAntigravity {
-  constructor(appSupportDir = path.join(os.homedir(), 'Library', 'Application Support', 'TRAMA Studio')) {
+  constructor(appSupportDir = path.join(appDataDir())) {
     this.appSupportDir = appSupportDir;
     this.datosAgyDir = path.join(appSupportDir, 'data', 'antigravity');
     this.tokenDir = path.join(this.datosAgyDir, 'antigravity-acp');
@@ -101,7 +102,7 @@ export class GestorCuentasAntigravity {
     if (!clientId || !clientSecret) {
       const candidates = [
         this.tokenFile,
-        path.join(os.homedir(), 'Library', 'Application Support', 'Sloth', 'data', 'antigravity', 'antigravity-acp', 'acp_token.json')
+        path.join(path.dirname(appDataDir()), 'Sloth', 'data', 'antigravity', 'antigravity-acp', 'acp_token.json')
       ];
       for (const p of candidates) {
         if (fs.existsSync(p)) {
@@ -233,7 +234,7 @@ export class GestorCuentasAntigravity {
     }
 
     // 2. Detectar cuenta existente en acp_token.json o Sloth si no estaba en cuentas
-    const slothPath = path.join(os.homedir(), 'Library', 'Application Support', 'Sloth', 'data', 'antigravity', 'antigravity-acp', 'acp_token.json');
+    const slothPath = path.join(path.dirname(appDataDir()), 'Sloth', 'data', 'antigravity', 'antigravity-acp', 'acp_token.json');
     if (fs.existsSync(slothPath)) {
       try {
         const slothToken = JSON.parse(fs.readFileSync(slothPath, 'utf8'));

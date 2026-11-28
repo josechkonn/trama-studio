@@ -6,6 +6,7 @@
 // También tiene una versión estática (sin render) que revisa los planes de cámara, personaje y poses.
 import fs from 'node:fs/promises';
 import {join} from 'node:path';
+import { perfilActual } from './hardware.mjs';
 import {createRequire} from 'node:module';
 import {inflateSync} from 'node:zlib';
 import {createCameraPlan, auditCameraPlan} from './cinematografia.mjs';
@@ -154,7 +155,7 @@ export async function auditoriaEstatica(dir, manifest) {
  * Renderiza `muestrasPorSeg` fotogramas por segundo de TODAS las escenas (modo centinela + telemetría) y analiza
  * cámara, rótulos, personaje y bordes. Devuelve {passed, scenes:[{scene, passed, issues, camara, etiquetas, bordes}]}.
  */
-export async function auditarEscena({dir, manifest, outDir, muestrasPorSeg = 2, scale = .5, serveUrl, gl = 'angle', onProgress = () => {}}) {
+export async function auditarEscena({dir, manifest, outDir, muestrasPorSeg = 2, scale = .5, serveUrl, gl = perfilActual().remotion.gl, onProgress = () => {}}) {
   const require = createRequire(join(dir, 'package.json'));
   const {bundle} = require('@remotion/bundler');
   const {selectComposition, renderFrames, openBrowser} = require('@remotion/renderer');
