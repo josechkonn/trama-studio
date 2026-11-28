@@ -83,13 +83,16 @@ test('la plantilla repetida se rechaza: mismo fondo, misma composición y el per
     ],
     transicion: i < frases.length - 1 ? { tipo: ['zoom', 'giro', 'barrido', 'paneo', 'foco'][i], de: `t${i}` } : undefined
   })
-  const plantilla = auditarPartitura(resolver({ escenas: frases.map((f, i) => escena(f, i, false)) })).errores.join('\n')
-  assert.match(plantilla, /mismo fondo/)
-  assert.match(plantilla, /tipo\(s\) de fondo/)
-  assert.match(plantilla, /misma composición/)
-  assert.match(plantilla, /personaje está en el mismo sitio/)
-  const variada = auditarPartitura(resolver({ escenas: frases.map((f, i) => escena(f, i, true)) })).errores
-  assert.ok(!variada.some((e) => /fondo|composición|personaje/.test(e)), variada.join('\n'))
+  // Since 5dd1198 the variety rules that forced the kit's look are warnings; the repeated composition stays an error.
+  const plantilla = auditarPartitura(resolver({ escenas: frases.map((f, i) => escena(f, i, false)) }))
+  const avisos = plantilla.avisos.join('\n')
+  assert.match(avisos, /mismo fondo/)
+  assert.match(avisos, /tipo\(s\) de fondo/)
+  assert.match(avisos, /personaje está en el mismo sitio/)
+  assert.match(plantilla.errores.join('\n'), /misma composición/)
+  const variada = auditarPartitura(resolver({ escenas: frases.map((f, i) => escena(f, i, true)) }))
+  const quejas = [...variada.errores, ...variada.avisos]
+  assert.ok(!quejas.some((e) => /mismo fondo|tipo\(s\) de fondo|misma composición|personaje está en el mismo sitio/.test(e)), quejas.join('\n'))
 })
 
 test('las partituras de ejemplo de la skill pasan la auditoría sin errores', () => {
@@ -179,11 +182,12 @@ test('todo neón y solo íconos se rechaza; papel, negro y fotos lo arreglan', (
     ],
     transicion: i < frases.length - 1 ? { tipo: 'zoom', de: mundo && i % 2 === 0 ? `f${i}` : `i${i}` } : undefined
   })) })
-  const neon = auditarPartitura(resolver(hacer(false))).errores.join('\n')
+  // Warnings since 5dd1198 («Las reglas de variedad que forzaban el look del kit pasan de error a aviso»).
+  const neon = auditarPartitura(resolver(hacer(false))).avisos.join('\n')
   assert.match(neon, /luces de neón/)
   assert.match(neon, /imagen real/)
-  const mezcla = auditarPartitura(resolver(hacer(true))).errores.join('\n')
-  assert.doesNotMatch(mezcla, /luces de neón|imagen real/)
+  const mezcla = auditarPartitura(resolver(hacer(true)))
+  assert.doesNotMatch([...mezcla.errores, ...mezcla.avisos].join('\n'), /luces de neón|imagen real/)
   assert.ok(normalizarPartitura({ escenas: [{ locucion: 'a', fondo: { tipo: 'textura', src: 't.jpg', trato: 'sepia' }, elementos: [] }] }).errores.some((e) => e.includes('trato «sepia»')))
 })
 
