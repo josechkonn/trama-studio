@@ -93,6 +93,7 @@ import { auditarGuion, REGLAS_COHERENCIA_GUION_COMPACTAS } from './resources/mot
 import { cambiarRaiz, leerPreferencias, guardarPreferencias, volumenDe, espacio, validarDestino, moverContenido, reescribirRutas, rutaVigente, ARCHIVO_PROYECTOS } from './resources/motor/almacenamiento.mjs';
 import { prepararPerfil, perfilActual, reiniciarPerfil } from './resources/motor/hardware.mjs';
 import { asegurarFfmpeg, asegurarNavegadorRender, estadoFfmpeg, estadoNavegadorRender } from './resources/motor/piezas.mjs';
+import { asegurarPython, estadoPython } from './resources/motor/python-piezas.mjs';
 import { abrir, appDataDir, workspaceDir, prepararPath, exportarBinarios, resolverPython, pythonDeVenv } from './resources/motor/plataforma.mjs';
 
 const execFileAsync = promisify(execFile);
@@ -272,6 +273,11 @@ const PIEZAS = {
   navegador: {
     estado: () => estadoNavegadorRender(),
     asegurar: (onProgreso) => asegurarNavegadorRender({ runtimeDir: resolveVideoRuntime(), onProgreso })
+  },
+  //   python    → TRAMA's own Python 3.12 in <appData>/piezas/python; body { grupos: [...] } (default: nucleo)
+  python: {
+    estado: () => estadoPython(),
+    asegurar: (onProgreso, cuerpo) => asegurarPython({ grupos: Array.isArray(cuerpo?.grupos) && cuerpo.grupos.length ? cuerpo.grupos : ['nucleo'], onProgreso })
   }
 };
 const instalaciones = Object.fromEntries(Object.keys(PIEZAS).map((k) => [k, { activa: false, progreso: null, error: null, resultado: null }]));
@@ -301,7 +307,7 @@ app.post('/api/piezas/:pieza', (req, res) => {
   const inst = instalaciones[nombre];
   if (!inst.activa) {
     Object.assign(inst, { activa: true, progreso: null, error: null, resultado: null });
-    pieza.asegurar((p) => { inst.progreso = p; })
+    pieza.asegurar((p) => { inst.progreso = p; }, req.body)
       .then(async (resultado) => { inst.resultado = resultado; await pieza.despues?.(); })
       .catch((err) => { inst.error = err.message; })
       .finally(() => { inst.activa = false; });

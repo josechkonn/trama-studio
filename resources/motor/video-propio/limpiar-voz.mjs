@@ -14,6 +14,7 @@
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { existsSync } from 'node:fs'
+import { asegurarPython } from '../python-piezas.mjs'
 import { appDataDir, candidatosPython, resolverBinario, nombreEjecutable } from '../plataforma.mjs'
 import fs from 'node:fs/promises'
 import os from 'node:os'
@@ -101,7 +102,13 @@ export async function mejorarVozEstudio(
     }
 
     // 3. Cadena de estudio en Python (Pedalboard + Noisereduce + Pyloudnorm) o respaldo FFmpeg
-    const pyBin = encontrarPythonAudio()
+    // Python with the studio voice chain; installed on first use, otherwise the FFmpeg fallback below.
+    let pyBin = null
+    try {
+      pyBin = (await asegurarPython({ grupos: ['voz'] })).python
+    } catch {
+      pyBin = encontrarPythonAudio()
+    }
     const pyScript = rutaScript('../../python/procesos/mejorar_voz.py')
     let reportePy = null
     let motor = 'ffmpeg-fallback'

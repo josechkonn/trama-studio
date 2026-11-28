@@ -15,6 +15,8 @@ import os from 'node:os';
 import path from 'node:path';
 
 export const APP_NAME = 'TRAMA Studio';
+/** Version of TRAMA's own downloadable Python (python-piezas.mjs installs it). */
+export const VERSION_PYTHON = '3.12.16';
 
 function ctx(c = {}) {
   return {
@@ -109,6 +111,9 @@ export function candidatosPython(c, extra = []) {
     ...extra,
     pythonDeVenv(p.join(datos, 'piezas', 'python', 'venv'), platform),
     pythonDeVenv(p.join(datos, 'python', 'venv'), platform),
+    platform === 'win32'
+      ? p.join(datos, 'piezas', 'python', VERSION_PYTHON, 'python', 'python.exe')
+      : p.join(datos, 'piezas', 'python', VERSION_PYTHON, 'python', 'bin', 'python3'),
     pythonDeVenv(p.join(home, '.venv'), platform),
     ...carpetasHerramientas(c).map(d => p.join(d, nombreEjecutable(comando, platform))),
     platform === 'win32' ? '' : '/usr/bin/python3',
