@@ -38,8 +38,11 @@ export const MANIFIESTO_FFMPEG = {
     { url: 'https://www.osxexperts.net/ffprobe91arm.zip', sha256: '32e8c86f5373dacdfddb30724342b11ef07dfdbfaa2f8062912e8d719f979c7e', contiene: ['ffprobe'] }
   ],
   'darwin-x64': [
-    { url: 'https://evermeet.cx/ffmpeg/ffmpeg-9.1.zip', sha256: '9962f7b3c01af9ac89673c91df9ef998343a280ac0857c295e2d2a301820598a', contiene: ['ffmpeg'] },
-    { url: 'https://evermeet.cx/ffmpeg/ffprobe-9.1.zip', sha256: 'fe81b028c213d6387a5c6b315692b3ceddcd31eb6dae55bbcae257a862573918', contiene: ['ffprobe'] }
+    // evermeet rate-limits shared IPs (HTTP 429 seen on GitHub runners): osxexperts 8.0 Intel as mirror.
+    { url: 'https://evermeet.cx/ffmpeg/ffmpeg-9.1.zip', sha256: '9962f7b3c01af9ac89673c91df9ef998343a280ac0857c295e2d2a301820598a', contiene: ['ffmpeg'],
+      alternativas: [{ url: 'https://www.osxexperts.net/ffmpeg80intel.zip', sha256: '2d24d22db78c87f394a5822867acd5c5dc5e762cd261a44bd26923f3a5af3e07' }] },
+    { url: 'https://evermeet.cx/ffmpeg/ffprobe-9.1.zip', sha256: 'fe81b028c213d6387a5c6b315692b3ceddcd31eb6dae55bbcae257a862573918', contiene: ['ffprobe'],
+      alternativas: [{ url: 'https://www.osxexperts.net/ffprobe80intel.zip', sha256: '0b6576104a95c1b39d4939e2df86f8f7cf1d55287ff57da48777d94605d12feb' }] }
   ],
   'win32-x64': [
     { url: `${FFB}/ffmpeg-n8.1.3-27-g8dca1586f4-win64-gpl-8.1.zip`, sha256: '401dffcf14c301082e1fc03b0bc876b92ea676bfc521fc56e80a1537d137034f', contiene: AMBOS }
@@ -73,10 +76,24 @@ export async function ffmpegCompleto(bin, { ejecutar = ejecutarPorDefecto } = {}
 }
 
 /** Streams a URL to `destino`, verifying sha256. Writes to `<destino>.part` and renames only when valid. */
-export async function descargar(url, destino, { sha256, onProgreso = () => {}, fetchImpl = fetch } = {}) {
+const REINTENTABLES = new Set([429, 502, 503, 504]);
+const INTENTOS = 3;
+const esperarMs = (ms) => new Promise((ok) => setTimeout(ok, ms));
+
+/** GET with retries on rate limits and transient server errors, honoring Retry-After (capped at 30 s). */
+async function pedir(url, { fetchImpl, esperar }) {
+  for (let intento = 1; ; intento++) {
+    const res = await fetchImpl(url, { redirect: 'follow' });
+    if (res.ok && res.body) return res;
+    if (!REINTENTABLES.has(res.status) || intento >= INTENTOS) throw new Error(`No se pudo descargar ${url} (HTTP ${res.status})`);
+    const segundos = Number(res.headers.get('retry-after'));
+    await esperar(Math.min(30_000, Number.isFinite(segundos) && segundos > 0 ? segundos * 1000 : 2 ** intento * 1000));
+  }
+}
+
+export async function descargar(url, destino, { sha256, onProgreso = () => {}, fetchImpl = fetch, esperar = esperarMs } = {}) {
   const parte = `${destino}.part`;
-  const res = await fetchImpl(url, { redirect: 'follow' });
-  if (!res.ok || !res.body) throw new Error(`No se pudo descargar ${url} (HTTP ${res.status})`);
+  const res = await pedir(url, { fetchImpl, esperar });
   const total = Number(res.headers.get('content-length')) || 0;
   const hash = createHash('sha256');
   const salida = createWriteStream(parte);
@@ -125,7 +142,8 @@ export async function instalarFfmpeg({
   manifiesto = MANIFIESTO_FFMPEG,
   env = process.env,
   onProgreso = () => {},
-  ejecutar = ejecutarPorDefecto
+  ejecutar = ejecutarPorDefecto,
+  esperar = esperarMs
 } = {}) {
   const piezas = manifiesto[clave];
   if (!piezas?.length) throw new Error(`No hay una versión de ffmpeg descargable para ${clave}. Instala ffmpeg en el sistema.`);
@@ -135,8 +153,19 @@ export async function instalarFfmpeg({
   try {
     const listos = {};
     for (const [i, pieza] of piezas.entries()) {
-      const archivo = join(tmp, `pieza-${i}-${basename(new URL(pieza.url).pathname)}`);
-      await descargar(pieza.url, archivo, { sha256: pieza.sha256, onProgreso: p => onProgreso({ ...p, pieza: i + 1, piezas: piezas.length }) });
+      // The pinned source first, then its mirrors (each with its own pinned hash).
+      let archivo, ultimoError;
+      for (const fuente of [{ url: pieza.url, sha256: pieza.sha256 }, ...(pieza.alternativas || [])]) {
+        const candidato = join(tmp, `pieza-${i}-${basename(new URL(fuente.url).pathname)}`);
+        try {
+          await descargar(fuente.url, candidato, { sha256: fuente.sha256, esperar, onProgreso: p => onProgreso({ ...p, pieza: i + 1, piezas: piezas.length }) });
+          archivo = candidato;
+          break;
+        } catch (err) {
+          ultimoError = err;
+        }
+      }
+      if (!archivo) throw ultimoError;
       const destino = join(tmp, `x-${i}`);
       mkdirSync(destino);
       await ejecutar(binarioTar(), ['-xf', archivo, '-C', destino]);

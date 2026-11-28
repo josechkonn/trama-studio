@@ -41,6 +41,13 @@ function servir(archivos) {
   })
 }
 
+test('macOS Intel has a second ffmpeg source (evermeet rate-limits shared IPs with HTTP 429)', () => {
+  for (const p of MANIFIESTO_FFMPEG['darwin-x64']) {
+    assert.ok(p.alternativas?.length, p.url)
+    for (const a of p.alternativas) { assert.match(a.url, /^https:\/\//); assert.match(a.sha256, /^[0-9a-f]{64}$/) }
+  }
+})
+
 test('the pinned manifest covers every supported OS/arch with https URLs and sha256', () => {
   for (const clave of ['darwin-arm64', 'darwin-x64', 'win32-x64', 'win32-arm64', 'linux-x64', 'linux-arm64']) {
     const piezas = MANIFIESTO_FFMPEG[clave]
@@ -79,6 +86,42 @@ test('descargar verifies sha256, reports progress, and leaves nothing behind on 
     await assert.rejects(descargar(`${base}/a.bin`, malo, { sha256: '0'.repeat(64) }), /sha256/)
     assert.ok(!existsSync(malo) && !existsSync(`${malo}.part`))
     await assert.rejects(descargar(`${base}/no-existe`, join(dir, 'c.bin'), { sha256: sha(cuerpo) }), /404/)
+  } finally {
+    srv.close()
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('descargar retries rate limits (429/503) with backoff, honoring Retry-After, then gives up clearly', async () => {
+  const cuerpo = Buffer.from('ok'.repeat(1000))
+  let intentos = 0
+  const srv = await new Promise(ok => { const s = createServer((q, r) => {
+    intentos++
+    if (q.url === '/siempre-429' || intentos < 3) { r.writeHead(q.url === '/siempre-429' ? 429 : (intentos === 1 ? 429 : 503), { 'retry-after': '1' }); return r.end() }
+    r.writeHead(200, { 'content-length': cuerpo.length }); r.end(cuerpo)
+  }).listen(0, '127.0.0.1', () => ok(s)) })
+  const base = `http://127.0.0.1:${srv.address().port}`
+  const dir = mkdtempSync(join(tmpdir(), 'trama-dl-'))
+  const esperas = []
+  try {
+    await descargar(`${base}/a`, join(dir, 'a'), { sha256: sha(cuerpo), esperar: async ms => { esperas.push(ms) } })
+    assert.equal(intentos, 3)
+    assert.deepEqual(esperas, [1000, 1000], 'Retry-After seconds are honored')
+    await assert.rejects(descargar(`${base}/siempre-429`, join(dir, 'b'), { sha256: sha(cuerpo), esperar: async () => {} }), /429/)
+  } finally {
+    srv.close()
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('instalarFfmpeg falls back to the next mirror when a source fails', { skip: process.platform === 'win32' }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'trama-ff-'))
+  const tar = empaquetar(dir)
+  const { srv, base } = await servir({ '/espejo.tar.gz': tar })
+  try {
+    const manifiesto = { 'test-x': [{ url: `${base}/caido.tar.gz`, sha256: sha(tar), contiene: ['ffmpeg', 'ffprobe'], alternativas: [{ url: `${base}/espejo.tar.gz`, sha256: sha(tar) }] }] }
+    const r = await instalarFfmpeg({ dir: join(dir, 'bin'), clave: 'test-x', manifiesto, env: {}, plataforma: 'linux', esperar: async () => {} })
+    assert.ok(existsSync(r.ffmpeg))
   } finally {
     srv.close()
     rmSync(dir, { recursive: true, force: true })
