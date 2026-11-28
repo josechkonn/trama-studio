@@ -9,7 +9,8 @@ import {
   pythonDeVenv,
   candidatosPython,
   resolverBinario,
-  comandoAbrir
+  comandoAbrir,
+  exportarBinarios
 } from '../resources/motor/plataforma.mjs'
 
 const mac = { platform: 'darwin', env: {}, home: '/Users/ana' }
@@ -67,7 +68,10 @@ test('candidatosPython puts the override first and ends with the system command'
   assert.equal(lista[0], '/custom/python')
   assert.ok(lista.includes('/Users/ana/Library/Application Support/TRAMA Studio/piezas/python/venv/bin/python3'))
   assert.equal(lista.at(-1), 'python3')
+  assert.ok(lista.indexOf('/opt/homebrew/bin/python3') < lista.indexOf('/usr/bin/python3'), 'Homebrew python before the system one')
+  assert.equal(candidatosPython(mac, ['/extra/python3'])[0], '/extra/python3', 'extra candidates come right after the override')
   const winLista = candidatosPython(win)
+  assert.ok(!winLista.some(x => x.includes('/opt/homebrew')))
   assert.ok(winLista.includes('C:\\Users\\ana\\AppData\\Roaming\\TRAMA Studio\\piezas\\python\\venv\\Scripts\\python.exe'))
   assert.equal(winLista.at(-1), 'python')
 })
@@ -80,6 +84,13 @@ test('resolverBinario prefers env override, then bundled dir, then known folders
   assert.equal(resolverBinario('ffprobe', { ...win, binDir: 'C:\\app\\bin', existe: existe(new Set(['C:\\app\\bin\\ffprobe.exe'])) }), 'C:\\app\\bin\\ffprobe.exe')
   assert.equal(resolverBinario('ffmpeg', { ...linux, existe: () => false }), 'ffmpeg')
   assert.equal(resolverBinario('deep-filter', { ...win, existe: () => false }), 'deep-filter.exe')
+})
+
+test('exportarBinarios publishes resolved ffmpeg/ffprobe for child processes without overriding the user', () => {
+  const env = { TRAMA_FFPROBE_BIN: '/user/ffprobe' }
+  exportarBinarios({ ...mac, env, existe: p => p === '/opt/homebrew/bin/ffmpeg' || p === '/user/ffprobe' })
+  assert.equal(env.TRAMA_FFMPEG_BIN, '/opt/homebrew/bin/ffmpeg')
+  assert.equal(env.TRAMA_FFPROBE_BIN, '/user/ffprobe')
 })
 
 test('comandoAbrir uses the native opener of each OS', () => {

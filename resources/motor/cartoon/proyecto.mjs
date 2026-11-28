@@ -5,6 +5,7 @@
 // La usan montaje.mjs (la app), probar.mjs y fotos.mjs (las comprobaciones sin la app).
 import fs from 'node:fs/promises'
 import { existsSync, readFileSync } from 'node:fs'
+import { candidatosPython } from '../plataforma.mjs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -163,7 +164,7 @@ export async function pythonConNumpy(extra = []) {
   const { execFileSync } = await import('node:child_process')
   let propios = []
   try { propios = (await import('../medicion.mjs')).findTranscriptionPython() } catch {}
-  for (const bin of [process.env.TRAMA_PYTHON, ...propios, '/opt/homebrew/bin/python3', '/usr/local/bin/python3', '/usr/bin/python3', 'python3'].filter(Boolean)) {
+  for (const bin of [process.env.TRAMA_PYTHON, ...candidatosPython(undefined, propios)].filter(Boolean)) {
     try { execFileSync(bin, ['-c', ['import numpy, scipy, PIL', ...extra.map((m) => `import ${m}`)].join('; ')], { stdio: 'ignore', timeout: 30000 }); pythonCache.set(clave, bin); return bin } catch {}
   }
   throw new Error(`Hace falta Python 3 con numpy, scipy y Pillow${extra.length ? ` (y ${extra.join(', ')})` : ''} para el sonido y las comprobaciones.`)

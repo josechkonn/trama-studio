@@ -9,6 +9,7 @@
 //              6. portada, hoja de 16 cuadros, comprobar.mjs de video-base y el QA cuadro a cuadro (comprobar-video.py)
 import fs from 'node:fs/promises'
 import { existsSync, statSync } from 'node:fs'
+import { resolverBinario } from '../plataforma.mjs'
 import { basename, isAbsolute, join, resolve } from 'node:path'
 import { createHash } from 'node:crypto'
 import { createRequire } from 'node:module'
@@ -22,7 +23,7 @@ import { auditarHistoria } from './comprobar-historia.mjs'
 import { dividirSegmentosPorTope, firmaDirectorio, hashObjeto, renderIncremental } from '../render-incremental.mjs'
 
 const exec = promisify(execFile)
-const ffprobeBin = () => (existsSync('/opt/homebrew/bin/ffprobe') ? '/opt/homebrew/bin/ffprobe' : 'ffprobe')
+const ffprobeBin = () => resolverBinario('ffprobe')
 async function digest(path) { return createHash('sha256').update(await fs.readFile(path)).digest('hex') }
 async function duracion(path) {
   const { stdout } = await exec(ffprobeBin(), ['-v', 'error', '-show_entries', 'format=duration', '-of', 'default=nw=1:nk=1', path])

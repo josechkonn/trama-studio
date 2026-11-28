@@ -1,5 +1,6 @@
 import fs from 'node:fs/promises';
 import {existsSync} from 'node:fs';
+import { ampliarPath } from './plataforma.mjs';
 import {join} from 'node:path';
 import os from 'node:os';
 import {createHash,randomUUID} from 'node:crypto';
@@ -101,7 +102,7 @@ async function renderVisualAudit({dir,manifest,round,runId}) {
    // Los pisos se buscan sobre el render 3D en blanco: un fondo (horizonte, ciudad, planeta) no es un piso.
    const auditScript=resolveUnpackedPath('../python/procesos/auditar_render_3d.py');
    const pythonBin=resolvePythonBin();
-   const envPy={...process.env,PATH:`/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:/usr/local/sbin:${process.env.PATH||''}`};
+   const envPy={...process.env,PATH:ampliarPath(process.env.PATH)};
    const pixelsP=blancos.length?execFileAsync(pythonBin,[auditScript,...blancos],{maxBuffer:4*1024*1024,env:envPy}):Promise.resolve({stdout:'{"frames":[]}'});
    const fondosP=(async()=>{
     if(fondosPrevios)return fondosPrevios;

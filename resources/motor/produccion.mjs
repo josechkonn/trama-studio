@@ -3,6 +3,7 @@ import {findTiledFrames} from './tile-audit.mjs';
 import {collectProductionInputs, fingerprintInputs} from './production-inputs.mjs';
 import fs from 'node:fs/promises';
 import {existsSync, createReadStream} from 'node:fs';
+import { resolverBinario, ampliarPath } from './plataforma.mjs';
 import {join, resolve, extname, isAbsolute} from 'node:path';
 import {createHash, randomUUID} from 'node:crypto';
 import {createRequire} from 'node:module';
@@ -39,7 +40,7 @@ const hash = value => createHash('sha256').update(value).digest('hex').slice(0,2
 const color = value => typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value);
 const safeText = (value, max=12000) => String(value ?? '').slice(0,max);
 export async function probeMedia(path) {
- const {stdout} = await exec(existsSync('/opt/homebrew/bin/ffprobe')?'/opt/homebrew/bin/ffprobe':'ffprobe',['-v','error','-show_streams','-show_format','-of','json',path],{maxBuffer:4*1024*1024});
+ const {stdout} = await exec(resolverBinario('ffprobe'),['-v','error','-show_streams','-show_format','-of','json',path],{maxBuffer:4*1024*1024});
  const data = JSON.parse(stdout); const duration = Number(data.format?.duration);
  if (!Number.isFinite(duration) || duration<=0) throw failure('El archivo no tiene una duración medible.');
  return {data,duration};
@@ -335,7 +336,7 @@ export function registrarProduccion(app,{workspaceRoot,runtimeRoot,motorDir,gene
      const pythonBin=pythonCandidates.find(p=>p&&existsSync(p))||'python3';
      const env={
        ...process.env,
-       PATH:`/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:/usr/local/sbin:${process.env.PATH||''}`
+       PATH:ampliarPath(process.env.PATH)
      };
      const {stdout}=await exec(pythonBin,[script,body.audioPath,'30'],{maxBuffer:20*1024*1024,env});
      voiceMotion=JSON.parse(stdout);
@@ -409,7 +410,7 @@ export function registrarProduccion(app,{workspaceRoot,runtimeRoot,motorDir,gene
   if(rendering)throw failure('Ya hay un render en curso.',409);
   if(locks.has(dir))throw failure('El proyecto está ocupado.',409);
   locks.add(dir);const job={dir,cancelled:false,cancel:null,controller:new AbortController()};rendering=job;
-  const run=(bin,args,options={})=>exec(bin,args,{...options,env:{...process.env,PATH:`/opt/homebrew/bin:/usr/local/bin:${process.env.PATH||''}`,ELECTRON_RUN_AS_NODE:'1',...options.env},signal:job.controller.signal});
+  const run=(bin,args,options={})=>exec(bin,args,{...options,env:{...process.env,PATH:ampliarPath(process.env.PATH),ELECTRON_RUN_AS_NODE:'1',...options.env},signal:job.controller.signal});
   let temp;
   const send=data=>{if(!res.destroyed)res.write(`data: ${JSON.stringify(data)}\n\n`);};
   res.on('close',()=>{if(!res.writableEnded&&!job.committing){job.cancelled=true;job.cancel?.();}});

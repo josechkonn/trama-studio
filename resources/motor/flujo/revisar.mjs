@@ -20,10 +20,11 @@ Sale con 1 si hay errores (✘).
 `
 import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { resolverBinario } from '../plataforma.mjs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-const ffmpeg = () => ['/opt/homebrew/bin/ffmpeg', '/usr/local/bin/ffmpeg'].find(existsSync) || 'ffmpeg'
+const ffmpeg = () => resolverBinario('ffmpeg')
 const CHROME = ['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/Volumes/Externo/Applications/Google Chrome.app/Contents/MacOS/Google Chrome']
 
 /** Diferencia media (0–255) entre dos cuadros de 24×24 en color por debajo de la cual dos escenas «se ven iguales». */

@@ -14,6 +14,7 @@
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { existsSync } from 'node:fs'
+import { appDataDir, candidatosPython, resolverBinario, nombreEjecutable } from '../plataforma.mjs'
 import fs from 'node:fs/promises'
 import os from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
@@ -29,21 +30,14 @@ const ATENUACION_DF = { suave: '24', estudio: '45', agresivo: '100' }
 function encontrarDeepFilter() {
   const candidatos = [
     process.env.TRAMA_DEEP_FILTER_BIN,
-    join(os.homedir(), 'Library', 'Application Support', 'TRAMA Studio', 'bin', 'deep-filter'),
-    '/opt/homebrew/bin/deep-filter',
-    '/usr/local/bin/deep-filter'
+    join(appDataDir(), 'bin', nombreEjecutable('deep-filter')),
+    resolverBinario('deep-filter')
   ].filter(Boolean)
   return candidatos.find((p) => existsSync(p)) || null
 }
 
 function encontrarPythonAudio() {
-  const candidatos = [
-    process.env.TRAMA_PYTHON_BIN,
-    join(os.homedir(), 'Library', 'Application Support', 'TRAMA Studio', 'python', 'venv', 'bin', 'python3'),
-    '/opt/homebrew/bin/python3',
-    '/usr/bin/python3'
-  ].filter(Boolean)
-  return candidatos.find((p) => existsSync(p)) || null
+  return candidatosPython().find((p) => existsSync(p)) || null
 }
 
 function rutaScript(rel) {

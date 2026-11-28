@@ -12,6 +12,7 @@
 // Sin subtítulos: lo que se dice y lo que hace el cursor van juntos por construcción.
 import fs from 'node:fs/promises'
 import { existsSync, readFileSync, writeFileSync, mkdirSync, statSync } from 'node:fs'
+import { resolverBinario } from '../plataforma.mjs'
 import { join, resolve, isAbsolute, basename } from 'node:path'
 import { createHash } from 'node:crypto'
 import { execFile } from 'node:child_process'
@@ -29,7 +30,7 @@ const ACENTO = '#FF5C64'
 const espera = (ms) => new Promise((r) => setTimeout(r, Math.max(0, ms)))
 const ahora = () => Date.now() / 1000
 const redondear = (v, d = 3) => Math.round(v * 10 ** d) / 10 ** d
-const ffprobeBin = () => existsSync('/opt/homebrew/bin/ffprobe') ? '/opt/homebrew/bin/ffprobe' : 'ffprobe'
+const ffprobeBin = () => resolverBinario('ffprobe')
 async function digest(path) { return createHash('sha256').update(await fs.readFile(path)).digest('hex') }
 async function duracion(path) {
   const { stdout } = await exec(ffprobeBin(), ['-v', 'error', '-show_entries', 'format=duration', '-of', 'default=nw=1:nk=1', path])
