@@ -65,8 +65,8 @@ jobs:
       - name: Typecheck and build the UI
         run: npm run build
 
-      - name: Complete ffmpeg for the tests (system or TRAMA's pinned download)
-        run: node scripts/ci-preparar-ffmpeg.mjs
+      - name: Tools the app prepares on first run (ffmpeg on PATH, Python with test groups)
+        run: node scripts/ci-preparar.mjs
 
       # Quoted glob: node expands it itself, the same on bash and pwsh. --test-force-exit because some
       # tests import server.mjs, which keeps its HTTP server open.
