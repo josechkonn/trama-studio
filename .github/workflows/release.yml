@@ -65,8 +65,13 @@ jobs:
       - name: Typecheck and build the UI
         run: npm run build
 
-      - name: Cross-platform tests
-        run: node --test tests/plataforma.test.mjs tests/hardware.test.mjs tests/piezas.test.mjs tests/python-piezas.test.mjs tests/primer-arranque.test.mjs tests/tiktok-sesion.test.mjs tests/voicestudio-plataformas.test.mjs
+      - name: Complete ffmpeg for the tests (system or TRAMA's pinned download)
+        run: node scripts/ci-preparar-ffmpeg.mjs
+
+      # Quoted glob: node expands it itself, the same on bash and pwsh. --test-force-exit because some
+      # tests import server.mjs, which keeps its HTTP server open.
+      - name: Full test suite
+        run: node --test --test-force-exit "tests/*.test.mjs"
 
       - name: First-run downloads work on this OS (ffmpeg, Python, Chrome)
         run: node scripts/verificar-piezas.mjs --runtime resources/video-runtime
