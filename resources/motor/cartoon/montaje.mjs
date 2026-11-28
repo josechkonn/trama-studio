@@ -9,6 +9,7 @@
 //              6. portada, hoja de 16 cuadros, comprobar.mjs de video-base y el QA cuadro a cuadro (comprobar-video.py)
 import fs from 'node:fs/promises'
 import { existsSync, statSync } from 'node:fs'
+import { perfilActual } from '../hardware.mjs'
 import { resolverBinario } from '../plataforma.mjs'
 import { basename, isAbsolute, join, resolve } from 'node:path'
 import { createHash } from 'node:crypto'
@@ -158,7 +159,7 @@ export async function renderizarCartoon({ dir, manifest, runtime, motorDir, send
   const trabajo = join(dir, `render-trabajo-r${manifest.revision}`)
   await fs.rm(trabajo, { recursive: true, force: true })
   await fs.mkdir(trabajo, { recursive: true })
-  const chromiumOptions = { gl: 'angle' }
+  const chromiumOptions = { gl: perfilActual().remotion.gl }
   const vertical = manifest.format !== 'horizontal'
   const palabras = JSON.parse(await fs.readFile(join(dir, 'src', 'datos', 'palabras.json'), 'utf8'))
 
@@ -172,8 +173,8 @@ export async function renderizarCartoon({ dir, manifest, runtime, motorDir, send
   try {
     const composition = await selectComposition({ serveUrl, id: COMPOSICION, browserExecutable, chromiumOptions, puppeteerInstance: navegador })
     // WebGL con sombras 4096 y MSAA: pocos hilos rinden más que muchos.
-    const concurrency = Math.max(1, Math.min(4, Math.floor(os.cpus().length / 3)))
-    herramienta(send, 't_render', 'Remotion', `${composition.durationInFrames} cuadros a ${composition.fps} FPS · ${composition.width}×${composition.height} · ${concurrency} hilos · GPU ANGLE`)
+    const concurrency = perfilActual().remotion.concurrenciaPesada
+    herramienta(send, 't_render', 'Remotion', `${composition.durationInFrames} cuadros a ${composition.fps} FPS · ${composition.width}×${composition.height} · ${concurrency} hilos · GL ${chromiumOptions.gl}`)
     const soloVideo = join(trabajo, 'video-solo.mp4')
     const srcHash = await firmaDirectorio(join(dir, 'src'))
     const pubHash = await firmaDirectorio(join(dir, 'public'))

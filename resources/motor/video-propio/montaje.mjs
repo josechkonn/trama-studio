@@ -41,6 +41,7 @@
  */
 import fs from 'node:fs/promises'
 import { existsSync, realpathSync, statSync } from 'node:fs'
+import { argsH264Intermedio, perfilActual } from '../hardware.mjs'
 import { appDataDir, candidatosNavegador } from '../plataforma.mjs'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
@@ -1139,7 +1140,7 @@ export async function prepararMontaje({ dir, planPath = 'edicion/plan-montaje.js
     log('Cámara 30 fps CFR reutilizada del caché.')
   } else {
     log('Cámara a 30 fps CFR…')
-    await exec(ffmpegBin(), ['-v', 'error', '-y', '-i', videoFuenteReal, '-an', '-vf', 'fps=30,format=yuv420p', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '16', '-g', '15', camara], { maxBuffer: 32 * 1024 * 1024 })
+    await exec(ffmpegBin(), ['-v', 'error', '-y', '-i', videoFuenteReal, '-an', '-vf', 'fps=30,format=yuv420p', ...argsH264Intermedio(), '-g', '15', camara], { maxBuffer: 32 * 1024 * 1024 })
     if (camFirma) await escribirMetaCache(camMetaPath, { firma: camFirma })
   }
 
@@ -1329,8 +1330,8 @@ export async function renderizarMontaje({ dir, preparado, runtime, salida = join
   const segmentos = await construirSegmentosVideoPropio(raiz, datos, totalFrames)
   const cacheDir = join(raiz, 'render-cache')
   const soloVideo = join(trabajo, 'video-solo.mp4')
-  const chromiumOptions = { gl: 'angle' }
-  const concurrency = Math.max(2, Math.min(8, Math.floor(os.cpus().length / 2)))
+  const chromiumOptions = { gl: perfilActual().remotion.gl }
+  const concurrency = perfilActual().remotion.concurrencia
 
   // Compilar bundle y abrir Chrome SOLO si al menos 1 tramo necesita renderizarse
   let serveUrl = null

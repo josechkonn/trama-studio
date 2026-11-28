@@ -91,6 +91,7 @@ import { catalogoParaIA } from './resources/motor/fondos-catalogo.mjs';
 import { leerGuionDeDisco } from './resources/motor/guion-en-disco.mjs';
 import { auditarGuion, REGLAS_COHERENCIA_GUION_COMPACTAS } from './resources/motor/verificar-guion.mjs';
 import { cambiarRaiz, leerPreferencias, guardarPreferencias, volumenDe, espacio, validarDestino, moverContenido, reescribirRutas, rutaVigente, ARCHIVO_PROYECTOS } from './resources/motor/almacenamiento.mjs';
+import { prepararPerfil, perfilActual } from './resources/motor/hardware.mjs';
 import { abrir, appDataDir, workspaceDir, prepararPath, exportarBinarios, resolverPython, pythonDeVenv } from './resources/motor/plataforma.mjs';
 
 const execFileAsync = promisify(execFile);
@@ -103,6 +104,8 @@ const FEATURE_FLAGS = {
 // Usual tool folders of each OS (Homebrew, ~/.local/bin, the app's bundled bin dir) go before the system PATH.
 prepararPath();
 exportarBinarios();
+// Hardware profile (cores, RAM, working GPU encoders): cached per machine, so startup stays fast.
+prepararPerfil().catch((err) => console.warn('[hardware] detection failed, using software profile:', err.message));
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -253,6 +256,9 @@ app.use(express.urlencoded({ limit: '100mb', extended: true }));
 const motorVoz = crearMotorVozAIStudio(APP_SUPPORT);
 
 // Biblioteca abierta de sonido sin copyright (Openverse: Freesound CC0 + Jamendo + Wikimedia). Activa por defecto, 100% gratis.
+// Detected machine profile: tier, render threads, GL backend and video encoder.
+app.get('/api/equipo', (req, res) => res.json({ success: true, perfil: perfilActual() }));
+
 const configSonidoLibre = crearConfigSonidoLibre(APP_SUPPORT);
 const responderSonido = (res, fn) => Promise.resolve().then(fn).then(cuenta => res.json({ success: true, cuenta, catalogoUrl: OPENVERSE_WEB_URL }), e => res.status(e.status || 500).json({ success: false, error: e.message, cuenta: configSonidoLibre.estado() }));
 app.get('/api/sonido/cuenta', (req, res) => res.json({ success: true, cuenta: configSonidoLibre.estado(), catalogoUrl: OPENVERSE_WEB_URL,

@@ -3,6 +3,7 @@ import {findTiledFrames} from './tile-audit.mjs';
 import {collectProductionInputs, fingerprintInputs} from './production-inputs.mjs';
 import fs from 'node:fs/promises';
 import {existsSync, createReadStream} from 'node:fs';
+import { perfilActual } from './hardware.mjs';
 import { resolverBinario, ampliarPath, appDataDir, candidatosNavegador, resolverPython } from './plataforma.mjs';
 import {join, resolve, extname, isAbsolute} from 'node:path';
 import {createHash, randomUUID} from 'node:crypto';
@@ -415,7 +416,7 @@ export function registrarProduccion(app,{workspaceRoot,runtimeRoot,motorDir,gene
    const {cancel,cancelSignal}=makeCancelSignal();job.cancel=()=>{cancel();job.controller.abort();if(job.browser){job.browser.close({silent:true}).catch(()=>{});job.browser=null;}};
    const browserExecutable=candidatosNavegador().find(existsSync);
    if(!browserExecutable)throw failure('Se requiere Google Chrome instalado para renderizar.',503);
-   const chromiumOptions = { gl: 'angle' };
+   const chromiumOptions = { gl: perfilActual().remotion.gl };
    if(!res.headersSent){res.setHeader('Content-Type','text/event-stream; charset=utf-8');res.setHeader('Cache-Control','no-cache');res.flushHeaders?.();}
    temp=join(dir,`.render-${randomUUID()}`);await fs.mkdir(temp);
    send({type:'tool_start',tool:{id:'t_bundle',name:'Bash',target:'npx remotion bundle src/index.tsx',status:'running',input:{entryPoint:'src/index.tsx',outDir:join(temp,'bundle')}}});
