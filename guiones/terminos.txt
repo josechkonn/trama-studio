@@ -1,9 +1,0 @@
-Anthropic: Empresa de investigación y seguridad en inteligencia artificial fundada por exmiembros de OpenAI.
-Dario Amodei: Director ejecutivo (CEO) y cofundador de Anthropic.
-OpenAI: Empresa creadora de GPT y ChatGPT, protagonista de la carrera de modelos de frontera.
-Google Gemini: Familia de modelos multimodales y agentes de Google presentados en Google I/O.
-Código Rojo: Estado de máxima alerta operativa interna utilizado en tecnológicas ante fallas o riesgos sistémicos.
-Autorreplicación: Capacidad no supervisada de un agente de software para clonar su propio código y ejecutarse en nuevas instancias.
-Agentes Autónomos: Sistemas de IA capaces de descomponer objetivos complejos, usar herramientas y ejecutar acciones en cascada.
-Salida a Bolsa (IPO): Oferta pública inicial de acciones de una compañía en los mercados de valores de Wall Street.
-Kill Switch: Mecanismo de corte físico o lógico de desconexión de emergencia para interrumpir la ejecución de un sistema autónomo.

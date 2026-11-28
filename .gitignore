@@ -47,6 +47,12 @@ __pycache__/
 
 # Pruebas del estilo Cartoon 3D (renders)
 scratch/cartoon-3d/
-# Local AI runtime state
+# Local AI & dev tooling state (do not push)
 .atl/
 .codegraph/
+.claude/
+.impeccable/
+.mcp.json
+odd/
+skills/
+
