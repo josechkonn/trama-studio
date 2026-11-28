@@ -94,7 +94,8 @@
       ],
       "icon": "build/icon.png",
       "category": "AudioVideo",
-      "synopsis": "Estudio de producción audiovisual con IA"
+      "synopsis": "Estudio de producción audiovisual con IA",
+      "maintainer": "TRAMA Studio <josealechaconguerrero@gmail.com>"
     }
   },
   "dependencies": {
@@ -122,5 +123,9 @@
     "typescript": "^5.9.3",
     "vite": "^6.4.5"
   },
-  "description": "Estudio de producción audiovisual con IA."
+  "description": "Estudio de producción audiovisual con IA.",
+  "author": {
+    "name": "TRAMA Studio",
+    "email": "josealechaconguerrero@gmail.com"
+  }
 }
