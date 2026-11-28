@@ -180,7 +180,9 @@ test('PUNTO 1.5: esConsultaPostProyecto distingue consultas conversacionales (ej
     },
     cwd: '/tmp/test'
   });
-  assert.match(followUp, /NO modifiques, NO sobrescribas ni regeneres ningún archivo del proyecto/);
+  // df3819e: the chat works as a full assistant, but production files stay protected unless the user asks to edit them.
+  assert.match(followUp, /NO sobrescribas ni regeneres por tu cuenta los archivos de producción del video actual/);
+  assert.match(followUp, /a menos que el usuario pida explícitamente editarlos/);
   assert.match(followUp, /El 25% de Google/);
 });
 
