@@ -23,6 +23,7 @@
  */
 import fs from 'node:fs/promises'
 import { existsSync, realpathSync, statSync } from 'node:fs'
+import { resolverPython } from '../plataforma.mjs'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
@@ -46,13 +47,7 @@ function ffprobeBin() {
 }
 
 export function encontrarPythonSincronizacion() {
-  const candidatos = [
-    process.env.TRAMA_PYTHON_BIN,
-    join(os.homedir(), 'Library', 'Application Support', 'TRAMA Studio', 'python', 'venv', 'bin', 'python3'),
-    '/opt/homebrew/bin/python3',
-    '/usr/bin/python3'
-  ].filter(Boolean)
-  return candidatos.find((p) => existsSync(p)) || 'python3'
+  return resolverPython()
 }
 
 function rutaScriptPython() {

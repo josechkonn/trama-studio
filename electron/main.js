@@ -5,10 +5,11 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { iniciarNavegadorVoz, vincularVentanaNavegadorVoz } from './navegador-voz.js';
 import { independizarDeFocal } from './independizar.js';
-import { appDataDir, archivoPreferenciasAlmacenamiento, prepararPath } from '../resources/motor/plataforma.mjs';
+import { appDataDir, archivoPreferenciasAlmacenamiento, exportarBinarios, prepararPath } from '../resources/motor/plataforma.mjs';
 
 // Usual tool folders of each OS (Homebrew, ~/.local/bin, the app's bundled bin dir) go before the system PATH.
 prepararPath();
+exportarBinarios();
 
 // Los datos de TRAMA pueden vivir en un disco externo (enlazados desde la carpeta de datos de la app y la carpeta de
 // trabajo elegida en Opciones). Si ese disco no está conectado, se avisa en vez de arrancar sin datos.

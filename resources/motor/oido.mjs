@@ -7,10 +7,9 @@ import {randomUUID} from 'node:crypto';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import {join} from 'node:path';
-import {ffmpegBin, findModelsDir, findTranscriptionPython, measureLoudness, runProcess} from './medicion.mjs';
+import {ffmpegBin, ffprobeBin, findModelsDir, findTranscriptionPython, measureLoudness, runProcess} from './medicion.mjs';
 
 const exec = promisify(execFile);
-const ffprobeBin = () => ffmpegBin().replace(/ffmpeg$/, 'ffprobe');
 
 const EXTENSIONES = {mpeg: 'mp3', mp3: 'mp3', wav: 'wav', 'x-wav': 'wav', wave: 'wav', ogg: 'ogg', webm: 'webm', mp4: 'm4a', 'x-m4a': 'm4a', m4a: 'm4a', aac: 'aac', flac: 'flac', 'x-flac': 'flac', opus: 'opus', aiff: 'aiff', 'x-aiff': 'aiff', amr: 'amr'};
 

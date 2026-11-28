@@ -5,6 +5,7 @@
 // Nunca se envían enteras al navegador ni aparecen en un prompt: solo el servidor de TRAMA
 // y el MCP local `creador-trama` las leen desde aquí.
 import { existsSync, mkdirSync, readFileSync, writeFileSync, chmodSync } from 'node:fs'
+import { resolverBinario } from '../plataforma.mjs'
 import { execFileSync } from 'node:child_process'
 import { dirname, join } from 'node:path'
 import os from 'node:os'
@@ -251,17 +252,17 @@ export function detectarBinariosLocales() {
       if (existsSync(c)) return c
     }
     try {
-      const out = execFileSync('which', [cmd], { encoding: 'utf8', timeout: 2500, stdio: ['ignore', 'pipe', 'ignore'] }).trim()
+      const out = execFileSync(process.platform === 'win32' ? 'where' : 'which', [cmd], { encoding: 'utf8', timeout: 2500, stdio: ['ignore', 'pipe', 'ignore'] }).trim()
       return out || null
     } catch {
       return null
     }
   }
   return {
-    ffmpeg: buscar('ffmpeg', ['/opt/homebrew/bin/ffmpeg', '/usr/local/bin/ffmpeg']),
-    ffprobe: buscar('ffprobe', ['/opt/homebrew/bin/ffprobe', '/usr/local/bin/ffprobe']),
-    ytDlp: buscar('yt-dlp', ['/opt/homebrew/bin/yt-dlp', '/usr/local/bin/yt-dlp', join(os.homedir(), '.local', 'bin', 'yt-dlp')]),
-    npx: buscar('npx', ['/opt/homebrew/bin/npx', '/usr/local/bin/npx'])
+    ffmpeg: buscar('ffmpeg', [process.env.TRAMA_FFMPEG_BIN, resolverBinario('ffmpeg')].filter(Boolean)),
+    ffprobe: buscar('ffprobe', [process.env.TRAMA_FFPROBE_BIN, resolverBinario('ffprobe')].filter(Boolean)),
+    ytDlp: buscar('yt-dlp', [resolverBinario('yt-dlp')]),
+    npx: buscar('npx', [resolverBinario(process.platform === 'win32' ? 'npx.cmd' : 'npx')])
   }
 }
 

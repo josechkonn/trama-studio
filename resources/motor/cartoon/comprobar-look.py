@@ -17,6 +17,7 @@
 #   lavanda   lavanda clara ≤ 2 % (la skill: «nunca caras lavanda iluminadas»)
 # Sale con código 1 si hay ✘ (limón, lavanda o una toma lejos de todo rango); los ⚠ se miran y se arreglan.
 import json, os, subprocess, sys
+import shutil
 import numpy as np
 from PIL import Image
 
@@ -68,8 +69,8 @@ def abrir(p):
 
 
 def cuadros_video(vid, tomas):
-    ff = "/opt/homebrew/bin/ffmpeg" if os.path.exists("/opt/homebrew/bin/ffmpeg") else "ffmpeg"
-    fp = "/opt/homebrew/bin/ffprobe" if os.path.exists("/opt/homebrew/bin/ffprobe") else "ffprobe"
+    ff = os.environ.get("TRAMA_FFMPEG_BIN") or shutil.which("ffmpeg") or "ffmpeg"
+    fp = os.environ.get("TRAMA_FFPROBE_BIN") or shutil.which("ffprobe") or "ffprobe"
     info = json.loads(subprocess.run([fp, "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height:format=duration", "-of", "json", vid], capture_output=True, text=True).stdout)
     w, h = info["streams"][0]["width"], info["streams"][0]["height"]
     W, H = (540, 960) if h > w else (960, 540)

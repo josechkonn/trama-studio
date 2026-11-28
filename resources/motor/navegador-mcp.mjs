@@ -10,12 +10,13 @@
  */
 import { createInterface } from 'node:readline'
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import { resolverBinario } from './plataforma.mjs'
 import { join, resolve, sep } from 'node:path'
 import { Navegador, ACCIONES, cuadrosAVideo, limpiarCuadros } from './tutorial-web/navegador.mjs'
 import { guardarCredenciales, leerCredenciales, tieneMarcador } from './tutorial-web/credenciales.mjs'
 
 const PROYECTO = process.env.TRAMA_PROYECTO ? resolve(process.env.TRAMA_PROYECTO) : process.cwd()
-const FFMPEG = existsSync('/opt/homebrew/bin/ffmpeg') ? '/opt/homebrew/bin/ffmpeg' : 'ffmpeg'
+const FFMPEG = resolverBinario('ffmpeg')
 const nav = new Navegador()
 nav.usarCredenciales(leerCredenciales(PROYECTO))
 let formato = process.env.TRAMA_FORMATO === 'vertical' ? 'vertical' : 'horizontal'

@@ -85,24 +85,28 @@ export function pythonDeVenv(venvDir, platform = process.platform) {
   return platform === 'win32' ? p.join(venvDir, 'Scripts', 'python.exe') : p.join(venvDir, 'bin', 'python3');
 }
 
-export function candidatosPython(c) {
+/** Python candidates in order: override, caller extras, app venvs, ~/.venv, tool folders, system, bare command. */
+export function candidatosPython(c, extra = []) {
   const { platform, env, home } = ctx(c);
   const p = rutas(platform);
   const datos = appDataDir(c);
+  const comando = platform === 'win32' ? 'python' : 'python3';
   return [
     env.TRAMA_PYTHON_BIN,
+    ...extra,
     pythonDeVenv(p.join(datos, 'piezas', 'python', 'venv'), platform),
     pythonDeVenv(p.join(datos, 'python', 'venv'), platform),
     pythonDeVenv(p.join(home, '.venv'), platform),
+    ...carpetasHerramientas(c).map(d => p.join(d, nombreEjecutable(comando, platform))),
     platform === 'win32' ? '' : '/usr/bin/python3',
-    platform === 'win32' ? 'python' : 'python3'
+    comando
   ].filter(Boolean);
 }
 
-export function resolverPython(c) {
-  const { existe } = ctx(c);
-  const lista = candidatosPython(c);
-  return lista.find(x => path.isAbsolute(x) && existe(x)) || lista.at(-1);
+export function resolverPython(c, extra = []) {
+  const { existe, platform } = ctx(c);
+  const lista = candidatosPython(c, extra);
+  return lista.find(x => rutas(platform).isAbsolute(x) && existe(x)) || lista.at(-1);
 }
 
 /**
@@ -120,6 +124,19 @@ export function resolverBinario(nombre, c) {
     if (existe(candidato)) return candidato;
   }
   return archivo;
+}
+
+/**
+ * Publishes the resolved ffmpeg/ffprobe as TRAMA_FFMPEG_BIN / TRAMA_FFPROBE_BIN so child
+ * processes (Python scripts included) use the same binaries. A value the user set is kept.
+ */
+export function exportarBinarios(c) {
+  const { env } = ctx(c);
+  for (const nombre of ['ffmpeg', 'ffprobe']) {
+    const clave = `TRAMA_${nombre.toUpperCase()}_BIN`;
+    if (!env[clave]) env[clave] = resolverBinario(nombre, c);
+  }
+  return env;
 }
 
 /** Native command to open a file, folder or URL with the default app. */

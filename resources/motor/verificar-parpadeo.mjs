@@ -11,14 +11,12 @@
  */
 import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
+import { resolverBinario } from './plataforma.mjs'
 import { promisify } from 'node:util'
 
 const execFileAsync = promisify(execFile)
 
-const binDe = (nombre, fallback) => {
-  const cands = [`/opt/homebrew/bin/${nombre}`, `/usr/local/bin/${nombre}`]
-  return cands.find((p) => existsSync(p)) || fallback
-}
+const binDe = (nombre) => resolverBinario(nombre)
 
 export async function auditarParpadeoVideo(videoPath, {
   width = 192,

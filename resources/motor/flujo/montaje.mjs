@@ -12,6 +12,7 @@
 //              9. portada, hoja de revisión, auditoría técnica y medición de movimiento
 import fs from 'node:fs/promises'
 import { existsSync, statSync } from 'node:fs'
+import { resolverBinario } from '../plataforma.mjs'
 import { basename, dirname, extname, isAbsolute, join, resolve } from 'node:path'
 import { createHash } from 'node:crypto'
 import { createRequire } from 'node:module'
@@ -39,7 +40,7 @@ async function pythonParaPulso(extra = []) {
   return pythons[k]
 }
 const redondear = (v, d = 3) => Math.round(v * 10 ** d) / 10 ** d
-const ffprobeBin = () => (existsSync('/opt/homebrew/bin/ffprobe') ? '/opt/homebrew/bin/ffprobe' : 'ffprobe')
+const ffprobeBin = () => resolverBinario('ffprobe')
 const hash = (v) => createHash('sha256').update(v).digest('hex').slice(0, 16)
 async function digest(path) { return createHash('sha256').update(await fs.readFile(path)).digest('hex') }
 async function duracion(path) {

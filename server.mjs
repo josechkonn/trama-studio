@@ -91,7 +91,7 @@ import { catalogoParaIA } from './resources/motor/fondos-catalogo.mjs';
 import { leerGuionDeDisco } from './resources/motor/guion-en-disco.mjs';
 import { auditarGuion, REGLAS_COHERENCIA_GUION_COMPACTAS } from './resources/motor/verificar-guion.mjs';
 import { cambiarRaiz, leerPreferencias, guardarPreferencias, volumenDe, espacio, validarDestino, moverContenido, reescribirRutas, rutaVigente, ARCHIVO_PROYECTOS } from './resources/motor/almacenamiento.mjs';
-import { appDataDir, workspaceDir, prepararPath, resolverPython, pythonDeVenv } from './resources/motor/plataforma.mjs';
+import { appDataDir, workspaceDir, prepararPath, exportarBinarios, resolverPython, pythonDeVenv } from './resources/motor/plataforma.mjs';
 
 const execFileAsync = promisify(execFile);
 
@@ -102,6 +102,7 @@ const FEATURE_FLAGS = {
 
 // Usual tool folders of each OS (Homebrew, ~/.local/bin, the app's bundled bin dir) go before the system PATH.
 prepararPath();
+exportarBinarios();
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
