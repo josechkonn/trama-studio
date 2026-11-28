@@ -84,9 +84,13 @@ test('candidatosPython puts the override first and ends with the system command'
   assert.ok(lista.includes('/Users/ana/Library/Application Support/TRAMA Studio/piezas/python/venv/bin/python3'))
   assert.equal(lista.at(-1), 'python3')
   assert.ok(lista.indexOf('/opt/homebrew/bin/python3') < lista.indexOf('/usr/bin/python3'), 'Homebrew python before the system one')
+  const propio = '/Users/ana/Library/Application Support/TRAMA Studio/piezas/python/3.12.16/python/bin/python3'
+  assert.ok(lista.includes(propio), 'TRAMA own downloaded Python is a candidate')
+  assert.ok(lista.indexOf(propio) < lista.indexOf('/Users/ana/.venv/bin/python3'), 'own Python before the user ~/.venv')
   assert.equal(candidatosPython(mac, ['/extra/python3'])[0], '/extra/python3', 'extra candidates come right after the override')
   const winLista = candidatosPython(win)
   assert.ok(!winLista.some(x => x.includes('/opt/homebrew')))
+  assert.ok(winLista.includes('C:\\Users\\ana\\AppData\\Roaming\\TRAMA Studio\\piezas\\python\\3.12.16\\python\\python.exe'))
   assert.ok(winLista.includes('C:\\Users\\ana\\AppData\\Roaming\\TRAMA Studio\\piezas\\python\\venv\\Scripts\\python.exe'))
   assert.equal(winLista.at(-1), 'python')
 })

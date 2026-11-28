@@ -168,7 +168,15 @@ export async function pythonConNumpy(extra = []) {
   for (const bin of [process.env.TRAMA_PYTHON, ...candidatosPython(undefined, propios)].filter(Boolean)) {
     try { execFileSync(bin, ['-c', ['import numpy, scipy, PIL', ...extra.map((m) => `import ${m}`)].join('; ')], { stdio: 'ignore', timeout: 30000 }); pythonCache.set(clave, bin); return bin } catch {}
   }
-  throw new Error(`Hace falta Python 3 con numpy, scipy y Pillow${extra.length ? ` (y ${extra.join(', ')})` : ''} para el sonido y las comprobaciones.`)
+  // No Python on this machine has them: install TRAMA's own Python with the needed groups (first use only).
+  try {
+    const { asegurarPython, gruposParaModulos } = await import('../python-piezas.mjs')
+    const { python } = await asegurarPython({ grupos: gruposParaModulos(['numpy', 'scipy', 'PIL', ...extra]) })
+    pythonCache.set(clave, python)
+    return python
+  } catch (err) {
+    throw new Error(`Hace falta Python 3 con numpy, scipy y Pillow${extra.length ? ` (y ${extra.join(', ')})` : ''} para el sonido y las comprobaciones. No se pudo instalar: ${err.message}`)
+  }
 }
 
 /**
