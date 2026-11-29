@@ -1193,6 +1193,9 @@ async function obtenerModelos3DWorkspace() {
             const data = JSON.parse(await fs.readFile(join(modelosDir, f), 'utf8'));
             const stem = f.slice(0, -5);
             if (data?.id && data?.nombre && (existsSync(join(modelosDir, `${stem}.tsx`)) || existsSync(join(modelosDir, `${stem}.glb`)) || (data.sourcePath && existsSync(data.sourcePath)))) {
+              // La miniatura guardada puede apuntar a una carpeta de trabajo anterior: se toma la de esta carpeta.
+              const miniatura = join(modelosDir, `${stem}.png`);
+              if (existsSync(miniatura)) data.thumbnailUrl = `http://localhost:4949/api/workspace/file?path=${encodeURIComponent(miniatura)}`;
               modelsMap.set(data.id, data);
             }
           } catch {}
