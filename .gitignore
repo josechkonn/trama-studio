@@ -55,4 +55,6 @@ scratch/cartoon-3d/
 .mcp.json
 odd/
 skills/
+build/win-redist/*.exe
+
 

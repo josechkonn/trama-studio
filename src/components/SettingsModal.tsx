@@ -1033,6 +1033,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     ))}
                   </Group>
                 )}
+
+                <ComponentesOpcionalesCard t={t} btnGhost={btnGhost} darkMode={darkMode} />
               </>
             )}
 
@@ -2034,5 +2036,95 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         </div>
       </div>
     </div>
+  );
+};
+
+const ComponentesOpcionalesCard: React.FC<{ t: Theme; btnGhost: string; darkMode: boolean }> = ({ t, btnGhost }) => {
+  const [piezas, setPiezas] = useState<any>(null);
+  const [cargando, setCargando] = useState(false);
+
+  const cargar = async () => {
+    try {
+      const d = await (await fetch(`${API}/api/piezas`)).json();
+      if (d?.success) setPiezas(d.piezas);
+    } catch {}
+  };
+
+  useEffect(() => {
+    cargar();
+    const id = window.setInterval(cargar, 2000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  const instalar = async (id: 'reaVideo' | 'voiceStudio') => {
+    setCargando(true);
+    try {
+      await fetch(`${API}/api/piezas/${id}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+      await cargar();
+    } finally {
+      setCargando(false);
+    }
+  };
+
+  const rea = piezas?.reaVideo;
+  const vs = piezas?.voiceStudio;
+
+  return (
+    <Group t={t} title="Componentes opcionales" footer="Se instalan bajo demanda fuera del instalador base para mantener la app ligera.">
+      <Row
+        t={t}
+        title="Análisis de video (rea-video)"
+        hint={
+          rea?.instalacion?.activa
+            ? rea.instalacion.progreso?.detalle || 'Instalando en entorno aislado…'
+            : rea?.estado?.listo
+              ? 'Listo en entorno Python aislado (~420 MB).'
+              : rea?.instalacion?.error
+                ? `Error: ${rea.instalacion.error}`
+                : 'Deconstruye videos de referencia en VIDEO.md + report.html (~420 MB).'
+        }
+      >
+        {rea?.instalacion?.activa ? (
+          <span className={`inline-flex items-center gap-1.5 text-xs ${t.muted}`}>
+            <Loader2 className="w-3.5 h-3.5 animate-spin" /> Instalando
+          </span>
+        ) : rea?.estado?.listo ? (
+          <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-500">
+            <Check className="w-3.5 h-3.5" /> Instalado
+          </span>
+        ) : (
+          <button type="button" onClick={() => instalar('reaVideo')} disabled={cargando} className={btnGhost}>
+            <Download className="w-3.5 h-3.5 inline mr-1" /> Instalar
+          </button>
+        )}
+      </Row>
+      <Row
+        t={t}
+        title="VoiceStudio (voz local)"
+        hint={
+          vs?.instalacion?.activa
+            ? vs.instalacion.progreso?.detalle || 'Descargando instalador oficial…'
+            : vs?.estado?.instalado
+              ? 'Instalado en este equipo.'
+              : vs?.instalacion?.error
+                ? `Error: ${vs.instalacion.error}`
+                : 'Descarga y abre el instalador oficial (~650 MB + modelos).'
+        }
+      >
+        {vs?.instalacion?.activa ? (
+          <span className={`inline-flex items-center gap-1.5 text-xs ${t.muted}`}>
+            <Loader2 className="w-3.5 h-3.5 animate-spin" /> Descargando
+          </span>
+        ) : vs?.estado?.instalado ? (
+          <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-500">
+            <Check className="w-3.5 h-3.5" /> Instalado
+          </span>
+        ) : (
+          <button type="button" onClick={() => instalar('voiceStudio')} disabled={cargando} className={btnGhost}>
+            <Download className="w-3.5 h-3.5 inline mr-1" /> Instalar
+          </button>
+        )}
+      </Row>
+    </Group>
   );
 };
