@@ -1,12 +1,22 @@
 import React, { useEffect, useState } from 'react';
+import { RefreshCw } from 'lucide-react';
 import { useCodex, effortLabel } from '../hooks/useCodex';
 import { SkeletonCuenta } from './SkeletonCuenta';
 
-export function CodexSettings({ selectedModel, setSelectedModel }: { selectedModel: string; setSelectedModel: (model: string) => void }) {
+export function CodexSettings({
+  selectedModel,
+  setSelectedModel,
+  darkMode = true
+}: {
+  selectedModel: string;
+  setSelectedModel: (model: string) => void;
+  darkMode?: boolean;
+}) {
   const { status, error, loading, refresh, listo } = useCodex();
   const [loginUrl, setLoginUrl] = useState('');
   const [actionError, setActionError] = useState('');
   const [connecting, setConnecting] = useState(false);
+
   useEffect(() => {
     if (!loginUrl) return;
     const timer = window.setInterval(async () => {
@@ -18,73 +28,197 @@ export function CodexSettings({ selectedModel, setSelectedModel }: { selectedMod
     }, 3000);
     return () => window.clearInterval(timer);
   }, [loginUrl, refresh]);
+
   const login = async () => {
-    setConnecting(true); setActionError('');
+    setConnecting(true);
+    setActionError('');
     try {
       const response = await fetch('http://localhost:4949/api/codex/login', { method: 'POST' });
       const data = await response.json();
       if (!response.ok || !data.login?.authUrl) throw new Error(data.error || 'No se pudo iniciar sesión.');
       setLoginUrl(data.login.authUrl);
       await refresh();
-    } catch (error) { setActionError(error instanceof Error ? error.message : 'Error al conectar'); }
-    finally { setConnecting(false); }
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Error al conectar');
+    } finally {
+      setConnecting(false);
+    }
   };
+
+  const cardCls = darkMode
+    ? 'rounded-xl border border-dark-border-subtle bg-dark-card'
+    : 'rounded-xl border border-light-border bg-light-card';
+  const mutedCls = darkMode ? 'text-[#A1A1AA]' : 'text-[#575760]';
+  const faintCls = darkMode ? 'text-[#63636E]' : 'text-[#8A8A94]';
+  const ghostCls = darkMode
+    ? 'px-3 h-8 rounded-control text-[13px] font-medium bg-dark-elevated hover:border-dark-border-strong border border-dark-border text-[#F4F1EC] disabled:opacity-50 inline-flex items-center gap-1.5 transition-colors'
+    : 'px-3 h-8 rounded-control text-[13px] font-medium bg-light-elevated hover:border-light-border-strong border border-light-border text-[#141417] disabled:opacity-50 inline-flex items-center gap-1.5 transition-colors';
+  const primaryCls = darkMode
+    ? 'px-3 h-8 rounded-control text-[13px] font-medium bg-trama-500 hover:bg-trama-400 text-[#F4F1EC] border border-white/10 disabled:opacity-50 inline-flex items-center gap-1.5 transition-colors'
+    : 'px-3 h-8 rounded-control text-[13px] font-medium bg-trama-600 hover:bg-trama-700 text-white border border-black/10 disabled:opacity-50 inline-flex items-center gap-1.5 transition-colors';
+
   const buckets = status?.limits?.rateLimitsByLimitId;
-  const limits = buckets && Object.keys(buckets).length ? Object.values(buckets) : status?.limits?.rateLimits ? [status.limits.rateLimits] : [];
-  if (!listo) return <section className="space-y-5">
-    <p className="text-[13px] text-slate-400">Usa tu plan de ChatGPT con los modelos que Codex ofrece a tu cuenta.</p>
-    <SkeletonCuenta etiqueta="Consultando tu cuenta de ChatGPT…" />
-  </section>;
-  return <section className="space-y-5">
-    <p className="text-[13px] text-slate-400">Usa tu plan de ChatGPT con los modelos que Codex ofrece a tu cuenta.</p>
-    <div className="rounded-xl border border-slate-600/40 p-4 space-y-3">
-      <p className="font-semibold">{status?.account?.email || (status?.account ? 'Cuenta de ChatGPT conectada' : 'Conecta tu cuenta')}</p>
-      {status?.account && <p className="text-sm">Plan: <strong>{status.account.planType}</strong>{status.account.workspaceName && ` · ${status.account.workspaceName}`}</p>}
-      <p className="text-xs text-slate-400">Se comparte la sesión local de Codex. Cambiar de cuenta aquí también cambia esa sesión. El plan y los modelos los informa OpenAI.</p>
-      <div className="flex flex-wrap gap-2">
-        <button type="button" disabled={loading || connecting} onClick={() => { void refresh(); window.dispatchEvent(new Event('trama-codex-updated')); }} className="px-3 py-2 rounded-lg border border-slate-600 disabled:opacity-50">{loading ? 'Consultando…' : 'Actualizar cuenta y límites'}</button>
-        <button type="button" disabled={connecting || !!loginUrl} onClick={login} className="px-3 py-2 rounded-lg bg-trama-500 text-[#F4F1EC] font-semibold disabled:opacity-50">{connecting ? 'Conectando…' : status?.account ? 'Cambiar cuenta' : 'Iniciar sesión con ChatGPT'}</button>
+  const limits = buckets && Object.keys(buckets).length
+    ? Object.values(buckets)
+    : status?.limits?.rateLimits
+      ? [status.limits.rateLimits]
+      : [];
+
+  if (!listo) {
+    return (
+      <section className="space-y-4">
+        <p className={`text-[13px] ${mutedCls}`}>Opcional si ya tienes otra IA conectada.</p>
+        <SkeletonCuenta etiqueta="Consultando cuenta de ChatGPT…" />
+      </section>
+    );
+  }
+
+  return (
+    <section className="space-y-5">
+      <p className={`text-[13px] ${mutedCls}`}>
+        Usa tu suscripción de ChatGPT. Opcional si ya tienes otra IA conectada.
+      </p>
+
+      <div className={`${cardCls} p-4 space-y-3`}>
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="text-[13px] font-semibold truncate">
+                {status?.account?.email || (status?.account ? 'Cuenta de ChatGPT' : 'Sin conectar')}
+              </span>
+              <span className={`inline-flex items-center gap-1.5 text-xs ${status?.account ? 'text-emerald-500' : mutedCls}`}>
+                <span className={`w-1.5 h-1.5 rounded-full ${status?.account ? 'bg-emerald-500' : 'bg-zinc-500'}`} />
+                {status?.account ? 'Conectada' : 'Opcional'}
+              </span>
+            </div>
+            {status?.account && (
+              <p className={`text-xs mt-0.5 ${mutedCls}`}>
+                Plan {status.account.planType}{status.account.workspaceName ? ` · ${status.account.workspaceName}` : ''}
+              </p>
+            )}
+          </div>
+          <div className="flex items-center gap-2 flex-shrink-0">
+            <button
+              type="button"
+              disabled={loading || connecting}
+              onClick={() => { void refresh(); window.dispatchEvent(new Event('trama-codex-updated')); }}
+              title="Actualizar"
+              aria-label="Actualizar cuenta"
+              className={ghostCls}
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+            </button>
+            <button type="button" disabled={connecting || !!loginUrl} onClick={login} className={primaryCls}>
+              {connecting ? 'Conectando…' : status?.account ? 'Cambiar cuenta' : 'Conectar ChatGPT'}
+            </button>
+          </div>
+        </div>
+
+        {loginUrl && (
+          <div className={`pt-2 border-t ${darkMode ? 'border-white/[0.06]' : 'border-black/[0.07]'} flex flex-wrap items-center gap-3 text-xs`}>
+            <a href={loginUrl} target="_blank" rel="noreferrer" className="text-trama-400 underline font-medium">
+              Abrir inicio de sesión
+            </a>
+            <span className={mutedCls}>Completa el acceso en el navegador.</span>
+            <button
+              type="button"
+              className={`ml-auto underline ${mutedCls}`}
+              onClick={async () => {
+                try {
+                  const response = await fetch('http://localhost:4949/api/codex/login/cancel', { method: 'POST' });
+                  if (!response.ok) throw new Error('No se pudo cancelar.');
+                  setLoginUrl('');
+                  await refresh();
+                } catch (err) {
+                  setActionError(String(err));
+                }
+              }}
+            >
+              Cancelar
+            </button>
+          </div>
+        )}
+
+        {(actionError || status?.loginError || (status?.account && (error || status?.message))) && (
+          <p role="alert" className="text-xs text-rose-400">
+            {actionError || status?.loginError || error || status?.message}
+          </p>
+        )}
       </div>
-      {loginUrl && <div className="space-y-2">
-        <a href={loginUrl} target="_blank" rel="noreferrer" className="text-amber-500 underline">Abrir inicio de sesión de ChatGPT</a>
-        <p className="text-xs text-slate-400">Completa el acceso en el navegador. Esta pantalla se actualizará al terminar.</p>
-        <button type="button" className="text-sm underline" onClick={async () => {
-          try { const response = await fetch('http://localhost:4949/api/codex/login/cancel', { method: 'POST' }); if (!response.ok) throw new Error('No se pudo cancelar el acceso.'); setLoginUrl(''); await refresh(); }
-          catch (error) { setActionError(String(error)); }
-        }}>Cancelar acceso</button>
-      </div>}
-      {(error || actionError || status?.loginError || status?.message) && <p role="alert" className="text-sm text-amber-500">{error || actionError || status?.loginError || status?.message}</p>}
-    </div>
-    {status?.account && <>
-      <div className="space-y-3">
-        <h4 className="font-semibold">Consumo del plan</h4>
-        {limits.map((limit, index) => <div key={limit.limitId || index} className="rounded-xl border border-slate-600/40 p-4 space-y-3">
-          <p className="text-sm font-semibold">{limit.limitName || limit.limitId || 'Codex'}</p>
-          {(['primary', 'secondary'] as const).map(key => {
-            const value = limit[key];
-            if (!value || !Number.isFinite(value.usedPercent)) return null;
-            const used = Math.min(100, Math.max(0, value.usedPercent));
-            return <div key={key} className="space-y-1">
-              <div className="flex justify-between text-xs gap-3"><span>{value.windowDurationMins ? `${value.windowDurationMins / 60} h` : 'Ventana de uso'}</span><span>{used}% usado · {Math.round((100 - used) * 10) / 10}% disponible</span></div>
-              <progress className="w-full h-2 accent-amber-500" max={100} value={used} aria-label={`Consumo ${limit.limitName || 'Codex'} ${key}`} />
-              <p className="text-xs text-slate-400">{value.resetsAt ? `Se restablece: ${new Date(value.resetsAt * 1000).toLocaleString()}` : 'Fecha de reinicio no informada'}</p>
-            </div>;
-          })}
-          {!limit.primary && !limit.secondary && <p className="text-xs text-slate-400">Sin porcentajes informados para este límite.</p>}
-        </div>)}
-        {!limits.length && <p className="text-sm text-slate-400">{status.limitsError || 'OpenAI no ha informado límites para esta cuenta.'}</p>}
-        <p className="text-xs text-slate-400">La cuota corresponde al uso de Codex de tu cuenta, también fuera de TRAMA. Los tokens de cada generación se muestran en el chat.</p>
-      </div>
-      <div className="space-y-2">
-        <h4 className="font-semibold">Modelo para generar</h4>
-        <p className="text-xs text-slate-400">Catálogo devuelto por Codex. El acceso puede variar con tu cuenta y la disponibilidad del servicio.</p>
-        {status.models.map(model => <button key={model.id} type="button" aria-pressed={selectedModel === model.id} onClick={() => { setSelectedModel(model.id); window.dispatchEvent(new Event('trama-codex-updated')); }} className={`w-full text-left rounded-xl border p-3 ${selectedModel === model.id ? 'border-amber-500 bg-amber-500/10' : 'border-slate-600/40 hover:border-amber-500/60'}`}>
-          <div className="font-semibold">{model.name}{selectedModel === model.id ? ' · Seleccionado' : ''}</div>
-          <p className="text-xs text-slate-400 mt-1">{model.description}</p>
-          <p className="text-xs mt-2">Razonamiento: {model.efforts.map(option => effortLabel(option.id)).join(' · ') || 'Predeterminado del modelo'}</p>
-        </button>)}
-        {!status.models.length && <p className="text-sm text-slate-400">No se han recibido modelos. Actualiza la cuenta para intentarlo de nuevo.</p>}
-      </div>
-    </>}
-  </section>;
+
+      {status?.account && (
+        <>
+          {limits.length > 0 && (
+            <div className="space-y-2">
+              <h3 className={`text-xs font-medium px-1 ${mutedCls}`}>Consumo</h3>
+              <div className={`${cardCls} divide-y ${darkMode ? 'divide-white/[0.06]' : 'divide-black/[0.07]'}`}>
+                {limits.map((limit, index) => (
+                  <div key={limit.limitId || index} className="p-4 space-y-2.5">
+                    <p className="text-[13px] font-medium">{limit.limitName || limit.limitId || 'Codex'}</p>
+                    {(['primary', 'secondary'] as const).map(key => {
+                      const value = limit[key];
+                      if (!value || !Number.isFinite(value.usedPercent)) return null;
+                      const used = Math.min(100, Math.max(0, value.usedPercent));
+                      return (
+                        <div key={key} className="space-y-1">
+                          <div className="flex justify-between text-xs gap-3 tabular-nums">
+                            <span className={mutedCls}>{value.windowDurationMins ? `${value.windowDurationMins / 60} h` : 'Ventana'}</span>
+                            <span>{used}% usado</span>
+                          </div>
+                          <div className={`h-1.5 rounded-full overflow-hidden ${darkMode ? 'bg-white/10' : 'bg-black/10'}`}>
+                            <div className="h-full bg-trama-500 rounded-full" style={{ width: `${used}%` }} />
+                          </div>
+                          {value.resetsAt && (
+                            <p className={`text-[11px] tabular-nums ${faintCls}`}>
+                              Reinicia: {new Date(value.resetsAt * 1000).toLocaleString('es', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}
+                            </p>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <div className="space-y-2">
+            <h3 className={`text-xs font-medium px-1 ${mutedCls}`}>Modelo</h3>
+            <div className={`${cardCls} divide-y ${darkMode ? 'divide-white/[0.06]' : 'divide-black/[0.07]'}`}>
+              {status.models.map(model => {
+                const active = selectedModel === model.id;
+                return (
+                  <button
+                    key={model.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => { setSelectedModel(model.id); window.dispatchEvent(new Event('trama-codex-updated')); }}
+                    className={`w-full text-left px-4 py-2.5 flex items-center gap-3 transition-colors ${
+                      active
+                        ? (darkMode ? 'bg-trama-500/10' : 'bg-trama-600/10')
+                        : (darkMode ? 'hover:bg-white/[0.03]' : 'hover:bg-black/[0.02]')
+                    }`}
+                  >
+                    <span className={`w-2 h-2 rounded-full flex-shrink-0 ${active ? 'bg-trama-500' : (darkMode ? 'bg-white/15' : 'bg-black/15')}`} />
+                    <div className="min-w-0 flex-1">
+                      <div className="text-[13px] font-medium truncate">{model.name}</div>
+                      {model.description && <p className={`text-xs truncate ${mutedCls}`}>{model.description}</p>}
+                    </div>
+                    {model.efforts.length > 0 && (
+                      <span className={`text-[11px] flex-shrink-0 ${faintCls}`}>
+                        {model.efforts.map(o => effortLabel(o.id)).join(' · ')}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+              {!status.models.length && (
+                <p className={`px-4 py-3 text-xs ${mutedCls}`}>Sin modelos cargados. Pulsa actualizar.</p>
+              )}
+            </div>
+          </div>
+        </>
+      )}
+    </section>
+  );
 }
