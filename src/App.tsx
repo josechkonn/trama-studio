@@ -37,6 +37,7 @@ export const App: React.FC = () => {
   const [storageError, setStorageError] = useState('');
   const [activeTab, setActiveTab] = useState<TabId>('director');
   const [labInitialTab, setLabInitialTab] = useState<'evaluacion' | 'estilos'>('evaluacion');
+  const [labInitialSessionId, setLabInitialSessionId] = useState<string | null>(null);
   const [isDirectorMonitorOpen, setIsDirectorMonitorOpen] = useState(false);
   const [generatingProjectIds, setGeneratingProjectIds] = useState<Record<string, boolean>>({});
   const [liveToolsByProject, setLiveToolsByProject] = useState<Record<string, ToolCall[]>>({});
@@ -2083,7 +2084,8 @@ Puedes revisar el desglose en el panel central o elegir una opción rápida para
               }}
               onOpenCreadorSettings={() => openSettingsAt('creador')}
               onOpenVozSettings={() => openSettingsAt('voz')}
-              onOpenTallerEstilos={() => { setLabInitialTab('estilos'); setActiveTab('laboratorio'); }}
+              onOpenTallerEstilos={() => { setLabInitialTab('estilos'); setLabInitialSessionId(null); setActiveTab('laboratorio'); }}
+              onOpenTallerEstilosConSesion={(sessionId) => { setLabInitialTab('estilos'); setLabInitialSessionId(sessionId); setActiveTab('laboratorio'); }}
             />
           )}
 
@@ -2108,6 +2110,7 @@ Puedes revisar el desglose en el panel central o elegir una opción rápida para
             <Laboratorio
               selectedModel={selectedModel}
               initialTab={labInitialTab}
+              initialSessionId={labInitialSessionId}
               onOpenMemoria={() => { syncMemoriaCount(); setActiveTab('memoria'); }}
             />
           )}

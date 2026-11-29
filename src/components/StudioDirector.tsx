@@ -432,6 +432,7 @@ interface StudioDirectorProps {
   onOpenCreadorSettings?: () => void;
   onOpenVozSettings?: () => void;
   onOpenTallerEstilos?: () => void;
+  onOpenTallerEstilosConSesion?: (sessionId: string) => void;
 }
 
 export const StudioDirector: React.FC<StudioDirectorProps> = ({
@@ -453,7 +454,8 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
   onNavigateTo3D,
   onOpenCreadorSettings,
   onOpenVozSettings,
-  onOpenTallerEstilos
+  onOpenTallerEstilos,
+  onOpenTallerEstilosConSesion
 }) => {
   const [copilotOpen, setCopilotOpen] = useState(false);
   const [inputText, setInputText] = useState('');
@@ -465,6 +467,91 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
   const [aiCapacity, setAiCapacity] = useState<string>('medium');
   const [uploadingMedia, setUploadingMedia] = useState(false);
   const [uploadMediaError, setUploadMediaError] = useState<string | null>(null);
+  const [analisisRef, setAnalisisRef] = useState<{
+    cargando: boolean;
+    necesitaInstalar?: boolean;
+    instalando?: boolean;
+    error?: string;
+    videoPath?: string;
+    resultado?: { hash: string; outDir: string; videoPath: string; tieneReporteHtml: boolean; resumen: string };
+  } | null>(null);
+
+  const analizarVideoReferenciaChat = async (videoPath: string) => {
+    setAnalisisRef({ cargando: true, videoPath });
+    try {
+      const res = await fetch('http://localhost:4949/api/analisis-video/analizar', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ videoPath })
+      });
+      const data = await res.json();
+      if (res.status === 412) {
+        setAnalisisRef({ cargando: false, necesitaInstalar: true, videoPath, error: data.error });
+        return;
+      }
+      if (!data?.success) throw new Error(data?.error || 'No se pudo analizar el video.');
+      setAnalisisRef({
+        cargando: false,
+        videoPath,
+        resultado: {
+          hash: data.hash,
+          outDir: data.outDir,
+          videoPath: data.videoPath,
+          tieneReporteHtml: Boolean(data.tieneReporteHtml),
+          resumen: data.resumen || data.videoMdTexto || ''
+        }
+      });
+    } catch (err: any) {
+      setAnalisisRef({ cargando: false, videoPath, error: err?.message || 'Error analizando referencia.' });
+    }
+  };
+
+  const instalarReaVideoDesdeChat = async () => {
+    const videoPath = analisisRef?.videoPath;
+    setAnalisisRef((prev) => ({ ...(prev || { cargando: false }), instalando: true, error: undefined }));
+    try {
+      await fetch('http://localhost:4949/api/piezas/reaVideo', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{}'
+      });
+      for (let i = 0; i < 180; i++) {
+        await new Promise((r) => setTimeout(r, 2000));
+        const st = await (await fetch('http://localhost:4949/api/piezas/reaVideo')).json();
+        if (st?.estado?.listo) {
+          if (videoPath) await analizarVideoReferenciaChat(videoPath);
+          else setAnalisisRef(null);
+          return;
+        }
+        if (st?.instalacion && !st.instalacion.activa && st.instalacion.error) {
+          throw new Error(st.instalacion.error);
+        }
+      }
+      throw new Error('La instalación tardó demasiado. Puedes continuarla en Opciones.');
+    } catch (err: any) {
+      setAnalisisRef((prev) => ({ ...(prev || { cargando: false }), instalando: false, error: err?.message }));
+    }
+  };
+
+  const guardarAnalisisComoEstilo = async () => {
+    if (!analisisRef?.resultado) return;
+    try {
+      const res = await fetch('http://localhost:4949/api/laboratorio/estilos/desde-analisis', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          outDir: analisisRef.resultado.outDir,
+          videoPath: analisisRef.resultado.videoPath,
+          titulo: `Estilo desde ${project.titulo || 'referencia'}`
+        })
+      });
+      const data = await res.json();
+      if (!data?.success || !data?.sesion?.id) throw new Error(data?.error || 'No se pudo abrir en Laboratorio.');
+      onOpenTallerEstilosConSesion?.(data.sesion.id);
+    } catch (err: any) {
+      setAnalisisRef((prev) => (prev ? { ...prev, error: err?.message } : prev));
+    }
+  };
   const [zoomedCroquis, setZoomedCroquis] = useState<CroquisLightboxData | null>(null);
   const aiDropdownRef = useRef<HTMLDivElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -1500,6 +1587,67 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
         </div>
       )}
 
+      {analisisRef && (
+        <div className="flex flex-wrap items-center justify-between gap-2 px-2.5 py-2 rounded-lg bg-slate-900/90 border border-amber-500/30 text-[11px] text-slate-200">
+          {analisisRef.cargando ? (
+            <span className="inline-flex items-center gap-1.5 text-amber-300">
+              <Loader2 className="w-3.5 h-3.5 animate-spin" /> Analizando referencia con rea-video (VIDEO.md)…
+            </span>
+          ) : analisisRef.necesitaInstalar ? (
+            <>
+              <span className="text-amber-200">rea-video no está instalado todavía (~420 MB en entorno aislado).</span>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={instalarReaVideoDesdeChat}
+                  disabled={analisisRef.instalando}
+                  className="px-2 py-1 rounded bg-amber-500 text-slate-950 font-semibold hover:bg-amber-400 disabled:opacity-50"
+                >
+                  {analisisRef.instalando ? 'Instalando rea-video…' : 'Instalar y analizar'}
+                </button>
+                <button type="button" onClick={() => setAnalisisRef(null)} className="p-1 text-slate-400 hover:text-white"><X className="w-3 h-3" /></button>
+              </div>
+            </>
+          ) : analisisRef.error ? (
+            <>
+              <span className="text-red-300">{analisisRef.error}</span>
+              <button type="button" onClick={() => setAnalisisRef(null)} className="p-1 text-slate-400 hover:text-white"><X className="w-3 h-3" /></button>
+            </>
+          ) : analisisRef.resultado ? (
+            <>
+              <span className="font-semibold text-emerald-300">VIDEO.md listo ({analisisRef.resultado.hash})</span>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {analisisRef.resultado.tieneReporteHtml && (
+                  <a
+                    href={`http://localhost:4949/api/analisis-video/reporte?outDir=${encodeURIComponent(analisisRef.resultado.outDir)}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="px-2 py-1 rounded border border-slate-700 hover:border-slate-500 text-slate-200"
+                  >
+                    Ver report.html
+                  </a>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setInputText((prev: string) => `${prev ? `${prev}\n\n` : ''}Referencia analizada con rea-video (VIDEO.md):\n${analisisRef.resultado!.resumen.slice(0, 3500)}`)}
+                  className="px-2 py-1 rounded border border-slate-700 hover:border-amber-400 text-amber-200"
+                >
+                  Usar en chat
+                </button>
+                <button
+                  type="button"
+                  onClick={guardarAnalisisComoEstilo}
+                  className="px-2 py-1 rounded bg-emerald-600 hover:bg-emerald-500 text-white font-semibold"
+                >
+                  Guardar como estilo en Laboratorio
+                </button>
+                <button type="button" onClick={() => setAnalisisRef(null)} className="p-1 text-slate-400 hover:text-white"><X className="w-3 h-3" /></button>
+              </div>
+            </>
+          ) : null}
+        </div>
+      )}
+
       {/* Vista previa de adjuntos */}
       {project.imagenesAdjuntas && project.imagenesAdjuntas.length > 0 && (
         <div className="flex items-center space-x-2 px-1 overflow-x-auto py-1">
@@ -1533,6 +1681,17 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
               <span className="text-[11px] text-slate-200 max-w-[140px] truncate font-medium">
                 {isVidPath ? vidNombre : isAudPath ? audNombre : item.startsWith('video:') ? item.replace('video:', '') : item.startsWith('doc:') ? item.replace('doc:', '') : (item.startsWith('data:audio') ? `Audio ${idx + 1}` : item.startsWith('data:') ? `Imagen ${idx + 1}` : item)}
               </span>
+              {isVidPath && vidParts[0] && (
+                <button
+                  type="button"
+                  onClick={() => analizarVideoReferenciaChat(decodeURIComponent(vidParts[0]))}
+                  disabled={Boolean(analisisRef?.cargando || analisisRef?.instalando)}
+                  className="px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-500/40 text-[10px] font-semibold text-amber-300 hover:bg-amber-500/30 flex-shrink-0 disabled:opacity-40"
+                  title="Deconstruir este video plano a plano con rea-video (VIDEO.md)"
+                >
+                  Analizar ref.
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => removeImage(idx)}
