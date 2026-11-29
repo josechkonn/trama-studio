@@ -1,3 +1,4 @@
+import { ActualizacionesCard } from './Actualizaciones';
 import { CodexSettings } from './CodexSettings';
 import { ClaudeCodeSettings } from './ClaudeCodeSettings';
 import { CreadorSettings } from './CreadorSettings';
@@ -1034,6 +1035,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   </Group>
                 )}
 
+                <ActualizacionesCard btnGhost={btnGhost} mutedClass={t.muted} />
                 <ComponentesOpcionalesCard t={t} btnGhost={btnGhost} darkMode={darkMode} />
               </>
             )}

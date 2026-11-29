@@ -1,3 +1,4 @@
+import { AvisoActualizacion } from './components/Actualizaciones';
 import React, { useState, useEffect, useCallback } from 'react';
 import { loadProjects, saveProjects } from './projectStorage';
 import { TitleBar } from './components/TitleBar';
@@ -2128,6 +2129,8 @@ Puedes revisar el desglose en el panel central o elegir una opción rápida para
           )}
         </main>
       </div>
+
+      <AvisoActualizacion />
 
       {/* Modal Completo de Opciones & Configuración de Conexiones */}
       <SettingsModal

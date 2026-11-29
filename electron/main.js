@@ -5,6 +5,8 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { iniciarNavegadorVoz, vincularVentanaNavegadorVoz } from './navegador-voz.js';
 import { independizarDeFocal } from './independizar.js';
+import electronUpdater from 'electron-updater';
+import { crearActualizador } from './actualizador.js';
 import { appDataDir, archivoPreferenciasAlmacenamiento, exportarBinarios, prepararPath } from '../resources/motor/plataforma.mjs';
 
 // Usual tool folders of each OS (Homebrew, ~/.local/bin, the app's bundled bin dir) go before the system PATH.
@@ -160,6 +162,20 @@ ipcMain.handle('open-path', async (event, folderPath) => {
   return false;
 });
 
+// Actualizaciones: avisa al abrir y cada 6 h; el usuario decide cuándo descargar. Solo baja los bloques que cambiaron.
+const actualizador = crearActualizador({
+  autoUpdater: electronUpdater.autoUpdater,
+  enviar: estado => mainWindow?.webContents.send('actualizacion-estado', estado),
+  abrirExterno: url => shell.openExternal(url),
+  plataforma: process.platform,
+  empaquetado: app.isPackaged,
+  appImage: !!process.env.APPIMAGE
+});
+ipcMain.handle('update-check', () => actualizador.buscar(true));
+ipcMain.handle('update-download', () => actualizador.descargar());
+ipcMain.handle('update-install', () => actualizador.instalar());
+ipcMain.on('app-version', event => { event.returnValue = app.getVersion(); });
+
 app.on('second-instance', () => {
   if (mainWindow) {
     if (mainWindow.isMinimized()) mainWindow.restore();
@@ -174,6 +190,8 @@ app.whenReady().then(async () => {
   });
 
   createWindow();
+  setTimeout(() => actualizador.buscar(false), 8000);
+  setInterval(() => actualizador.buscar(false), 6 * 60 * 60 * 1000);
 
   // Copia real de los datos que aún enlazaban a FOCAL Studio (en segundo plano, una sola vez).
   independizarDeFocal(appSupportDir).catch((e) => console.error('Error independizando de FOCAL Studio:', e));

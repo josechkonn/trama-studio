@@ -1,6 +1,6 @@
 {
   "name": "trama-studio",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "type": "module",
   "main": "electron/main.js",
@@ -21,7 +21,8 @@
     "mac": {
       "category": "public.app-category.video",
       "target": [
-        "dmg"
+        "dmg",
+        "zip"
       ],
       "icon": "build/icon.icns",
       "identity": "-",
@@ -97,13 +98,21 @@
       "category": "AudioVideo",
       "synopsis": "Estudio de producción audiovisual con IA",
       "maintainer": "TRAMA Studio <josealechaconguerrero@gmail.com>"
-    }
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "josechkonn",
+        "repo": "trama-studio"
+      }
+    ]
   },
   "dependencies": {
     "@anthropic-ai/claude-agent-sdk": "^0.3.319",
     "bluebird": "^3.7.2",
     "clsx": "^2.1.1",
     "cors": "^2.8.5",
+    "electron-updater": "^6.8.11",
     "express": "^5.1.0",
     "lucide-react": "^1.16.0",
     "playwright-core": "^1.64.0",
