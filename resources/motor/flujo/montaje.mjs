@@ -122,15 +122,20 @@ async function copiarComponentes(investigacion, src) {
       nombres.push(f.replace(/\.tsx$/, ''))
     }
   }
-  const indice = [
+  await fs.writeFile(join(destino, 'index.ts'), indicePropios(nombres))
+  return nombres
+}
+
+/** Índice de los componentes propios. La IA a veces exporta con nombre y no por defecto:
+ *  se importa el módulo entero y se toma el que exista, para que un solo archivo no rompa el build. */
+export function indicePropios(nombres) {
+  return [
     '// Generado por montaje.mjs: los componentes propios de este video (flujo/componentes/*.tsx de la investigación).',
-    ...nombres.map((n) => `import ${n} from './${n}'`),
-    `const propios: Record<string, unknown> = { ${nombres.join(', ')} }`,
+    ...nombres.map((n) => `import * as m_${n} from './${n}'`),
+    `const propios: Record<string, unknown> = { ${nombres.map((n) => `${n}: (m_${n} as any).default ?? (m_${n} as any).${n}`).join(', ')} }`,
     'export default propios',
     ''
   ].join('\n')
-  await fs.writeFile(join(destino, 'index.ts'), indice)
-  return nombres
 }
 
 // ───────────────────────── Voz ─────────────────────────
