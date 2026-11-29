@@ -12,6 +12,14 @@ import {
   eliminarItemVault, enmarcarPregunta, guardarConversacion, historialParaPrompt, leerConversacion, leerVault,
   listarConversaciones, normalizarDecision, normalizarDemos, nuevoId, promptAnalista, transcriptCouncil
 } from './laboratorio.mjs';
+import {
+  eliminarEstiloUsuario, exportarEstiloZip, guardarEstiloUsuario, importarEstiloZip,
+  inspeccionarEstiloZip, leerEstiloUsuario, listarEstilosUsuario
+} from '../estilos-paquete.mjs';
+import {
+  aplicarPropuestaEstilo, crearSesionEstilo, eliminarSesionEstilo, enmarcarPreguntaEstilo,
+  guardarSesionEstilo, leerSesionEstilo, listarSesionesEstilo, normalizarIntensidad, promptArquitectoEstilos
+} from './taller-estilos.mjs';
 
 const normal = (s = '') => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
 const slugArchivo = (s) => normal(s).replace(/ /g, '-').slice(0, 40) || 'demo';
@@ -285,7 +293,7 @@ export function registrarLaboratorio(app, deps) {
     if (!mensaje) throw Object.assign(new Error('Escribe tu pregunta.'), { status: 400 });
     const vaultIds = Array.isArray(req.body?.vaultIds) ? req.body.vaultIds : [];
     const model = req.body?.model;
-    const effort = req.body?.effort || 'medium';
+    const effort = normalizarIntensidad(req.body?.effort);
     // Reintento: la pregunta ya está guardada, no se repite.
     const ultimo = [...conv.mensajes].reverse().find((m) => m.rol === 'usuario');
     const yaGuardada = req.body?.reintento && ultimo?.texto === mensaje;
@@ -337,7 +345,7 @@ export function registrarLaboratorio(app, deps) {
     lanzar(ws, conv.id, { tipo: 'council', fase: 'asesores', mensaje: `Convocando al council con ${nombreModelo(model)}…`, modelo: model, reintento: { tipo: 'council', texto: pregunta } }, async () => {
       const preguntaEnmarcada = enmarcarPregunta({ pregunta, contexto: await contexto(ws), historial });
       const rapida = preguntarIA(ws, { model, effort: 'low' });
-      const profunda = preguntarIA(ws, { model, effort: req.body?.effort || 'medium' });
+      const profunda = preguntarIA(ws, { model, effort: normalizarIntensidad(req.body?.effort) });
       const council = await correrCouncil({
         preguntaEnmarcada,
         preguntar: (t, etiqueta) => (etiqueta === 'presidente' ? profunda : rapida)(t, `council-${etiqueta}`),
@@ -447,4 +455,200 @@ export function registrarLaboratorio(app, deps) {
     deps.alCambiarDecisiones?.(ws);
     return { decision, decisiones: listarDecisiones(ws) };
   }));
+
+  // ───── taller de creación de estilos (.trama-style) ─────
+  const anotarEstilo = (ws, sesionId, mensaje, propuesta) => {
+    let sesion = leerSesionEstilo(ws, sesionId);
+    if (!sesion) return null;
+    sesion.mensajes.push(mensaje);
+    if (propuesta) sesion = aplicarPropuestaEstilo(sesion, propuesta);
+    return guardarSesionEstilo(ws, sesion);
+  };
+
+  function lanzarEstilo(ws, sesionId, trabajo, fn) {
+    trabajos.set(sesionId, { listos: [], desde: new Date().toISOString(), ...trabajo });
+    Promise.resolve().then(fn).catch((e) => {
+      console.error(`[taller-estilos] ${trabajo.tipo} falló:`, e?.message || e);
+      anotarEstilo(ws, sesionId, mensajeError(trabajo.tipo, e, trabajo.modelo, trabajo.reintento));
+    }).finally(() => trabajos.delete(sesionId));
+  }
+
+  app.get('/api/laboratorio/estilos/sesiones', (req, res) => responder(res, () => ({
+    sesiones: listarSesionesEstilo(raiz(req)).map((s) => ({ ...s, trabajando: trabajos.has(s.id) }))
+  })));
+
+  app.post('/api/laboratorio/estilos/sesiones', (req, res) => responder(res, () => ({
+    sesion: crearSesionEstilo(raiz(req), String(req.body?.titulo || 'Nuevo estilo').slice(0, 80))
+  })));
+
+  app.get('/api/laboratorio/estilos/sesiones/:id', (req, res) => responder(res, () => {
+    const sesion = leerSesionEstilo(raiz(req), req.params.id);
+    if (!sesion) throw Object.assign(new Error('Esa sesión de estilo ya no existe.'), { status: 404 });
+    return { sesion: conTrabajo(sesion) };
+  }));
+
+  app.delete('/api/laboratorio/estilos/sesiones/:id', (req, res) => responder(res, () => ({
+    eliminado: eliminarSesionEstilo(raiz(req), req.params.id)
+  })));
+
+  app.post('/api/laboratorio/estilos/sesiones/:id/mensaje', (req, res) => responder(res, async () => {
+    const ws = raiz(req);
+    const sesion = leerSesionEstilo(ws, req.params.id);
+    if (!sesion) throw Object.assign(new Error('Esa sesión de estilo ya no existe.'), { status: 404 });
+    ocupada(sesion.id);
+    const mensaje = String(req.body?.texto || '').trim();
+    if (!mensaje) throw Object.assign(new Error('Describe qué estilo quieres crear o ajustar.'), { status: 400 });
+    const model = req.body?.model;
+    const effort = normalizarIntensidad(req.body?.effort);
+
+    const ultimo = [...sesion.mensajes].reverse().find((m) => m.rol === 'usuario');
+    const yaGuardada = req.body?.reintento && ultimo?.texto === mensaje;
+    const historial = historialParaPrompt(sesion.mensajes.filter((m) => !m.error && (!yaGuardada || m !== ultimo)));
+    if (!yaGuardada) {
+      sesion.mensajes.push({ id: nuevoId('m'), rol: 'usuario', texto: mensaje, fecha: new Date().toISOString() });
+      if (sesion.mensajes.filter((m) => m.rol === 'usuario').length === 1) sesion.titulo = mensaje.slice(0, 70);
+      guardarSesionEstilo(ws, sesion);
+    }
+
+    lanzarEstilo(ws, sesion.id, {
+      tipo: 'mensaje', fase: 'pensando',
+      mensaje: `Diseñando estilo (${effort}) con ${nombreModelo(model)}…`,
+      modelo: model, reintento: { tipo: 'mensaje', texto: mensaje }
+    }, async () => {
+      const prompt = promptArquitectoEstilos({ mensaje, borrador: sesion.borrador, historial, intensidad: effort });
+      let json = null;
+      let crudo = '';
+      for (let intento = 0; intento < 2 && !json?.respuesta; intento++) {
+        crudo = await preguntarIA(ws, { model, effort })(
+          intento ? `${prompt}\n\nIMPORTANTE: tu respuesta anterior no era JSON válido. Devuelve SOLO el JSON.` : prompt,
+          `estilo-chat-${sesion.id}`
+        );
+        json = extraerJson(crudo);
+      }
+      if (!json?.respuesta && !crudo.trim()) throw new Error('la IA no devolvió texto');
+      anotarEstilo(ws, sesion.id, {
+        id: nuevoId('m'), rol: 'ia', fecha: new Date().toISOString(), modelo: model, effort,
+        texto: String(json?.respuesta || crudo).trim(),
+        sugerirCouncil: Boolean(json?.sugerir_council),
+        preguntaCouncil: String(json?.pregunta_council || '').trim()
+      }, json?.propuestaEstilo);
+    });
+
+    return { sesion: conTrabajo(leerSesionEstilo(ws, sesion.id)) };
+  }));
+
+  app.post('/api/laboratorio/estilos/sesiones/:id/council', (req, res) => responder(res, async () => {
+    const ws = raiz(req);
+    const sesion = leerSesionEstilo(ws, req.params.id);
+    if (!sesion) throw Object.assign(new Error('Esa sesión de estilo ya no existe.'), { status: 404 });
+    ocupada(sesion.id);
+    const pregunta = String(req.body?.pregunta || '').trim();
+    if (!pregunta) throw Object.assign(new Error('Falta la pregunta para el council.'), { status: 400 });
+    const model = req.body?.model;
+    const effort = normalizarIntensidad(req.body?.effort);
+    const historial = historialParaPrompt(sesion.mensajes.filter((m) => !m.error), 8);
+    const texto = `🏛️ Al council: ${pregunta}`;
+    const ultimo = [...sesion.mensajes].reverse().find((m) => m.rol === 'usuario');
+    if (!(req.body?.reintento && ultimo?.texto === texto)) {
+      sesion.mensajes.push({ id: nuevoId('m'), rol: 'usuario', texto, fecha: new Date().toISOString() });
+      guardarSesionEstilo(ws, sesion);
+    }
+
+    lanzarEstilo(ws, sesion.id, {
+      tipo: 'council', fase: 'asesores',
+      mensaje: `Convocando al council de estilos (${effort}) con ${nombreModelo(model)}…`,
+      modelo: model, reintento: { tipo: 'council', texto: pregunta }
+    }, async () => {
+      const preguntaEnmarcada = enmarcarPreguntaEstilo({ pregunta, borrador: sesion.borrador, historial });
+      const rapida = preguntarIA(ws, { model, effort: effort === 'high' ? 'medium' : 'low' });
+      const profunda = preguntarIA(ws, { model, effort });
+      const council = await correrCouncil({
+        preguntaEnmarcada,
+        preguntar: (t, etiqueta) => (etiqueta === 'presidente' ? profunda : rapida)(t, `estilo-council-${etiqueta}`),
+        extraerJson,
+        onEvento: (e) => {
+          const t = trabajos.get(sesion.id);
+          if (!t) return;
+          t.fase = e.fase;
+          if (e.mensaje) t.mensaje = e.mensaje;
+          if (e.fase === 'asesor' && e.nombre) t.listos = [...t.listos, e.nombre];
+        }
+      });
+      const v = council.veredicto;
+      anotarEstilo(ws, sesion.id, {
+        id: nuevoId('m'), rol: 'council', fecha: new Date().toISOString(),
+        texto: String(v.recomendacion || ''), modelo: model, effort,
+        council: { asesores: council.asesores, mapaAnonimo: council.mapaAnonimo, revisiones: council.revisiones, fallidos: council.fallidos, veredicto: v }
+      });
+    });
+
+    return { sesion: conTrabajo(leerSesionEstilo(ws, sesion.id)) };
+  }));
+
+  app.post('/api/laboratorio/estilos/sesiones/:id/publicar', (req, res) => responder(res, async () => {
+    const ws = raiz(req);
+    const sesion = leerSesionEstilo(ws, req.params.id);
+    if (!sesion) throw Object.assign(new Error('Esa sesión de estilo ya no existe.'), { status: 404 });
+    const guardado = await guardarEstiloUsuario(ws, {
+      manifest: sesion.borrador?.manifest,
+      skillMd: sesion.borrador?.skillMd,
+      archivosExtra: sesion.borrador?.archivosExtra || []
+    });
+    return { estilo: guardado.manifest, verificacion: guardado.verificacion, estilos: await listarEstilosUsuario(ws) };
+  }));
+
+  // ───── paquetes portables .trama-style en espacio de usuario ─────
+  app.get('/api/estilos-usuario', (req, res) => responder(res, async () => ({
+    estilos: await listarEstilosUsuario(raiz(req))
+  })));
+
+  app.get('/api/estilos-usuario/:id', (req, res) => responder(res, async () => {
+    const detalle = await leerEstiloUsuario(raiz(req), req.params.id);
+    if (!detalle) throw Object.assign(new Error('Estilo no encontrado.'), { status: 404 });
+    return detalle;
+  }));
+
+  app.get('/api/estilos-usuario/:id/exportar', async (req, res) => {
+    try {
+      const zip = await exportarEstiloZip(raiz(req), req.params.id);
+      res.setHeader('Content-Type', 'application/zip');
+      res.setHeader('Content-Disposition', `attachment; filename="${req.params.id}.trama-style"`);
+      res.send(zip);
+    } catch (e) {
+      res.status(e.status || 500).json({ success: false, error: e.message });
+    }
+  });
+
+  const decodificarArchivoBase64 = (b64) => {
+    const limpio = String(b64 || '').replace(/^data:[^;]+;base64,/, '').trim();
+    if (!limpio) throw Object.assign(new Error('Falta el archivo .trama-style.'), { status: 400 });
+    return Buffer.from(limpio, 'base64');
+  };
+
+  app.post('/api/estilos-usuario/inspeccionar', (req, res) => responder(res, () => {
+    const buf = decodificarArchivoBase64(req.body?.archivoBase64);
+    const info = inspeccionarEstiloZip(buf);
+    return { manifest: info.manifest, archivos: info.archivos, containsCode: info.containsCode, verificacion: info.verificacion };
+  }));
+
+  app.post('/api/estilos-usuario/importar', (req, res) => responder(res, async () => {
+    const ws = raiz(req);
+    const buf = decodificarArchivoBase64(req.body?.archivoBase64);
+    const importado = await importarEstiloZip(ws, buf, {
+      aceptarCodigo: Boolean(req.body?.aceptarCodigo),
+      sobrescribir: req.body?.sobrescribir !== false
+    });
+    return { estilo: importado.manifest, verificacion: importado.verificacion, estilos: await listarEstilosUsuario(ws) };
+  }));
+
+  app.post('/api/estilos-usuario/:id/verificar', (req, res) => responder(res, async () => {
+    const detalle = await leerEstiloUsuario(raiz(req), req.params.id);
+    if (!detalle) throw Object.assign(new Error('Estilo no encontrado.'), { status: 404 });
+    return { verificacion: detalle.verificacion };
+  }));
+
+  app.delete('/api/estilos-usuario/:id', (req, res) => responder(res, async () => ({
+    eliminado: await eliminarEstiloUsuario(raiz(req), req.params.id),
+    estilos: await listarEstilosUsuario(raiz(req))
+  })));
 }
