@@ -59,7 +59,7 @@ export const CoreSettings: React.FC<CoreSettingsProps> = ({ darkMode }) => {
         }`}>
           <div className="flex items-center justify-between mb-4">
             <div className="flex items-center space-x-2.5">
-              <div className="p-2 rounded-xl bg-cyan-500/10 text-cyan-400 border border-cyan-500/20">
+              <div className="p-2 rounded-xl bg-cyan-500/10 text-cyan-400 ">
                 <Cpu className="w-4 h-4" />
               </div>
               <div>
@@ -68,7 +68,7 @@ export const CoreSettings: React.FC<CoreSettingsProps> = ({ darkMode }) => {
               </div>
             </div>
 
-            <span className="px-2.5 py-0.5 rounded-full text-xs font-mono font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+            <span className="px-2.5 py-0.5 rounded text-xs font-mono font-bold bg-emerald-500/10 text-emerald-400 ">
               Conectado (Zed 0.0.0)
             </span>
           </div>
@@ -104,7 +104,7 @@ export const CoreSettings: React.FC<CoreSettingsProps> = ({ darkMode }) => {
         }`}>
           <div className="flex items-center justify-between mb-4">
             <div className="flex items-center space-x-2.5">
-              <div className="p-2 rounded-xl bg-indigo-500/10 text-indigo-400 border border-indigo-500/20">
+              <div className="p-2 rounded-xl bg-indigo-500/10 text-indigo-400 ">
                 <Radio className="w-4 h-4" />
               </div>
               <div>
@@ -113,7 +113,7 @@ export const CoreSettings: React.FC<CoreSettingsProps> = ({ darkMode }) => {
               </div>
             </div>
 
-            <span className="px-2.5 py-0.5 rounded-full text-xs font-mono font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+            <span className="px-2.5 py-0.5 rounded text-xs font-mono font-bold bg-emerald-500/10 text-emerald-400 ">
               Puerto {cdpPort} Escuchando
             </span>
           </div>
@@ -147,7 +147,7 @@ export const CoreSettings: React.FC<CoreSettingsProps> = ({ darkMode }) => {
         }`}>
           <div className="flex items-center justify-between">
             <div className="flex items-center space-x-2.5">
-              <div className="p-2 rounded-xl bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+              <div className="p-2 rounded-xl bg-emerald-500/10 text-emerald-400 ">
                 <Film className="w-4 h-4" />
               </div>
               <div>

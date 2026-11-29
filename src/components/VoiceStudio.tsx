@@ -57,7 +57,7 @@ export const VoiceStudio: React.FC<VoiceStudioProps> = ({
             </p>
           </div>
 
-          <div className="flex items-center space-x-2 px-3 py-1.5 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-xs font-semibold">
+          <div className="flex items-center space-x-2 px-3 py-1.5 rounded bg-emerald-500/10 text-emerald-400 text-xs font-semibold">
             <Radio className="w-3.5 h-3.5 animate-pulse" />
             <span>CDP Activo (24 kHz Mono WAV)</span>
           </div>
@@ -73,7 +73,7 @@ export const VoiceStudio: React.FC<VoiceStudioProps> = ({
                 onClick={() => setSelectedVoice(v.nombre)}
                 className={`p-4 rounded-2xl border cursor-pointer transition-all duration-150 flex flex-col justify-between ${
                   isSelected
-                    ? 'bg-amber-500/10 border-amber-400 shadow-md ring-1 ring-amber-400/40'
+                    ? 'bg-amber-500/10 shadow-md ring-1 ring-amber-400/40'
                     : darkMode
                       ? 'bg-dark-card/60 border-dark-border hover:border-slate-600'
                       : 'bg-white border-light-border hover:border-zinc-300'
@@ -126,7 +126,7 @@ export const VoiceStudio: React.FC<VoiceStudioProps> = ({
           <div className="flex items-center justify-between mb-3">
             <div className="flex items-center space-x-2">
               <Sliders className="w-4 h-4 text-amber-400" />
-              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-200">
+              <h3 className="text-xs font-bold text-slate-200">
                 Banco de Prueba Fonética (cifras.py)
               </h3>
             </div>

@@ -120,7 +120,7 @@ export const FormattedChatMessage: React.FC<FormattedChatMessageProps> = ({ text
       elements.push(
         <div key={`img_${i}`} className="my-2 rounded-xl overflow-hidden border border-slate-700/80 bg-black/40 max-w-md">
           <img src={srcUrl} alt={altTxt} className="w-full max-h-80 object-contain block" />
-          {altTxt && <div className="px-2.5 py-1 text-[10px] font-mono text-slate-400 border-t border-slate-800/80 truncate">{altTxt}</div>}
+          {altTxt && <div className="px-2.5 py-1 text-[11px] font-mono text-slate-400 border-t border-slate-800/80 truncate">{altTxt}</div>}
         </div>
       );
       continue;

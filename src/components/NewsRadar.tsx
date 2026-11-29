@@ -123,7 +123,7 @@ export const NewsRadar: React.FC<NewsRadarProps> = ({ darkMode, onSelectTopic })
             >
               <div className="flex items-center justify-between mb-2">
                 <div className="flex items-center space-x-2 text-xs font-semibold">
-                  <span className="px-2.5 py-0.5 rounded-full bg-amber-500/10 text-amber-400 border border-amber-500/20">
+                  <span className="px-2.5 py-0.5 rounded bg-amber-500/10 text-amber-400 ">
                     {item.fuente}
                   </span>
                   <span className="text-slate-400">{item.cuenta}</span>

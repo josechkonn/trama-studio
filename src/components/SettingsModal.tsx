@@ -137,7 +137,7 @@ const palette = (darkMode: boolean) => darkMode
       faint: 'text-[#63636E]',
       input: 'bg-dark-base border-dark-border text-[#F4F1EC] placeholder:text-[#63636E] focus:border-trama-400',
       ghost: 'bg-dark-elevated hover:border-dark-border-strong border border-dark-border text-[#F4F1EC]',
-      navOn: 'bg-trama-500/15 text-[#F4F1EC] border border-trama-500/35',
+      navOn: 'bg-trama-500/15 text-[#F4F1EC] ',
       navOff: 'text-[#A1A1AA] hover:text-[#F4F1EC] hover:bg-dark-elevated/70 border border-transparent',
       track: 'bg-white/10'
     }
@@ -151,7 +151,7 @@ const palette = (darkMode: boolean) => darkMode
       faint: 'text-[#8A8A94]',
       input: 'bg-light-card border-light-border text-[#141417] placeholder:text-[#8A8A94] focus:border-trama-600',
       ghost: 'bg-light-elevated hover:border-light-border-strong border border-light-border text-[#141417]',
-      navOn: 'bg-trama-600/10 text-[#141417] border border-trama-600/25',
+      navOn: 'bg-trama-600/10 text-[#141417] ',
       navOff: 'text-[#575760] hover:text-[#141417] hover:bg-light-elevated border border-transparent',
       track: 'bg-black/10'
     };
@@ -860,12 +860,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         {/* Barra lateral */}
         <aside className={`w-56 flex-shrink-0 border-r flex flex-col ${t.side}`}>
           <div className="px-4 pt-5 pb-3">
-            <h2 className="text-[15px] font-semibold tracking-tight">Opciones</h2>
+            <h2 className="text-[14px] font-semibold tracking-tight">Opciones</h2>
           </div>
           <nav className="px-2 space-y-4 flex-1 overflow-y-auto pb-2">
             {navGroups.map((group) => (
               <div key={group.title} className="space-y-0.5">
-                <div className={`px-2.5 pb-1 text-[10px] font-semibold uppercase tracking-wider ${t.faint}`}>
+                <div className={`px-2.5 pb-1 text-[11px] font-semibold ${t.faint}`}>
                   {group.title}
                 </div>
                 {group.items.map(({ id, label, icon: Icon, badge }) => (
@@ -886,7 +886,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     {id === 'youtube' && youtubeConectado && <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />}
                     {id === 'voz' && (Boolean(aiStudioStatus.cuenta || aiStudioStatus.tieneApiKey) || Boolean(elevenStatus?.conectado) || Boolean(vsStatus?.ejecutando)) && <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />}
                     {id === 'sonido' && sonidoLibreActivo && <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />}
-                    {id === 'apis' && apisConectadas > 0 && <span className={`text-[10px] tabular-nums ${t.faint}`}>{apisConectadas}</span>}
+                    {id === 'apis' && apisConectadas > 0 && <span className={`text-[11px] tabular-nums ${t.faint}`}>{apisConectadas}</span>}
                   </button>
                 ))}
               </div>
@@ -908,7 +908,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         {/* Contenido */}
         <div className="flex-1 min-w-0 flex flex-col">
           <header className={`h-14 px-6 flex items-center justify-between border-b flex-shrink-0 ${t.line}`}>
-            <h1 className="text-[15px] font-semibold">{nav.find(n => n.id === section)?.label}</h1>
+            <h1 className="text-[14px] font-semibold">{nav.find(n => n.id === section)?.label}</h1>
             <button
               type="button"
               onClick={onClose}
@@ -1079,8 +1079,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     role={oauthFeedback.ok ? 'status' : 'alert'}
                     className={`rounded-lg px-3 py-2 text-[13px] flex items-start gap-2 ${
                       oauthFeedback.ok
-                        ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
-                        : 'bg-rose-500/10 text-rose-400 border border-rose-500/25'
+                        ? 'bg-emerald-500/10 text-emerald-400 '
+                        : 'bg-rose-500/10 text-rose-400 '
                     }`}
                   >
                     {oauthFeedback.ok ? <Check className="w-4 h-4 mt-0.5 flex-shrink-0" /> : <AlertTriangle className="w-4 h-4 mt-0.5 flex-shrink-0" />}
@@ -1211,7 +1211,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             <span className="text-[13px] font-semibold">ElevenLabs</span>
                             <Status t={t} ok>Conectada</Status>
                             {elevenStatus.suscripcion?.tier && (
-                              <span className="text-[10px] px-1.5 py-0.5 rounded bg-trama-500/15 text-trama-400 uppercase font-semibold whitespace-nowrap">
+                              <span className="text-[11px] px-1.5 py-0.5 rounded bg-trama-500/15 text-trama-400 font-semibold whitespace-nowrap">
                                 Plan {elevenStatus.suscripcion.tier}
                               </span>
                             )}
@@ -1311,7 +1311,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                                 key={v.voiceId}
                                 className={`text-[11px] px-2 py-0.5 rounded-full border ${
                                   v.esPersonalizada
-                                    ? 'bg-trama-500/15 border-trama-500/40 text-trama-400 font-semibold'
+                                    ? 'bg-trama-500/15 text-trama-400 font-semibold'
                                     : `${t.card} ${t.muted}`
                                 }`}
                               >
@@ -1492,7 +1492,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                               : vsStatus?.instalado ? 'En reposo' : 'No instalado'}
                           </Status>
                           {vsStatus?.motorActivo && (
-                            <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-400 font-mono whitespace-nowrap">
+                            <span className="text-[11px] px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-400 font-mono whitespace-nowrap">
                               {vsStatus.motorActivo}
                             </span>
                           )}
@@ -1694,7 +1694,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             key={v.id}
                             className={`inline-flex items-center gap-1.5 text-[11px] px-2.5 py-1 rounded-full border ${
                               v.esClonada
-                                ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300 font-semibold'
+                                ? 'bg-emerald-500/15 text-emerald-300 font-semibold'
                                 : `${t.card} ${t.muted}`
                             }`}
                           >

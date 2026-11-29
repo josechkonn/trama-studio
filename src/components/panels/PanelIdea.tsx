@@ -145,11 +145,7 @@ export const PanelIdea: React.FC<PanelIdeaProps> = ({
         {/* Encabezado del Panel */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-800/80">
           <div className="min-w-0">
-            <div className="flex items-center space-x-2 text-xs font-bold text-amber-400 uppercase tracking-widest mb-1">
-              <Lightbulb className="w-4 h-4 flex-shrink-0" />
-              <span>Etapa 1 · Idea</span>
-            </div>
-            <h2 className="text-xl sm:text-2xl font-black tracking-tight text-slate-100 flex items-center space-x-2">
+            <h2 className="text-xl sm:text-2xl font-semibold tracking-tight text-slate-100 flex items-center space-x-2">
               <span>Investigación</span>
             </h2>
           </div>
@@ -192,7 +188,7 @@ export const PanelIdea: React.FC<PanelIdeaProps> = ({
                 <span className="w-2 h-2 rounded-full bg-amber-400 animate-ping" />
                 <span>✎ Investigando y escribiendo en vivo: {liveIdeaDraft.path}</span>
               </div>
-              <span className="text-[10px] font-mono text-slate-400">
+              <span className="text-[11px] font-mono text-slate-400">
                 {liveIdeaDraft.text.length} caracteres
               </span>
             </div>
@@ -207,12 +203,12 @@ export const PanelIdea: React.FC<PanelIdeaProps> = ({
         {project.creadorRecomendacion && (() => {
           const rec = project.creadorRecomendacion!;
           const etiquetaVeredicto: Record<string, { texto: string; clase: string }> = {
-            cambiar_formula: { texto: 'Cambiar fórmula', clase: 'bg-amber-500/20 text-amber-300 border-amber-400/40' },
-            ajustar_tema: { texto: 'Tema con más tracción disponible', clase: 'bg-emerald-500/20 text-emerald-300 border-emerald-400/40' },
-            potenciar_angulo: { texto: 'Potenciar ángulo', clase: 'bg-sky-500/20 text-sky-300 border-sky-400/40' },
-            luz_verde: { texto: 'Luz verde', clase: 'bg-emerald-500/20 text-emerald-300 border-emerald-400/40' }
+            cambiar_formula: { texto: 'Cambiar fórmula', clase: 'bg-amber-500/20 text-amber-300 ' },
+            ajustar_tema: { texto: 'Tema con más tracción disponible', clase: 'bg-emerald-500/20 text-emerald-300 ' },
+            potenciar_angulo: { texto: 'Potenciar ángulo', clase: 'bg-sky-500/20 text-sky-300 ' },
+            luz_verde: { texto: 'Luz verde', clase: 'bg-emerald-500/20 text-emerald-300 ' }
           };
-          const badge = etiquetaVeredicto[rec.veredicto] || { texto: rec.veredicto, clase: 'bg-amber-500/20 text-amber-300 border-amber-400/40' };
+          const badge = etiquetaVeredicto[rec.veredicto] || { texto: rec.veredicto, clase: 'bg-amber-500/20 text-amber-300 ' };
           return (
             <div className={`p-5 rounded-3xl border space-y-4 shadow-lg animate-fadeIn ${
               darkMode ? 'bg-gradient-to-br from-amber-500/[0.07] via-slate-900/90 to-slate-950 border-amber-500/35' : 'bg-white border-trama-300'
@@ -223,7 +219,7 @@ export const PanelIdea: React.FC<PanelIdeaProps> = ({
                     <Flame className="w-4 h-4" />
                   </div>
                   <div>
-                    <div className="text-[10px] font-black uppercase tracking-widest text-amber-400">
+                    <div className="text-[11px] font-semibold text-amber-400">
                       Modo Creador · Dictamen Pre-Video
                     </div>
                     <h3 className="text-sm sm:text-base font-bold text-slate-100">
@@ -231,7 +227,7 @@ export const PanelIdea: React.FC<PanelIdeaProps> = ({
                     </h3>
                   </div>
                 </div>
-                <span className={`px-2.5 py-1 rounded-full text-[11px] font-bold border ${badge.clase}`}>
+                <span className={`px-2.5 py-1 rounded text-[11px] font-bold border ${badge.clase}`}>
                   {badge.texto}
                 </span>
               </div>
@@ -239,13 +235,13 @@ export const PanelIdea: React.FC<PanelIdeaProps> = ({
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
                 {rec.temaRecomendado && (
                   <div className="p-3 rounded-2xl bg-slate-950/70 border border-slate-800 space-y-1">
-                    <span className="text-[10px] uppercase tracking-wider font-bold text-emerald-400">Tema / ángulo recomendado</span>
+                    <span className="text-[11px] font-bold text-emerald-400">Tema / ángulo recomendado</span>
                     <p className="text-slate-100 font-semibold leading-snug">{rec.temaRecomendado}</p>
                   </div>
                 )}
                 {rec.formulaRecomendada && (
                   <div className="p-3 rounded-2xl bg-slate-950/70 border border-slate-800 space-y-1">
-                    <span className="text-[10px] uppercase tracking-wider font-bold text-amber-400">Fórmula y ritmo sugeridos</span>
+                    <span className="text-[11px] font-bold text-amber-400">Fórmula y ritmo sugeridos</span>
                     <p className="text-slate-100 font-semibold leading-snug">
                       {rec.formulaRecomendada}
                       {rec.ritmoRecomendado ? ` · ${rec.ritmoRecomendado}` : ''}
@@ -255,13 +251,13 @@ export const PanelIdea: React.FC<PanelIdeaProps> = ({
                 )}
                 {rec.hookPropuesto && (
                   <div className="p-3 rounded-2xl bg-slate-950/70 border border-slate-800 space-y-1 md:col-span-2">
-                    <span className="text-[10px] uppercase tracking-wider font-bold text-sky-400">Gancho sugerido (primeros 3 s)</span>
+                    <span className="text-[11px] font-bold text-sky-400">Gancho sugerido (primeros 3 s)</span>
                     <p className="text-slate-200 italic leading-snug">«{rec.hookPropuesto}»</p>
                   </div>
                 )}
                 {rec.formulasAEvitar && rec.formulasAEvitar.length > 0 && (
-                  <div className="p-3 rounded-2xl bg-amber-500/10 border border-amber-500/30 space-y-1 md:col-span-2">
-                    <span className="text-[10px] uppercase tracking-wider font-bold text-amber-300 inline-flex items-center gap-1">
+                  <div className="p-3 rounded-2xl bg-amber-500/10 space-y-1 md:col-span-2">
+                    <span className="text-[11px] font-bold text-amber-300 inline-flex items-center gap-1">
                       <AlertTriangle className="w-3 h-3" />
                       Fórmulas a evitar hoy (fatiga / caída detectada)
                     </span>
@@ -272,7 +268,7 @@ export const PanelIdea: React.FC<PanelIdeaProps> = ({
 
               {rec.referencias && rec.referencias.length > 0 && (
                 <div className="space-y-1.5 pt-2 border-t border-slate-800/70">
-                  <span className="text-[10px] uppercase tracking-wider font-bold text-slate-400">Referencias virales detectadas</span>
+                  <span className="text-[11px] font-bold text-slate-400">Referencias virales detectadas</span>
                   <div className="flex flex-wrap gap-2">
                     {rec.referencias.map((r, i) => (
                       <a
@@ -313,7 +309,7 @@ export const PanelIdea: React.FC<PanelIdeaProps> = ({
                     <Volume2 className="w-4 h-4" />
                   </div>
                   <div className="min-w-0">
-                    <div className="text-[10px] font-black uppercase tracking-widest text-amber-400">
+                    <div className="text-[11px] font-semibold text-amber-400">
                       Video Propio · Guía de Emoción e Intensidad
                     </div>
                     <h3 className="text-sm font-bold text-slate-100 truncate">
@@ -329,12 +325,12 @@ export const PanelIdea: React.FC<PanelIdeaProps> = ({
                       onClick={onToggleEjemploVoz}
                       className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-all flex items-center gap-1.5 ${
                         project.videoPropioEjemploVoz
-                          ? 'bg-amber-500/20 border-amber-400/60 text-amber-200'
+                          ? 'bg-amber-500/20 text-amber-200'
                           : 'bg-slate-800/80 border-slate-700 text-slate-400 hover:text-slate-200'
                       }`}
                     >
                       <span>Incluir ejemplo de audio</span>
-                      <span className={`text-[10px] font-mono px-1.5 py-0.5 rounded ${
+                      <span className={`text-[11px] font-mono px-1.5 py-0.5 rounded ${
                         project.videoPropioEjemploVoz ? 'bg-amber-400/25 text-amber-300' : 'bg-slate-900 text-slate-500'
                       }`}>
                         {project.videoPropioEjemploVoz ? 'ON' : 'OFF'}
@@ -365,7 +361,7 @@ export const PanelIdea: React.FC<PanelIdeaProps> = ({
               </div>
 
               {errorEjemploVoz && (
-                <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/30 text-xs text-red-300">
+                <div className="p-3 rounded-xl bg-red-500/10 text-xs text-red-300">
                   {errorEjemploVoz}
                 </div>
               )}
@@ -414,13 +410,13 @@ export const PanelIdea: React.FC<PanelIdeaProps> = ({
                               #{esc.numero} · {esc.nombre}
                             </span>
                             {esc.plano && (
-                              <span className="text-[10px] font-mono text-slate-400 uppercase flex-shrink-0">
+                              <span className="text-[11px] font-mono text-slate-400 flex-shrink-0">
                                 {esc.plano}
                               </span>
                             )}
                           </div>
                           {esc.emocion && (
-                            <span className="inline-block text-[10px] font-semibold px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-300 border border-amber-500/30">
+                            <span className="inline-block text-[11px] font-semibold px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-300 ">
                               {esc.emocion}
                             </span>
                           )}
@@ -490,11 +486,11 @@ export const PanelIdea: React.FC<PanelIdeaProps> = ({
             {idea?.hook && (
               <div className="p-4 sm:p-5 rounded-2xl border border-amber-500/30 bg-gradient-to-br from-amber-500/10 via-amber-500/5 to-transparent relative overflow-hidden shadow-lg shadow-amber-500/5">
                 <div className="flex items-center justify-between mb-2">
-                  <span className="text-xs font-extrabold text-amber-400 uppercase tracking-widest flex items-center space-x-1.5">
+                  <span className="text-xs font-semibold text-amber-400 flex items-center space-x-1.5">
                     <Sparkles className="w-3.5 h-3.5 text-amber-400" />
                     <span>Hook de Retención Inicial (0 - 3 Segundos) · Foco Único</span>
                   </span>
-                  <span className="text-[10px] font-mono font-bold text-amber-300 bg-amber-500/20 px-2 py-0.5 rounded-md border border-amber-500/30">
+                  <span className="text-[11px] font-mono font-bold text-amber-300 bg-amber-500/20 px-2 py-0.5 rounded-md ">
                     MÁXIMA ATENCIÓN
                   </span>
                 </div>
@@ -529,7 +525,7 @@ export const PanelIdea: React.FC<PanelIdeaProps> = ({
                         url: toMediaUrl(recursos.hojaCapturas!),
                         titulo: 'Hoja de Contactos Visual (Mosaico de Todas las Pruebas)'
                       })}
-                      className="px-3 py-1.5 rounded-xl text-xs font-bold bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 flex items-center space-x-1.5 transition-all"
+                      className="px-3 py-1.5 rounded-xl text-xs font-bold bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 flex items-center space-x-1.5 transition-all"
                     >
                       <Layers className="w-3.5 h-3.5" />
                       <span>Ver Hoja de Contactos Completa</span>
@@ -576,7 +572,7 @@ export const PanelIdea: React.FC<PanelIdeaProps> = ({
                           </span>
                         </div>
                         {cap.dominio && (
-                          <div className="absolute top-2 left-2 px-2 py-0.5 rounded-md bg-slate-950/80 backdrop-blur-md text-[10px] font-mono text-amber-300 border border-amber-500/20">
+                          <div className="absolute top-2 left-2 px-2 py-0.5 rounded-md bg-slate-950/80 backdrop-blur-md text-[11px] font-mono text-amber-300 border border-amber-500/20">
                             {cap.dominio}
                           </div>
                         )}
@@ -585,7 +581,7 @@ export const PanelIdea: React.FC<PanelIdeaProps> = ({
                       {/* Detalles y frase citada */}
                       <div className="p-3.5 space-y-2 flex-1 flex flex-col justify-between">
                         <div>
-                          <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block mb-1">
+                          <span className="text-[11px] font-bold text-slate-400 block mb-1">
                             Frase Recortada / Cita Visual:
                           </span>
                           <p className="text-xs font-semibold text-slate-200 leading-snug line-clamp-3">
@@ -595,11 +591,11 @@ export const PanelIdea: React.FC<PanelIdeaProps> = ({
 
                         <div className="flex items-center justify-between pt-2 border-t border-slate-800/40 text-[11px]">
                           {cap.px ? (
-                            <span className="font-mono text-slate-500 text-[10px]">
+                            <span className="font-mono text-slate-500 text-[11px]">
                               {cap.px[0]} × {cap.px[1]} px
                             </span>
                           ) : (
-                            <span className="text-slate-500 text-[10px]">Prueba Verificada</span>
+                            <span className="text-slate-500 text-[11px]">Prueba Verificada</span>
                           )}
 
                           {cap.url && (
@@ -649,7 +645,7 @@ export const PanelIdea: React.FC<PanelIdeaProps> = ({
                     >
                       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-800/50 pb-2">
                         <div className="flex items-center space-x-2 min-w-0">
-                          <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 flex-shrink-0">
+                          <span className="px-2 py-0.5 rounded text-[11px] font-bold bg-emerald-500/15 text-emerald-400 flex-shrink-0">
                             PRIMARIA
                           </span>
                           <h4 className="text-xs font-bold text-slate-200 truncate">
@@ -659,12 +655,12 @@ export const PanelIdea: React.FC<PanelIdeaProps> = ({
                         
                         <div className="flex items-center space-x-3 flex-shrink-0 text-[11px] text-slate-400">
                           {fuente.fecha && (
-                            <span className="font-mono text-[10px] text-slate-500">
+                            <span className="font-mono text-[11px] text-slate-500">
                               {new Date(fuente.fecha).toLocaleDateString()}
                             </span>
                           )}
                           {fuente.palabras && (
-                            <span className="text-[10px] font-mono text-slate-400">
+                            <span className="text-[11px] font-mono text-slate-400">
                               {fuente.palabras} palabras
                             </span>
                           )}
@@ -683,13 +679,13 @@ export const PanelIdea: React.FC<PanelIdeaProps> = ({
                       {/* Citas textuales extraídas de esta fuente */}
                       {fuente.citas && fuente.citas.length > 0 ? (
                         <div className="space-y-2">
-                          <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
+                          <span className="text-[11px] font-semibold text-slate-400">
                             Cita Textual Verificada:
                           </span>
                           {fuente.citas.map((cita, cIdx) => (
                             <blockquote 
                               key={cIdx} 
-                              className="text-xs text-slate-300 italic border-l-2 border-emerald-500/50 pl-3 py-1 bg-emerald-500/5 rounded-r-lg leading-relaxed"
+                              className="text-xs text-slate-300 italic border-l-2 pl-3 py-1 bg-emerald-500/5 rounded-r-lg leading-relaxed"
                             >
                               «{cita}»
                             </blockquote>
@@ -719,8 +715,8 @@ export const PanelIdea: React.FC<PanelIdeaProps> = ({
                       <Sparkle className="w-3.5 h-3.5" />
                     </div>
                     <div>
-                      <h4 className="text-xs font-bold text-slate-100 uppercase tracking-wider">Recursos del Proyecto</h4>
-                      <p className="text-[10px] text-slate-400">Entidades y marcas de este video</p>
+                      <h4 className="text-xs font-bold text-slate-100 ">Recursos del Proyecto</h4>
+                      <p className="text-[11px] text-slate-400">Entidades y marcas de este video</p>
                     </div>
                   </div>
 
@@ -743,10 +739,10 @@ export const PanelIdea: React.FC<PanelIdeaProps> = ({
                             }}
                           />
                         </div>
-                        <span className="text-[10px] font-bold text-slate-300 capitalize truncate w-full">
+                        <span className="text-[11px] font-bold text-slate-300 capitalize truncate w-full">
                           {logo.nombre}
                         </span>
-                        <span className="text-[9px] font-mono text-slate-500 uppercase">
+                        <span className="text-[11px] font-mono text-slate-500 ">
                           {logo.esSvg ? 'SVG' : 'PNG'}
                         </span>
                       </div>
@@ -765,8 +761,8 @@ export const PanelIdea: React.FC<PanelIdeaProps> = ({
                       <Layers className="w-3.5 h-3.5" />
                     </div>
                     <div>
-                      <h4 className="text-xs font-bold text-slate-100 uppercase tracking-wider">Poses de Personaje / Recortes</h4>
-                      <p className="text-[10px] text-slate-400">Recortes transparentes en public/recortes/</p>
+                      <h4 className="text-xs font-bold text-slate-100 ">Poses de Personaje / Recortes</h4>
+                      <p className="text-[11px] text-slate-400">Recortes transparentes en public/recortes/</p>
                     </div>
                   </div>
 
@@ -791,10 +787,10 @@ export const PanelIdea: React.FC<PanelIdeaProps> = ({
                             }}
                           />
                         </div>
-                        <span className="text-[10px] font-bold text-slate-300 capitalize truncate w-full">
+                        <span className="text-[11px] font-bold text-slate-300 capitalize truncate w-full">
                           {recorte.nombre}
                         </span>
-                        <span className="text-[9px] font-mono text-emerald-400">
+                        <span className="text-[11px] font-mono text-emerald-400">
                           Listo
                         </span>
                       </div>
@@ -810,11 +806,11 @@ export const PanelIdea: React.FC<PanelIdeaProps> = ({
                 darkMode ? 'bg-slate-900/60 border-slate-800' : 'bg-white border-zinc-200'
               }`}>
                 <div className="flex items-center justify-between mb-3">
-                  <div className="flex items-center space-x-2 text-xs font-bold text-slate-400 uppercase tracking-wider">
+                  <div className="flex items-center space-x-2 text-xs font-bold text-slate-400 ">
                     <Database className="w-3.5 h-3.5 text-amber-400" />
                     <span>Cifras Clave & Auditoría Empírica</span>
                   </div>
-                  <span className="text-[11px] font-mono text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded border border-emerald-500/20">
+                  <span className="text-[11px] font-mono text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded ">
                     Auditado con verificar.py & cifras.py
                   </span>
                 </div>
@@ -823,10 +819,10 @@ export const PanelIdea: React.FC<PanelIdeaProps> = ({
                   <table className="w-full text-left text-xs">
                     <thead>
                       <tr className={`border-b ${darkMode ? 'border-slate-800 text-slate-400' : 'border-zinc-200 text-zinc-600'}`}>
-                        <th className="pb-2 font-bold uppercase tracking-wider">Afirmación / Dato</th>
-                        <th className="pb-2 font-bold uppercase tracking-wider">Cifra / Valor</th>
-                        <th className="pb-2 font-bold uppercase tracking-wider">Fuente Primaria</th>
-                        <th className="pb-2 font-bold uppercase tracking-wider text-right">Estado</th>
+                        <th className="pb-2 font-bold ">Afirmación / Dato</th>
+                        <th className="pb-2 font-bold ">Cifra / Valor</th>
+                        <th className="pb-2 font-bold ">Fuente Primaria</th>
+                        <th className="pb-2 font-bold text-right">Estado</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-800/60">
@@ -838,7 +834,7 @@ export const PanelIdea: React.FC<PanelIdeaProps> = ({
                             {cifra.fuente || 'Comunicado Oficial Primario'}
                           </td>
                           <td className="py-2.5 text-right">
-                            <span className="inline-flex items-center space-x-1 px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                            <span className="inline-flex items-center space-x-1 px-2 py-0.5 rounded text-[11px] font-bold bg-emerald-500/15 text-emerald-300 ">
                               <CheckCircle2 className="w-3 h-3" />
                               <span>CUADRA</span>
                             </span>

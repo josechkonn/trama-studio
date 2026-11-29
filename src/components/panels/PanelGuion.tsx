@@ -89,11 +89,7 @@ export const PanelGuion: React.FC<PanelGuionProps> = ({
         {/* Encabezado del Panel de Guion */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-800/80">
           <div className="min-w-0">
-            <div className="flex items-center space-x-2 text-xs font-bold text-amber-400 uppercase tracking-widest mb-1">
-              <FileText className="w-4 h-4 flex-shrink-0" />
-              <span>Etapa 2 · Guion</span>
-            </div>
-            <h2 className="text-xl sm:text-2xl font-black tracking-tight text-slate-100">
+            <h2 className="text-xl sm:text-2xl font-semibold tracking-tight text-slate-100">
               Guion
             </h2>
           </div>
@@ -192,7 +188,7 @@ export const PanelGuion: React.FC<PanelGuionProps> = ({
                 <span className="w-2 h-2 rounded-full bg-amber-400 animate-ping" />
                 <span>✎ Escribiendo en vivo: {liveGuionDraft.path}</span>
               </div>
-              <span className="text-[10px] font-mono text-slate-400">
+              <span className="text-[11px] font-mono text-slate-400">
                 {liveGuionDraft.text.length} caracteres
               </span>
             </div>
@@ -252,7 +248,7 @@ export const PanelGuion: React.FC<PanelGuionProps> = ({
                 <button
                   type="button"
                   onClick={handleCopyContinuousScript}
-                  className={`px-3.5 py-1.5 rounded-xl text-xs font-extrabold flex items-center space-x-1.5 transition-all shadow-sm ${
+                  className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold flex items-center space-x-1.5 transition-all shadow-sm ${
                     copiedScript
                       ? 'bg-emerald-500 text-slate-950 shadow-emerald-500/20'
                       : 'bg-trama-500 hover:bg-trama-400 text-[#F4F1EC] shadow-amber-500/20 active:scale-95'
@@ -278,7 +274,7 @@ export const PanelGuion: React.FC<PanelGuionProps> = ({
                 darkMode ? 'bg-slate-900/50 border-slate-800' : 'bg-white border-zinc-200'
               }`}>
                 <span className="text-[11px] text-slate-400 block font-semibold">Duración Estimada</span>
-                <span className="text-base font-extrabold text-amber-400 font-mono">
+                <span className="text-base font-semibold text-amber-400 font-mono">
                   {Math.floor(guion.duracionEstimada / 60)}m {guion.duracionEstimada % 60}s
                 </span>
               </div>
@@ -286,7 +282,7 @@ export const PanelGuion: React.FC<PanelGuionProps> = ({
                 darkMode ? 'bg-slate-900/50 border-slate-800' : 'bg-white border-zinc-200'
               }`}>
                 <span className="text-[11px] text-slate-400 block font-semibold">Total Palabras</span>
-                <span className="text-base font-extrabold text-slate-200 font-mono">
+                <span className="text-base font-semibold text-slate-200 font-mono">
                   {guion.palabrasTotales} palabras
                 </span>
               </div>
@@ -294,7 +290,7 @@ export const PanelGuion: React.FC<PanelGuionProps> = ({
                 darkMode ? 'bg-slate-900/50 border-slate-800' : 'bg-white border-zinc-200'
               }`}>
                 <span className="text-[11px] text-slate-400 block font-semibold">Ritmo Fonético</span>
-                <span className="text-base font-extrabold text-emerald-400 font-mono">
+                <span className="text-base font-semibold text-emerald-400 font-mono">
                   ~224 PPM (3.7 p/s)
                 </span>
               </div>
@@ -302,7 +298,7 @@ export const PanelGuion: React.FC<PanelGuionProps> = ({
                 darkMode ? 'bg-slate-900/50 border-slate-800' : 'bg-white border-zinc-200'
               }`}>
                 <span className="text-[11px] text-slate-400 block font-semibold">Escenas Listadas</span>
-                <span className="text-base font-extrabold text-slate-200 font-mono">
+                <span className="text-base font-semibold text-slate-200 font-mono">
                   {guion.escenas.length} Escenas
                 </span>
               </div>
@@ -314,7 +310,7 @@ export const PanelGuion: React.FC<PanelGuionProps> = ({
                 darkMode ? 'bg-slate-900/60 border-slate-800' : 'bg-white border-zinc-200'
               }`}>
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-xs font-bold text-slate-200 uppercase tracking-wider flex items-center gap-2">
+                  <span className="text-xs font-bold text-slate-200 flex items-center gap-2">
                     <span>Storyboard de Rodaje & Ejemplo de Voz</span>
                     <span className="text-[11px] font-mono text-slate-400 font-normal">
                       {guion.escenas.length} escenas
@@ -327,7 +323,7 @@ export const PanelGuion: React.FC<PanelGuionProps> = ({
                         onClick={onToggleEjemploVoz}
                         className={`px-2.5 py-1 rounded-xl text-[11px] font-bold border transition-all flex items-center gap-1.5 ${
                           project.videoPropioEjemploVoz
-                            ? 'bg-amber-500/20 border-amber-400/60 text-amber-200'
+                            ? 'bg-amber-500/20 text-amber-200'
                             : 'bg-slate-800 border-slate-700 text-slate-400 hover:text-slate-200'
                         }`}
                       >
@@ -349,7 +345,7 @@ export const PanelGuion: React.FC<PanelGuionProps> = ({
                   </div>
                 </div>
                 {errorEjemploVoz && (
-                  <div className="p-2.5 rounded-xl bg-red-500/10 border border-red-500/30 text-xs text-red-300">
+                  <div className="p-2.5 rounded-xl bg-red-500/10 text-xs text-red-300">
                     {errorEjemploVoz}
                   </div>
                 )}
@@ -395,7 +391,7 @@ export const PanelGuion: React.FC<PanelGuionProps> = ({
                 >
                   <div className="flex flex-col md:flex-row md:items-center justify-between gap-2 pb-3 mb-3 border-b border-slate-800/60">
                     <div className="flex items-center space-x-3">
-                      <div className="w-7 h-7 rounded-lg bg-amber-500/20 text-amber-400 font-black text-xs flex items-center justify-center">
+                      <div className="w-7 h-7 rounded-lg bg-amber-500/20 text-amber-400 font-semibold text-xs flex items-center justify-center">
                         {escena.numero}
                       </div>
                       <h4 className="text-sm font-bold text-slate-200">
@@ -410,7 +406,7 @@ export const PanelGuion: React.FC<PanelGuionProps> = ({
                       </span>
 
                       {escena.elemento3D && (
-                        <span className="text-xs font-mono font-semibold px-2 py-0.5 rounded-md bg-amber-500/10 text-amber-300 border border-amber-500/20 flex items-center space-x-1">
+                        <span className="text-xs font-mono font-semibold px-2 py-0.5 rounded-md bg-amber-500/10 text-amber-300 flex items-center space-x-1">
                           <Box className="w-3 h-3 text-amber-400" />
                           <span>3D: {escena.elemento3D}</span>
                         </span>
@@ -447,7 +443,7 @@ export const PanelGuion: React.FC<PanelGuionProps> = ({
                     <div className={escena.croquisUrl ? 'min-w-0 space-y-4' : 'contents'}>
                       {/* Locución */}
                       <div className="min-w-0 space-y-2">
-                        <div className="flex items-center justify-between text-xs font-bold text-slate-400 uppercase tracking-wider">
+                        <div className="flex items-center justify-between text-xs font-bold text-slate-400 ">
                           <span className="flex items-center space-x-1.5">
                             <Volume2 className="w-3.5 h-3.5 text-amber-400" />
                             <span>{project.estilo === 'video-propio' ? 'Qué decir en cámara' : 'Locución en Off'}</span>
@@ -473,7 +469,7 @@ export const PanelGuion: React.FC<PanelGuionProps> = ({
                               duracionSeg={durEj}
                             />
                           ) : (
-                            <div className="text-[11px] text-amber-300/90 font-medium px-2.5 py-1 rounded-lg bg-amber-500/10 border border-amber-500/25">
+                            <div className="text-[11px] text-amber-300/90 font-medium px-2.5 py-1 rounded-lg bg-amber-500/10 ">
                               Emoción / intensidad: {emocion}
                             </div>
                           );
@@ -482,7 +478,7 @@ export const PanelGuion: React.FC<PanelGuionProps> = ({
 
                       {/* Dirección Visual */}
                       <div className={`min-w-0 space-y-1.5 ${escena.croquisUrl ? 'pt-3 border-t border-slate-800/60' : ''}`}>
-                        <div className="text-xs font-bold text-slate-400 uppercase tracking-wider flex items-center space-x-1.5">
+                        <div className="text-xs font-bold text-slate-400 flex items-center space-x-1.5">
                           <Camera className="w-3.5 h-3.5 text-emerald-400" />
                           <span>{project.estilo === 'video-propio' ? 'Qué hacer & Edición' : 'Dirección Visual & Cámara'}</span>
                         </div>

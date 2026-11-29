@@ -118,19 +118,19 @@ export const EstiloPropioCreator: React.FC<Props> = ({ estilo: inicial, model, o
         <div className="flex-1 flex flex-col min-w-0">
           <div className="flex items-center gap-2 px-4 py-3 border-b border-slate-800">
             <Palette className="w-4 h-4 text-amber-400" />
-            <h3 className="text-sm font-extrabold text-slate-100">{estilo ? estilo.nombre : 'Crea tu propio estilo visual'}</h3>
-            {estilo ? <span className={`text-[9.5px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded ${estilo.estado === 'guardado' ? 'bg-emerald-500/15 text-emerald-300' : 'bg-slate-700/60 text-slate-300'}`}>{estilo.estado === 'guardado' ? 'Guardado' : 'Borrador'} · v{estilo.version}</span> : null}
+            <h3 className="text-sm font-semibold text-slate-100">{estilo ? estilo.nombre : 'Crea tu propio estilo visual'}</h3>
+            {estilo ? <span className={`text-[11px] font-bold px-1.5 py-0.5 rounded ${estilo.estado === 'guardado' ? 'bg-emerald-500/15 text-emerald-300' : 'bg-slate-700/60 text-slate-300'}`}>{estilo.estado === 'guardado' ? 'Guardado' : 'Borrador'} · v{estilo.version}</span> : null}
             <button type="button" onClick={onClose} className="ml-auto p-1 rounded text-slate-400 hover:text-white" aria-label="Cerrar"><X className="w-4 h-4" /></button>
           </div>
           <div className="flex-1 overflow-y-auto p-4 space-y-3">
             {mensajes.map((m, i) => (
-              <div key={i} className={`max-w-[85%] rounded-xl px-3 py-2 text-[12.5px] leading-snug ${m.de === 'usuario' ? 'ml-auto bg-amber-500/15 text-amber-50 border border-amber-500/30' : 'bg-slate-800/70 text-slate-200 border border-slate-700'}`}>{m.texto}</div>
+              <div key={i} className={`max-w-[85%] rounded-xl px-3 py-2 text-[13px] leading-snug ${m.de === 'usuario' ? 'ml-auto bg-amber-500/15 text-amber-50 ' : 'bg-slate-800/70 text-slate-200 border border-slate-700'}`}>{m.texto}</div>
             ))}
             {pensando ? <div className="flex items-center gap-2 text-[12px] text-slate-400"><Loader2 className="w-3.5 h-3.5 animate-spin" /> La IA está diseñando tu estilo y revisando su calidad…</div> : null}
             {!estilo && !pensando ? (
               <div className="flex flex-wrap gap-1.5 pt-1">
                 {IDEAS.map((idea) => (
-                  <button key={idea} type="button" onClick={() => enviar(idea)} className="px-2.5 py-1 rounded-full text-[11px] border border-slate-700 text-slate-300 hover:border-amber-400/70 hover:text-white">{idea}</button>
+                  <button key={idea} type="button" onClick={() => enviar(idea)} className="px-2.5 py-1 rounded text-[11px] border border-slate-700 text-slate-300 hover:border-amber-400/70 hover:text-white">{idea}</button>
                 ))}
               </div>
             ) : null}
@@ -139,7 +139,7 @@ export const EstiloPropioCreator: React.FC<Props> = ({ estilo: inicial, model, o
           <form className="p-3 border-t border-slate-800 flex gap-2" onSubmit={(e) => { e.preventDefault(); enviar(); }}>
             <input value={texto} onChange={(e) => setTexto(e.target.value)} disabled={pensando}
               placeholder={estilo ? 'Pide un cambio: más oscuro, otra tipografía, más sobrio…' : 'Describe tu estilo…'}
-              className="flex-1 rounded-lg bg-slate-900 border border-slate-700 px-3 py-2 text-[12.5px] text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-amber-400/70" />
+              className="flex-1 rounded-lg bg-slate-900 border border-slate-700 px-3 py-2 text-[13px] text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-amber-400/70" />
             <button type="submit" disabled={pensando || !texto.trim()} className="px-3 rounded-lg bg-trama-500 text-[#F4F1EC] disabled:opacity-40" aria-label="Enviar"><Send className="w-4 h-4" /></button>
           </form>
         </div>
@@ -149,30 +149,30 @@ export const EstiloPropioCreator: React.FC<Props> = ({ estilo: inicial, model, o
           {estilo ? (
             <>
               <div className="flex justify-center"><MuestraEstilo estilo={estilo} alto={320} /></div>
-              <p className="text-[11.5px] text-slate-300 leading-snug">{estilo.descripcion}</p>
-              <dl className="text-[10.5px] text-slate-400 space-y-0.5">
+              <p className="text-[12px] text-slate-300 leading-snug">{estilo.descripcion}</p>
+              <dl className="text-[11px] text-slate-400 space-y-0.5">
                 <div><dt className="inline text-slate-500">Referente: </dt><dd className="inline">{estilo.direccion.referente}</dd></div>
                 <div><dt className="inline text-slate-500">Letra: </dt><dd className="inline">{estilo.identidad.tipografiaTitulos || estilo.identidad.tipografia} / {estilo.identidad.tipografia}</dd></div>
                 {estilo.direccion.evitar.length ? <div><dt className="inline text-slate-500">Nunca: </dt><dd className="inline">{estilo.direccion.evitar.slice(0, 3).join(', ')}</dd></div> : null}
               </dl>
               <div className="mt-auto flex flex-col gap-2">
-                <button type="button" onClick={guardar} className="flex items-center justify-center gap-1.5 py-2 rounded-lg bg-trama-500 text-[#F4F1EC] text-[12px] font-extrabold hover:bg-amber-400">
+                <button type="button" onClick={guardar} className="flex items-center justify-center gap-1.5 py-2 rounded-lg bg-trama-500 text-[#F4F1EC] text-[12px] font-semibold hover:bg-amber-400">
                   <Check className="w-3.5 h-3.5" /> {estilo.estado === 'guardado' ? 'Usar en este video' : 'Guardar y usar'}
                 </button>
                 {confirmarBorrar ? (
                   <div className="flex gap-2">
-                    <button type="button" onClick={borrar} className="flex-1 py-2 rounded-lg bg-red-500/90 text-white text-[11.5px] font-bold">Sí, eliminar</button>
-                    <button type="button" onClick={() => setConfirmarBorrar(false)} className="flex-1 py-2 rounded-lg border border-slate-700 text-slate-300 text-[11.5px]">Cancelar</button>
+                    <button type="button" onClick={borrar} className="flex-1 py-2 rounded-lg bg-red-500/90 text-white text-[12px] font-bold">Sí, eliminar</button>
+                    <button type="button" onClick={() => setConfirmarBorrar(false)} className="flex-1 py-2 rounded-lg border border-slate-700 text-slate-300 text-[12px]">Cancelar</button>
                   </div>
                 ) : (
-                  <button type="button" onClick={() => setConfirmarBorrar(true)} className="flex items-center justify-center gap-1.5 py-2 rounded-lg border border-slate-700 text-slate-400 text-[11.5px] hover:text-red-300 hover:border-red-400/60">
+                  <button type="button" onClick={() => setConfirmarBorrar(true)} className="flex items-center justify-center gap-1.5 py-2 rounded-lg border border-slate-700 text-slate-400 text-[12px] hover:text-red-300 hover:border-red-400/60">
                     <Trash2 className="w-3.5 h-3.5" /> Eliminar estilo
                   </button>
                 )}
               </div>
             </>
           ) : (
-            <div className="flex-1 flex items-center justify-center text-center text-[11.5px] text-slate-500 px-4">Aquí verás tu estilo en cuanto la IA lo arme.</div>
+            <div className="flex-1 flex items-center justify-center text-center text-[12px] text-slate-500 px-4">Aquí verás tu estilo en cuanto la IA lo arme.</div>
           )}
         </div>
       </div>

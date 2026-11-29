@@ -45,6 +45,9 @@ export const PanelEntrega: React.FC<PanelEntregaProps> = ({
   const primaryBtn = darkMode
     ? 'bg-trama-500 hover:bg-trama-400 text-[#F4F1EC] border border-white/10'
     : 'bg-trama-600 hover:bg-trama-700 text-white border border-black/10';
+  const ghostBtn = darkMode
+    ? 'text-[#A1A1AA] hover:text-[#F4F1EC] hover:bg-dark-elevated'
+    : 'text-[#575760] hover:text-[#141417] hover:bg-light-elevated';
   const secondaryBtn = darkMode
     ? 'bg-dark-elevated hover:border-dark-border-strong border border-dark-border text-[#F4F1EC]'
     : 'bg-light-elevated hover:border-light-border-strong border border-light-border text-[#141417]';
@@ -54,13 +57,9 @@ export const PanelEntrega: React.FC<PanelEntregaProps> = ({
       <div className="w-full max-w-5xl mx-auto space-y-6 min-w-0">
         <div className={`flex flex-wrap items-center justify-between gap-4 pb-4 border-b ${darkMode ? 'border-dark-border-subtle' : 'border-light-border-subtle'}`}>
           <div>
-            <div className={`flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.06em] mb-1 ${darkMode ? 'text-trama-400' : 'text-trama-600'}`}>
-              <CheckCircle2 className="w-3.5 h-3.5" />
-              <span>Etapa 5 · Entrega</span>
-            </div>
             <h2 className={`text-lg font-semibold tracking-tight ${darkMode ? 'text-[#F4F1EC]' : 'text-[#141417]'}`}>Video exportado</h2>
           </div>
-          <button onClick={onNavigateToChat} className={`h-[34px] px-3 rounded-control text-xs font-medium flex items-center gap-2 transition-colors ${secondaryBtn}`}>
+          <button onClick={onNavigateToChat} className={`h-8 px-2.5 rounded-control text-[13px] flex items-center gap-2 transition-colors ${ghostBtn}`}>
             <MessageSquare className="w-3.5 h-3.5" /> Chat Director
           </button>
         </div>
@@ -74,7 +73,7 @@ export const PanelEntrega: React.FC<PanelEntregaProps> = ({
               <h3 className={`text-sm font-semibold ${darkMode ? 'text-[#F4F1EC]' : 'text-[#141417]'}`}>Todavía no hay una exportación verificada</h3>
               <p className={`text-xs leading-relaxed ${darkMode ? 'text-[#A1A1AA]' : 'text-[#575760]'}`}>Revisa la composición en Video y expórtala. Aquí aparecerán el archivo final y las propiedades medidas de esa exportación.</p>
             </div>
-            <button onClick={() => onNavigateToPanel('video')} className={`h-[34px] px-4 rounded-control text-xs font-medium flex items-center gap-2 transition-colors ${primaryBtn}`}>
+            <button onClick={() => onNavigateToPanel('video')} className={`h-[34px] px-4 rounded-control text-[13px] font-medium flex items-center gap-2 transition-colors ${primaryBtn}`}>
               Ir al editor de video <ArrowRight className="w-3.5 h-3.5" />
             </button>
           </div>
@@ -85,8 +84,8 @@ export const PanelEntrega: React.FC<PanelEntregaProps> = ({
             {stale && (
               <div role="status" className={`rounded-control p-3 text-xs flex gap-2 border ${
                 darkMode
-                  ? 'bg-trama-500/15 border-trama-500/35 text-trama-300'
-                  : 'bg-trama-600/10 border-trama-600/30 text-trama-700'
+                  ? 'bg-trama-500/15 text-trama-300'
+                  : 'bg-trama-600/10 text-trama-700'
               }`}>
                 <AlertCircle className="w-4 h-4 shrink-0" />
                 La composición tiene cambios posteriores a esta exportación. Exporta otra vez desde Video para incluirlos.
@@ -102,16 +101,15 @@ export const PanelEntrega: React.FC<PanelEntregaProps> = ({
             </div>
             {mediaError && <p role="alert" className="text-xs text-trama-400">El archivo no se puede reproducir. Comprueba que sigue en la carpeta de exportación o vuelve a exportar el proyecto.</p>}
             {error && <p role="alert" className="text-xs text-trama-400">{error}</p>}
-            <div className="flex flex-wrap gap-2">
-              <a href={downloadUrl(videoUrl!)} download={filename} className={`h-[34px] px-4 rounded-control text-xs font-medium flex items-center gap-2 transition-colors ${primaryBtn}`}><Download className="w-3.5 h-3.5" />Descargar MP4</a>
-              {tramaNative?.openPath && folder && <button onClick={() => openPath(folder)} className={`h-[34px] px-3.5 rounded-control text-xs font-medium flex items-center gap-2 transition-colors ${secondaryBtn}`}><Folder className="w-3.5 h-3.5" />Abrir carpeta</button>}
-              <button onClick={() => onNavigateToPanel('video')} className={`h-[34px] px-3.5 rounded-control text-xs font-medium flex items-center gap-2 transition-colors ${secondaryBtn}`}><Film className="w-3.5 h-3.5" />Volver al editor</button>
-              {project.portadaPath && <a href={downloadUrl(fileUrl(project.portadaPath))} download="portada.png" className={`h-[34px] px-3.5 rounded-control text-xs font-medium flex items-center gap-2 transition-colors ${secondaryBtn}`}><Download className="w-3.5 h-3.5" />Descargar portada</a>}
-              {project.hojaPath && <a href={downloadUrl(fileUrl(project.hojaPath))} download="hoja.png" className={`h-[34px] px-3.5 rounded-control text-xs font-medium flex items-center gap-2 transition-colors ${secondaryBtn}`}><Download className="w-3.5 h-3.5" />Descargar hoja de contactos</a>}
-              {tramaNative?.openPath && project.videoProjectPath && <button onClick={() => openPath(project.videoProjectPath!)} className={`h-[34px] px-3.5 rounded-control text-xs font-medium flex items-center gap-2 transition-colors ${secondaryBtn}`}><Folder className="w-3.5 h-3.5" />Archivos del proyecto</button>}
+            <div className="flex flex-wrap items-center gap-2">
+              <a href={downloadUrl(videoUrl!)} download={filename} className={`h-[34px] px-4 rounded-control text-[13px] font-medium flex items-center gap-2 transition-colors ${primaryBtn}`}><Download className="w-3.5 h-3.5" />Descargar MP4</a>
+              {tramaNative?.openPath && folder && <button onClick={() => openPath(folder)} className={`h-[34px] px-3 rounded-control text-[13px] flex items-center gap-2 transition-colors ${ghostBtn}`}><Folder className="w-3.5 h-3.5" />Abrir carpeta</button>}
+              <button onClick={() => onNavigateToPanel('video')} className={`h-[34px] px-3.5 rounded-control text-[13px] font-medium flex items-center gap-2 transition-colors ${secondaryBtn}`}><Film className="w-3.5 h-3.5" />Volver al editor</button>
+              {project.portadaPath && <a href={downloadUrl(fileUrl(project.portadaPath))} download="portada.png" className={`h-[34px] px-3 rounded-control text-[13px] flex items-center gap-2 transition-colors ${ghostBtn}`}><Download className="w-3.5 h-3.5" />Descargar portada</a>}
+              {tramaNative?.openPath && project.videoProjectPath && <button onClick={() => openPath(project.videoProjectPath!)} className={`h-[34px] px-3 rounded-control text-[13px] flex items-center gap-2 transition-colors ${ghostBtn}`}><Folder className="w-3.5 h-3.5" />Archivos del proyecto</button>}
             </div>
             {FEATURE_FLAGS.youtube && <YouTubePublisherCard project={project} darkMode={darkMode} />}
-            <dl className="grid grid-cols-2 md:grid-cols-4 gap-3">
+            <dl className="grid grid-cols-2 md:grid-cols-4 gap-x-6 gap-y-3">
               {[
                 ['Resolución', metadata?.width && metadata?.height ? `${metadata.width} × ${metadata.height}` : 'Sin medir'],
                 ['Fotogramas por segundo', metadata?.fps ? `${Number(metadata.fps.toFixed(3))} FPS` : 'Sin medir'],
@@ -119,11 +117,9 @@ export const PanelEntrega: React.FC<PanelEntregaProps> = ({
                 ['Tamaño del archivo', metadata?.sizeBytes != null ? `${(metadata.sizeBytes / 1048576).toFixed(2)} MB` : 'Sin medir'],
                 ...(metadata?.loudness ? [['Sonoridad EBU R128', `${metadata.loudness.lufs} LUFS · Pico ${metadata.loudness.truePeak} dBTP`]] : []),
               ].map(([label, value]) => (
-                <div key={label} className={`p-3 rounded-control border ${
-                  darkMode ? 'bg-dark-base border-dark-border-subtle' : 'bg-light-surface border-light-border-subtle'
-                }`}>
-                  <dt className={`text-[11px] font-medium ${darkMode ? 'text-[#A1A1AA]' : 'text-[#575760]'}`}>{label}</dt>
-                  <dd className={`text-xs font-semibold font-mono tabular-nums mt-1 ${darkMode ? 'text-[#F4F1EC]' : 'text-[#141417]'}`}>{value}</dd>
+                <div key={label}>
+                  <dt className={`text-[12px] ${darkMode ? 'text-[#A1A1AA]' : 'text-[#575760]'}`}>{label}</dt>
+                  <dd className={`text-[13px] font-medium font-mono tabular-nums mt-0.5 ${darkMode ? 'text-[#F4F1EC]' : 'text-[#141417]'}`}>{value}</dd>
                 </div>
               ))}
             </dl>
@@ -131,7 +127,7 @@ export const PanelEntrega: React.FC<PanelEntregaProps> = ({
               <div className={`space-y-2 pt-3 border-t ${darkMode ? 'border-dark-border-subtle' : 'border-light-border-subtle'}`}>
                 <div className="flex items-center justify-between">
                   <span className={`text-xs font-semibold flex items-center gap-1.5 ${darkMode ? 'text-[#F4F1EC]' : 'text-[#141417]'}`}>
-                    <span>Hoja de Contactos (Auditoría Visual de Planos y Mascota)</span>
+                    <span>Hoja de contactos</span>
                   </span>
                   <a
                     href={downloadUrl(project.hojaUrl || fileUrl(project.hojaPath!))}

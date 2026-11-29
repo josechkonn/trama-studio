@@ -466,7 +466,7 @@ export const Laboratorio: React.FC<{
                   {m.vaultIds?.length ? <div className="mt-1 text-[11px] text-trama-700 dark:text-trama-300 flex items-center gap-1"><Paperclip className="w-3 h-3" /> {m.vaultIds.map((id) => vault.find((x) => x.id === id)?.titulo || 'elemento borrado').join(', ')}</div> : null}
                 </div>
               ) : (
-                <div className={`max-w-[88%] rounded-panel px-4 py-3 border space-y-3 ${m.error ? 'bg-red-500/10 border-red-500/40' : m.rol === 'council' ? 'bg-light-card dark:bg-dark-card border-light-border dark:border-dark-border' : 'bg-light-elevated dark:bg-dark-elevated border-light-border dark:border-dark-border'}`}>
+                <div className={`max-w-[88%] rounded-panel px-4 py-3 border space-y-3 ${m.error ? 'bg-red-500/10 ' : m.rol === 'council' ? 'bg-light-card dark:bg-dark-card border-light-border dark:border-dark-border' : 'bg-light-elevated dark:bg-dark-elevated border-light-border dark:border-dark-border'}`}>
                   <div className="flex items-center gap-2 text-[12px] text-slate-500">
                     {m.rol === 'council' ? <><Landmark className="w-3.5 h-3.5" /> Veredicto del council</> : <><FlaskConical className="w-3.5 h-3.5" /> Laboratorio</>}
                     {m.modelo ? <span className="text-slate-600">· {m.modelo.replace(/^(claude-code|codex):/, '')}</span> : null}
@@ -526,7 +526,7 @@ export const Laboratorio: React.FC<{
               <p className="text-[11px] text-slate-500">5 opiniones independientes → revisión por pares anónima → veredicto. Tarda unos minutos y sigue aunque cambies de pestaña.</p>
             </div>
           ) : null}
-          {error ? <div className="rounded-lg border border-red-500/40 bg-red-500/10 text-red-200 text-[12px] px-3 py-2">{error}</div> : null}
+          {error ? <div className="rounded-lg bg-red-500/10 text-red-200 text-[12px] px-3 py-2">{error}</div> : null}
           <div ref={finRef} />
         </div>
 

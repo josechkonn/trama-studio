@@ -476,7 +476,7 @@ export const CreadorSettings: React.FC<CreadorSettingsProps> = ({ t, btnPrimary,
               <Icon className="w-3.5 h-3.5 flex-shrink-0" />
               <span className="whitespace-nowrap">{tb.label}</span>
               {tb.badge && (
-                <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-mono tabular-nums whitespace-nowrap flex-shrink-0 leading-none ${
+                <span className={`text-[11px] px-1.5 py-0.5 rounded-full font-mono tabular-nums whitespace-nowrap flex-shrink-0 leading-none ${
                   tb.ok
                     ? 'bg-emerald-500/15 text-emerald-400'
                     : activo
@@ -492,14 +492,14 @@ export const CreadorSettings: React.FC<CreadorSettingsProps> = ({ t, btnPrimary,
       </div>
 
       {feedback && (
-        <div className={`rounded-xl px-3.5 py-2.5 text-xs flex items-start gap-2 ${feedback.ok ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/25' : 'bg-rose-500/10 text-rose-400 border border-rose-500/25'}`}>
+        <div className={`rounded-xl px-3.5 py-2.5 text-xs flex items-start gap-2 ${feedback.ok ? 'bg-emerald-500/10 text-emerald-400 ' : 'bg-rose-500/10 text-rose-400 '}`}>
           {feedback.ok ? <Check className="w-4 h-4 flex-shrink-0 mt-0.5" /> : <AlertTriangle className="w-4 h-4 flex-shrink-0 mt-0.5" />}
           <span>{feedback.texto}</span>
         </div>
       )}
 
       {studioSync?.error && (
-        <div className="rounded-xl px-3.5 py-2.5 text-xs flex items-start gap-2 bg-amber-500/10 text-amber-300 border border-amber-500/25">
+        <div className="rounded-xl px-3.5 py-2.5 text-xs flex items-start gap-2 bg-amber-500/10 text-amber-300 ">
           <AlertTriangle className="w-4 h-4 flex-shrink-0 mt-0.5" />
           <span>{studioSync.error}</span>
         </div>
@@ -631,14 +631,14 @@ export const CreadorSettings: React.FC<CreadorSettingsProps> = ({ t, btnPrimary,
                       ['Duración óptima', analisis.duracionOptimaSeg ? `${analisis.duracionOptimaSeg} s` : '—']
                     ].map(([label, val]) => (
                       <div key={label} className={`rounded-lg border px-2.5 py-2 ${t.card}`}>
-                        <div className={`text-[10px] ${t.faint}`}>{label}</div>
+                        <div className={`text-[11px] ${t.faint}`}>{label}</div>
                         <div className="text-sm font-bold font-mono mt-0.5">{val}</div>
                       </div>
                     ))}
                   </div>
 
                   {analisis.alertasFatiga?.length > 0 && (
-                    <div className="rounded-lg border border-amber-500/35 bg-amber-500/10 p-2.5 space-y-1">
+                    <div className="rounded-lg bg-amber-500/10 p-2.5 space-y-1">
                       <div className="text-xs font-semibold text-amber-400 flex items-center gap-1.5">
                         <AlertTriangle className="w-3.5 h-3.5" />
                         Alertas de fatiga detectadas
@@ -891,7 +891,7 @@ export const CreadorSettings: React.FC<CreadorSettingsProps> = ({ t, btnPrimary,
                     {pulso.senalesExternas.slice(0, 4).map((s, idx) => (
                       <div key={idx} className={`flex items-center justify-between gap-2 text-xs px-2.5 py-1 rounded-lg border ${t.card}`}>
                         <span className="truncate">{s.titulo}</span>
-                        <span className={`flex-shrink-0 text-[10px] ${t.faint}`}>{s.fuente}</span>
+                        <span className={`flex-shrink-0 text-[11px] ${t.faint}`}>{s.fuente}</span>
                       </div>
                     ))}
                   </div>
@@ -1118,7 +1118,7 @@ export const CreadorSettings: React.FC<CreadorSettingsProps> = ({ t, btnPrimary,
                       );
                     })}
                   </svg>
-                  <div className="px-3 py-1.5 border-t border-white/[0.06] flex flex-wrap items-center justify-between gap-2 text-[10px] text-slate-400">
+                  <div className="px-3 py-1.5 border-t border-white/[0.06] flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
                     <div className="flex items-center gap-3">
                       <span className="inline-flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-trama-500" />Videos</span>
                       <span className="inline-flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-emerald-500" />Temas</span>
@@ -1141,7 +1141,7 @@ export const CreadorSettings: React.FC<CreadorSettingsProps> = ({ t, btnPrimary,
                     <div className="flex flex-wrap gap-1">
                       {grafo.territoriosVirgenes.length > 0 ? (
                         grafo.territoriosVirgenes.map((tv) => (
-                          <span key={tv} className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                          <span key={tv} className="text-[11px] px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 ">
                             {tv}
                           </span>
                         ))
@@ -1157,7 +1157,7 @@ export const CreadorSettings: React.FC<CreadorSettingsProps> = ({ t, btnPrimary,
                     <div className="flex flex-wrap gap-1">
                       {grafo.temasEnEnfriamiento.length > 0 ? (
                         grafo.temasEnEnfriamiento.slice(0, 8).map((te) => (
-                          <span key={te.tema} className="text-[10px] px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30">
+                          <span key={te.tema} className="text-[11px] px-2 py-0.5 rounded bg-amber-500/15 text-amber-300 ">
                             {te.tema} · {te.veces}x
                           </span>
                         ))
@@ -1199,10 +1199,10 @@ export const CreadorSettings: React.FC<CreadorSettingsProps> = ({ t, btnPrimary,
               <div
                 className={`p-2.5 rounded-lg border text-xs space-y-1 ${
                   resultadoPrueba.bloqueaRepeticion
-                    ? 'bg-rose-500/10 border-rose-500/35 text-rose-200'
+                    ? 'bg-rose-500/10 text-rose-200'
                     : resultadoPrueba.riesgoRepeticion === 'medio'
-                      ? 'bg-amber-500/10 border-amber-500/35 text-amber-200'
-                      : 'bg-emerald-500/10 border-emerald-500/35 text-emerald-200'
+                      ? 'bg-amber-500/10 text-amber-200'
+                      : 'bg-emerald-500/10 text-emerald-200'
                 }`}
               >
                 <div className="font-semibold">
@@ -1221,7 +1221,7 @@ export const CreadorSettings: React.FC<CreadorSettingsProps> = ({ t, btnPrimary,
                   <div key={v.id} className={`flex items-center justify-between gap-2 text-xs px-2.5 py-1.5 rounded-lg border ${t.card}`}>
                     <div className="min-w-0 flex-1">
                       <div className="truncate font-medium">{v.titulo}</div>
-                      <div className={`text-[10px] truncate ${t.faint}`}>
+                      <div className={`text-[11px] truncate ${t.faint}`}>
                         {v.origen} · hace {v.diasAtras} d{v.formula ? ` · ${v.formula}` : ''}{v.temas.length ? ` · ${v.temas.slice(0, 3).join(', ')}` : ''}
                       </div>
                     </div>

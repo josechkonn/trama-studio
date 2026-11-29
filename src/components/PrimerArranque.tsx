@@ -136,7 +136,7 @@ export const PrimerArranqueVista: React.FC<VistaProps> = ({
             : '0 12px 32px rgba(20, 20, 23, 0.12), 0 0 0 1px rgba(20, 20, 23, 0.08)'
         }}
       >
-        <p className="uppercase" style={{ fontSize: 11, fontWeight: 600, letterSpacing: '0.06em', color: t.inkMuted }}>
+        <p className="" style={{ fontSize: 11, fontWeight: 600, letterSpacing: '0.06em', color: t.inkMuted }}>
           Primer arranque · Esenciales <span style={{ fontVariantNumeric: 'tabular-nums' }}>{listos}/{esenciales.length}</span>
         </p>
         <h1 id="primer-arranque-titulo" style={{ fontSize: 18, fontWeight: 600, letterSpacing: '-0.02em', marginTop: 6 }}>
@@ -153,7 +153,7 @@ export const PrimerArranqueVista: React.FC<VistaProps> = ({
         {opcionales.length > 0 && (
           <div style={{ marginTop: 16 }}>
             <div className="flex items-center justify-between mb-2">
-              <span className="uppercase" style={{ fontSize: 11, fontWeight: 600, letterSpacing: '0.06em', color: t.inkMuted }}>
+              <span className="" style={{ fontSize: 11, fontWeight: 600, letterSpacing: '0.06em', color: t.inkMuted }}>
                 Complementos opcionales
               </span>
               {pesoOpcionalMb > 0 && (

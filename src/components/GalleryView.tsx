@@ -64,10 +64,10 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
         {/* Cabecera Principal de Galería */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-800/80">
           <div>
-            <h2 className="text-2xl font-extrabold tracking-tight flex items-center space-x-2.5 text-slate-100">
+            <h2 className="text-2xl font-semibold tracking-tight flex items-center space-x-2.5 text-slate-100">
               <Layers className="w-6 h-6 text-amber-400" />
               <span>Galería de Recursos</span>
-              <span className="text-xs px-2.5 py-0.5 rounded-full bg-amber-500/20 text-amber-400 font-bold border border-amber-500/30">
+              <span className="text-xs px-2.5 py-0.5 rounded bg-amber-500/20 text-amber-400 font-bold ">
                 {videos.length + images.length} assets
               </span>
             </h2>
@@ -82,7 +82,7 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
               onClick={() => setActiveSubTab('videos')}
               className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center space-x-2 transition-all whitespace-nowrap leading-none ${
                 activeSubTab === 'videos'
-                  ? 'bg-trama-500 text-[#F4F1EC] shadow-md font-extrabold'
+                  ? 'bg-trama-500 text-[#F4F1EC] shadow-md font-semibold'
                   : 'text-slate-400 hover:text-white hover:bg-slate-800/60'
               }`}
             >
@@ -94,7 +94,7 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
               onClick={() => setActiveSubTab('images')}
               className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center space-x-2 transition-all whitespace-nowrap leading-none ${
                 activeSubTab === 'images'
-                  ? 'bg-trama-500 text-[#F4F1EC] shadow-md font-extrabold'
+                  ? 'bg-trama-500 text-[#F4F1EC] shadow-md font-semibold'
                   : 'text-slate-400 hover:text-white hover:bg-slate-800/60'
               }`}
             >
@@ -242,7 +242,7 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
                   <div className="p-4 flex-1 flex flex-col justify-between">
                     <div>
                       <div className="flex items-center space-x-2 mb-1.5">
-                        <span className="text-[10px] font-extrabold px-2 py-0.5 rounded bg-amber-500/15 text-amber-400 border border-amber-500/30 uppercase tracking-wider">
+                        <span className="text-[11px] font-semibold px-2 py-0.5 rounded bg-amber-500/15 text-amber-400 ">
                           {video.estilo}
                         </span>
                         <span className="text-[11px] text-slate-400 font-medium">
@@ -334,21 +334,21 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
 
                     {/* Badge de Tipo */}
                     <div className="absolute top-2.5 left-2.5">
-                      <span className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full border shadow-md uppercase tracking-wider backdrop-blur-md ${
+                      <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-full border shadow-md backdrop-blur-md ${
                         img.tipo === 'portada'
-                          ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
+                          ? 'bg-amber-500/20 text-amber-300 '
                           : img.tipo === 'recorte'
-                            ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
+                            ? 'bg-emerald-500/20 text-emerald-300 '
                             : img.tipo === 'fotograma'
-                              ? 'bg-sky-500/20 text-sky-300 border-sky-500/40'
-                              : 'bg-purple-500/20 text-purple-300 border-purple-500/40'
+                              ? 'bg-sky-500/20 text-sky-300 '
+                              : 'bg-purple-500/20 text-purple-300 '
                       }`}>
                         {img.tipo}
                       </span>
                     </div>
 
                     <div className="absolute bottom-2.5 right-2.5">
-                      <span className="px-2 py-0.5 rounded-md bg-black/80 backdrop-blur-md border border-white/10 text-[10px] font-mono text-slate-300">
+                      <span className="px-2 py-0.5 rounded-md bg-black/80 backdrop-blur-md border border-white/10 text-[11px] font-mono text-slate-300">
                         {img.resolucion}
                       </span>
                     </div>
@@ -409,7 +409,7 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
                 <div>
                   <h3 className="text-sm font-bold text-slate-100 flex items-center space-x-2">
                     <span>{selectedImage.titulo}</span>
-                    <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-400 border border-amber-500/30 uppercase font-mono">
+                    <span className="text-[11px] px-2 py-0.5 rounded bg-amber-500/20 text-amber-400 font-mono">
                       {selectedImage.tipo}
                     </span>
                   </h3>

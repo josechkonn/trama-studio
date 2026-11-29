@@ -63,10 +63,10 @@ export const Models3DView: React.FC<Models3DViewProps> = ({
         {/* Cabecera Principal de Modelos 3D */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-800/80">
           <div>
-            <h2 className="text-2xl font-extrabold tracking-tight flex items-center space-x-2.5 text-slate-100">
+            <h2 className="text-2xl font-semibold tracking-tight flex items-center space-x-2.5 text-slate-100">
               <Box className="w-6 h-6 text-amber-400" />
               <span>Galería de Modelos 3D</span>
-              <span className="text-xs px-2.5 py-0.5 rounded-full bg-amber-500/20 text-amber-400 font-bold border border-amber-500/30">
+              <span className="text-xs px-2.5 py-0.5 rounded bg-amber-500/20 text-amber-400 font-bold ">
                 {models.length} objetos
               </span>
             </h2>
@@ -156,7 +156,7 @@ export const Models3DView: React.FC<Models3DViewProps> = ({
 
                     {/* Badge de Categoría y Formato */}
                     <div className="absolute top-2.5 left-2.5 flex items-center space-x-1.5">
-                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-900/90 border border-slate-700/80 text-amber-400 font-mono shadow-md backdrop-blur-md">
+                      <span className="text-[11px] font-bold px-2 py-0.5 rounded bg-slate-900/90 border border-slate-700/80 text-amber-400 font-mono shadow-md backdrop-blur-md">
                         {m.formato}
                       </span>
                     </div>
@@ -168,7 +168,7 @@ export const Models3DView: React.FC<Models3DViewProps> = ({
                       </div>
                     </div>
 
-                    <div className={`absolute bottom-2 left-2.5 right-2.5 flex items-center justify-between text-[10px] font-mono backdrop-blur-sm px-2 py-0.5 rounded-clip border ${
+                    <div className={`absolute bottom-2 left-2.5 right-2.5 flex items-center justify-between text-[11px] font-mono backdrop-blur-sm px-2 py-0.5 rounded-clip border ${
                       darkMode
                         ? 'text-[#A1A1AA] bg-black/70 border-white/10'
                         : 'text-[#575760] bg-light-surface/95 border-light-border'
@@ -183,7 +183,7 @@ export const Models3DView: React.FC<Models3DViewProps> = ({
                     <div>
                       <div className="flex items-center space-x-1.5 mb-1">
                         <span className="w-2 h-2 rounded-full" style={{ backgroundColor: m.colorPrimario }} />
-                        <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">{m.categoria}</span>
+                        <span className="text-[11px] font-bold text-slate-400 ">{m.categoria}</span>
                       </div>
                       <h3 className="text-sm font-bold text-slate-100 group-hover:text-amber-400 transition-colors leading-snug line-clamp-1">
                         {m.nombre}
@@ -243,7 +243,7 @@ export const Models3DView: React.FC<Models3DViewProps> = ({
                 <div>
                   <h3 className="text-sm font-bold text-slate-100 flex items-center space-x-2">
                     <span>{selectedModel.nombre}</span>
-                    <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-400 border border-amber-500/30 uppercase font-mono">
+                    <span className="text-[11px] px-2 py-0.5 rounded bg-amber-500/20 text-amber-400 font-mono">
                       {selectedModel.formato}
                     </span>
                   </h3>
