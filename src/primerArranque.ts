@@ -2,7 +2,7 @@
 // Pure functions (no React, no fetch) so they can be tested with node:test.
 
 export type EstadoPieza = 'listo' | 'falta' | 'instalando' | 'error';
-export type IdPieza = 'ffmpeg' | 'navegador' | 'python' | 'transcripcion';
+export type IdPieza = 'ffmpeg' | 'navegador' | 'python' | 'transcripcion' | 'reaVideo' | 'voiceStudio';
 
 export interface ItemPieza {
   id: IdPieza;
@@ -11,11 +11,14 @@ export interface ItemPieza {
   estado: EstadoPieza;
   porcentaje: number | null;
   detalle: string;
+  opcional: boolean;
+  pesoEstimadoMb?: number;
+  seleccionadoPorDefecto?: boolean;
 }
 
 interface Instalacion {
   activa?: boolean;
-  progreso?: { bajados?: number; total?: number; pieza?: number; piezas?: number; fase?: string; grupo?: string } | null;
+  progreso?: { bajados?: number; total?: number; pieza?: number; piezas?: number; fase?: string; grupo?: string; detalle?: string } | null;
   error?: string | null;
 }
 
@@ -25,17 +28,49 @@ interface RespuestaPieza {
 }
 
 export type RespuestaPiezas = Partial<Record<IdPieza, RespuestaPieza>>;
+export type SeleccionOpcionales = Partial<Record<IdPieza, boolean>>;
 
-/** Install order: ffmpeg first (everything uses it), then the render browser, Python, and transcription (needs Python). */
-const ORDEN: { id: IdPieza; titulo: string; descripcion: string; lista: (estado: any) => boolean; noDisponible?: (estado: any) => boolean }[] = [
-  { id: 'ffmpeg', titulo: 'Motor de video', descripcion: 'FFmpeg completo para editar, mezclar y exportar.', lista: (e) => Boolean(e?.completo) },
-  { id: 'navegador', titulo: 'Navegador de render', descripcion: 'Chrome para dibujar cada cuadro del video.', lista: (e) => e?.necesitaDescarga === false },
-  { id: 'python', titulo: 'Análisis de audio e imagen', descripcion: 'Python con los paquetes básicos de sonido y revisión.', lista: (e) => Boolean(e?.grupos?.nucleo?.instalado) },
+/** Install order: ffmpeg first (everything uses it), then the render browser, Python, transcription, and optional tools. */
+const ORDEN: {
+  id: IdPieza;
+  titulo: string;
+  descripcion: string;
+  opcional: boolean;
+  pesoEstimadoMb?: number;
+  seleccionadoPorDefecto?: boolean;
+  lista: (estado: any) => boolean;
+  noDisponible?: (estado: any) => boolean;
+}[] = [
+  { id: 'ffmpeg', titulo: 'Motor de video', descripcion: 'FFmpeg completo para editar, mezclar y exportar.', opcional: false, pesoEstimadoMb: 120, lista: (e) => Boolean(e?.completo) },
+  { id: 'navegador', titulo: 'Navegador de render', descripcion: 'Chrome para dibujar cada cuadro del video.', opcional: false, pesoEstimadoMb: 160, lista: (e) => e?.necesitaDescarga === false },
+  { id: 'python', titulo: 'Análisis de audio e imagen', descripcion: 'Python con los paquetes básicos de sonido y revisión.', opcional: false, pesoEstimadoMb: 180, lista: (e) => Boolean(e?.grupos?.nucleo?.instalado) },
   {
     id: 'transcripcion',
     titulo: 'Transcripción de voz',
     descripcion: 'Parakeet, para sincronizar la voz con las escenas y los subtítulos.',
+    opcional: false,
+    pesoEstimadoMb: 640,
     lista: (e) => Boolean(e?.listo),
+    noDisponible: (e) => e?.disponible === false
+  },
+  {
+    id: 'reaVideo',
+    titulo: 'Analizar videos de referencia (rea-video)',
+    descripcion: 'Deconstruye cualquier video plano a plano (VIDEO.md + reporte) para IA Libre o crear estilos .trama-style.',
+    opcional: true,
+    pesoEstimadoMb: 420,
+    seleccionadoPorDefecto: true,
+    lista: (e) => Boolean(e?.listo),
+    noDisponible: (e) => e?.disponible === false
+  },
+  {
+    id: 'voiceStudio',
+    titulo: 'Clonación de voz local (VoiceStudio)',
+    descripcion: 'Descarga y abre el instalador oficial de VoiceStudio para clonar y sintetizar voces en tu equipo.',
+    opcional: true,
+    pesoEstimadoMb: 650,
+    seleccionadoPorDefecto: false,
+    lista: (e) => Boolean(e?.instalado),
     noDisponible: (e) => e?.disponible === false
   }
 ];
@@ -51,29 +86,44 @@ function detalleProgreso(progreso: Instalacion['progreso']): { porcentaje: numbe
       detalle: `${formatoBytes(progreso.bajados)} de ${formatoBytes(progreso.total)}${progreso.piezas && progreso.piezas > 1 ? ` · parte ${progreso.pieza} de ${progreso.piezas}` : ''}`
     };
   }
+  if (progreso?.detalle) return { porcentaje: null, detalle: progreso.detalle };
   if (progreso?.fase === 'pip') return { porcentaje: null, detalle: 'Instalando paquetes…' };
   return { porcentaje: null, detalle: 'Preparando…' };
 }
 
 export function resumirPiezas(respuesta: RespuestaPiezas | null | undefined): ItemPieza[] {
-  return ORDEN.map(({ id, titulo, descripcion, lista, noDisponible }) => {
+  return ORDEN.map(({ id, titulo, descripcion, opcional, pesoEstimadoMb, seleccionadoPorDefecto, lista, noDisponible }) => {
     const pieza = respuesta?.[id];
     const inst = pieza?.instalacion;
-    const base = { id, titulo, descripcion, porcentaje: null as number | null };
+    const peso = typeof pieza?.estado?.pesoEstimadoMb === 'number' ? pieza.estado.pesoEstimadoMb : pesoEstimadoMb;
+    const base = {
+      id,
+      titulo,
+      descripcion,
+      opcional,
+      pesoEstimadoMb: peso,
+      seleccionadoPorDefecto,
+      porcentaje: null as number | null
+    };
     if (inst?.activa) return { ...base, estado: 'instalando' as const, ...detalleProgreso(inst.progreso) };
     if (noDisponible?.(pieza?.estado)) return { ...base, estado: 'listo' as const, detalle: 'No disponible en este equipo' };
     if (lista(pieza?.estado)) return { ...base, estado: 'listo' as const, detalle: 'Listo' };
     if (inst?.error) return { ...base, estado: 'error' as const, detalle: `No se pudo instalar: ${inst.error}` };
-    return { ...base, estado: 'falta' as const, detalle: 'Se descargará ahora' };
+    return { ...base, estado: 'falta' as const, detalle: opcional ? 'Opcional · bajo demanda' : 'Se descargará ahora' };
   });
 }
 
-export function necesitaPreparar(items: ItemPieza[]): boolean {
-  return items.some((i) => i.estado !== 'listo');
+function aplicaEnSetup(item: ItemPieza, seleccionados?: SeleccionOpcionales): boolean {
+  if (!item.opcional) return true;
+  return Boolean(seleccionados?.[item.id]);
+}
+
+export function necesitaPreparar(items: ItemPieza[], seleccionados?: SeleccionOpcionales): boolean {
+  return items.some((i) => aplicaEnSetup(i, seleccionados) && i.estado !== 'listo');
 }
 
 /** Next piece to install automatically: none while one is installing or after an error (the user retries). */
-export function siguientePorInstalar(items: ItemPieza[]): IdPieza | null {
+export function siguientePorInstalar(items: ItemPieza[], seleccionados?: SeleccionOpcionales): IdPieza | null {
   if (items.some((i) => i.estado === 'instalando' || i.estado === 'error')) return null;
-  return items.find((i) => i.estado === 'falta')?.id ?? null;
+  return items.find((i) => aplicaEnSetup(i, seleccionados) && i.estado === 'falta')?.id ?? null;
 }

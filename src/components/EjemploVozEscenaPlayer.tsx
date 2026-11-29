@@ -69,7 +69,7 @@ export const EjemploVozEscenaPlayer: React.FC<EjemploVozEscenaPlayerProps> = ({
     <div
       className={`rounded-xl border transition-all ${
         playing
-          ? 'bg-amber-500/15 border-amber-400/50'
+          ? 'bg-amber-500/15 '
           : 'bg-slate-900/70 border-slate-800/90 hover:border-amber-500/40'
       } ${compact ? 'px-2.5 py-2 space-y-1.5' : 'px-3 py-2.5 space-y-1.5'}`}
       onClick={(e) => e.stopPropagation()}
@@ -102,7 +102,7 @@ export const EjemploVozEscenaPlayer: React.FC<EjemploVozEscenaPlayerProps> = ({
           } ${
             playing
               ? 'bg-amber-400 text-slate-950'
-              : 'bg-amber-500/20 hover:bg-amber-500/35 text-amber-300 border border-amber-500/40'
+              : 'bg-amber-500/20 hover:bg-amber-500/35 text-amber-300 '
           }`}
         >
           {playing ? <Pause className={compact ? 'w-3 h-3' : 'w-3.5 h-3.5'} /> : <Play className={`${compact ? 'w-3 h-3' : 'w-3.5 h-3.5'} ml-0.5`} />}

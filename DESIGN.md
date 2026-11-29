@@ -158,10 +158,13 @@ An achromatic dark-room foundation paired with a warm-paper daylight twin, punct
 - **Headline** (`600`, `18px` / `1.125rem`, `1.25` line-height, `-0.02em`): Primary view titles and modal headers.
 - **Title** (`600`, `14px` / `0.875rem`, `1.35` line-height, `-0.01em`): Inspector panel headers and card titles.
 - **Body** (`400`–`500`, `13px` / `0.8125rem`, `1.5` line-height): Controls, form labels, script copy, and chat messages (prose capped at `65ch–75ch`).
-- **Label** (`600`, `11px` / `0.6875rem`, `1.2` line-height, `+0.06em`, uppercase): Section dividers, inspector group headers, and status pills.
+- **Label** (`500`, `12px` / `0.75rem`, `1.3` line-height, sentence case, muted ink): Section dividers and inspector group headers. Never uppercase with letter-spacing.
+- **Caption** (`400`, `11px` / `0.6875rem`): Secondary metadata (dates, counts). The smallest size in the app.
 - **Mono / Telemetry** (`500`, `12px` / `0.75rem`, `1.4` line-height, `font-variant-numeric: tabular-nums`): Timecodes (`00:04:12:18`), FPS, resolutions, render logs, file paths, and shortcut hints.
 
 ### Named Rules
+**The Five Sizes Rule.** Text uses only `11px`, `12px`, `13px`, `14px`, and `18px`. No half-pixel sizes (`10.5px`, `12.5px`) and nothing below `11px`.
+
 **The Tabular Numerals Rule.** Every timecode, duration, frame counter, progress percentage, and token count uses `tabular-nums` so live updates never jitter horizontally.
 
 ## Layout
@@ -170,6 +173,7 @@ TRAMA Studio uses a fixed-viewport macOS desktop shell (`h-screen overflow-hidde
 
 - **Spacing Rhythm:** Base `4px` unit (`4px`, `8px`, `12px`, `16px`, `24px`). Tight grouping inside controls (`6px–8px`), clear breathing room between panel sections (`16px–24px`).
 - **Density:** Operate-mode desktop density — compact controls (`32px–34px` height) that maximize room for scripts, timelines, and video previews without crowding hit targets.
+- **One Shell:** Every section shares the same frame: title bar, the main rail (expanded 232px or collapsed to a 56px icon rail, with the same toggle in the same place), then the section's own sidebar and canvas. Laboratorio and Memoria open with the rail collapsed. No section replaces the whole window or invents its own "back" button.
 - **Responsive Collapse:** Narrower window widths collapse secondary inspectors into toggleable drawers rather than shrinking typography fluidly.
 
 ## Elevation & Depth
@@ -208,10 +212,10 @@ Recessed dark canvas (`#0B0B0D` dark) or crisp white (`#FFFFFF` light) fields wi
 - **Disabled:** `50%` opacity with muted ink and `not-allowed` cursor.
 
 ### Cards / Panels
-Flat tonal containers (`8px–10px` radius, `16px` internal padding) bounded by `1px` subtle borders. Selected cards switch to a `1px` Tally Red border and Crimson Tint fill.
+Flat tonal containers (`8px–10px` radius, `16px` internal padding) bounded by `1px` subtle borders. Selected cards switch to the elevated neutral surface; red is not used for selection fills.
 
 ### Navigation
-Slim vertical rail (`Chrome` surface) with `6px`-radius items. Active item uses Crimson Tint background, primary ink, and a crisp Signal Red icon or indicator — never a thick one-sided accent bar.
+Slim vertical rail (`Chrome` surface) with `6px`-radius items. Active item uses the elevated neutral surface, primary ink, and a Signal Red icon. No borders, no red fills, no subtitles under item labels, no boxed icons.
 
 ### Tally Badge (Signature Component)
 A `4px`-radius micro status pill combining a `6px` solid Signal Red dot (pulsing subtly during active render/recording) with uppercase `11px` mono/label text (`REC`, `RENDER`, `LIVE`).
@@ -231,3 +235,18 @@ A `4px`-radius micro status pill combining a `6px` solid Signal Red dot (pulsing
 - **Don't** put display fonts on UI buttons, inspector labels, or data rows.
 - **Don't** nest bordered cards inside bordered cards or add drop shadows to docked panels.
 - **Don't** use decorative motion longer than `250ms` on everyday UI state transitions.
+
+## Non-negotiables (no AI look)
+
+Source: the `impeccable` skill (`reference/craft-floor.md`) applied to this product. These are bans, not defaults.
+
+1. **No eyebrows.** No uppercase, letter-spaced label above a heading ("ETAPA 5 · ENTREGA", "CONCLUSIÓN PARA EL GRAFO"). The heading carries its own weight.
+2. **No status chips as decoration.** No tinted background plus colored border plus colored text for values like `Medio`, `OFF`, `-99% tok`, or counts. Show the value as plain text in muted or primary ink; color only means state (live, error).
+3. **Pills only for small toggles.** `rounded-full` is for dots, avatars, and segmented toggles in filters, not for buttons, cards, or menus.
+4. **No nested bordered cards.** A bordered container never holds another bordered container. Use spacing, a divider, or a tonal step.
+5. **One primary action per area.** One red button per view region. Other actions are secondary (bordered) or ghost; the third and later actions go into an overflow menu.
+6. **No duplicated controls.** A control appears once per screen (no second "Chat Director" button, no sidebar cards that repeat the top tabs).
+7. **No descriptions under navigation or option labels.** Users know what their tools do; `title` tooltips cover the rest.
+8. **No decorative metrics.** Don't surface numbers (savings %, FPS, token totals) unless the user acts on them in that view.
+9. **No gradient fills, glows, or colored halos** on icons, cards, or selection states.
+10. **Red ≤10% of the viewport** (Tally Light Rule). Selection is neutral; red is the primary action and live status.

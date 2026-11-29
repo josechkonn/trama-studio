@@ -8,14 +8,26 @@ const listo = {
   ffmpeg: { estado: { completo: true, faltan: [] }, instalacion: libre },
   navegador: { estado: { necesitaDescarga: false, ruta: '/Applications/Google Chrome.app/x' }, instalacion: libre },
   python: { estado: { grupos: { nucleo: { disponible: true, instalado: true } } }, instalacion: libre },
-  transcripcion: { estado: { disponible: true, listo: true }, instalacion: libre }
+  transcripcion: { estado: { disponible: true, listo: true }, instalacion: libre },
+  reaVideo: { estado: { disponible: true, listo: false, pesoEstimadoMb: 420 }, instalacion: libre },
+  voiceStudio: { estado: { disponible: true, instalado: false, pesoEstimadoMb: 650 }, instalacion: libre }
 }
 
-test('a machine with everything ready needs no setup screen', () => {
+test('a machine with all essential pieces ready needs no setup screen even when optionals are not installed', () => {
   const items = resumirPiezas(listo)
-  assert.deepEqual(items.map(i => [i.id, i.estado]), [['ffmpeg', 'listo'], ['navegador', 'listo'], ['python', 'listo'], ['transcripcion', 'listo']])
+  assert.deepEqual(
+    items.filter(i => !i.opcional).map(i => [i.id, i.estado]),
+    [['ffmpeg', 'listo'], ['navegador', 'listo'], ['python', 'listo'], ['transcripcion', 'listo']]
+  )
   assert.equal(necesitaPreparar(items), false)
   assert.equal(siguientePorInstalar(items), null)
+})
+
+test('selected optional pieces are included in necesitaPreparar and siguientePorInstalar', () => {
+  const items = resumirPiezas(listo)
+  const seleccion = { reaVideo: true, voiceStudio: false }
+  assert.equal(necesitaPreparar(items, seleccion), true)
+  assert.equal(siguientePorInstalar(items, seleccion), 'reaVideo')
 })
 
 test('missing pieces are listed in install order and the first missing one is next', () => {
@@ -24,7 +36,7 @@ test('missing pieces are listed in install order and the first missing one is ne
     ffmpeg: { estado: { completo: false, faltan: ['drawtext'] }, instalacion: libre },
     python: { estado: { grupos: { nucleo: { disponible: true, instalado: false } } }, instalacion: libre }
   })
-  assert.deepEqual(items.map(i => i.estado), ['falta', 'listo', 'falta', 'listo'])
+  assert.deepEqual(items.filter(i => !i.opcional).map(i => i.estado), ['falta', 'listo', 'falta', 'listo'])
   assert.equal(necesitaPreparar(items), true)
   assert.equal(siguientePorInstalar(items), 'ffmpeg')
 })
@@ -73,7 +85,7 @@ test('a failed install shows the server error and is not retried automatically',
 
 test('an unknown or partial server answer degrades to "missing", never crashes', () => {
   const items = resumirPiezas({})
-  assert.deepEqual(items.map(i => i.estado), ['falta', 'falta', 'falta', 'falta'])
+  assert.deepEqual(items.filter(i => !i.opcional).map(i => i.estado), ['falta', 'falta', 'falta', 'falta'])
 })
 
 test('transcription is the fourth step, and a PC that cannot run it is not blocked', () => {

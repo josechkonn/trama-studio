@@ -166,7 +166,7 @@ export const BarraYouTube: React.FC = () => {
           onClick={conectar}
           disabled={trabajando}
           title="Abre Google para autorizar tu canal de YouTube (puede ser otra cuenta distinta a Google Cloud)"
-          className="flex items-center gap-1 px-2 py-1 rounded-md border border-red-500/50 text-red-200 hover:bg-red-500/10 disabled:opacity-50 flex-shrink-0"
+          className="flex items-center gap-1 px-2 py-1 rounded-md text-red-200 hover:bg-red-500/10 disabled:opacity-50 flex-shrink-0"
         >
           {yt.conectando ? <Loader2 className="w-3 h-3 animate-spin" /> : <Youtube className="w-3 h-3" />}
           {yt.conectando ? 'Esperando Google…' : 'Conectar YouTube'}
@@ -198,7 +198,7 @@ export const BarraYouTube: React.FC = () => {
             <button type="button" onClick={() => setEditCreds(false)} className="text-slate-500 hover:text-slate-300">✕</button>
           </div>
           {yt.tieneCredenciales ? (
-            <p className="text-[10.5px] text-emerald-300/90 font-mono">Actual: {yt.clientIdMask}</p>
+            <p className="text-[11px] text-emerald-300/90 font-mono">Actual: {yt.clientIdMask}</p>
           ) : null}
           <input
             type="text"
@@ -319,17 +319,17 @@ export const YouTubePublisherCard: React.FC<{ project: VideoProject; darkMode: b
 
   const boxCls = darkMode
     ? 'bg-slate-950/70 border-slate-800 text-slate-200'
-    : 'bg-slate-50 border-slate-200 text-slate-800';
+    : 'bg-zinc-50 border-zinc-200 text-zinc-800';
   const inputCls = darkMode
     ? 'w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-xs text-slate-100 focus:border-red-400 outline-none'
-    : 'w-full px-3 py-2 rounded-lg bg-white border border-slate-300 text-xs text-slate-900 focus:border-red-500 outline-none';
+    : 'w-full px-3 py-2 rounded-lg bg-white border border-zinc-300 text-xs text-zinc-900 focus:border-red-500 outline-none';
 
   return (
     <div className={`rounded-2xl border p-4 space-y-3 ${boxCls}`}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <Youtube className="w-4 h-4 text-red-500" />
-          <span className="text-xs font-extrabold tracking-tight">
+          <span className="text-xs font-semibold tracking-tight">
             Publicar / Programar en YouTube {esVertical ? '(Short 9:16)' : '(Video 16:9)'}
           </span>
           {yt?.canal ? (
@@ -349,7 +349,7 @@ export const YouTubePublisherCard: React.FC<{ project: VideoProject; darkMode: b
       {abierto ? (
         <div className="pt-2 border-t border-slate-800/70 space-y-3">
           {!yt?.conectado ? (
-            <div className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-xl bg-red-500/10 border border-red-500/30">
+            <div className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-xl bg-red-500/10 ">
               <div className="text-xs text-slate-300 space-y-0.5">
                 <p className="font-bold text-red-200">Conecta tu canal oficial de YouTube</p>
                 <p className="text-[11px] text-slate-400">
@@ -419,7 +419,7 @@ export const YouTubePublisherCard: React.FC<{ project: VideoProject; darkMode: b
                         onClick={() => setModo(id as any)}
                         className={`px-2 py-1.5 rounded-lg text-[11px] font-bold border flex items-center justify-center gap-1 ${
                           modo === id
-                            ? 'bg-red-600/20 border-red-500 text-red-200'
+                            ? 'bg-red-600/20 text-red-200'
                             : 'border-slate-700 text-slate-400 hover:text-slate-200'
                         }`}
                       >
@@ -443,7 +443,7 @@ export const YouTubePublisherCard: React.FC<{ project: VideoProject; darkMode: b
                     required
                   />
                   {yt.proximoHorarioSugerido?.motivo ? (
-                    <p className="text-[10.5px] text-slate-400">{yt.proximoHorarioSugerido.motivo}</p>
+                    <p className="text-[11px] text-slate-400">{yt.proximoHorarioSugerido.motivo}</p>
                   ) : null}
                 </div>
               ) : null}
@@ -465,14 +465,14 @@ export const YouTubePublisherCard: React.FC<{ project: VideoProject; darkMode: b
                 <button
                   type="submit"
                   disabled={subiendo}
-                  className="px-4 py-2 rounded-xl text-xs font-extrabold bg-red-600 hover:bg-red-500 text-white disabled:opacity-50 flex items-center gap-2"
+                  className="px-4 py-2 rounded-xl text-xs font-semibold bg-red-600 hover:bg-red-500 text-white disabled:opacity-50 flex items-center gap-2"
                 >
                   {subiendo ? <Loader2 className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4" />}
                   {subiendo
                     ? 'Subiendo MP4 a YouTube…'
                     : modo === 'programar' ? 'Subir y programar en YouTube' : 'Subir a YouTube ahora'}
                 </button>
-                <span className="text-[10.5px] text-slate-500">
+                <span className="text-[11px] text-slate-500">
                   API oficial YouTube Data v3 (se publica aunque apagues tu Mac).
                 </span>
               </div>
@@ -481,14 +481,14 @@ export const YouTubePublisherCard: React.FC<{ project: VideoProject; darkMode: b
 
           {aviso ? <p className="text-xs text-amber-300">{aviso}</p> : null}
           {error ? (
-            <div className="p-2.5 rounded-xl bg-red-500/10 border border-red-500/30 text-xs text-red-300 flex items-start gap-2">
+            <div className="p-2.5 rounded-xl bg-red-500/10 text-xs text-red-300 flex items-start gap-2">
               <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
               <span>{error}</span>
             </div>
           ) : null}
 
           {resultado ? (
-            <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 space-y-2 text-xs">
+            <div className="p-3 rounded-xl space-y-2 text-xs">
               <div className="flex items-center gap-2 font-bold text-emerald-300">
                 <CheckCircle2 className="w-4 h-4" />
                 <span>
@@ -504,7 +504,7 @@ export const YouTubePublisherCard: React.FC<{ project: VideoProject; darkMode: b
                 </a>
               </div>
               {resultado.avisoMiniatura ? <p className="text-[11px] text-amber-300">{resultado.avisoMiniatura}</p> : null}
-              {resultado.notaAuditoria ? <p className="text-[10.5px] text-slate-400">{resultado.notaAuditoria}</p> : null}
+              {resultado.notaAuditoria ? <p className="text-[11px] text-slate-400">{resultado.notaAuditoria}</p> : null}
             </div>
           ) : null}
         </div>
@@ -612,37 +612,37 @@ export const YouTubeSettings: React.FC<{
       </p>
 
       {aviso ? (
-        <div className={`rounded-xl border px-3 py-2 text-[12px] ${aviso.ok ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300' : 'bg-red-500/10 border-red-500/30 text-red-300'}`}>
+        <div className={`rounded-xl border px-3 py-2 text-[12px] ${aviso.ok ? 'text-emerald-300' : 'bg-red-500/10 text-red-300'}`}>
           {aviso.texto}
         </div>
       ) : null}
 
       {yt?.sync.error ? (
-        <div className="rounded-xl border px-3 py-2 text-[12px] bg-red-500/10 border-red-500/30 text-red-300">
+        <div className="rounded-xl px-3 py-2 text-[12px] bg-red-500/10 text-red-300">
           {yt.sync.error}
         </div>
       ) : null}
       {yt?.sync.aviso ? (
-        <div className="rounded-xl border px-3 py-2 text-[12px] bg-amber-500/10 border-amber-500/30 text-amber-200">
+        <div className="rounded-xl px-3 py-2 text-[12px] text-amber-200">
           {yt.sync.aviso}
         </div>
       ) : null}
 
       {/* Estado del canal */}
       <section className="space-y-2">
-        <h3 className={`text-[11px] font-semibold uppercase tracking-wider px-1 ${t.faint}`}>Canal conectado</h3>
+        <h3 className={`text-[11px] font-semibold px-1 ${t.faint}`}>Canal conectado</h3>
         <div className={`rounded-xl border p-4 space-y-3 ${t.card}`}>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
               {yt?.canal?.thumbnail ? (
                 <img src={yt.canal.thumbnail} alt="" className="w-10 h-10 rounded-full border border-white/10" />
               ) : (
-                <div className="w-10 h-10 rounded-full bg-red-500/15 border border-red-500/30 flex items-center justify-center">
+                <div className="w-10 h-10 rounded-full bg-red-500/15 flex items-center justify-center">
                   <Youtube className="w-5 h-5 text-red-400" />
                 </div>
               )}
               <div className="min-w-0">
-                <div className="text-[13.5px] font-semibold truncate">
+                <div className="text-[13px] font-semibold truncate">
                   {yt?.conectado ? (yt.canal?.titulo || 'Canal conectado') : 'Canal sin conectar'}
                   {yt?.canal?.handle ? <span className={`ml-1.5 font-normal text-[12px] ${t.muted}`}>{yt.canal.handle}</span> : null}
                 </div>
@@ -681,19 +681,19 @@ export const YouTubeSettings: React.FC<{
           {yt?.conectado && (yt.resumen28d || shorts || largos) ? (
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2 border-t border-white/[0.06] text-[12px]">
               <div className="p-2.5 rounded-lg bg-black/20">
-                <div className={`text-[10.5px] ${t.faint}`}>Vistas (28d)</div>
+                <div className={`text-[11px] ${t.faint}`}>Vistas (28d)</div>
                 <div className="font-bold font-mono mt-0.5">{(yt.resumen28d?.vistas || 0).toLocaleString('es')}</div>
               </div>
               <div className="p-2.5 rounded-lg bg-black/20">
-                <div className={`text-[10.5px] ${t.faint}`}>% promedio visto</div>
+                <div className={`text-[11px] ${t.faint}`}>% promedio visto</div>
                 <div className="font-bold font-mono mt-0.5">{yt.resumen28d?.porcentajeMedioVisto != null ? `${yt.resumen28d.porcentajeMedioVisto}%` : '—'}</div>
               </div>
               <div className="p-2.5 rounded-lg bg-black/20">
-                <div className={`text-[10.5px] ${t.faint}`}>Shorts · mediana</div>
+                <div className={`text-[11px] ${t.faint}`}>Shorts · mediana</div>
                 <div className="font-bold font-mono mt-0.5">{shorts ? `${shorts.medianaVistas.toLocaleString('es')} (${shorts.totalVideos})` : '—'}</div>
               </div>
               <div className="p-2.5 rounded-lg bg-black/20">
-                <div className={`text-[10.5px] ${t.faint}`}>Largos · mediana</div>
+                <div className={`text-[11px] ${t.faint}`}>Largos · mediana</div>
                 <div className="font-bold font-mono mt-0.5">{largos ? `${largos.medianaVistas.toLocaleString('es')} (${largos.totalVideos})` : '—'}</div>
               </div>
             </div>
@@ -715,21 +715,21 @@ export const YouTubeSettings: React.FC<{
 
       {/* Credenciales OAuth de Google Cloud */}
       <section className="space-y-2">
-        <h3 className={`text-[11px] font-semibold uppercase tracking-wider px-1 ${t.faint}`}>Credenciales OAuth 2.0 (Google Cloud)</h3>
+        <h3 className={`text-[11px] font-semibold px-1 ${t.faint}`}>Credenciales OAuth 2.0 (Google Cloud)</h3>
         <form onSubmit={guardarCreds} className={`rounded-xl border p-4 space-y-3 ${t.card}`}>
           <div className="flex items-center justify-between gap-2 text-[12px]">
             <span className={t.muted}>
               El mismo Client ID y Client Secret sirven para <strong>Data API v3</strong> y <strong>Analytics API</strong> (incluso si Google Cloud está en otra cuenta).
             </span>
             {yt?.tieneCredenciales ? (
-              <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 text-[11px] font-medium flex-shrink-0">
+              <span className="px-2 py-0.5 rounded text-emerald-300 text-[11px] font-medium flex-shrink-0">
                 Guardadas ({yt.clientIdMask})
               </span>
             ) : null}
           </div>
           <div className="space-y-2">
             <div>
-              <label className={`block text-[11.5px] mb-1 ${t.muted}`}>Client ID (App de escritorio)</label>
+              <label className={`block text-[12px] mb-1 ${t.muted}`}>Client ID (App de escritorio)</label>
               <input
                 type="text"
                 value={clientId}
@@ -740,7 +740,7 @@ export const YouTubeSettings: React.FC<{
               />
             </div>
             <div>
-              <label className={`block text-[11.5px] mb-1 ${t.muted}`}>Client Secret</label>
+              <label className={`block text-[12px] mb-1 ${t.muted}`}>Client Secret</label>
               <input
                 type="password"
                 value={clientSecret}

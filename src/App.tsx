@@ -1,3 +1,4 @@
+import { AvisoActualizacion } from './components/Actualizaciones';
 import React, { useState, useEffect, useCallback } from 'react';
 import { loadProjects, saveProjects } from './projectStorage';
 import { TitleBar } from './components/TitleBar';
@@ -5,7 +6,8 @@ import { NavigationRail, TabId } from './components/NavigationRail';
 import { StudioDirector } from './components/StudioDirector';
 import { GalleryView } from './components/GalleryView';
 import { Models3DView } from './components/Models3DView';
-import { MemoriaUniverse } from './components/memoria/MemoriaUniverse';
+// La Bóveda (WebGL2 + grafos) se carga solo al abrirla: no pesa en el arranque del Studio.
+const MemoriaUniverse = React.lazy(() => import('./components/memoria/MemoriaUniverse').then((m) => ({ default: m.MemoriaUniverse })));
 import { Laboratorio } from './components/laboratorio/Laboratorio';
 import { SettingsModal, type SettingsSection } from './components/SettingsModal';
 import { PrimerArranque } from './components/PrimerArranque';
@@ -36,6 +38,12 @@ export const App: React.FC = () => {
   const [piezasListas, setPiezasListas] = useState(false);
   const [storageError, setStorageError] = useState('');
   const [activeTab, setActiveTab] = useState<TabId>('director');
+  // Menú principal: en todas las secciones se pliega a un riel de iconos con el mismo botón.
+  // Laboratorio y Memoria entran plegados para dar espacio a su propio sidebar.
+  const [menuPlegado, setMenuPlegado] = useState(false);
+  useEffect(() => { setMenuPlegado(activeTab === 'laboratorio' || activeTab === 'memoria'); }, [activeTab]);
+  const [labInitialTab, setLabInitialTab] = useState<'evaluacion' | 'estilos'>('evaluacion');
+  const [labInitialSessionId, setLabInitialSessionId] = useState<string | null>(null);
   const [isDirectorMonitorOpen, setIsDirectorMonitorOpen] = useState(false);
   const [generatingProjectIds, setGeneratingProjectIds] = useState<Record<string, boolean>>({});
   const [liveToolsByProject, setLiveToolsByProject] = useState<Record<string, ToolCall[]>>({});
@@ -65,7 +73,7 @@ export const App: React.FC = () => {
   const [memoriaCount, setMemoriaCount] = useState<number>(0);
 
   const syncMemoriaCount = useCallback(() => {
-    fetch('http://localhost:4949/api/memoria/vault')
+    fetch('http://localhost:4949/api/memoria/total')
       .then(r => r.json())
       .then(d => { if (d?.success && typeof d.totalNotas === 'number') setMemoriaCount(d.totalNotas); })
       .catch(() => {});
@@ -1989,16 +1997,6 @@ Puedes revisar el desglose en el panel central o elegir una opción rápida para
 
   if (!storageReady) return <div className="h-screen bg-light-base dark:bg-dark-base text-[#575760] dark:text-[#A1A1AA] flex items-center justify-center text-sm">Abriendo proyectos…</div>;
 
-  // Módulo Memoria 3D ocupa el 100% de la ventana de la aplicación (cero barras externas, máximo rendimiento WebGL2)
-  if (activeTab === 'memoria') {
-    return (
-      <MemoriaUniverse
-        darkMode={darkMode}
-        onClose={() => setActiveTab('director')}
-      />
-    );
-  }
-
   return (
     <div className={`h-screen w-screen flex flex-col font-sans transition-colors duration-200 overflow-hidden ${
       darkMode ? 'bg-dark-base text-[#F4F1EC]' : 'bg-light-base text-[#141417]'
@@ -2015,7 +2013,7 @@ Puedes revisar el desglose en el panel central o elegir una opción rápida para
           updateActiveProject(prev => ({ ...prev, seccionActiva: stage }));
           setActiveTab('director');
         }}
-        hasStarted={Boolean(activeProject.messages && activeProject.messages.length > 0)}
+        hasStarted={activeTab === 'director' && Boolean(activeProject.messages && activeProject.messages.length > 0)}
         onOpenSettings={() => openSettingsAt(undefined)}
         onNewProject={handleNewProject}
         totalWorkMs={totalWorkMs}
@@ -2046,6 +2044,8 @@ Puedes revisar el desglose en el panel central o elegir una opción rápida para
           onNewProject={handleNewProject}
           onDeleteProject={handleDeleteProject}
           onOpenSettings={() => openSettingsAt(undefined)}
+          collapsed={menuPlegado}
+          onToggleCollapsed={() => setMenuPlegado((v) => !v)}
         />
 
         {/* Vista Dinámica Activa */}
@@ -2082,6 +2082,8 @@ Puedes revisar el desglose en el panel central o elegir una opción rápida para
               }}
               onOpenCreadorSettings={() => openSettingsAt('creador')}
               onOpenVozSettings={() => openSettingsAt('voz')}
+              onOpenTallerEstilos={() => { setLabInitialTab('estilos'); setLabInitialSessionId(null); setActiveTab('laboratorio'); }}
+              onOpenTallerEstilosConSesion={(sessionId) => { setLabInitialTab('estilos'); setLabInitialSessionId(sessionId); setActiveTab('laboratorio'); }}
             />
           )}
 
@@ -2105,8 +2107,16 @@ Puedes revisar el desglose en el panel central o elegir una opción rápida para
           {activeTab === 'laboratorio' && (
             <Laboratorio
               selectedModel={selectedModel}
+              initialTab={labInitialTab}
+              initialSessionId={labInitialSessionId}
               onOpenMemoria={() => { syncMemoriaCount(); setActiveTab('memoria'); }}
             />
+          )}
+
+          {activeTab === 'memoria' && (
+            <React.Suspense fallback={<div className="flex-1 bg-[#05060a]" />}>
+              <MemoriaUniverse darkMode={darkMode} />
+            </React.Suspense>
           )}
 
           {activeTab === 'models3d' && (
@@ -2122,6 +2132,8 @@ Puedes revisar el desglose en el panel central o elegir una opción rápida para
           )}
         </main>
       </div>
+
+      <AvisoActualizacion />
 
       {/* Modal Completo de Opciones & Configuración de Conexiones */}
       <SettingsModal

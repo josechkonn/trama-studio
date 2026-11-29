@@ -48,6 +48,7 @@ import {
 import {
   construirContextoMemoriaCompacto,
   construirMapaBoveda,
+  contarNotasBoveda,
   crearNotaMarkdown,
   eliminarNotaMarkdown,
   guardarNotaMarkdown,
@@ -94,6 +95,7 @@ import { cambiarRaiz, leerPreferencias, guardarPreferencias, volumenDe, espacio,
 import { prepararPerfil, perfilActual, reiniciarPerfil } from './resources/motor/hardware.mjs';
 import { asegurarFfmpeg, asegurarNavegadorRender, estadoFfmpeg, estadoNavegadorRender } from './resources/motor/piezas.mjs';
 import { asegurarPython, asegurarTranscripcion, estadoPython, estadoTranscripcion } from './resources/motor/python-piezas.mjs';
+import { asegurarReaVideo, estadoReaVideo } from './resources/motor/rea-video.mjs';
 import { abrir, appDataDir, workspaceDir, prepararPath, exportarBinarios, resolverPython, pythonDeVenv } from './resources/motor/plataforma.mjs';
 
 const execFileAsync = promisify(execFile);
@@ -261,6 +263,50 @@ const motorVoz = crearMotorVozAIStudio(APP_SUPPORT);
 // Detected machine profile: tier, render threads, GL backend and video encoder.
 app.get('/api/equipo', (req, res) => res.json({ success: true, perfil: perfilActual() }));
 
+async function asegurarInstaladorVoiceStudio(onProgreso = () => {}) {
+  const actual = await motorVoiceStudio.estadoPublico({ refrescar: false });
+  if (actual?.instalado) return actual;
+  onProgreso({ fase: 'consultando', detalle: 'Buscando instalador oficial de VoiceStudio…' });
+  const res = await fetch('https://api.github.com/repos/debpalash/VoiceStudio/releases/latest', {
+    headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'TRAMA-Studio' }
+  });
+  if (!res.ok) throw new Error(`No se pudo consultar la última versión de VoiceStudio (HTTP ${res.status}).`);
+  const rel = await res.json();
+  const assets = Array.isArray(rel?.assets) ? rel.assets : [];
+  const plat = process.platform;
+  const arch = process.arch;
+  const elegido = assets.find((a) => {
+    const n = String(a?.name || '').toLowerCase();
+    if (plat === 'darwin') return n.endsWith('.dmg') && (arch === 'arm64' ? n.includes('arm64') || !n.includes('x64') : n.includes('x64'));
+    if (plat === 'win32') return n.endsWith('.exe') && (arch === 'arm64' ? n.includes('arm64') : !n.includes('arm64'));
+    return n.endsWith('.appimage') || n.endsWith('.deb');
+  }) || assets.find((a) => String(a?.name || '').match(/\.(dmg|exe|appimage)$/i));
+  if (!elegido?.browser_download_url) {
+    throw new Error('No se encontró un instalador de VoiceStudio compatible con este equipo.');
+  }
+  const dirDescargas = join(appDataDir(), 'piezas', 'descargas');
+  mkdirSync(dirDescargas, { recursive: true });
+  const destino = join(dirDescargas, elegido.name.replace(/[^a-zA-Z0-9._-]/g, '_'));
+  if (!existsSync(destino)) {
+    const dl = await fetch(elegido.browser_download_url, { headers: { 'User-Agent': 'TRAMA-Studio' } });
+    if (!dl.ok || !dl.body) throw new Error(`No se pudo descargar VoiceStudio (HTTP ${dl.status}).`);
+    const total = Number(dl.headers.get('content-length') || elegido.size || 0);
+    let bajados = 0;
+    const chunks = [];
+    for await (const chunk of dl.body) {
+      chunks.push(chunk);
+      bajados += chunk.length;
+      if (total > 0) onProgreso({ bajados, total, pieza: 1, piezas: 1 });
+    }
+    const tmp = `${destino}.tmp`;
+    writeFileSync(tmp, Buffer.concat(chunks));
+    renameSync(tmp, destino);
+  }
+  onProgreso({ fase: 'abriendo', detalle: 'Abriendo instalador oficial de VoiceStudio…' });
+  await abrir(destino);
+  return { ...(await motorVoiceStudio.estadoPublico({ refrescar: true })), descargadoEn: destino };
+}
+
 // First-run pieces: each one is kept from the system when usable, otherwise downloaded into app data.
 //   ffmpeg    → <appData>/bin (complete build with every filter the app uses)
 //   navegador → <appData>/piezas/remotion (Remotion's headless Chrome, only if no Chromium browser is installed)
@@ -283,6 +329,16 @@ const PIEZAS = {
   transcripcion: {
     estado: () => estadoTranscripcion(),
     asegurar: (onProgreso) => asegurarTranscripcion({ procesosDir: join(TRAMA_MOTOR_DIR, '..', 'python', 'procesos'), onProgreso })
+  },
+  //   reaVideo → Isolated venv (<appData>/piezas/venvs/rea-video) with upstream JuneYaooo/rea-video
+  reaVideo: {
+    estado: () => estadoReaVideo(),
+    asegurar: (onProgreso) => asegurarReaVideo({ onProgreso })
+  },
+  //   voiceStudio → Optional local voice cloning app (official installer opened with OS handler)
+  voiceStudio: {
+    estado: async () => ({ ...(await motorVoiceStudio.estadoPublico({ refrescar: false })), disponible: true, pesoEstimadoMb: 650 }),
+    asegurar: (onProgreso) => asegurarInstaladorVoiceStudio(onProgreso)
   }
 };
 const instalaciones = Object.fromEntries(Object.keys(PIEZAS).map((k) => [k, { activa: false, progreso: null, error: null, resultado: null }]));
@@ -318,6 +374,23 @@ app.post('/api/piezas/:pieza', (req, res) => {
       .finally(() => { inst.activa = false; });
   }
   res.status(202).json({ success: true, instalacion: inst });
+});
+app.post('/api/piezas/abrir-archivo', async (req, res) => {
+  try {
+    const ruta = resolve(String(req.body?.path || ''));
+    const permitidas = [
+      resolve(join(appDataDir(), 'piezas')),
+      resolve(workspaceDir())
+    ];
+    const dentro = permitidas.some((base) => ruta === base || ruta.startsWith(base + sep));
+    if (!dentro || !existsSync(ruta)) {
+      return res.status(403).json({ success: false, error: 'Ruta no permitida o inexistente.' });
+    }
+    await abrir(ruta);
+    res.json({ success: true });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
 });
 
 const configSonidoLibre = crearConfigSonidoLibre(APP_SUPPORT);
@@ -682,6 +755,16 @@ app.delete('/api/creador/grafo/nodo/:id', (req, res) => {
 });
 
 // ───── Bóveda Universal de Memoria en Markdown (.md) + Grafo Obsidian + Agujero Negro 3D ─────
+// Solo el total de notas, para el contador del menú (sin enviar el mapa de 1-2 MB).
+app.get('/api/memoria/total', (req, res) => {
+  try {
+    const ws = String(req.query.workspace || '') || workspaceConfig.rootPath || getDefaultWorkspace();
+    res.json({ success: true, totalNotas: contarNotasBoveda({ workspaceRoot: ws }) });
+  } catch (e) {
+    res.status(500).json({ success: false, error: e.message });
+  }
+});
+
 app.get('/api/memoria/vault', (req, res) => {
   try {
     const ws = String(req.query.workspace || '') || workspaceConfig.rootPath || getDefaultWorkspace();
@@ -840,11 +923,13 @@ app.post('/api/antigravity/vincular-ide', async (req, res) => {
 
 app.post('/api/antigravity/iniciar-oauth', async (req, res) => {
   try {
-    const { authUrl, port } = await gestorCuentas.iniciarLoginOAuth();
-    try {
-      abrir(String(authUrl)).catch(() => {});
-    } catch {}
-    res.json({ success: true, authUrl, port });
+    const { authUrl, port, modo } = await gestorCuentas.iniciarLoginOAuth();
+    if (authUrl) {
+      try {
+        abrir(String(authUrl)).catch(() => {});
+      } catch {}
+    }
+    res.json({ success: true, authUrl: authUrl || null, port: port || null, modo: modo || 'oauth' });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
@@ -1108,6 +1193,9 @@ async function obtenerModelos3DWorkspace() {
             const data = JSON.parse(await fs.readFile(join(modelosDir, f), 'utf8'));
             const stem = f.slice(0, -5);
             if (data?.id && data?.nombre && (existsSync(join(modelosDir, `${stem}.tsx`)) || existsSync(join(modelosDir, `${stem}.glb`)) || (data.sourcePath && existsSync(data.sourcePath)))) {
+              // La miniatura guardada puede apuntar a una carpeta de trabajo anterior: se toma la de esta carpeta.
+              const miniatura = join(modelosDir, `${stem}.png`);
+              if (existsSync(miniatura)) data.thumbnailUrl = `http://localhost:4949/api/workspace/file?path=${encodeURIComponent(miniatura)}`;
               modelsMap.set(data.id, data);
             }
           } catch {}

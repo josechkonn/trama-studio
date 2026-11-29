@@ -5,13 +5,13 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   FlaskConical, Plus, Send, Loader2, Trash2, Landmark, Mic, Image as ImageIcon, Film, Star, Paperclip, X,
-  BookmarkCheck, ChevronDown, ChevronRight, Sparkles, Orbit, Undo2, FileText, Check, Cpu, RotateCcw, RefreshCw, BarChart3
+  BookmarkCheck, ChevronDown, ChevronRight, Sparkles, Orbit, Undo2, FileText, Check, Cpu, RotateCcw, RefreshCw, BarChart3,
 } from 'lucide-react';
 import { FormattedChatMessage } from '../FormattedChatMessage';
 import { BarraYouTube } from '../YouTubePanel';
 import { FEATURE_FLAGS } from '../../featureFlags';
-import { useCodex, useAntigravity } from '../../hooks/useCodex';
-import { useClaudeCode } from '../../hooks/useClaudeCode';
+import { MotorIA, useModelosCuenta, type Intensidad } from './MotorIA';
+import { TallerEstilos } from './TallerEstilos';
 
 const SERVER = 'http://localhost:4949';
 const API = `${SERVER}/api/laboratorio`;
@@ -46,41 +46,14 @@ const AMBITOS: Record<string, string> = {
   voz: 'Voz y locución', guion: 'Guion y gancho', visual: 'Diseño visual', personaje: 'Personaje',
   edicion: 'Edición y ritmo', audio: 'Música y sonido', formato: 'Formato y duración', publicacion: 'Publicación'
 };
-const POSTURA: Record<string, string> = { a_favor: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30', en_contra: 'bg-red-500/15 text-red-300 border-red-500/30', matiza: 'bg-amber-500/15 text-amber-200 border-amber-500/30' };
+const POSTURA: Record<string, string> = { a_favor: 'text-emerald-300', en_contra: 'text-red-300', matiza: 'text-slate-300' };
 const ICONO: Record<string, React.ComponentType<{ className?: string }>> = { voz: Mic, imagen: ImageIcon, video: Film, council: Landmark };
 
-async function pedir<T = any>(url: string, init?: RequestInit): Promise<T> {
+export async function pedir<T = any>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, { ...init, headers: { 'Content-Type': 'application/json', ...(init?.headers || {}) } });
   const data = await res.json().catch(() => ({}));
   if (!res.ok || data.success === false) throw new Error(data.error || `Error ${res.status}`);
   return data;
-}
-
-/** Motor de IA del Laboratorio: independiente del Director y recordado entre sesiones. */
-function SelectorModelo({ valor, onCambiar, deshabilitado }: { valor: string; onCambiar: (m: string) => void; deshabilitado?: boolean }) {
-  const { status: codex } = useCodex();
-  const { status: claude } = useClaudeCode();
-  const { status: agy } = useAntigravity();
-  const grupos = [
-    { titulo: 'Claude', modelos: claude?.models || [] },
-    { titulo: 'ChatGPT · Codex', modelos: codex?.models || [] },
-    { titulo: 'Antigravity', modelos: agy?.models || [] }
-  ].filter((g) => g.modelos.length);
-  const conocido = grupos.some((g) => g.modelos.some((m) => m.id === valor));
-  return (
-    <label className="flex items-center gap-1.5 text-[11px] text-slate-400" title="Motor de IA que responde en el Laboratorio y en el council">
-      <Cpu className="w-3.5 h-3.5 text-amber-400 flex-shrink-0" />
-      <select value={valor} disabled={deshabilitado} onChange={(e) => onCambiar(e.target.value)}
-        className="max-w-[210px] bg-slate-900 border border-slate-700 rounded-md text-[11.5px] text-slate-200 px-1.5 py-1 disabled:opacity-50">
-        {!conocido ? <option value={valor}>{valor.replace(/^(claude-code|codex):/, '')}</option> : null}
-        {grupos.map((g) => (
-          <optgroup key={g.titulo} label={g.titulo}>
-            {g.modelos.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
-          </optgroup>
-        ))}
-      </select>
-    </label>
-  );
 }
 
 interface EstadoTikTok {
@@ -138,7 +111,7 @@ function BarraTikTok() {
       </button>
       {!t.analytics || t.conectandoStudio || t.sync.aviso?.includes('Conectar TikTok Studio') ? (
         <button type="button" onClick={conectarStudio} disabled={trabajando} title="Abre Chrome para iniciar sesión en TikTok Studio una vez; luego Analytics se lee solo"
-          className="flex items-center gap-1 px-2 py-1 rounded-md border border-amber-500/50 text-amber-200 hover:bg-amber-500/10 disabled:opacity-50 flex-shrink-0">
+          className="flex items-center gap-1 px-2 py-1 rounded-md border border-slate-700 text-slate-200 hover:border-slate-500 disabled:opacity-50 flex-shrink-0">
           {t.conectandoStudio ? <Loader2 className="w-3 h-3 animate-spin" /> : <BarChart3 className="w-3 h-3" />} {t.conectandoStudio ? 'Esperando tu inicio de sesión…' : 'Conectar TikTok Studio'}
         </button>
       ) : null}
@@ -158,20 +131,20 @@ function Medio({ item, compacto = false }: { item: ItemVault; compacto?: boolean
 function DemoCard({ demo, item, generando, onGenerar }: { demo: Demo; item?: ItemVault; generando: boolean; onGenerar: () => void }) {
   const Icono = ICONO[demo.tipo] || Sparkles;
   return (
-    <div className="rounded-xl border border-slate-700 bg-slate-900/70 p-3 space-y-2">
+    <div className="rounded-lg bg-slate-900/70 p-3 space-y-2">
       <div className="flex items-start gap-2">
         <Icono className="w-3.5 h-3.5 text-amber-400 mt-0.5 flex-shrink-0" />
         <div className="min-w-0">
           <p className="text-[12px] font-bold text-slate-100 leading-snug">{demo.titulo}</p>
-          <p className="text-[10px] uppercase tracking-wider text-slate-500 truncate">{demo.tipo}{demo.voz ? ` · ${demo.voz}` : ''}{demo.personaje ? ` · ${demo.personaje}` : ''}</p>
+          <p className="text-[11px] text-slate-500 truncate">{demo.tipo}{demo.voz ? ` · ${demo.voz}` : ''}{demo.personaje ? ` · ${demo.personaje}` : ''}</p>
         </div>
       </div>
-      {demo.texto ? <p className="text-[11.5px] text-slate-400 italic">«{demo.texto}»</p> : null}
-      {demo.prompt && demo.tipo === 'imagen' ? <p className="text-[11.5px] text-slate-400">{demo.prompt}</p> : null}
+      {demo.texto ? <p className="text-[12px] text-slate-400 italic">«{demo.texto}»</p> : null}
+      {demo.prompt && demo.tipo === 'imagen' ? <p className="text-[12px] text-slate-400">{demo.prompt}</p> : null}
       {demo.escenas?.length ? <p className="text-[11px] text-slate-500">{demo.escenas.length} escena(s): {demo.escenas.map((e) => e.prompt).join(' / ').slice(0, 180)}</p> : null}
       {item ? <Medio item={item} compacto /> : (
         <button type="button" onClick={onGenerar} disabled={generando}
-          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-trama-500 text-[#F4F1EC] text-[11.5px] font-extrabold disabled:opacity-50 hover:bg-amber-400">
+          className="flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-slate-700 text-slate-100 text-[12px] font-medium disabled:opacity-50 hover:border-slate-500 hover:bg-slate-800">
           {generando ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
           {generando ? 'Generando y guardando en el vault…' : 'Generar demo'}
         </button>
@@ -188,24 +161,24 @@ function DecisionCard({ propuesta, onGuardar, guardada }: { propuesta: Decision;
     try { await onGuardar(d); setEstado('ok'); } catch (e: any) { setEstado(e.message); }
   };
   return (
-    <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-3 space-y-2">
-      <div className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-emerald-300"><BookmarkCheck className="w-3.5 h-3.5" /> Conclusión para el grafo</div>
+    <div className="border-t border-light-border-subtle dark:border-slate-700/80 pt-3 space-y-2">
+      <div className="flex items-center gap-1.5 text-[12px] font-medium text-slate-400"><BookmarkCheck className="w-3.5 h-3.5" /> Conclusión para el grafo</div>
       <input value={d.titulo} onChange={(e) => setD({ ...d, titulo: e.target.value })} disabled={estado === 'ok'}
-        className="w-full bg-transparent text-[12.5px] font-bold text-slate-100 border-b border-slate-700 focus:outline-none focus:border-emerald-400 pb-1" />
+        className="w-full bg-transparent text-[13px] font-bold text-slate-100 border-b border-slate-700 focus:outline-none focus:border-amber-400 pb-1" />
       <textarea value={d.regla} onChange={(e) => setD({ ...d, regla: e.target.value })} disabled={estado === 'ok'} rows={2}
-        className="w-full bg-slate-900/70 rounded-lg border border-slate-700 p-2 text-[12px] text-slate-200 focus:outline-none focus:border-emerald-400 resize-none" />
+        className="w-full bg-slate-900/70 rounded-lg border border-slate-700 p-2 text-[12px] text-slate-200 focus:outline-none focus:border-amber-400 resize-none" />
       {d.porque ? <p className="text-[11px] text-slate-400">Por qué: {d.porque}</p> : null}
       <div className="flex items-center gap-2 flex-wrap">
         <select value={d.ambito} onChange={(e) => setD({ ...d, ambito: e.target.value })} disabled={estado === 'ok'}
           className="bg-slate-900 border border-slate-700 rounded-md text-[11px] text-slate-200 px-2 py-1">
           {Object.entries(AMBITOS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
         </select>
-        <span className="text-[10.5px] text-slate-500">{d.estilos?.length ? `Solo en: ${d.estilos.join(', ')}` : 'Aplica a todos los estilos'}</span>
+        <span className="text-[11px] text-slate-500">{d.estilos?.length ? `Solo en: ${d.estilos.join(', ')}` : 'Aplica a todos los estilos'}</span>
         {estado === 'ok' ? (
-          <span className="ml-auto flex items-center gap-1 text-[11.5px] font-bold text-emerald-300"><Check className="w-3.5 h-3.5" /> En el grafo: los próximos videos lo respetarán</span>
+          <span className="ml-auto flex items-center gap-1 text-[12px] text-slate-400"><Check className="w-3.5 h-3.5 text-emerald-400" /> Guardada en el grafo</span>
         ) : (
           <button type="button" onClick={guardar} disabled={estado === 'guardando' || !d.titulo.trim() || !d.regla.trim()}
-            className="ml-auto flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-500 text-slate-950 text-[11.5px] font-extrabold disabled:opacity-50">
+            className="ml-auto flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-trama-500 text-[#F4F1EC] text-[12px] font-semibold hover:bg-amber-400 disabled:opacity-50">
             {estado === 'guardando' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <BookmarkCheck className="w-3.5 h-3.5" />} Guardar decisión
           </button>
         )}
@@ -215,55 +188,61 @@ function DecisionCard({ propuesta, onGuardar, guardada }: { propuesta: Decision;
   );
 }
 
-function CouncilVista({ council }: { council: NonNullable<Mensaje['council']> }) {
+export function CouncilVista({ council }: { council: NonNullable<Mensaje['council']> }) {
   const [abierto, setAbierto] = useState<string | null>(null);
   const v = council.veredicto || {};
   const bloque = (titulo: string, texto?: string, color = 'text-slate-300') => texto ? (
-    <div><h4 className={`text-[11px] font-extrabold uppercase tracking-wider mb-1 ${color}`}>{titulo}</h4><FormattedChatMessage text={texto} darkMode /></div>
+    <div><h4 className={`text-[13px] font-semibold mb-1 ${color}`}>{titulo}</h4><FormattedChatMessage text={texto} darkMode /></div>
   ) : null;
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap gap-1.5">
-        {council.asesores.map((a) => (
-          <span key={a.id} className={`text-[10.5px] px-2 py-0.5 rounded-full border ${POSTURA[v.posturas?.[a.id] || ''] || 'border-slate-700 text-slate-400'}`}>
-            {a.nombre}{v.posturas?.[a.id] ? ` · ${v.posturas[a.id].replace('_', ' ')}` : ''}
-          </span>
+      <p className="text-[12px] text-slate-500">
+        {council.asesores.map((a, i) => (
+          <span key={a.id}>{i ? ' · ' : ''}{a.nombre}{v.posturas?.[a.id] ? <span className={POSTURA[v.posturas[a.id]] || ''}> ({v.posturas[a.id].replace('_', ' ')})</span> : null}</span>
         ))}
-      </div>
-      {bloque('La recomendación', v.recomendacion, 'text-amber-300')}
-      {v.primer_paso ? <div className="rounded-lg bg-amber-500/10 border border-amber-500/30 px-3 py-2 text-[12px] text-amber-100"><b>Primer paso:</b> {v.primer_paso}</div> : null}
-      {bloque('Dónde coinciden', v.coinciden, 'text-emerald-300')}
-      {bloque('Dónde chocan', v.chocan, 'text-red-300')}
-      {bloque('Puntos ciegos que salieron en la revisión', v.puntos_ciegos, 'text-sky-300')}
-      <div className="space-y-1">
+      </p>
+      {bloque('La recomendación', v.recomendacion, 'text-slate-100')}
+      {v.primer_paso ? <p className="text-[13px] text-slate-200"><b className="text-slate-100">Primer paso:</b> {v.primer_paso}</p> : null}
+      {bloque('Dónde coinciden', v.coinciden)}
+      {bloque('Dónde chocan', v.chocan)}
+      {bloque('Puntos ciegos que salieron en la revisión', v.puntos_ciegos)}
+      <div className="border-y border-light-border-subtle dark:border-slate-800 divide-y divide-light-border-subtle dark:divide-slate-800">
         {council.asesores.map((a) => (
-          <div key={a.id} className="rounded-lg border border-slate-800">
-            <button type="button" onClick={() => setAbierto(abierto === a.id ? null : a.id)} className="w-full flex items-center gap-1.5 px-2.5 py-1.5 text-[11.5px] text-slate-300 hover:text-white">
+          <div key={a.id}>
+            <button type="button" onClick={() => setAbierto(abierto === a.id ? null : a.id)} className="w-full flex items-center gap-1.5 px-1 py-2 text-[12px] text-slate-300 hover:text-white">
               {abierto === a.id ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />} {a.nombre}
             </button>
             {abierto === a.id ? <div className="px-3 pb-3 text-[12px]"><FormattedChatMessage text={a.texto} darkMode /></div> : null}
           </div>
         ))}
         {council.revisiones?.length ? (
-          <div className="rounded-lg border border-slate-800">
-            <button type="button" onClick={() => setAbierto(abierto === 'rev' ? null : 'rev')} className="w-full flex items-center gap-1.5 px-2.5 py-1.5 text-[11.5px] text-slate-300 hover:text-white">
+          <div>
+            <button type="button" onClick={() => setAbierto(abierto === 'rev' ? null : 'rev')} className="w-full flex items-center gap-1.5 px-1 py-2 text-[12px] text-slate-300 hover:text-white">
               {abierto === 'rev' ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />} Revisión por pares ({council.revisiones.length})
             </button>
             {abierto === 'rev' ? (
               <div className="px-3 pb-3 space-y-2 text-[12px]">
-                <p className="text-[10.5px] text-slate-500">Anónimas: {council.mapaAnonimo.map((m) => `${m.letra} = ${m.nombre}`).join(' · ')}</p>
+                <p className="text-[11px] text-slate-500">Anónimas: {council.mapaAnonimo.map((m) => `${m.letra} = ${m.nombre}`).join(' · ')}</p>
                 {council.revisiones.map((r, i) => <FormattedChatMessage key={i} text={r} darkMode />)}
               </div>
             ) : null}
           </div>
         ) : null}
-        {council.fallidos?.length ? <p className="text-[10.5px] text-slate-500">No respondieron: {council.fallidos.join(' · ')}</p> : null}
+        {council.fallidos?.length ? <p className="text-[11px] text-slate-500">No respondieron: {council.fallidos.join(' · ')}</p> : null}
       </div>
     </div>
   );
 }
 
-export const Laboratorio: React.FC<{ selectedModel?: string; onOpenMemoria?: () => void }> = ({ selectedModel, onOpenMemoria }) => {
+export const Laboratorio: React.FC<{
+  selectedModel?: string;
+  onOpenMemoria?: () => void;
+  initialTab?: 'evaluacion' | 'estilos';
+  initialSessionId?: string | null;
+  /** El menú principal está a la vista; el Laboratorio lo oculta al entrar para dar espacio. */
+}> = ({ selectedModel, onOpenMemoria, initialTab = 'evaluacion', initialSessionId = null }) => {
+  const [labTab, setLabTab] = useState<'evaluacion' | 'estilos'>(initialTab);
+  useEffect(() => { setLabTab(initialTab); }, [initialTab]);
   const [convs, setConvs] = useState<ResumenConv[]>([]);
   const [conv, setConv] = useState<Conversacion | null>(null);
   const [vault, setVault] = useState<ItemVault[]>([]);
@@ -275,6 +254,20 @@ export const Laboratorio: React.FC<{ selectedModel?: string; onOpenMemoria?: () 
   const [enviando, setEnviando] = useState(false);
   const [modelo, setModelo] = useState(() => { try { return localStorage.getItem('trama_lab_model') || selectedModel || ''; } catch { return selectedModel || ''; } });
   const cambiarModelo = (m: string) => { setModelo(m); try { localStorage.setItem('trama_lab_model', m); } catch {} };
+  const [intensidad, setIntensidad] = useState<Intensidad>(() => { try { return localStorage.getItem('trama_lab_effort') || ''; } catch { return ''; } });
+  const cambiarIntensidad = (e: Intensidad) => { setIntensidad(e); try { localStorage.setItem('trama_lab_effort', e); } catch {} };
+  // Como en el chat: el modelo y su nivel salen de lo que la cuenta tiene hoy y de lo que soporta ese modelo.
+  const { todos: modelosCuenta } = useModelosCuenta();
+  useEffect(() => {
+    if (!modelosCuenta.length) return;
+    const actual = modelosCuenta.find((m) => m.id === modelo);
+    const elegido = actual || modelosCuenta.find((m) => m.isDefault) || modelosCuenta[0];
+    if (!actual) cambiarModelo(elegido.id);
+    if (!elegido.efforts.some((n) => n.id === intensidad)) {
+      const porDefecto = elegido.defaultEffort || (elegido.efforts.some((n) => n.id === 'medium') ? 'medium' : elegido.efforts[0]?.id) || '';
+      if (porDefecto !== intensidad) cambiarIntensidad(porDefecto);
+    }
+  }, [modelosCuenta, modelo, intensidad]);
   const [generando, setGenerando] = useState<Record<string, boolean>>({});
   const [error, setError] = useState('');
   const [transcript, setTranscript] = useState<string | null>(null);
@@ -330,7 +323,7 @@ export const Laboratorio: React.FC<{ selectedModel?: string; onOpenMemoria?: () 
         setConv({ ...actual, mensajes: [...actual.mensajes, { id: 'tmp', rol: 'usuario', texto: mensaje, fecha: new Date().toISOString(), vaultIds: adjuntos }], trabajo: { tipo, fase: 'pensando', listos: [], desde: '' } });
       }
       const ruta = tipo === 'mensaje' ? 'mensaje' : 'council';
-      const cuerpo = tipo === 'mensaje' ? { texto: mensaje, vaultIds: adjuntos, model: modelo, reintento } : { pregunta: mensaje, model: modelo, reintento };
+      const cuerpo = tipo === 'mensaje' ? { texto: mensaje, vaultIds: adjuntos, model: modelo, effort: intensidad, reintento } : { pregunta: mensaje, model: modelo, effort: intensidad, reintento };
       const { conversacion } = await pedir<{ conversacion: Conversacion }>(`${API}/conversaciones/${actual.id}/${ruta}`, { method: 'POST', body: JSON.stringify(cuerpo) });
       setConv(conversacion); setAdjuntos([]); cargarListas();
     } catch (e: any) {
@@ -389,21 +382,46 @@ export const Laboratorio: React.FC<{ selectedModel?: string; onOpenMemoria?: () 
   const demoEnCurso = (m: Mensaje, i: number) => Boolean(generando[`${m.id}:${i}`]) || Boolean(conv?.demosEnCurso?.includes(`${m.id}:${i}`));
 
   return (
+    <div className="flex-1 flex flex-col min-h-0 bg-light-surface dark:bg-dark-base text-slate-200">
+      {/* Cabecera de sección: misma anatomía que la Bóveda (título · vistas) */}
+      <header className="h-12 flex-shrink-0 px-4 flex items-center gap-4 border-b border-light-border-subtle dark:border-dark-border-subtle bg-light-surface dark:bg-dark-surface">
+        <h1 className="text-[14px] font-semibold text-[#141417] dark:text-[#F4F1EC]">Laboratorio</h1>
+        <div role="tablist" aria-label="Vistas del Laboratorio" className="inline-flex p-0.5 rounded-control bg-light-elevated dark:bg-dark-elevated">
+          {([['evaluacion', 'Evaluación'], ['estilos', 'Estilos']] as const).map(([id, label]) => (
+            <button key={id} type="button" role="tab" aria-selected={labTab === id} onClick={() => setLabTab(id)}
+              className={`h-7 px-3 rounded-[5px] text-[13px] transition-colors ${
+                labTab === id
+                  ? 'bg-light-card dark:bg-dark-border text-[#141417] dark:text-[#F4F1EC] font-medium'
+                  : 'text-[#575760] dark:text-[#A1A1AA] hover:text-[#141417] dark:hover:text-[#F4F1EC]'
+              }`}>
+              {label}
+            </button>
+          ))}
+        </div>
+      </header>
+      {labTab === 'estilos' ? (
+        <TallerEstilos
+          modelo={modelo}
+          onCambiarModelo={cambiarModelo}
+          intensidad={intensidad}
+          onCambiarIntensidad={cambiarIntensidad}
+          initialSessionId={initialSessionId}
+        />
+      ) : (
     <div className="flex-1 flex min-h-0 relative bg-light-surface dark:bg-dark-base text-slate-200">
       {/* Conversaciones */}
       <div className="w-[220px] flex-shrink-0 border-r border-slate-800 hidden xl:flex flex-col">
         <div className="p-3 flex items-center gap-2 border-b border-slate-800">
-          <FlaskConical className="w-4 h-4 text-amber-400" />
-          <h2 className="text-[13px] font-extrabold">Laboratorio</h2>
-          <button type="button" onClick={nueva} className="ml-auto p-1.5 rounded-md bg-trama-500 text-[#F4F1EC] hover:bg-amber-400" title="Nueva evaluación"><Plus className="w-3.5 h-3.5" /></button>
+          <h2 className="text-[13px] font-semibold">Evaluaciones</h2>
+          <button type="button" onClick={nueva} className="ml-auto p-1.5 rounded-md text-slate-400 hover:text-slate-100 hover:bg-slate-800" title="Nueva evaluación" aria-label="Nueva evaluación"><Plus className="w-3.5 h-3.5" /></button>
         </div>
         <div className="flex-1 overflow-y-auto p-2 space-y-1">
-          {convs.length === 0 ? <p className="text-[11.5px] text-slate-500 p-2">Aquí quedan tus evaluaciones.</p> : null}
+          {convs.length === 0 ? <p className="text-[12px] text-slate-500 p-2">Aquí quedan tus evaluaciones.</p> : null}
           {convs.map((c) => (
-            <div key={c.id} className={`group flex items-center rounded-lg border ${conv?.id === c.id ? 'bg-amber-500/10 border-amber-500/30' : 'border-transparent hover:bg-slate-800/60'}`}>
+            <div key={c.id} className={`group flex items-center rounded-md ${conv?.id === c.id ? 'bg-slate-800 text-slate-100' : 'text-slate-300 hover:bg-slate-800/60'}`}>
               <button type="button" onClick={() => abrir(c.id)} className="flex-1 min-w-0 text-left px-2.5 py-2">
-                <p className="text-[12px] font-semibold truncate">{c.titulo}</p>
-                <p className="text-[10.5px] text-slate-500 flex items-center gap-1">{c.trabajando ? <Loader2 className="w-3 h-3 animate-spin text-amber-400" /> : null}{new Date(c.actualizada).toLocaleDateString('es')} · {c.mensajes} mensajes</p>
+                <p className="text-[13px] truncate">{c.titulo}</p>
+                <p className="text-[11px] text-slate-500 flex items-center gap-1">{c.trabajando ? <Loader2 className="w-3 h-3 animate-spin text-amber-400" /> : null}{new Date(c.actualizada).toLocaleDateString('es')} · {c.mensajes} mensajes</p>
               </button>
               <button type="button" onClick={() => borrarConv(c.id)} className="p-1.5 mr-1 text-slate-600 opacity-0 group-hover:opacity-100 hover:text-red-300" title="Borrar"><Trash2 className="w-3.5 h-3.5" /></button>
             </div>
@@ -414,7 +432,7 @@ export const Laboratorio: React.FC<{ selectedModel?: string; onOpenMemoria?: () 
       {/* Chat */}
       <div className="flex-1 min-w-0 flex flex-col">
         <div className="flex flex-wrap items-center gap-2 px-3 py-2 border-b border-slate-800">
-          <SelectorModelo valor={modelo} onCambiar={cambiarModelo} deshabilitado={ocupado} />
+          <MotorIA modelo={modelo} intensidad={intensidad} onCambiarModelo={cambiarModelo} onCambiarIntensidad={cambiarIntensidad} deshabilitado={ocupado} />
           <div className="flex-1 min-w-0 flex flex-wrap items-center justify-center gap-x-4 gap-y-1">
             <BarraTikTok />
             {FEATURE_FLAGS.youtube && <BarraYouTube />}
@@ -432,11 +450,10 @@ export const Laboratorio: React.FC<{ selectedModel?: string; onOpenMemoria?: () 
         <div className="flex-1 overflow-y-auto px-4 lg:px-6 py-5 space-y-4">
           {!conv?.mensajes.length && !ocupado ? (
             <div className="max-w-xl mx-auto pt-10 text-center space-y-4">
-              <FlaskConical className="w-10 h-10 text-amber-400 mx-auto" />
-              <h3 className="text-lg font-extrabold">¿Qué quieres mejorar?</h3>
-              <p className="text-[12.5px] text-slate-400">Pregúntame por tu voz, tus ganchos, el ritmo, el personaje o por qué un video no despegó. Te digo lo que pienso con tus métricas en la mano, te hago demos para que lo oigas o lo veas, y cuando lleguemos a algo lo guardo en tu grafo para los próximos videos. Si la duda es grande, la llevamos al council de 5 asesores.</p>
+              <h3 className="text-[18px] font-semibold">¿Qué quieres mejorar?</h3>
+              <p className="text-[13px] text-slate-400">Pregúntame por tu voz, tus ganchos, el ritmo, el personaje o por qué un video no despegó. Te digo lo que pienso con tus métricas en la mano, te hago demos para que lo oigas o lo veas, y cuando lleguemos a algo lo guardo en tu grafo para los próximos videos. Si la duda es grande, la llevamos al council de 5 asesores.</p>
               <div className="flex flex-wrap justify-center gap-1.5">
-                {IDEAS.map((i) => <button key={i} type="button" onClick={() => enviar(i)} className="px-2.5 py-1 rounded-full text-[11.5px] border border-slate-700 text-slate-300 hover:border-amber-400/70 hover:text-white">{i}</button>)}
+                {IDEAS.map((i) => <button key={i} type="button" onClick={() => enviar(i)} className="px-2.5 py-1 rounded-md text-[12px] border border-slate-700 text-slate-300 hover:border-slate-500 hover:text-white">{i}</button>)}
               </div>
             </div>
           ) : null}
@@ -444,18 +461,18 @@ export const Laboratorio: React.FC<{ selectedModel?: string; onOpenMemoria?: () 
           {conv?.mensajes.map((m) => (
             <div key={m.id} className={m.rol === 'usuario' ? 'flex justify-end' : ''}>
               {m.rol === 'usuario' ? (
-                <div className="max-w-[75%] rounded-panel px-3.5 py-2 text-[12.5px] bg-trama-600/10 dark:bg-trama-500/15 text-[#141417] dark:text-[#F4F1EC] border border-trama-600/25 dark:border-trama-500/35">
+                <div className="max-w-[75%] rounded-panel px-3.5 py-2 text-[13px] bg-light-elevated dark:bg-dark-elevated text-[#141417] dark:text-[#F4F1EC]">
                   {m.texto}
-                  {m.vaultIds?.length ? <div className="mt-1 text-[10.5px] text-trama-700 dark:text-trama-300 flex items-center gap-1"><Paperclip className="w-3 h-3" /> {m.vaultIds.map((id) => vault.find((x) => x.id === id)?.titulo || 'elemento borrado').join(', ')}</div> : null}
+                  {m.vaultIds?.length ? <div className="mt-1 text-[11px] text-trama-700 dark:text-trama-300 flex items-center gap-1"><Paperclip className="w-3 h-3" /> {m.vaultIds.map((id) => vault.find((x) => x.id === id)?.titulo || 'elemento borrado').join(', ')}</div> : null}
                 </div>
               ) : (
-                <div className={`max-w-[88%] rounded-panel px-4 py-3 border space-y-3 ${m.error ? 'bg-red-500/10 border-red-500/40' : m.rol === 'council' ? 'bg-light-card dark:bg-dark-card border-trama-500/30' : 'bg-light-elevated dark:bg-dark-elevated border-light-border dark:border-dark-border'}`}>
-                  <div className="flex items-center gap-2 text-[10.5px] uppercase tracking-wider font-bold text-slate-500">
-                    {m.rol === 'council' ? <><Landmark className="w-3.5 h-3.5 text-amber-400" /> Veredicto del council</> : <><FlaskConical className="w-3.5 h-3.5 text-amber-400" /> Laboratorio</>}
-                    {m.modelo ? <span className="normal-case font-medium text-slate-600">· {m.modelo.replace(/^(claude-code|codex):/, '')}</span> : null}
-                    {m.confianza ? <span className="ml-auto normal-case font-semibold">confianza {m.confianza}</span> : null}
+                <div className={`max-w-[88%] rounded-panel px-4 py-3 border space-y-3 ${m.error ? 'bg-red-500/10 ' : m.rol === 'council' ? 'bg-light-card dark:bg-dark-card border-light-border dark:border-dark-border' : 'bg-light-elevated dark:bg-dark-elevated border-light-border dark:border-dark-border'}`}>
+                  <div className="flex items-center gap-2 text-[12px] text-slate-500">
+                    {m.rol === 'council' ? <><Landmark className="w-3.5 h-3.5" /> Veredicto del council</> : <><FlaskConical className="w-3.5 h-3.5" /> Laboratorio</>}
+                    {m.modelo ? <span className="text-slate-600">· {m.modelo.replace(/^(claude-code|codex):/, '')}</span> : null}
+                    {m.confianza ? <span className="ml-auto">confianza {m.confianza}</span> : null}
                   </div>
-                  {m.council ? <CouncilVista council={m.council} /> : <div className="text-[12.5px]"><FormattedChatMessage text={m.texto} darkMode /></div>}
+                  {m.council ? <CouncilVista council={m.council} /> : <div className="text-[13px]"><FormattedChatMessage text={m.texto} darkMode /></div>}
                   {m.demos?.length ? (
                     <div className="grid gap-2 grid-cols-[repeat(auto-fill,minmax(230px,1fr))]">
                       {m.demos.map((d, i) => (
@@ -466,13 +483,13 @@ export const Laboratorio: React.FC<{ selectedModel?: string; onOpenMemoria?: () 
                   ) : null}
                   {m.sugerirCouncil && m.rol === 'ia' ? (
                     <button type="button" disabled={ocupado} onClick={() => convocar(m.preguntaCouncil || conv.mensajes[conv.mensajes.indexOf(m) - 1]?.texto)}
-                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-amber-500/50 text-amber-200 text-[11.5px] font-bold hover:bg-amber-500/10 disabled:opacity-40">
+                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-slate-700 text-slate-200 text-[12px] font-medium hover:border-slate-500 disabled:opacity-40">
                       <Landmark className="w-3.5 h-3.5" /> Llevarlo al council{m.preguntaCouncil ? `: «${m.preguntaCouncil.slice(0, 80)}»` : ''}
                     </button>
                   ) : null}
                   {m.error && m.reintento && m === conv.mensajes[conv.mensajes.length - 1] ? (
                     <button type="button" disabled={ocupado} onClick={() => lanzar(m.reintento!.tipo, m.reintento!.texto, true)}
-                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-trama-500 text-[#F4F1EC] text-[11.5px] font-bold hover:bg-amber-400 disabled:opacity-40">
+                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-trama-500 text-[#F4F1EC] text-[12px] font-bold hover:bg-amber-400 disabled:opacity-40">
                       <RotateCcw className="w-3.5 h-3.5" /> Reintentar con {modelo.replace(/^(claude-code|codex):/, '')}
                     </button>
                   ) : null}
@@ -491,7 +508,7 @@ export const Laboratorio: React.FC<{ selectedModel?: string; onOpenMemoria?: () 
               <div className="flex items-center gap-2 text-[12px] text-slate-400">
                 Esta pregunta se quedó sin respuesta.
                 <button type="button" onClick={() => lanzar(esCouncil ? 'council' : 'mensaje', esCouncil ? ultimo.texto.replace('🏛️ Al council: ', '') : ultimo.texto, true)}
-                  className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-trama-500 text-[#F4F1EC] text-[11.5px] font-bold hover:bg-amber-400">
+                  className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-trama-500 text-[#F4F1EC] text-[12px] font-bold hover:bg-amber-400">
                   <RotateCcw className="w-3.5 h-3.5" /> Reintentar
                 </button>
               </div>
@@ -499,17 +516,17 @@ export const Laboratorio: React.FC<{ selectedModel?: string; onOpenMemoria?: () 
           })()}
           {trabajo?.tipo === 'mensaje' ? <div className="flex items-center gap-2 text-[12px] text-slate-400"><Loader2 className="w-3.5 h-3.5 animate-spin" /> {trabajo.mensaje || 'Revisando tus métricas y pensando…'} <span className="text-slate-600">Puedes cambiar de pestaña: sigue trabajando.</span></div> : null}
           {trabajo?.tipo === 'council' ? (
-            <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-3 space-y-2 max-w-[88%]">
-              <div className="flex items-center gap-2 text-[12px] font-bold text-amber-200"><Loader2 className="w-3.5 h-3.5 animate-spin" /> {trabajo.mensaje}</div>
-              <div className="flex flex-wrap gap-1.5">
-                {['El Contrario', 'Primeros Principios', 'El Expansionista', 'El Espectador', 'El Ejecutor'].map((n) => (
-                  <span key={n} className={`text-[10.5px] px-2 py-0.5 rounded-full border ${trabajo.listos.includes(n) ? 'border-emerald-500/40 text-emerald-300' : 'border-slate-700 text-slate-500'}`}>{trabajo.listos.includes(n) ? '✓ ' : ''}{n}</span>
+            <div className="rounded-lg bg-slate-900/70 p-3 space-y-2 max-w-[88%]">
+              <div className="flex items-center gap-2 text-[13px] font-medium text-slate-200"><Loader2 className="w-3.5 h-3.5 animate-spin" /> {trabajo.mensaje}</div>
+              <p className="text-[12px] text-slate-500">
+                {['El Contrario', 'Primeros Principios', 'El Expansionista', 'El Espectador', 'El Ejecutor'].map((n, i) => (
+                  <span key={n} className={trabajo.listos.includes(n) ? 'text-slate-200' : ''}>{i ? ' · ' : ''}{trabajo.listos.includes(n) ? '✓ ' : ''}{n}</span>
                 ))}
-              </div>
-              <p className="text-[10.5px] text-slate-500">5 opiniones independientes → revisión por pares anónima → veredicto. Tarda unos minutos y sigue aunque cambies de pestaña.</p>
+              </p>
+              <p className="text-[11px] text-slate-500">5 opiniones independientes → revisión por pares anónima → veredicto. Tarda unos minutos y sigue aunque cambies de pestaña.</p>
             </div>
           ) : null}
-          {error ? <div className="rounded-lg border border-red-500/40 bg-red-500/10 text-red-200 text-[12px] px-3 py-2">{error}</div> : null}
+          {error ? <div className="rounded-lg bg-red-500/10 text-red-200 text-[12px] px-3 py-2">{error}</div> : null}
           <div ref={finRef} />
         </div>
 
@@ -517,7 +534,7 @@ export const Laboratorio: React.FC<{ selectedModel?: string; onOpenMemoria?: () 
           {adjuntos.length ? (
             <div className="flex flex-wrap gap-1.5">
               {adjuntos.map((id) => (
-                <span key={id} className="flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-full bg-slate-800 border border-slate-700 text-slate-300">
+                <span key={id} className="flex items-center gap-1 text-[12px] px-2 py-0.5 rounded-md bg-slate-800 text-slate-300">
                   <Paperclip className="w-3 h-3" /> {vault.find((x) => x.id === id)?.titulo || id}
                   <button type="button" onClick={() => setAdjuntos((a) => a.filter((x) => x !== id))}><X className="w-3 h-3" /></button>
                 </span>
@@ -528,10 +545,10 @@ export const Laboratorio: React.FC<{ selectedModel?: string; onOpenMemoria?: () 
             <textarea value={texto} onChange={(e) => setTexto(e.target.value)} disabled={ocupado} rows={2}
               onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); enviar(); } }}
               placeholder="Pregunta, discute o pide una demo… (Enter envía, Shift+Enter salto de línea)"
-              className="flex-1 resize-none rounded-lg bg-slate-900 border border-slate-700 px-3 py-2 text-[12.5px] text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-amber-400/70" />
+              className="flex-1 resize-none rounded-lg bg-slate-900 border border-slate-700 px-3 py-2 text-[13px] text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-amber-400/70" />
             <div className="flex flex-col gap-1.5">
               <button type="submit" disabled={ocupado || !texto.trim()} className="flex-1 px-3 rounded-lg bg-trama-500 text-[#F4F1EC] disabled:opacity-40" title="Enviar"><Send className="w-4 h-4" /></button>
-              <button type="button" onClick={() => convocar()} disabled={ocupado || !texto.trim()} className="flex-1 px-3 rounded-lg border border-amber-500/50 text-amber-200 disabled:opacity-40" title="Llevar esta pregunta al council de 5 asesores"><Landmark className="w-4 h-4" /></button>
+              <button type="button" onClick={() => convocar()} disabled={ocupado || !texto.trim()} className="flex-1 px-3 rounded-lg border border-slate-700 text-slate-300 hover:border-slate-500 disabled:opacity-40" title="Llevar esta pregunta al council de 5 asesores" aria-label="Llevar al council"><Landmark className="w-4 h-4" /></button>
             </div>
           </div>
         </form>
@@ -541,7 +558,7 @@ export const Laboratorio: React.FC<{ selectedModel?: string; onOpenMemoria?: () 
       <div className={`w-[300px] xl:w-[320px] flex-shrink-0 border-l border-slate-800 flex-col bg-light-surface dark:bg-dark-base ${panelAbierto ? 'flex absolute right-0 inset-y-0 z-20 shadow-2xl' : 'hidden lg:flex'}`}>
         <div className="flex border-b border-slate-800">
           {(['vault', 'decisiones'] as const).map((p) => (
-            <button key={p} type="button" onClick={() => setPanel(p)} className={`flex-1 py-2.5 text-[12px] font-bold ${panel === p ? 'text-amber-300 border-b-2 border-amber-400' : 'text-slate-500 hover:text-slate-300'}`}>
+            <button key={p} type="button" onClick={() => setPanel(p)} className={`flex-1 py-2.5 text-[13px] border-b-2 ${panel === p ? 'text-slate-100 font-semibold border-amber-400' : 'text-slate-500 border-transparent hover:text-slate-300'}`}>
               {p === 'vault' ? `Vault (${vault.length})` : `Decisiones (${decisiones.filter((d) => d.estado === 'vigente').length})`}
             </button>
           ))}
@@ -552,28 +569,28 @@ export const Laboratorio: React.FC<{ selectedModel?: string; onOpenMemoria?: () 
           <>
             <div className="flex flex-wrap gap-1 p-2 border-b border-slate-800">
               {(['todo', 'voz', 'imagen', 'video', 'council', 'favoritos'] as const).map((f) => (
-                <button key={f} type="button" onClick={() => setFiltro(f)} className={`px-2 py-0.5 rounded-full text-[10.5px] border ${filtro === f ? 'border-amber-400 text-amber-200' : 'border-slate-700 text-slate-500'}`}>{f}</button>
+                <button key={f} type="button" onClick={() => setFiltro(f)} className={`px-2 py-1 rounded-md text-[12px] capitalize ${filtro === f ? 'bg-slate-800 text-slate-100' : 'text-slate-500 hover:text-slate-300'}`}>{f}</button>
               ))}
             </div>
             <div className="flex-1 overflow-y-auto p-2 space-y-2">
-              {vaultFiltrado.length === 0 ? <p className="text-[11.5px] text-slate-500 p-2">Las demos y los councils que generes se guardan aquí.</p> : null}
+              {vaultFiltrado.length === 0 ? <p className="text-[12px] text-slate-500 p-2">Las demos y los councils que generes se guardan aquí.</p> : null}
               {vaultFiltrado.map((it) => {
                 const Icono = ICONO[it.tipo] || Sparkles;
                 return (
-                  <div key={it.id} className="rounded-xl border border-slate-800 bg-slate-900/50 p-2.5 space-y-2">
+                  <div key={it.id} className="rounded-lg border border-slate-800 p-2.5 space-y-2">
                     <div className="flex items-start gap-1.5">
-                      <Icono className="w-3.5 h-3.5 text-amber-400 mt-0.5 flex-shrink-0" />
+                      <Icono className="w-3.5 h-3.5 text-slate-500 mt-0.5 flex-shrink-0" />
                       <div className="min-w-0 flex-1">
-                        <p className="text-[11.5px] font-bold text-slate-100 leading-snug">{it.titulo}</p>
-                        <p className="text-[10px] text-slate-500">{new Date(it.creado).toLocaleString('es')}{it.parametros?.voz ? ` · ${it.parametros.voz}` : ''}{it.parametros?.proveedor ? ` (${it.parametros.proveedor})` : ''}</p>
+                        <p className="text-[12px] font-bold text-slate-100 leading-snug">{it.titulo}</p>
+                        <p className="text-[11px] text-slate-500">{new Date(it.creado).toLocaleString('es')}{it.parametros?.voz ? ` · ${it.parametros.voz}` : ''}{it.parametros?.proveedor ? ` (${it.parametros.proveedor})` : ''}</p>
                       </div>
                       <button type="button" onClick={() => favorito(it)} title="Favorito"><Star className={`w-3.5 h-3.5 ${it.favorito ? 'fill-amber-400 text-amber-400' : 'text-slate-600 hover:text-amber-300'}`} /></button>
                     </div>
                     {it.tipo === 'council' ? <p className="text-[11px] text-slate-400 line-clamp-4">{it.resumen}</p> : <Medio item={it} compacto />}
                     <div className="flex gap-1.5">
-                      <button type="button" onClick={() => setAdjuntos((a) => (a.includes(it.id) ? a : [...a, it.id]))} className="flex items-center gap-1 px-2 py-1 rounded-md border border-slate-700 text-[10.5px] text-slate-300 hover:border-amber-400/60"><Paperclip className="w-3 h-3" /> Comentar en el chat</button>
-                      {it.tipo === 'council' ? <button type="button" onClick={() => verTranscript(it)} className="flex items-center gap-1 px-2 py-1 rounded-md border border-slate-700 text-[10.5px] text-slate-300"><FileText className="w-3 h-3" /> Transcript</button> : null}
-                      {it.conversacionId && it.conversacionId !== conv?.id ? <button type="button" onClick={() => abrir(it.conversacionId!)} className="px-2 py-1 rounded-md border border-slate-700 text-[10.5px] text-slate-400">Ir a la charla</button> : null}
+                      <button type="button" onClick={() => setAdjuntos((a) => (a.includes(it.id) ? a : [...a, it.id]))} className="flex items-center gap-1 px-1.5 py-1 rounded-md text-[12px] text-slate-400 hover:text-slate-100 hover:bg-slate-800"><Paperclip className="w-3 h-3" /> Comentar</button>
+                      {it.tipo === 'council' ? <button type="button" onClick={() => verTranscript(it)} className="flex items-center gap-1 px-1.5 py-1 rounded-md text-[12px] text-slate-400 hover:text-slate-100 hover:bg-slate-800"><FileText className="w-3 h-3" /> Transcript</button> : null}
+                      {it.conversacionId && it.conversacionId !== conv?.id ? <button type="button" onClick={() => abrir(it.conversacionId!)} className="px-1.5 py-1 rounded-md text-[12px] text-slate-400 hover:text-slate-100 hover:bg-slate-800">Ir a la charla</button> : null}
                       <button type="button" onClick={() => borrarItem(it)} className="ml-auto p-1 text-slate-600 hover:text-red-300" title="Borrar"><Trash2 className="w-3.5 h-3.5" /></button>
                     </div>
                   </div>
@@ -584,19 +601,19 @@ export const Laboratorio: React.FC<{ selectedModel?: string; onOpenMemoria?: () 
         ) : (
           <div className="flex-1 overflow-y-auto p-2 space-y-2">
             <p className="text-[11px] text-slate-500 px-1">Las decisiones vigentes se inyectan en el guion de cada video nuevo y aparecen en tu grafo de memoria.</p>
-            {onOpenMemoria ? <button type="button" onClick={onOpenMemoria} className="w-full flex items-center justify-center gap-1.5 py-1.5 rounded-lg border border-slate-700 text-[11px] text-slate-300 hover:border-amber-400/60"><Orbit className="w-3.5 h-3.5" /> Ver en el grafo (Memoria 3D)</button> : null}
-            {decisiones.length === 0 ? <p className="text-[11.5px] text-slate-500 p-2">Todavía no hay decisiones. Cuando lleguemos a una conclusión en el chat, guárdala desde su tarjeta verde.</p> : null}
+            {onOpenMemoria ? <button type="button" onClick={onOpenMemoria} className="w-full flex items-center justify-center gap-1.5 py-1.5 rounded-md text-[12px] text-slate-400 hover:text-slate-100 hover:bg-slate-800"><Orbit className="w-3.5 h-3.5" /> Ver en el grafo (Memoria 3D)</button> : null}
+            {decisiones.length === 0 ? <p className="text-[12px] text-slate-500 p-2">Todavía no hay decisiones. Cuando lleguemos a una conclusión en el chat, guárdala desde su conclusión.</p> : null}
             {decisiones.map((d) => (
-              <div key={d.archivo} className={`rounded-xl border p-2.5 space-y-1 ${d.estado === 'vigente' ? 'border-emerald-500/30 bg-emerald-500/5' : 'border-slate-800 opacity-60'}`}>
+              <div key={d.archivo} className={`rounded-lg border border-slate-800 p-2.5 space-y-1 ${d.estado === 'vigente' ? '' : 'opacity-60'}`}>
                 <div className="flex items-center gap-1.5">
-                  <span className="text-[10px] uppercase tracking-wider font-bold text-emerald-300">{AMBITOS[d.ambito] || d.ambito}</span>
-                  <span className="ml-auto text-[10px] text-slate-500">{d.actualizado}</span>
+                  <span className="text-[11px] text-slate-500">{AMBITOS[d.ambito] || d.ambito}</span>
+                  <span className="ml-auto text-[11px] text-slate-500">{d.actualizado}</span>
                 </div>
                 <p className="text-[12px] font-bold text-slate-100">{d.titulo}</p>
-                <p className="text-[11.5px] text-slate-300">{d.regla}</p>
-                {d.estilos?.length ? <p className="text-[10.5px] text-slate-500">Solo en: {d.estilos.join(', ')}</p> : null}
+                <p className="text-[12px] text-slate-300">{d.regla}</p>
+                {d.estilos?.length ? <p className="text-[11px] text-slate-500">Solo en: {d.estilos.join(', ')}</p> : null}
                 <button type="button" onClick={() => estadoDecision(d.archivo, d.estado === 'vigente' ? 'retirada' : 'vigente')}
-                  className="flex items-center gap-1 text-[10.5px] text-slate-400 hover:text-white pt-1">
+                  className="flex items-center gap-1 text-[11px] text-slate-400 hover:text-white pt-1">
                   {d.estado === 'vigente' ? <><Undo2 className="w-3 h-3" /> Retirar (dejar de aplicarla)</> : <><Check className="w-3 h-3" /> Volver a aplicarla</>}
                 </button>
               </div>
@@ -609,10 +626,12 @@ export const Laboratorio: React.FC<{ selectedModel?: string; onOpenMemoria?: () 
         <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-6" onClick={() => setTranscript(null)}>
           <div className="w-full max-w-3xl max-h-[85vh] overflow-y-auto rounded-2xl border border-slate-700 bg-light-surface dark:bg-dark-base p-5" onClick={(e) => e.stopPropagation()}>
             <div className="flex justify-end"><button type="button" onClick={() => setTranscript(null)} className="text-slate-400 hover:text-white"><X className="w-4 h-4" /></button></div>
-            <div className="text-[12.5px]"><FormattedChatMessage text={transcript} darkMode /></div>
+            <div className="text-[13px]"><FormattedChatMessage text={transcript} darkMode /></div>
           </div>
         </div>
       ) : null}
+    </div>
+      )}
     </div>
   );
 };

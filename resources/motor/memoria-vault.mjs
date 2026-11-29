@@ -741,6 +741,13 @@ function construirRegionesGalacticas(grupos) {
  * estilo Obsidian, construye el árbol de carpetas para la sidebar y el formato exacto
  * para el Agujero Negro 3D (`second-brain-black-hole`).
  */
+/** Número de notas .md de la bóveda, sin leerlas ni construir el mapa (para el contador del menú). */
+export function contarNotasBoveda({ workspaceRoot } = {}) {
+  if (!workspaceRoot) return 0;
+  const vaultRoot = rutaBovedaMemoria(workspaceRoot);
+  return recorrerArchivosMd(vaultRoot, vaultRoot).length;
+}
+
 export function construirMapaBoveda({ workspaceRoot, clusterMode = 'folders', bytesCrudosEstimados = 0 } = {}) {
   const vaultRoot = rutaBovedaMemoria(workspaceRoot);
   if (!existsSync(vaultRoot)) {

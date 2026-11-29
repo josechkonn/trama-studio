@@ -29,6 +29,7 @@ import {
   Film,
   Mic,
   Upload,
+  Download,
   Play,
   Sliders,
   Check,
@@ -282,7 +283,7 @@ export const OperationsLog: React.FC<OperationsLogProps> = ({
         </div>
 
         {isRunning && (
-          <span className="text-[10px] font-mono text-amber-400 flex items-center space-x-1.5 flex-shrink-0 ml-2">
+          <span className="text-[11px] font-mono text-amber-400 flex items-center space-x-1.5 flex-shrink-0 ml-2">
             <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-ping" />
             <span>Trabajando{elapsedSecs > 0 ? ` · ${elapsedSecs}s` : ''}</span>
           </span>
@@ -327,15 +328,15 @@ export const OperationsLog: React.FC<OperationsLogProps> = ({
                   </span>
                   {/* Si es subagente, mostrar chip de estado */}
                   {t.subagent && (
-                    <span className={`text-[10px] px-1.5 py-0.2 rounded border ${
+                    <span className={`text-[11px] px-1.5 py-0.2 rounded border ${
                       isRun
-                        ? 'text-amber-300 border-amber-500/30 bg-amber-500/10'
-                        : 'text-emerald-300 border-emerald-500/30 bg-emerald-500/10'
+                        ? 'text-amber-300'
+                        : 'text-emerald-300'
                     }`}>
                       {isRun ? 'Trabajando' : 'Listo'}
                     </span>
                   )}
-                  <span className="text-[10px] text-slate-600 flex-shrink-0">
+                  <span className="text-[11px] text-slate-600 flex-shrink-0">
                     {isToolOpen ? '▾' : '▸'}
                   </span>
                 </div>
@@ -353,10 +354,10 @@ export const OperationsLog: React.FC<OperationsLogProps> = ({
 
                 {/* Cuerpo expandido de la herramienta (JSON input + output truncado a 6000 chars) */}
                 {isToolOpen && (
-                  <div className="ml-4 p-2 rounded-xl bg-slate-950/90 border border-slate-800/90 space-y-1.5 text-[10px] text-slate-300 overflow-x-auto">
+                  <div className="ml-4 p-2 rounded-xl bg-slate-950/90 border border-slate-800/90 space-y-1.5 text-[11px] text-slate-300 overflow-x-auto">
                     {t.input && Object.keys(t.input).length > 0 && (
                       <div>
-                        <span className="text-slate-500 block mb-0.5 uppercase tracking-wider text-[9px]">Entrada</span>
+                        <span className="text-slate-500 block mb-0.5 text-[11px]">Entrada</span>
                         <pre className="whitespace-pre-wrap break-all text-slate-300 max-h-40 overflow-y-auto">
                           {JSON.stringify(t.input, null, 2)}
                         </pre>
@@ -364,7 +365,7 @@ export const OperationsLog: React.FC<OperationsLogProps> = ({
                     )}
                     {rawOut && (
                       <div>
-                        <span className="text-slate-500 block mb-0.5 uppercase tracking-wider text-[9px]">Salida</span>
+                        <span className="text-slate-500 block mb-0.5 text-[11px]">Salida</span>
                         <pre className="whitespace-pre-wrap break-all text-emerald-300/90 max-h-48 overflow-y-auto">
                           {truncatedOut}
                         </pre>
@@ -375,7 +376,7 @@ export const OperationsLog: React.FC<OperationsLogProps> = ({
                               e.stopPropagation();
                               setShowFullOutputIds(prev => ({ ...prev, [t.id]: true }));
                             }}
-                            className="mt-1 text-[10px] text-amber-400 hover:underline"
+                            className="mt-1 text-[11px] text-amber-400 hover:underline"
                           >
                             Ver todo ({rawOut.length} caracteres)
                           </button>
@@ -430,6 +431,8 @@ interface StudioDirectorProps {
   onNavigateTo3D?: () => void;
   onOpenCreadorSettings?: () => void;
   onOpenVozSettings?: () => void;
+  onOpenTallerEstilos?: () => void;
+  onOpenTallerEstilosConSesion?: (sessionId: string) => void;
 }
 
 export const StudioDirector: React.FC<StudioDirectorProps> = ({
@@ -450,7 +453,9 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
   onAdd3DModel,
   onNavigateTo3D,
   onOpenCreadorSettings,
-  onOpenVozSettings
+  onOpenVozSettings,
+  onOpenTallerEstilos,
+  onOpenTallerEstilosConSesion
 }) => {
   const [copilotOpen, setCopilotOpen] = useState(false);
   const [inputText, setInputText] = useState('');
@@ -462,6 +467,91 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
   const [aiCapacity, setAiCapacity] = useState<string>('medium');
   const [uploadingMedia, setUploadingMedia] = useState(false);
   const [uploadMediaError, setUploadMediaError] = useState<string | null>(null);
+  const [analisisRef, setAnalisisRef] = useState<{
+    cargando: boolean;
+    necesitaInstalar?: boolean;
+    instalando?: boolean;
+    error?: string;
+    videoPath?: string;
+    resultado?: { hash: string; outDir: string; videoPath: string; tieneReporteHtml: boolean; resumen: string };
+  } | null>(null);
+
+  const analizarVideoReferenciaChat = async (videoPath: string) => {
+    setAnalisisRef({ cargando: true, videoPath });
+    try {
+      const res = await fetch('http://localhost:4949/api/analisis-video/analizar', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ videoPath })
+      });
+      const data = await res.json();
+      if (res.status === 412) {
+        setAnalisisRef({ cargando: false, necesitaInstalar: true, videoPath, error: data.error });
+        return;
+      }
+      if (!data?.success) throw new Error(data?.error || 'No se pudo analizar el video.');
+      setAnalisisRef({
+        cargando: false,
+        videoPath,
+        resultado: {
+          hash: data.hash,
+          outDir: data.outDir,
+          videoPath: data.videoPath,
+          tieneReporteHtml: Boolean(data.tieneReporteHtml),
+          resumen: data.resumen || data.videoMdTexto || ''
+        }
+      });
+    } catch (err: any) {
+      setAnalisisRef({ cargando: false, videoPath, error: err?.message || 'Error analizando referencia.' });
+    }
+  };
+
+  const instalarReaVideoDesdeChat = async () => {
+    const videoPath = analisisRef?.videoPath;
+    setAnalisisRef((prev) => ({ ...(prev || { cargando: false }), instalando: true, error: undefined }));
+    try {
+      await fetch('http://localhost:4949/api/piezas/reaVideo', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{}'
+      });
+      for (let i = 0; i < 180; i++) {
+        await new Promise((r) => setTimeout(r, 2000));
+        const st = await (await fetch('http://localhost:4949/api/piezas/reaVideo')).json();
+        if (st?.estado?.listo) {
+          if (videoPath) await analizarVideoReferenciaChat(videoPath);
+          else setAnalisisRef(null);
+          return;
+        }
+        if (st?.instalacion && !st.instalacion.activa && st.instalacion.error) {
+          throw new Error(st.instalacion.error);
+        }
+      }
+      throw new Error('La instalación tardó demasiado. Puedes continuarla en Opciones.');
+    } catch (err: any) {
+      setAnalisisRef((prev) => ({ ...(prev || { cargando: false }), instalando: false, error: err?.message }));
+    }
+  };
+
+  const guardarAnalisisComoEstilo = async () => {
+    if (!analisisRef?.resultado) return;
+    try {
+      const res = await fetch('http://localhost:4949/api/laboratorio/estilos/desde-analisis', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          outDir: analisisRef.resultado.outDir,
+          videoPath: analisisRef.resultado.videoPath,
+          titulo: `Estilo desde ${project.titulo || 'referencia'}`
+        })
+      });
+      const data = await res.json();
+      if (!data?.success || !data?.sesion?.id) throw new Error(data?.error || 'No se pudo abrir en Laboratorio.');
+      onOpenTallerEstilosConSesion?.(data.sesion.id);
+    } catch (err: any) {
+      setAnalisisRef((prev) => (prev ? { ...prev, error: err?.message } : prev));
+    }
+  };
   const [zoomedCroquis, setZoomedCroquis] = useState<CroquisLightboxData | null>(null);
   const aiDropdownRef = useRef<HTMLDivElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -487,7 +577,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
     guion: 'Etapa 2 · Guion',
     voz: 'Etapa 3 · Voces',
     video: 'Etapa 4 · Video',
-    entrega: 'Etapa 5 · Entrega Final'
+    entrega: 'Etapa 5 · Entrega'
   };
 
   // Ancho y Estado Colapsable del Chat Director
@@ -790,9 +880,56 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
   // Estilos visuales propios del usuario (creados con la IA y guardados en el espacio de trabajo).
   const [estilosPropios, setEstilosPropios] = useState<EstiloPropio[]>([]);
   const [creadorEstilo, setCreadorEstilo] = useState<{ estilo: EstiloPropio | null } | null>(null);
+  const [estilosUsuario, setEstilosUsuario] = useState<Array<{ id: string; nombre: string; descripcion: string; motorBase: string; containsCode?: boolean }>>([]);
+  const [importError, setImportError] = useState('');
+  const importStyleRef = useRef<HTMLInputElement>(null);
   useEffect(() => {
     fetch('http://localhost:4949/api/estilos-propios').then((r) => r.json()).then((d) => { if (d.success) setEstilosPropios(d.estilos || []); }).catch(() => {});
+    fetch('http://localhost:4949/api/estilos-usuario').then((r) => r.json()).then((d) => { if (d.success) setEstilosUsuario(d.estilos || []); }).catch(() => {});
   }, []);
+  const motorBaseAEstilo = (motorBase: string): VideoStyleId => {
+    const mapa: Record<string, VideoStyleId> = {
+      flujo: 'motion-flujo', 'cartoon-3d': 'cartoon-3d', explicativo: 'explicativo-3d',
+      documental: 'documental-ev1', 'el-diff': 'el-diff', 'reel-collage': 'reel-collage',
+      'tutorial-web': 'tutorial-web', 'video-propio': 'video-propio', personalizado: 'libre'
+    };
+    return mapa[motorBase] || 'motion-flujo';
+  };
+  const usarEstiloUsuario = (e: { id: string; motorBase: string }) => setProject((prev) => {
+    const estiloId = motorBaseAEstilo(e.motorBase);
+    const actual = prev.duracionObjetivo || prev.duracionSegundos;
+    const duracion = estiloId === 'motion-flujo' && actual > 180 ? 45 : actual;
+    return { ...prev, estilo: estiloId, estiloPropioId: e.id, duracionObjetivo: duracion, duracionSegundos: duracion, palabras: Math.round(duracion * palabrasPorSegundo(estiloId)) };
+  });
+  const importarPaqueteEstilo = async (ev: React.ChangeEvent<HTMLInputElement>) => {
+    const file = ev.target.files?.[0];
+    ev.target.value = '';
+    if (!file) return;
+    setImportError('');
+    try {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      let bin = '';
+      for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+      const archivoBase64 = btoa(bin);
+      const insp = await fetch('http://localhost:4949/api/estilos-usuario/inspeccionar', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ archivoBase64 })
+      }).then((r) => r.json());
+      if (!insp.success) throw new Error(insp.error || 'Paquete inválido');
+      let aceptarCodigo = false;
+      if (insp.containsCode) {
+        aceptarCodigo = window.confirm(`El estilo «${insp.manifest.nombre}» contiene código o plantillas ejecutables.\n\n¿Confías en su origen y deseas importarlo?`);
+        if (!aceptarCodigo) return;
+      }
+      const imp = await fetch('http://localhost:4949/api/estilos-usuario/importar', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ archivoBase64, aceptarCodigo, sobrescribir: true })
+      }).then((r) => r.json());
+      if (!imp.success) throw new Error(imp.error || 'No se pudo importar');
+      setEstilosUsuario(imp.estilos || []);
+    } catch (err: any) {
+      setImportError(err.message || 'Error al importar estilo');
+    }
+  };
   const actualizarEstiloPropio = (e: EstiloPropio) => setEstilosPropios((lista) => [e, ...lista.filter((x) => x.id !== e.id)]);
   const usarEstiloPropio = (e: EstiloPropio) => setProject((prev) => {
     const actual = prev.duracionObjetivo || prev.duracionSegundos;
@@ -1323,26 +1460,23 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
             setActiveAiMenu(isOpen ? null : placement);
             setHoveredModelId(null);
           }}
-          className={`rounded-xl border flex items-center space-x-1.5 transition-all font-bold ${
+          className={`rounded-control border flex items-center gap-1.5 transition-colors font-medium ${
             isCompact
-              ? 'px-2 py-1 text-xs'
-              : 'px-2.5 py-1.5 text-xs'
+              ? 'px-2 py-1 text-[12px]'
+              : 'px-2.5 py-1.5 text-[12px]'
           } ${
             isOpen
-              ? 'bg-trama-500 text-[#F4F1EC] border-amber-400 shadow-md ring-2 ring-amber-400/40'
-              : 'bg-light-elevated dark:bg-dark-elevated border-slate-700 text-slate-200 hover:border-amber-400/80 hover:bg-slate-800'
+              ? 'bg-slate-800 text-slate-100 border-slate-500'
+              : 'border-slate-700 text-slate-200 hover:border-slate-500'
           }`}
           title="Cambiar Motor de IA y Capacidad de Razonamiento"
         >
-          <Cpu className={`w-3.5 h-3.5 ${isOpen ? 'text-slate-950' : 'text-amber-400'}`} />
-          <span className="font-extrabold text-[11px]">{currentModelObj.shortName}</span>
-          <span className="text-slate-600">·</span>
-          <span className={`px-1.5 py-0.2 rounded text-[10px] font-semibold ${
-            isOpen ? 'bg-slate-950 text-amber-400' : 'bg-amber-500/20 text-amber-300'
-          }`}>
+          <Cpu className="w-3.5 h-3.5 text-slate-400" />
+          <span className="font-semibold text-[11px]">{currentModelObj.shortName}</span>
+          <span className="text-[12px] text-slate-400">
             {effortLabel(aiCapacity) || 'Predeterminado'}
           </span>
-          <ChevronDown className={`w-3 h-3 ${isOpen ? 'rotate-180 text-slate-950' : 'text-slate-400'}`} />
+          <ChevronDown className={`w-3 h-3 text-slate-400 ${isOpen ? 'rotate-180' : ''}`} />
         </button>
 
         {/* Popover de Modelos */}
@@ -1352,11 +1486,11 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
             className={`absolute ${menuPositionClass} w-72 rounded-2xl bg-dark-card border border-slate-600/90 shadow-[0_25px_60px_-15px_rgba(0,0,0,0.95)] ring-1 ring-white/10 p-2 z-50 animate-fadeIn space-y-1.5 select-none`}
           >
             <div className="flex items-center justify-between pb-1.5 border-b border-slate-700/80 px-2 pt-1">
-              <span className="text-[10px] font-bold text-slate-300 uppercase tracking-wider flex items-center space-x-1.5">
+              <span className="text-[11px] font-bold text-slate-300 flex items-center space-x-1.5">
                 <Cpu className="w-3.5 h-3.5 text-amber-400" />
                 <span>Motor de IA</span>
               </span>
-              <span className="text-[9px] text-amber-400 font-mono font-bold">Antigravity · Codex · Claude</span>
+              <span className="text-[11px] text-amber-400 font-mono font-bold">Antigravity · Codex · Claude</span>
             </div>
 
             <div className="max-h-[min(60vh,440px)] overflow-y-auto pr-0.5 space-y-2.5 [scrollbar-width:thin]">
@@ -1368,13 +1502,13 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                 return (
                   <div key={g.id} className="space-y-1">
                     <div className="flex items-baseline justify-between px-2 pt-0.5">
-                      <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">{g.titulo}</span>
-                      <span className="text-[9px] text-slate-500">{g.sub}</span>
+                      <span className="text-[11px] font-bold text-slate-400">{g.titulo}</span>
+                      <span className="text-[11px] text-slate-500">{g.sub}</span>
                     </div>
                     {visibles.map((m) => {
                       const isSelected = selectedModel === m.id;
                       return (
-                        <div key={m.id} className={`rounded-xl border transition-all ${isSelected ? 'bg-amber-500/15 border-amber-400/80' : 'bg-light-elevated dark:bg-dark-elevated border-slate-800 hover:bg-light-elevated dark:hover:bg-dark-elevated hover:border-slate-600'}`}>
+                        <div key={m.id} className={`rounded-xl border transition-all ${isSelected ? '' : 'bg-light-elevated dark:bg-dark-elevated border-slate-800 hover:bg-light-elevated dark:hover:bg-dark-elevated hover:border-slate-600'}`}>
                           <button
                             type="button"
                             onClick={() => {
@@ -1398,7 +1532,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                                     title={cap.desc || cap.label}
                                     aria-pressed={activa}
                                     onClick={() => { setAiCapacity(cap.id as any); setActiveAiMenu(null); }}
-                                    className={`flex-1 px-1.5 py-1 rounded-lg text-[10px] font-semibold border transition-colors ${activa ? 'bg-trama-500 text-[#F4F1EC] border-amber-400' : 'bg-dark-card border-slate-700 text-slate-300 hover:text-white hover:border-slate-500'}`}
+                                    className={`flex-1 px-1.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors ${activa ? 'bg-trama-500 text-[#F4F1EC] border-amber-400' : 'bg-dark-card border-slate-700 text-slate-300 hover:text-white hover:border-slate-500'}`}
                                   >
                                     {cap.label}
                                   </button>
@@ -1413,7 +1547,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                       <button
                         type="button"
                         onClick={() => setGruposAbiertos((prev) => ({ ...prev, [g.id]: !abierto }))}
-                        className="w-full flex items-center justify-center gap-1 px-2 py-1 rounded-lg text-[10px] font-semibold text-slate-400 hover:text-slate-200"
+                        className="w-full flex items-center justify-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold text-slate-400 hover:text-slate-200"
                       >
                         <ChevronDown className={`w-3 h-3 transition-transform ${abierto ? 'rotate-180' : ''}`} />
                         {abierto ? 'Menos versiones' : `Más versiones (${ocultos})`}
@@ -1434,19 +1568,80 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
     <div className={`w-full rounded-2xl border transition-all shadow-2xl p-3 flex flex-col space-y-2.5 ${
       darkMode 
         ? 'bg-dark-base border-slate-700 focus-within:border-amber-400 focus-within:ring-1 focus-within:ring-amber-400/40' 
-        : 'bg-white border-slate-300 focus-within:border-amber-400'
+        : 'bg-white border-zinc-300 focus-within:border-trama-400'
     }`}>
       {/* Estado de subida de video / error */}
       {uploadingMedia && (
-        <div className="flex items-center space-x-2 px-2 py-1 rounded-lg bg-amber-500/10 border border-amber-500/30 text-[11px] text-amber-300 font-medium">
+        <div className="flex items-center space-x-2 px-2 py-1 rounded-lg text-[11px] text-amber-300 font-medium">
           <Loader2 className="w-3.5 h-3.5 animate-spin flex-shrink-0" />
           <span>Subiendo grabación al proyecto y analizando pistas…</span>
         </div>
       )}
       {uploadMediaError && (
-        <div className="flex items-center justify-between px-2 py-1 rounded-lg bg-red-500/10 border border-red-500/30 text-[11px] text-red-300">
+        <div className="flex items-center justify-between px-2 py-1 rounded-lg bg-red-500/10 text-[11px] text-red-300">
           <span>{uploadMediaError}</span>
           <button type="button" onClick={() => setUploadMediaError(null)} className="ml-2 text-red-400 hover:text-white"><X className="w-3 h-3" /></button>
+        </div>
+      )}
+
+      {analisisRef && (
+        <div className="flex flex-wrap items-center justify-between gap-2 px-2.5 py-2 rounded-lg bg-slate-900/90 border border-amber-500/30 text-[11px] text-slate-200">
+          {analisisRef.cargando ? (
+            <span className="inline-flex items-center gap-1.5 text-amber-300">
+              <Loader2 className="w-3.5 h-3.5 animate-spin" /> Analizando referencia con rea-video (VIDEO.md)…
+            </span>
+          ) : analisisRef.necesitaInstalar ? (
+            <>
+              <span className="text-amber-200">rea-video no está instalado todavía (~420 MB en entorno aislado).</span>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={instalarReaVideoDesdeChat}
+                  disabled={analisisRef.instalando}
+                  className="px-2 py-1 rounded bg-amber-500 text-slate-950 font-semibold hover:bg-amber-400 disabled:opacity-50"
+                >
+                  {analisisRef.instalando ? 'Instalando rea-video…' : 'Instalar y analizar'}
+                </button>
+                <button type="button" onClick={() => setAnalisisRef(null)} className="p-1 text-slate-400 hover:text-white"><X className="w-3 h-3" /></button>
+              </div>
+            </>
+          ) : analisisRef.error ? (
+            <>
+              <span className="text-red-300">{analisisRef.error}</span>
+              <button type="button" onClick={() => setAnalisisRef(null)} className="p-1 text-slate-400 hover:text-white"><X className="w-3 h-3" /></button>
+            </>
+          ) : analisisRef.resultado ? (
+            <>
+              <span className="font-semibold text-emerald-300">VIDEO.md listo ({analisisRef.resultado.hash})</span>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {analisisRef.resultado.tieneReporteHtml && (
+                  <a
+                    href={`http://localhost:4949/api/analisis-video/reporte?outDir=${encodeURIComponent(analisisRef.resultado.outDir)}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="px-2 py-1 rounded border border-slate-700 hover:border-slate-500 text-slate-200"
+                  >
+                    Ver report.html
+                  </a>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setInputText((prev: string) => `${prev ? `${prev}\n\n` : ''}Referencia analizada con rea-video (VIDEO.md):\n${analisisRef.resultado!.resumen.slice(0, 3500)}`)}
+                  className="px-2 py-1 rounded border border-slate-700 hover:border-amber-400 text-amber-200"
+                >
+                  Usar en chat
+                </button>
+                <button
+                  type="button"
+                  onClick={guardarAnalisisComoEstilo}
+                  className="px-2 py-1 rounded bg-emerald-600 hover:bg-emerald-500 text-white font-semibold"
+                >
+                  Guardar como estilo en Laboratorio
+                </button>
+                <button type="button" onClick={() => setAnalisisRef(null)} className="p-1 text-slate-400 hover:text-white"><X className="w-3 h-3" /></button>
+              </div>
+            </>
+          ) : null}
         </div>
       )}
 
@@ -1483,6 +1678,17 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
               <span className="text-[11px] text-slate-200 max-w-[140px] truncate font-medium">
                 {isVidPath ? vidNombre : isAudPath ? audNombre : item.startsWith('video:') ? item.replace('video:', '') : item.startsWith('doc:') ? item.replace('doc:', '') : (item.startsWith('data:audio') ? `Audio ${idx + 1}` : item.startsWith('data:') ? `Imagen ${idx + 1}` : item)}
               </span>
+              {isVidPath && vidParts[0] && (
+                <button
+                  type="button"
+                  onClick={() => analizarVideoReferenciaChat(decodeURIComponent(vidParts[0]))}
+                  disabled={Boolean(analisisRef?.cargando || analisisRef?.instalando)}
+                  className="px-1.5 py-0.5 rounded text-[11px] font-semibold text-amber-300 hover:bg-amber-500/30 flex-shrink-0 disabled:opacity-40"
+                  title="Deconstruir este video plano a plano con rea-video (VIDEO.md)"
+                >
+                  Analizar ref.
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => removeImage(idx)}
@@ -1516,7 +1722,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
         >
           <Paperclip className="w-4 h-4" />
           {project.imagenesAdjuntas && project.imagenesAdjuntas.length > 0 && (
-            <span className="absolute -top-1 -right-1 w-3.5 h-3.5 rounded-full bg-slate-200 text-slate-950 text-[9px] font-black flex items-center justify-center">
+            <span className="absolute -top-1 -right-1 w-3.5 h-3.5 rounded-full bg-slate-200 text-slate-950 text-[11px] font-semibold flex items-center justify-center">
               {project.imagenesAdjuntas.length}
             </span>
           )}
@@ -1564,7 +1770,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
               <button
                 type="button"
                 onClick={() => handleSend()}
-                className="w-8 h-8 rounded-xl bg-trama-500 text-[#F4F1EC] hover:bg-amber-400 transition-colors flex items-center justify-center shadow-md font-black text-sm"
+                className="w-8 h-8 rounded-xl bg-trama-500 text-[#F4F1EC] hover:bg-amber-400 transition-colors flex items-center justify-center shadow-md font-semibold text-sm"
                 title="Enviar ya, en mitad del turno (Enter)"
               >
                 ↑
@@ -1573,7 +1779,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
             <button
               type="button"
               onClick={() => onStopGeneration?.()}
-              className="w-8 h-8 rounded-xl bg-red-500/20 border border-red-500/40 text-red-400 hover:bg-red-500/30 transition-colors flex items-center justify-center shadow-sm font-bold text-xs"
+              className="w-8 h-8 rounded-xl bg-red-500/20 text-red-400 hover:bg-red-500/30 transition-colors flex items-center justify-center shadow-sm font-bold text-xs"
               title="Detener respuesta"
             >
               ■
@@ -1602,10 +1808,10 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
           type="button"
           onClick={toggleModoCreador}
           aria-pressed={Boolean(project.modoCreador)}
-          className={`px-2.5 py-1.5 rounded-xl border flex items-center space-x-1.5 transition-all font-bold ${
+          className={`px-2.5 py-1.5 rounded-control border flex items-center gap-1.5 transition-colors font-medium ${
             project.modoCreador
-              ? 'bg-gradient-to-r from-amber-500/20 to-emerald-500/15 text-amber-200 border-amber-400/80 shadow-md ring-1 ring-amber-400/30'
-              : 'bg-light-elevated dark:bg-dark-elevated border-slate-700 text-slate-300 hover:border-amber-400/70 hover:text-white'
+              ? 'bg-slate-800 text-slate-100 border-slate-600'
+              : 'border-slate-700 text-slate-400 hover:border-slate-500 hover:text-slate-200'
           }`}
           title={
             project.modoCreador
@@ -1613,15 +1819,8 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
               : 'Activar Modo Creador: analiza tendencias del nicho, tu cuenta de TikTok y recomienda tema y fórmula antes de generar.'
           }
         >
-          <Flame className={`w-3.5 h-3.5 ${project.modoCreador ? 'text-amber-400' : 'text-slate-400'}`} />
+          <Flame className={`w-3.5 h-3.5 ${project.modoCreador ? 'text-amber-400' : ''}`} />
           <span>Modo Creador</span>
-          <span className={`px-1.5 py-0.2 rounded text-[9px] font-black uppercase ${
-            project.modoCreador
-              ? 'bg-emerald-500/25 text-emerald-300 border border-emerald-500/40'
-              : 'bg-slate-800 text-slate-500'
-          }`}>
-            {project.modoCreador ? 'ON' : 'OFF'}
-          </span>
         </button>
 
         {!isSidebar && (
@@ -1642,7 +1841,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
             <Box className={`w-3.5 h-3.5 ${tripoModeActive && (tripoConfig.enabled || tripoWebConectado) ? 'text-slate-950' : 'text-amber-400'}`} />
             <span>3D Tripo</span>
             {tripoWebConectado && (
-              <span className="text-[10px] px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-300 font-mono font-bold">
+              <span className="text-[11px] px-1.5 py-0.2 rounded text-amber-300 font-mono font-bold">
                 ⚡{tripoWebTokens || 880}
               </span>
             )}
@@ -1657,7 +1856,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                   <Box className="w-4 h-4 text-amber-400" />
                   <span>Generador Tripo 3D AI</span>
                 </span>
-                <span className="text-[10px] font-mono text-amber-400 font-bold">
+                <span className="text-[11px] font-mono text-amber-400 font-bold">
                   {tripoWebConectado ? 'Web ⚡' + (tripoWebTokens || 880) : tripoConfig.modelVersion}
                 </span>
               </div>
@@ -1753,13 +1952,13 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
               title="Activa o desactiva generar una voz guía con emoción e intensidad partida para cada escena en la fase de Idea/Croquis"
               className={`flex items-center space-x-1.5 rounded-xl px-2.5 py-1 border text-[11px] font-bold transition-all cursor-pointer ${
                 project.videoPropioEjemploVoz
-                  ? 'bg-amber-500/20 border-amber-400/60 text-amber-200 shadow-sm shadow-amber-500/15'
+                  ? 'text-amber-200 shadow-sm shadow-amber-500/15'
                   : 'bg-light-elevated dark:bg-dark-elevated border-slate-700 text-slate-400 hover:text-slate-200 hover:border-slate-500'
               }`}
             >
               <Volume2 className={`w-3.5 h-3.5 flex-shrink-0 ${project.videoPropioEjemploVoz ? 'text-amber-400' : 'text-slate-500'}`} />
               <span>Ejemplo voz</span>
-              <span className={`text-[9px] font-mono uppercase px-1.5 py-0.2 rounded ${
+              <span className={`text-[11px] font-mono px-1.5 py-0.2 rounded ${
                 project.videoPropioEjemploVoz ? 'bg-amber-400/25 text-amber-300' : 'bg-slate-800 text-slate-500'
               }`}>
                 {project.videoPropioEjemploVoz ? 'ON' : 'OFF'}
@@ -1830,9 +2029,8 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
               darkMode ? 'bg-dark-surface border-dark-border-subtle' : 'bg-light-surface border-light-border-subtle'
             } z-20`}>
               <div className="flex items-center space-x-3 min-w-0">
-                <span className={`text-[11px] font-semibold uppercase tracking-[0.06em] flex items-center space-x-1.5 flex-shrink-0 ${darkMode ? 'text-trama-400' : 'text-trama-600'}`}>
-                  <Sparkles className="w-3.5 h-3.5" />
-                  <span>{sectionTitles[activeSection]}</span>
+                <span className={`text-[13px] flex-shrink-0 ${darkMode ? 'text-[#A1A1AA]' : 'text-[#575760]'}`}>
+                  {sectionTitles[activeSection]}
                 </span>
                 <span className={darkMode ? 'text-[#63636E] hidden sm:inline' : 'text-[#8A8A94] hidden sm:inline'}>·</span>
                 <span className={`text-xs font-medium truncate hidden sm:inline ${darkMode ? 'text-[#F4F1EC]' : 'text-[#141417]'}`}>
@@ -1951,7 +2149,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                 setIsDraggingDivider(true);
               }}
               className={`w-1 cursor-col-resize select-none relative z-40 transition-colors flex-shrink-0 ${
-                isDraggingDivider ? 'bg-amber-500' : darkMode ? 'bg-slate-800/80 hover:bg-amber-500/60' : 'bg-slate-200 hover:bg-amber-500/60'
+                isDraggingDivider ? 'bg-amber-500' : darkMode ? 'bg-slate-800/80 hover:bg-amber-500/60' : 'bg-zinc-200 hover:bg-trama-500/60'
               }`}
               title="Arrastra para cambiar el ancho del chat"
             />
@@ -2002,7 +2200,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                       ? 'bg-slate-800 text-slate-100 font-normal border border-slate-700/60 shadow-sm'
                       : darkMode
                         ? 'bg-dark-base border border-slate-800/90 text-slate-200 shadow-sm'
-                        : 'bg-white border border-slate-200 text-slate-800 shadow-sm'
+                        : 'bg-white border border-zinc-200 text-zinc-800 shadow-sm'
                   }`}>
                     {/* Bloque Pensando estilo Sloth (Tu: ▸ Pensando + última línea en cursiva cuando está colapsado) */}
                     {msg.thinking && (() => {
@@ -2062,7 +2260,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                               <div key={attIdx} className="flex items-center space-x-2 px-2.5 py-1.5 rounded-xl bg-slate-900/90 border border-slate-700">
                                 <Mic className="w-3.5 h-3.5 text-amber-400 flex-shrink-0" />
                                 <div className="min-w-0">
-                                  {isAudPath && <div className="text-[10px] text-slate-300 font-medium truncate max-w-[220px]">{audNombre}</div>}
+                                  {isAudPath && <div className="text-[11px] text-slate-300 font-medium truncate max-w-[220px]">{audNombre}</div>}
                                   <audio controls src={isAudPath ? audSrc : att} className="h-8 max-w-[260px]" />
                                 </div>
                               </div>
@@ -2079,7 +2277,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                                 )}
                                 <div className="min-w-0">
                                   <div className="font-semibold text-[11px] truncate">{vidNombre}</div>
-                                  <div className="text-[10px] text-slate-400 font-mono">Grabación real</div>
+                                  <div className="text-[11px] text-slate-400 font-mono">Grabación real</div>
                                 </div>
                               </div>
                             );
@@ -2126,10 +2324,10 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                             <Box className="w-3.5 h-3.5 text-amber-400" />
                             <span>Pipeline 3D: Nano Banana + Tripo AI</span>
                           </span>
-                          <span className={`text-[10px] font-mono font-bold px-2 py-0.5 rounded-full ${
+                          <span className={`text-[11px] font-mono font-bold px-2 py-0.5 rounded-full ${
                             msg.tripoTask.status === 'success'
-                              ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
-                              : 'bg-amber-500/20 text-amber-400 border border-amber-500/30 animate-pulse'
+                              ? 'text-emerald-400 '
+                              : 'text-amber-400 animate-pulse'
                           }`}>
                             {msg.tripoTask.status === 'success' 
                               ? 'Listo para Remotion' 
@@ -2148,7 +2346,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                                 alt="Nano Banana Reference" 
                                 className="w-24 h-24 object-cover rounded-xl border border-slate-700/80 shadow-md bg-[#808080]"
                               />
-                              <span className="absolute bottom-1 left-1 right-1 text-[8px] font-bold text-center bg-black/70 backdrop-blur-sm text-slate-300 py-0.5 rounded px-1 truncate">
+                              <span className="absolute bottom-1 left-1 right-1 text-[11px] font-bold text-center bg-black/70 backdrop-blur-sm text-slate-300 py-0.5 rounded px-1 truncate">
                                 Objeto Fotorrealista
                               </span>
                             </div>
@@ -2162,7 +2360,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                               color="#38BDF8"
                             />
                             {msg.tripoTask.status === 'success' && (
-                              <div className="absolute top-2 right-2 flex items-center gap-1.5 bg-emerald-950/80 backdrop-blur-sm border border-emerald-500/40 px-2 py-0.5 rounded-lg text-[9px] font-bold text-emerald-300">
+                              <div className="absolute top-2 right-2 flex items-center gap-1.5 bg-emerald-950/80 backdrop-blur-sm px-2 py-0.5 rounded-lg text-[11px] font-bold text-emerald-300">
                                 <Sparkles className="w-2.5 h-2.5" />
                                 <span>GLB PBR 2K</span>
                               </div>
@@ -2179,7 +2377,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                             <button
                               type="button"
                               onClick={() => onNavigateTo3D()}
-                              className="px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 text-[10px] font-bold border border-amber-500/30 transition-all flex items-center gap-1"
+                              className="px-2.5 py-1 rounded-lg hover:bg-amber-500/30 text-amber-300 text-[11px] font-bold transition-all flex items-center gap-1"
                             >
                               <span>Ver en Galería 3D</span>
                               <ArrowRight className="w-3 h-3" />
@@ -2222,7 +2420,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                           />
                         )}
                         {msg.croquisImages && msg.croquisImages.length > 0 && (
-                          <div className="divide-y divide-slate-800/80 rounded-xl border border-slate-800/90 bg-zinc-950/70 overflow-hidden">
+                          <div className="divide-y divide-slate-800/80 rounded-xl border border-slate-800/90 bg-slate-950/70 overflow-hidden">
                             {msg.croquisImages.map((c) => {
                               const fullImg = c.croquisUrl ? (c.croquisUrl.startsWith('/') ? `http://localhost:4949${c.croquisUrl}` : c.croquisUrl) : '';
                               return (
@@ -2243,7 +2441,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                                         #{c.numero} · {c.nombre}
                                       </div>
                                       {c.plano && (
-                                        <span className="text-[11px] font-mono text-slate-400 uppercase tracking-wide px-1.5 py-0.5 rounded bg-slate-900 flex-shrink-0">
+                                        <span className="text-[11px] font-mono text-slate-400 px-1.5 py-0.5 rounded bg-slate-900 flex-shrink-0">
                                           {c.plano}
                                         </span>
                                       )}
@@ -2278,14 +2476,14 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                     )}
 
                     {msg.pedirGrabacion && project.estilo === 'video-propio' && (
-                      <div className="mt-3 p-3 rounded-2xl border border-emerald-500/35 bg-emerald-950/20 space-y-2.5">
+                      <div className="mt-3 p-3 rounded-2xl bg-emerald-950/20 space-y-2.5">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <div className="text-xs font-bold text-emerald-300 flex items-center space-x-1.5">
                             <Upload className="w-4 h-4" />
                             <span>Paso siguiente: sube tu grabación real (Video MP4/MOV y/o Audio)</span>
                           </div>
                           {project.videoPropio?.grabaciones && project.videoPropio.grabaciones.length > 0 && (
-                            <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+                            <span className="text-[11px] font-mono px-2 py-0.5 rounded text-emerald-300 ">
                               {project.videoPropio.grabaciones.length} archivo(s) subido(s)
                             </span>
                           )}
@@ -2340,7 +2538,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                                   handleSend(opcion);
                                 }
                               }}
-                              className="px-3 py-1.5 rounded-xl text-xs font-medium bg-slate-900 hover:bg-amber-500/15 text-slate-200 hover:text-amber-300 border border-slate-700/80 hover:border-amber-500/40 transition-all text-left disabled:opacity-40 active:scale-95"
+                              className="px-3 py-1.5 rounded-xl text-xs font-medium bg-slate-900 text-slate-200 hover:text-amber-300 border border-slate-700/80 hover:border-amber-500/40 transition-all text-left disabled:opacity-40 active:scale-95"
                             >
                               {opcion}
                             </button>
@@ -2356,7 +2554,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                         ? !msg.turnEnd.ok
                         : (msg.id.includes('err') || /^\s*(⚠️|❌)/.test(msg.text || ''))
                     ) && (
-                      <div className="mt-2.5 p-2.5 rounded-xl bg-red-950/40 border border-red-500/30 flex items-center justify-between gap-2">
+                      <div className="mt-2.5 p-2.5 rounded-xl bg-red-950/40 flex items-center justify-between gap-2">
                         <div className="flex items-center space-x-2 text-xs text-red-200 font-medium min-w-0">
                           <AlertCircle className="w-4 h-4 text-red-400 flex-shrink-0" />
                           <span className="truncate text-[11px]">
@@ -2377,7 +2575,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
 
                     {/* Pie de fin de turno estilo Sloth (turn_end: duración, costo, tokens) */}
                     {msg.turnEnd && (
-                      <div className="mt-2 pt-1.5 border-t border-slate-800/40 flex items-center justify-between text-[10px] font-mono text-slate-500">
+                      <div className="mt-2 pt-1.5 border-t border-slate-800/40 flex items-center justify-between text-[11px] font-mono text-slate-500">
                         <span>
                           {msg.turnEnd.ok ? '✓ Turno completado' : `✕ ${msg.turnEnd.error || 'Turno detenido'}`}
                           {msg.turnEnd.durationMs ? ` · ${formatElapsed(msg.turnEnd.durationMs)}` : ''}
@@ -2392,7 +2590,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                     )}
                   </div>
 
-                  <span className="text-[10px] text-slate-500 mt-1 px-1">
+                  <span className="text-[11px] text-slate-500 mt-1 px-1">
                     {msg.timestamp}
                   </span>
                 </div>
@@ -2459,7 +2657,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                   Haz clic en el formato que deseas producir para comenzar
                 </p>
               </div>
-              <span className={`flex-shrink-0 text-[11px] font-semibold font-mono tabular-nums uppercase tracking-[0.06em] ${darkMode ? 'text-[#63636E]' : 'text-[#8A8A94]'}`}>
+              <span className={`flex-shrink-0 text-[11px] font-semibold font-mono tabular-nums ${darkMode ? 'text-[#63636E]' : 'text-[#8A8A94]'}`}>
                 {styles.length + estilosPropios.length} estilos
               </span>
             </div>
@@ -2485,8 +2683,8 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                     className={`group relative flex items-start gap-3 p-3.5 rounded-panel text-left border transition-colors duration-150 ${
                       isSelected
                         ? darkMode
-                          ? 'bg-trama-500/15 border-trama-500/70'
-                          : 'bg-trama-600/10 border-trama-600/60'
+                          ? 'bg-trama-500/15 '
+                          : 'bg-trama-600/10 '
                         : darkMode
                           ? 'bg-dark-card border-dark-border-subtle hover:border-dark-border-strong hover:bg-dark-elevated'
                           : 'bg-light-card border-light-border hover:border-light-border-strong hover:bg-light-surface'
@@ -2513,7 +2711,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                           <Check className={`w-3.5 h-3.5 flex-shrink-0 ml-auto ${darkMode ? 'text-trama-400' : 'text-trama-600'}`} />
                         )}
                       </div>
-                      <span className={`block text-[10px] font-semibold uppercase tracking-[0.06em] mt-0.5 truncate ${darkMode ? 'text-trama-400' : 'text-trama-600'}`}>
+                      <span className={`block text-[11px] font-semibold mt-0.5 truncate ${darkMode ? 'text-trama-400' : 'text-trama-600'}`}>
                         {s.tag}
                       </span>
                       <p className={`text-[11px] leading-snug mt-1.5 line-clamp-2 ${darkMode ? 'text-[#A1A1AA]' : 'text-[#575760]'}`}>
@@ -2531,8 +2729,8 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                     className={`group relative flex items-start gap-3 p-3.5 rounded-panel text-left border cursor-pointer transition-colors duration-150 ${
                       isSelected
                         ? darkMode
-                          ? 'bg-trama-500/15 border-trama-500/70'
-                          : 'bg-trama-600/10 border-trama-600/60'
+                          ? 'bg-trama-500/15 '
+                          : 'bg-trama-600/10 '
                         : darkMode
                           ? 'bg-dark-card border-dark-border-subtle hover:border-dark-border-strong hover:bg-dark-elevated'
                           : 'bg-light-card border-light-border hover:border-light-border-strong hover:bg-light-surface'
@@ -2543,24 +2741,99 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                         <h4 className={`text-[13px] font-semibold leading-tight truncate ${darkMode ? 'text-[#F4F1EC]' : 'text-[#141417]'}`}>{e.nombre}</h4>
                         {isSelected && <Check className={`w-3.5 h-3.5 flex-shrink-0 ml-auto ${darkMode ? 'text-trama-400' : 'text-trama-600'}`} />}
                       </div>
-                      <span className={`block text-[10px] font-semibold uppercase tracking-[0.06em] mt-0.5 truncate ${darkMode ? 'text-trama-400' : 'text-trama-600'}`}>
+                      <span className={`block text-[11px] font-semibold mt-0.5 truncate ${darkMode ? 'text-trama-400' : 'text-trama-600'}`}>
                         Tu estilo · {e.estado === 'guardado' ? `v${e.version}` : 'borrador'}
                       </span>
                       <p className={`text-[11px] leading-snug mt-1.5 line-clamp-2 ${darkMode ? 'text-[#A1A1AA]' : 'text-[#575760]'}`}>{e.descripcion}</p>
                     </div>
                     <button type="button" onClick={(ev) => { ev.stopPropagation(); setCreadorEstilo({ estilo: e }); }}
-                      className={`absolute bottom-2 right-2 text-[10px] font-semibold opacity-0 group-hover:opacity-100 transition-opacity ${darkMode ? 'text-[#A1A1AA] hover:text-trama-400' : 'text-[#575760] hover:text-trama-600'}`}>
+                      className={`absolute bottom-2 right-2 text-[11px] font-semibold opacity-0 group-hover:opacity-100 transition-opacity ${darkMode ? 'text-[#A1A1AA] hover:text-trama-400' : 'text-[#575760] hover:text-trama-600'}`}>
                       Editar
                     </button>
                   </div>
                 );
               })}
+              {estilosUsuario.map((eu) => {
+                const isSelected = project.estiloPropioId === eu.id;
+                return (
+                  <div key={eu.id} role="button" tabIndex={0} title={eu.descripcion} aria-pressed={isSelected}
+                    onClick={() => usarEstiloUsuario(eu)} onKeyDown={(ev) => { if (ev.key === 'Enter') usarEstiloUsuario(eu); }}
+                    className={`group relative flex items-start gap-3 p-3.5 rounded-panel text-left border cursor-pointer transition-colors duration-150 ${
+                      isSelected
+                        ? darkMode ? 'bg-trama-500/15 ' : 'bg-trama-600/10 '
+                        : darkMode ? 'bg-dark-card border-dark-border-subtle hover:border-dark-border-strong hover:bg-dark-elevated' : 'bg-light-card border-light-border hover:border-light-border-strong hover:bg-light-surface'
+                    }`}>
+                    <div className={`flex-shrink-0 p-2 rounded-control border ${darkMode ? 'bg-dark-elevated text-amber-400 border-dark-border' : 'bg-light-elevated text-trama-600 border-light-border'}`}>
+                      <Palette className="w-4 h-4" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2">
+                        <h4 className={`text-[13px] font-semibold leading-tight truncate ${darkMode ? 'text-[#F4F1EC]' : 'text-[#141417]'}`}>{eu.nombre}</h4>
+                        {isSelected && <Check className={`w-3.5 h-3.5 flex-shrink-0 ml-auto ${darkMode ? 'text-trama-400' : 'text-trama-600'}`} />}
+                      </div>
+                      <span className={`block text-[11px] font-semibold mt-0.5 truncate ${darkMode ? 'text-amber-400' : 'text-trama-600'}`}>
+                        Paquete · {eu.motorBase}
+                      </span>
+                      <p className={`text-[11px] leading-snug mt-1.5 line-clamp-2 ${darkMode ? 'text-[#A1A1AA]' : 'text-[#575760]'}`}>{eu.descripcion}</p>
+                    </div>
+                    <button type="button" onClick={(ev) => { ev.stopPropagation(); window.open(`http://localhost:4949/api/estilos-usuario/${encodeURIComponent(eu.id)}/exportar`, '_blank'); }}
+                      title="Exportar .trama-style"
+                      className={`absolute bottom-2 right-2 inline-flex items-center gap-1 text-[11px] font-semibold opacity-0 group-hover:opacity-100 transition-opacity ${darkMode ? 'text-[#A1A1AA] hover:text-amber-300' : 'text-[#575760] hover:text-trama-600'}`}>
+                      <Download className="w-3 h-3" /> Exportar
+                    </button>
+                  </div>
+                );
+              })}
+              {onOpenTallerEstilos ? (
+                <button type="button" onClick={onOpenTallerEstilos}
+                  title="Abre el Taller de Creación de Estilos en el Laboratorio (con selector de modelo, intensidad y Council)."
+                  className={`group relative flex items-start gap-3 p-3.5 rounded-panel text-left border border-dashed transition-colors duration-150 ${
+                    darkMode
+                      ? ' hover:border-amber-400 bg-dark-card/40'
+                      : ' hover:border-trama-600 hover:bg-trama-600/5 bg-light-surface/60'
+                  }`}>
+                  <div className={`flex-shrink-0 p-2 rounded-control border transition-colors ${
+                    darkMode
+                      ? 'bg-dark-elevated text-amber-400 border-dark-border group-hover:border-amber-400/60'
+                      : 'bg-light-elevated text-trama-600 border-light-border group-hover:border-trama-600/60'
+                  }`}>
+                    <Sparkles className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <h4 className={`text-[13px] font-semibold leading-tight flex items-center gap-1.5 ${darkMode ? 'text-[#F4F1EC]' : 'text-[#141417]'}`}>
+                      <span>Nuevo estilo en Laboratorio</span>
+                      <Plus className={`w-3.5 h-3.5 flex-shrink-0 ${darkMode ? 'text-amber-400' : 'text-trama-600'}`} />
+                    </h4>
+                    <p className={`text-[11px] leading-snug mt-1 ${darkMode ? 'text-[#A1A1AA]' : 'text-[#575760]'}`}>
+                      Diseña un estilo completo con IA, Council y verificación nativa.
+                    </p>
+                  </div>
+                </button>
+              ) : null}
+              <input ref={importStyleRef} type="file" accept=".trama-style,.zip" className="hidden" onChange={importarPaqueteEstilo} />
+              <button type="button" onClick={() => importStyleRef.current?.click()}
+                title="Importa un archivo .trama-style compartido por otro creador."
+                className={`group relative flex items-start gap-3 p-3.5 rounded-panel text-left border border-dashed transition-colors duration-150 ${
+                  darkMode
+                    ? 'border-slate-700 hover:border-amber-400/70 hover:bg-slate-800/50 bg-dark-card/30'
+                    : 'border-light-border hover:border-trama-600/60 hover:bg-light-surface bg-light-surface/50'
+                }`}>
+                <div className={`flex-shrink-0 p-2 rounded-control border ${darkMode ? 'bg-dark-elevated text-amber-400 border-dark-border' : 'bg-light-elevated text-trama-600 border-light-border'}`}>
+                  <Upload className="w-4 h-4" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <h4 className={`text-[13px] font-semibold leading-tight ${darkMode ? 'text-[#F4F1EC]' : 'text-[#141417]'}`}>Importar .trama-style</h4>
+                  <p className={`text-[11px] leading-snug mt-1 ${darkMode ? 'text-[#A1A1AA]' : 'text-[#575760]'}`}>
+                    {importError ? <span className="text-red-400">{importError}</span> : 'Carga en un clic un estilo exportado.'}
+                  </p>
+                </div>
+              </button>
               <button type="button" onClick={() => setCreadorEstilo({ estilo: null })}
                 title="Cuéntale a la IA cómo quieres tus videos y crea tu propio estilo visual; se guarda y lo puedes seguir afinando o eliminar."
                 className={`group relative flex items-start gap-3 p-3.5 rounded-panel text-left border border-dashed transition-colors duration-150 ${
                   darkMode
-                    ? 'border-trama-500/45 hover:border-trama-400 hover:bg-trama-500/10 bg-dark-card/40'
-                    : 'border-trama-600/45 hover:border-trama-600 hover:bg-trama-600/5 bg-light-surface/60'
+                    ? ' hover:border-trama-400 hover:bg-trama-500/10 bg-dark-card/40'
+                    : ' hover:border-trama-600 hover:bg-trama-600/5 bg-light-surface/60'
                 }`}>
                 <div className={`flex-shrink-0 p-2 rounded-control border transition-colors ${
                   darkMode
@@ -2574,7 +2847,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                     <span>Crea tu propio estilo visual</span>
                     <Plus className={`w-3.5 h-3.5 flex-shrink-0 ${darkMode ? 'text-trama-400' : 'text-trama-600'}`} />
                   </h4>
-                  <span className={`block text-[10px] font-semibold uppercase tracking-[0.06em] mt-0.5 truncate ${darkMode ? 'text-trama-400' : 'text-trama-600'}`}>Diseñado contigo y la IA</span>
+                  <span className={`block text-[11px] font-semibold mt-0.5 truncate ${darkMode ? 'text-trama-400' : 'text-trama-600'}`}>Diseñado contigo y la IA</span>
                   <p className={`text-[11px] leading-snug mt-1.5 line-clamp-2 ${darkMode ? 'text-[#A1A1AA]' : 'text-[#575760]'}`}>Dile cómo quieres tus videos y la IA arma tu estilo; lo afinas pidiendo cambios y queda guardado.</p>
                 </div>
               </button>
@@ -2619,10 +2892,10 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                   )}
                   {(creadorEstado?.cuentaPropiaResumen?.analisis?.alertasFatiga?.length || 0) > 0 && (
                     <span
-                      className={`px-2 py-0.5 rounded-clip border text-[10px] font-semibold ${
+                      className={`px-2 py-0.5 rounded-clip border text-[11px] font-semibold ${
                         darkMode
-                          ? 'bg-trama-500/15 border-trama-500/40 text-trama-300'
-                          : 'bg-trama-600/10 border-trama-600/30 text-trama-700'
+                          ? 'bg-trama-500/15 text-trama-300'
+                          : 'bg-trama-600/10 text-trama-700'
                       }`}
                       title={creadorEstado?.cuentaPropiaResumen?.analisis?.alertasFatiga?.[0]?.mensaje}
                     >
@@ -2631,7 +2904,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                   )}
                 </div>
                 <div className="flex items-center gap-2 flex-shrink-0">
-                  <span className={`text-[10px] hidden sm:inline ${darkMode ? 'text-[#A1A1AA]' : 'text-[#575760]'}`}>
+                  <span className={`text-[11px] hidden sm:inline ${darkMode ? 'text-[#A1A1AA]' : 'text-[#575760]'}`}>
                     Te recomendará tema y fórmula antes de producir
                   </span>
                   {onOpenCreadorSettings && (
@@ -2716,7 +2989,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
           <div className={`p-4 border-b flex items-center justify-between select-none ${darkMode ? 'border-dark-border-subtle' : 'border-light-border-subtle'}`}>
             <div className="flex items-center space-x-2">
               <Sparkles className={`w-4 h-4 ${darkMode ? 'text-trama-400' : 'text-trama-600'}`} />
-              <h3 className={`text-[11px] font-semibold uppercase tracking-[0.06em] ${darkMode ? 'text-[#F4F1EC]' : 'text-[#141417]'}`}>
+              <h3 className={`text-[11px] font-semibold ${darkMode ? 'text-[#F4F1EC]' : 'text-[#141417]'}`}>
                 Detalles Técnicos del Pipeline
               </h3>
             </div>

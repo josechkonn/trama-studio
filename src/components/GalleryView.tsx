@@ -64,42 +64,33 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
         {/* Cabecera Principal de Galería */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-800/80">
           <div>
-            <h2 className="text-2xl font-extrabold tracking-tight flex items-center space-x-2.5 text-slate-100">
-              <Layers className="w-6 h-6 text-amber-400" />
-              <span>Galería de Recursos</span>
-              <span className="text-xs px-2.5 py-0.5 rounded-full bg-amber-500/20 text-amber-400 font-bold border border-amber-500/30">
-                {videos.length + images.length} assets
-              </span>
+            <h2 className="text-[18px] font-semibold text-slate-100 flex items-baseline gap-2">
+              Galería <span className="text-[13px] font-normal text-slate-500 tabular-nums">{videos.length + images.length}</span>
             </h2>
-            <p className="text-xs text-slate-400 mt-1 font-medium">
-              Almacén automático de videos generados en Remotion e imágenes creadas en tus producciones
-            </p>
           </div>
 
           {/* Selector Principal de Sub-Tabs: Videos vs Imágenes */}
-          <div className="flex items-center space-x-1 p-1 bg-dark-card rounded-2xl border border-slate-800 flex-shrink-0">
+          <div role="tablist" className="inline-flex p-0.5 rounded-control bg-slate-900 flex-shrink-0">
             <button
               onClick={() => setActiveSubTab('videos')}
-              className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center space-x-2 transition-all whitespace-nowrap leading-none ${
+              className={`h-7 px-3 rounded-[5px] text-[13px] flex items-center gap-1.5 transition-colors whitespace-nowrap ${
                 activeSubTab === 'videos'
-                  ? 'bg-trama-500 text-[#F4F1EC] shadow-md font-extrabold'
-                  : 'text-slate-400 hover:text-white hover:bg-slate-800/60'
+                  ? 'bg-slate-700 text-slate-100 font-medium'
+                  : 'text-slate-400 hover:text-slate-100'
               }`}
             >
-              <Film className="w-3.5 h-3.5" />
-              <span>Videos ({videos.length})</span>
+              <span>Videos <span className="tabular-nums text-slate-500">{videos.length}</span></span>
             </button>
 
             <button
               onClick={() => setActiveSubTab('images')}
-              className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center space-x-2 transition-all whitespace-nowrap leading-none ${
+              className={`h-7 px-3 rounded-[5px] text-[13px] flex items-center gap-1.5 transition-colors whitespace-nowrap ${
                 activeSubTab === 'images'
-                  ? 'bg-trama-500 text-[#F4F1EC] shadow-md font-extrabold'
-                  : 'text-slate-400 hover:text-white hover:bg-slate-800/60'
+                  ? 'bg-slate-700 text-slate-100 font-medium'
+                  : 'text-slate-400 hover:text-slate-100'
               }`}
             >
-              <ImageIcon className="w-3.5 h-3.5" />
-              <span>Imágenes ({images.length})</span>
+              <span>Imágenes <span className="tabular-nums text-slate-500">{images.length}</span></span>
             </button>
           </div>
         </div>
@@ -114,29 +105,29 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder={activeSubTab === 'videos' ? "Buscar video por título..." : "Buscar imagen por nombre..."}
-              className={`w-full pl-10 pr-4 py-2.5 rounded-xl text-xs outline-none border transition-all ${
+              className={`w-full pl-10 pr-4 py-2 rounded-control text-[13px] outline-none border transition-colors ${
                 darkMode 
                   ? 'bg-slate-900/80 border-slate-800 text-slate-100 placeholder-slate-500 focus:border-amber-400' 
-                  : 'bg-white border-slate-200 text-slate-900 placeholder-slate-400 focus:border-amber-400'
+                  : 'bg-white border-zinc-200 text-zinc-900 placeholder-zinc-400 focus:border-trama-400'
               }`}
             />
           </div>
 
           {/* Filtros de VIDEOS: Botones simétricos en una sola línea */}
           {activeSubTab === 'videos' && (
-            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-1">
+            <div role="tablist" className="inline-flex p-0.5 rounded-control bg-slate-900 overflow-x-auto no-scrollbar">
               {[
-                { id: 'all', label: `Todos (${videos.length})` },
+                { id: 'all', label: 'Todos' },
                 { id: '16:9', label: '16:9 YouTube' },
                 { id: '9:16', label: '9:16 Shorts' }
               ].map((f) => (
                 <button
                   key={f.id}
                   onClick={() => setFilterFormat(f.id as any)}
-                  className={`px-3 py-2 rounded-xl text-xs font-bold whitespace-nowrap leading-none border transition-all ${
+                  className={`h-7 px-3 rounded-[5px] text-[13px] whitespace-nowrap transition-colors ${
                     filterFormat === f.id
-                      ? 'bg-trama-500 text-[#F4F1EC] border-amber-400 shadow-md'
-                      : 'bg-dark-card border-slate-800 text-slate-300 hover:text-white hover:border-slate-700'
+                      ? 'bg-slate-700 text-slate-100 font-medium'
+                      : 'text-slate-400 hover:text-slate-100'
                   }`}
                 >
                   {f.label}
@@ -147,9 +138,9 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
 
           {/* Filtros de IMÁGENES: Botones simétricos en una sola línea */}
           {activeSubTab === 'images' && (
-            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-1">
+            <div role="tablist" className="inline-flex p-0.5 rounded-control bg-slate-900 overflow-x-auto no-scrollbar">
               {[
-                { id: 'all', label: `Todas (${images.length})` },
+                { id: 'all', label: 'Todas' },
                 { id: 'portada', label: 'Portadas' },
                 { id: 'recorte', label: 'Recortes' },
                 { id: 'referencia', label: 'Referencias' },
@@ -158,10 +149,10 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
                 <button
                   key={t.id}
                   onClick={() => setFilterImageType(t.id as any)}
-                  className={`px-3 py-2 rounded-xl text-xs font-bold whitespace-nowrap leading-none border transition-all ${
+                  className={`h-7 px-3 rounded-[5px] text-[13px] whitespace-nowrap transition-colors ${
                     filterImageType === t.id
-                      ? 'bg-trama-500 text-[#F4F1EC] border-amber-400 shadow-md'
-                      : 'bg-dark-card border-slate-800 text-slate-300 hover:text-white hover:border-slate-700'
+                      ? 'bg-slate-700 text-slate-100 font-medium'
+                      : 'text-slate-400 hover:text-slate-100'
                   }`}
                 >
                   {t.label}
@@ -202,10 +193,10 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
               {filteredVideos.map((video) => (
                 <div
                   key={video.id}
-                  className={`rounded-2xl border overflow-hidden flex flex-col justify-between group transition-all duration-200 ${
-                    darkMode 
-                      ? 'bg-dark-base border-slate-800/80 hover:border-amber-400/60 hover:shadow-xl hover:shadow-amber-500/10' 
-                      : 'bg-white border-slate-200 hover:border-amber-400 hover:shadow-lg'
+                  className={`rounded-card border overflow-hidden flex flex-col justify-between group transition-colors duration-150 ${
+                    darkMode
+                      ? 'bg-dark-base border-slate-800/80 hover:border-slate-600'
+                      : 'bg-white border-zinc-200 hover:border-zinc-300'
                   }`}
                 >
                   {/* Contenedor del Thumbnail */}
@@ -216,23 +207,23 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
                     <img 
                       src={video.thumbnail} 
                       alt={video.titulo} 
-                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300 opacity-85 group-hover:opacity-100" 
+                      className="w-full h-full object-cover" 
                     />
 
                     {/* Overlay con Botón de Play */}
-                    <div className="absolute inset-0 bg-black/40 group-hover:bg-black/20 flex items-center justify-center transition-colors">
-                      <div className="w-12 h-12 rounded-full bg-trama-500 text-[#F4F1EC] flex items-center justify-center shadow-xl transform group-hover:scale-110 transition-transform">
+                    <div className="absolute inset-0 flex items-center justify-center">
+                      <div className="w-11 h-11 rounded-full bg-black/60 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
                         <Play className="w-5 h-5 ml-0.5 fill-current" />
                       </div>
                     </div>
 
                     {/* Badges de Formato y Duración */}
                     <div className="absolute bottom-2.5 left-2.5 right-2.5 flex items-center justify-between text-[11px] font-bold text-white">
-                      <span className="px-2 py-0.5 rounded-md bg-black/80 backdrop-blur-md border border-white/10 font-mono">
+                      <span className="px-1.5 py-0.5 rounded bg-black/70 font-mono">
                         {video.duracion}
                       </span>
-                      <span className="px-2 py-0.5 rounded-md bg-black/80 backdrop-blur-md border border-white/10 flex items-center space-x-1">
-                        {video.formato === '16:9' ? <Monitor className="w-3 h-3 text-amber-400" /> : <Smartphone className="w-3 h-3 text-amber-400" />}
+                      <span className="px-1.5 py-0.5 rounded bg-black/70 flex items-center space-x-1">
+                        
                         <span>{video.formato} · {video.fps} fps</span>
                       </span>
                     </div>
@@ -242,31 +233,27 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
                   <div className="p-4 flex-1 flex flex-col justify-between">
                     <div>
                       <div className="flex items-center space-x-2 mb-1.5">
-                        <span className="text-[10px] font-extrabold px-2 py-0.5 rounded bg-amber-500/15 text-amber-400 border border-amber-500/30 uppercase tracking-wider">
-                          {video.estilo}
-                        </span>
-                        <span className="text-[11px] text-slate-400 font-medium">
-                          {video.fecha}
+                        <span className="text-[12px] text-slate-500">
+                          {video.estilo} · {video.fecha}
                         </span>
                       </div>
 
-                      <h3 className="text-sm font-bold text-slate-100 group-hover:text-amber-400 transition-colors leading-snug line-clamp-2">
+                      <h3 className="text-[14px] font-semibold text-slate-100 leading-snug line-clamp-2">
                         {video.titulo}
                       </h3>
                     </div>
 
                     {/* Footer de Tarjeta con botón a Monitor */}
-                    <div className="mt-4 pt-3 border-t border-slate-800/80 flex items-center justify-between text-xs text-slate-400">
+                    <div className="mt-3 flex items-center justify-between text-[12px] text-slate-500">
                       <span className="font-mono text-[11px]">
                         {video.tamanoMb} MB · MP4
                       </span>
 
                       <button
                         onClick={() => onPlayInMonitor(video)}
-                        className="px-3 py-1.5 rounded-xl font-bold bg-trama-500 hover:bg-trama-400 text-[#F4F1EC] transition-all flex items-center space-x-1.5 text-xs shadow-md shadow-amber-500/10 active:scale-95"
+                        className="h-8 px-3 rounded-control font-medium border border-slate-700 hover:border-slate-500 text-slate-100 transition-colors text-[13px]"
                       >
-                        <span>Ver en Director</span>
-                        <Play className="w-3 h-3 fill-current" />
+                        <span>Abrir en el Director</span>
                       </button>
                     </div>
                   </div>
@@ -307,10 +294,10 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
               {filteredImages.map((img) => (
                 <div
                   key={img.id}
-                  className={`rounded-2xl border overflow-hidden flex flex-col justify-between group transition-all duration-200 ${
-                    darkMode 
-                      ? 'bg-dark-base border-slate-800/80 hover:border-amber-400/60 hover:shadow-xl hover:shadow-amber-500/10' 
-                      : 'bg-white border-slate-200 hover:border-amber-400 hover:shadow-lg'
+                  className={`rounded-card border overflow-hidden flex flex-col justify-between group transition-colors duration-150 ${
+                    darkMode
+                      ? 'bg-dark-base border-slate-800/80 hover:border-slate-600'
+                      : 'bg-white border-zinc-200 hover:border-zinc-300'
                   }`}
                 >
                   {/* Contenedor de la Imagen */}
@@ -334,21 +321,21 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
 
                     {/* Badge de Tipo */}
                     <div className="absolute top-2.5 left-2.5">
-                      <span className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full border shadow-md uppercase tracking-wider backdrop-blur-md ${
+                      <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-full border shadow-md backdrop-blur-md ${
                         img.tipo === 'portada'
-                          ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
+                          ? 'bg-amber-500/20 text-amber-300 '
                           : img.tipo === 'recorte'
-                            ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
+                            ? 'bg-emerald-500/20 text-emerald-300 '
                             : img.tipo === 'fotograma'
-                              ? 'bg-sky-500/20 text-sky-300 border-sky-500/40'
-                              : 'bg-purple-500/20 text-purple-300 border-purple-500/40'
+                              ? 'bg-sky-500/20 text-sky-300 '
+                              : 'bg-purple-500/20 text-purple-300 '
                       }`}>
                         {img.tipo}
                       </span>
                     </div>
 
                     <div className="absolute bottom-2.5 right-2.5">
-                      <span className="px-2 py-0.5 rounded-md bg-black/80 backdrop-blur-md border border-white/10 text-[10px] font-mono text-slate-300">
+                      <span className="px-1.5 py-0.5 rounded bg-black/70 text-[11px] font-mono text-slate-300">
                         {img.resolucion}
                       </span>
                     </div>
@@ -409,7 +396,7 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
                 <div>
                   <h3 className="text-sm font-bold text-slate-100 flex items-center space-x-2">
                     <span>{selectedImage.titulo}</span>
-                    <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-400 border border-amber-500/30 uppercase font-mono">
+                    <span className="text-[11px] px-2 py-0.5 rounded bg-amber-500/20 text-amber-400 font-mono">
                       {selectedImage.tipo}
                     </span>
                   </h3>

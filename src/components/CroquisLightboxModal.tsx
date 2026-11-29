@@ -51,7 +51,7 @@ export const CroquisLightboxModal: React.FC<CroquisLightboxModalProps> = ({
               {item.title || 'Croquis B/N'}
             </span>
             {item.subtitle && (
-              <span className="text-[11px] font-mono uppercase text-[#A1A1AA] px-1.5 py-0.5 rounded bg-[#202026] flex-shrink-0">
+              <span className="text-[11px] font-mono text-[#A1A1AA] px-1.5 py-0.5 rounded bg-[#202026] flex-shrink-0">
                 {item.subtitle}
               </span>
             )}

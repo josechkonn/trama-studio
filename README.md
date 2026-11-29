@@ -16,11 +16,11 @@
 </p>
 
 <p>
-<a href="https://github.com/josechkonn/trama-studio/releases/download/v1.0.0/TRAMA-Studio-1.0.0-mac-arm64.dmg"><img src="docs/assets/download-macos.svg" height="54" alt="Descargar para macOS"></a>
+<a href="https://github.com/josechkonn/trama-studio/releases/download/v1.1.0/TRAMA-Studio-1.1.0-mac-arm64.dmg"><img src="docs/assets/download-macos.svg" height="54" alt="Descargar para macOS"></a>
 &nbsp;
-<a href="https://github.com/josechkonn/trama-studio/releases/download/v1.0.0/TRAMA-Studio-1.0.0-win-x64.exe"><img src="docs/assets/download-windows.svg" height="54" alt="Descargar para Windows"></a>
+<a href="https://github.com/josechkonn/trama-studio/releases/download/v1.1.0/TRAMA-Studio-1.1.0-win-x64.exe"><img src="docs/assets/download-windows.svg" height="54" alt="Descargar para Windows"></a>
 &nbsp;
-<a href="https://github.com/josechkonn/trama-studio/releases/download/v1.0.0/TRAMA-Studio-1.0.0-linux-x86_64.AppImage"><img src="docs/assets/download-linux.svg" height="54" alt="Descargar para Linux"></a>
+<a href="https://github.com/josechkonn/trama-studio/releases/download/v1.1.0/TRAMA-Studio-1.1.0-linux-x86_64.AppImage"><img src="docs/assets/download-linux.svg" height="54" alt="Descargar para Linux"></a>
 </p>
 
 <p>
@@ -141,21 +141,21 @@ Toda la memoria de tu estudio vive en archivos Markdown locales conectados entre
 
 <div align="center">
 <p>
-<a href="https://github.com/josechkonn/trama-studio/releases/download/v1.0.0/TRAMA-Studio-1.0.0-mac-arm64.dmg"><img src="docs/assets/download-macos.svg" height="54" alt="Descargar para macOS"></a>
+<a href="https://github.com/josechkonn/trama-studio/releases/download/v1.1.0/TRAMA-Studio-1.1.0-mac-arm64.dmg"><img src="docs/assets/download-macos.svg" height="54" alt="Descargar para macOS"></a>
 &nbsp;
-<a href="https://github.com/josechkonn/trama-studio/releases/download/v1.0.0/TRAMA-Studio-1.0.0-win-x64.exe"><img src="docs/assets/download-windows.svg" height="54" alt="Descargar para Windows"></a>
+<a href="https://github.com/josechkonn/trama-studio/releases/download/v1.1.0/TRAMA-Studio-1.1.0-win-x64.exe"><img src="docs/assets/download-windows.svg" height="54" alt="Descargar para Windows"></a>
 &nbsp;
-<a href="https://github.com/josechkonn/trama-studio/releases/download/v1.0.0/TRAMA-Studio-1.0.0-linux-x86_64.AppImage"><img src="docs/assets/download-linux.svg" height="54" alt="Descargar para Linux"></a>
+<a href="https://github.com/josechkonn/trama-studio/releases/download/v1.1.0/TRAMA-Studio-1.1.0-linux-x86_64.AppImage"><img src="docs/assets/download-linux.svg" height="54" alt="Descargar para Linux"></a>
 </p>
 </div>
 
-| Plataforma | Instalador (`v1.0.0`) | Notas de primer arranque |
+| Plataforma | Instalador (`v1.1.0`) | Notas de primer arranque |
 |---|---|---|
-| **macOS** (Apple Silicon) | [TRAMA-Studio-1.0.0-mac-arm64.dmg](https://github.com/josechkonn/trama-studio/releases/download/v1.0.0/TRAMA-Studio-1.0.0-mac-arm64.dmg) | Arrastra a *Aplicaciones*. Primera apertura (build sin firma): clic derecho → **Abrir → Abrir**. |
-| **macOS** (Intel) | [TRAMA-Studio-1.0.0-mac-x64.dmg](https://github.com/josechkonn/trama-studio/releases/download/v1.0.0/TRAMA-Studio-1.0.0-mac-x64.dmg) | Mismo paso de primera apertura: clic derecho → **Abrir → Abrir** (solo una vez). |
-| **Windows** (x64) | [TRAMA-Studio-1.0.0-win-x64.exe](https://github.com/josechkonn/trama-studio/releases/download/v1.0.0/TRAMA-Studio-1.0.0-win-x64.exe) | Si aparece Windows SmartScreen, haz clic en **Más información → Ejecutar de todas formas**. |
-| **Linux** (AppImage) | [TRAMA-Studio-1.0.0-linux-x86_64.AppImage](https://github.com/josechkonn/trama-studio/releases/download/v1.0.0/TRAMA-Studio-1.0.0-linux-x86_64.AppImage) | `chmod +x TRAMA-Studio-1.0.0-linux-x86_64.AppImage && ./TRAMA-Studio-1.0.0-linux-x86_64.AppImage` |
-| **Linux** (Debian / Ubuntu) | [TRAMA-Studio-1.0.0-linux-amd64.deb](https://github.com/josechkonn/trama-studio/releases/download/v1.0.0/TRAMA-Studio-1.0.0-linux-amd64.deb) | `sudo dpkg -i TRAMA-Studio-1.0.0-linux-amd64.deb` |
+| **macOS** (Apple Silicon) | [TRAMA-Studio-1.1.0-mac-arm64.dmg](https://github.com/josechkonn/trama-studio/releases/download/v1.1.0/TRAMA-Studio-1.1.0-mac-arm64.dmg) | Arrastra a *Aplicaciones*. Primera apertura (build sin firma): clic derecho → **Abrir → Abrir**. |
+| **macOS** (Intel) | [TRAMA-Studio-1.1.0-mac-x64.dmg](https://github.com/josechkonn/trama-studio/releases/download/v1.1.0/TRAMA-Studio-1.1.0-mac-x64.dmg) | Mismo paso de primera apertura: clic derecho → **Abrir → Abrir** (solo una vez). |
+| **Windows** (x64) | [TRAMA-Studio-1.1.0-win-x64.exe](https://github.com/josechkonn/trama-studio/releases/download/v1.1.0/TRAMA-Studio-1.1.0-win-x64.exe) | Si aparece Windows SmartScreen, haz clic en **Más información → Ejecutar de todas formas**. |
+| **Linux** (AppImage) | [TRAMA-Studio-1.1.0-linux-x86_64.AppImage](https://github.com/josechkonn/trama-studio/releases/download/v1.1.0/TRAMA-Studio-1.1.0-linux-x86_64.AppImage) | `chmod +x TRAMA-Studio-1.1.0-linux-x86_64.AppImage && ./TRAMA-Studio-1.1.0-linux-x86_64.AppImage` |
+| **Linux** (Debian / Ubuntu) | [TRAMA-Studio-1.1.0-linux-amd64.deb](https://github.com/josechkonn/trama-studio/releases/download/v1.1.0/TRAMA-Studio-1.1.0-linux-amd64.deb) | `sudo dpkg -i TRAMA-Studio-1.1.0-linux-amd64.deb` |
 
 > [!NOTE]
 > **Instalación automática en el primer arranque:** la primera vez que abres TRAMA Studio, el asistente de **Primer Arranque** detecta y descarga automáticamente lo que falte en tu equipo (FFmpeg completo con `drawtext`, entorno Python aislado de TRAMA y navegador Chrome/Chromium para el render). No necesitas instalar dependencias manualmente.

@@ -66,56 +66,6 @@ export const PERFILES = {
     eventos: { camara: 'whoosh', aparece: 'pop' }
   },
 
-  'el-diff': {
-    nombre: 'El Diff (noticiero)',
-    montaje: 'skill',
-    musica: {
-      politica: 'recomendada',
-      criterio: 'Sí: la cama de noticiero sostiene el tono seco. Se corta en seco bajo el remate.',
-      busqueda: 'news bed minimalista, sintetizador, tensión ligera, 95-120 BPM, sin voces',
-      bajoVoz: -20, hueco: -12, huecoMin: 0.8, ataque: 0.06, liberacion: 0.5, retencion: 0.2, entrada: 0.3, salida: 1.5
-    },
-    efectos: {
-      corte: { describe: 'cambio de nota o de gráfico', busqueda: 'glitch cut short digital', alinear: 'ataque', maxDur: 0.8, vol: 0.5, kit: KIT('video-documental', 'ev1/glitch.wav'), kitOffset: 0 },
-      sello: { describe: 'aparece el sello o un dato clave', busqueda: 'stamp impact short', alinear: 'ataque', maxDur: 1.2, vol: 0.6, kit: KIT('video-documental', 'ev1/hit.wav'), kitOffset: 0 }
-    },
-    eventos: { corte: 'corte', sello: 'sello' }
-  },
-
-  'documental-ev1': {
-    nombre: 'Documental EV1',
-    montaje: 'skill',
-    musica: {
-      politica: 'recomendada',
-      criterio: 'Sí: cama documental tensa que se corta bajo el remate.',
-      busqueda: 'documental oscuro, drones y pulso, tensión, 70-100 BPM, sin voces',
-      bajoVoz: -18, hueco: -10, huecoMin: 0.6, ataque: 0.05, liberacion: 0.4, retencion: 0.15, entrada: 0.2, salida: 1.5
-    },
-    efectos: {
-      clic: { describe: 'cada cambio de imagen (cada 0,6-1,5 s)', busqueda: 'camera shutter click short', alinear: 'ataque', maxDur: 0.3, vol: 0.4, kit: KIT('video-documental', 'ev1kit/click_2.wav'), kitOffset: 0 },
-      impacto: { describe: 'la palabra roja enorme o un golpe de narración', busqueda: 'cinematic impact boom', alinear: 'ataque', maxDur: 2.5, vol: 0.6, kit: KIT('video-documental', 'ev1kit/impact_1.wav'), kitOffset: 0 },
-      riser: { describe: 'subida antes de un remate', busqueda: 'riser tension short', alinear: 'pico', maxDur: 4, vol: 0.45, kit: KIT('video-documental', 'ev1kit/riser_1.wav'), kitOffset: null }
-    },
-    eventos: { cambio: 'clic', palabra: 'impacto', remate: 'riser' }
-  },
-
-  'reel-collage': {
-    nombre: 'Reel de comedia (collage)',
-    montaje: 'skill',
-    musica: {
-      politica: 'rara',
-      criterio: 'Por lo general sin música: el chiste vive del silencio y del golpe. Solo en el clímax (la multitud que festeja) o si el usuario la pide.',
-      busqueda: 'música épica o de fanfarria corta para el clímax, sin voces',
-      bajoVoz: -18, hueco: -8, huecoMin: 0.5, ataque: 0.05, liberacion: 0.3, retencion: 0.15, entrada: 0.2, salida: 1
-    },
-    efectos: {
-      golpe: { describe: 'golpe físico literal (cachetada, caída)', busqueda: 'cartoon punch slap', alinear: 'ataque', maxDur: 1.2, vol: 0.7, kit: KIT('video-flujo', 'golpe.wav'), kitOffset: 0.01 },
-      latigo: { describe: 'latigazo o movimiento rápido', busqueda: 'whip crack', alinear: 'ataque', maxDur: 1, vol: 0.6, kit: null },
-      reaccion: { describe: 'rugido, multitud, risa: la reacción del mundo', busqueda: 'crowd cheer short', alinear: 'ataque', maxDur: 4, vol: 0.5, kit: null }
-    },
-    eventos: { golpe: 'golpe', latigo: 'latigo', reaccion: 'reaccion' }
-  },
-
   'video-propio': {
     nombre: 'Video Propio (Grabación Real)',
     montaje: 'skill',

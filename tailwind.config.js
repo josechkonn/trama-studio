@@ -25,9 +25,12 @@ export default {
     extend: {
       colors: {
         // Neutral achromatic grays (never blue-tinted slate)
-        slate: colors.zinc,
+        // Theme-aware neutral scale: values live in src/index.css and invert in Light Mode,
+        // so dark-first components stay legible on the light table without per-class variants.
+        slate: { 50: 'rgb(var(--slate-50) / <alpha-value>)', 100: 'rgb(var(--slate-100) / <alpha-value>)', 200: 'rgb(var(--slate-200) / <alpha-value>)', 300: 'rgb(var(--slate-300) / <alpha-value>)', 400: 'rgb(var(--slate-400) / <alpha-value>)', 500: 'rgb(var(--slate-500) / <alpha-value>)', 600: 'rgb(var(--slate-600) / <alpha-value>)', 700: 'rgb(var(--slate-700) / <alpha-value>)', 800: 'rgb(var(--slate-800) / <alpha-value>)', 900: 'rgb(var(--slate-900) / <alpha-value>)', 950: 'rgb(var(--slate-950) / <alpha-value>)' },
         // Legacy accent alias mapped to Tally Red for existing components
-        amber: tallyRedScale,
+        // Tally Red alias, theme-aware: pale tints become deep reds in Light Mode for contrast.
+        amber: { 50: 'rgb(var(--amber-50) / <alpha-value>)', 100: 'rgb(var(--amber-100) / <alpha-value>)', 200: 'rgb(var(--amber-200) / <alpha-value>)', 300: 'rgb(var(--amber-300) / <alpha-value>)', 400: 'rgb(var(--amber-400) / <alpha-value>)', 500: 'rgb(var(--amber-500) / <alpha-value>)', 600: 'rgb(var(--amber-600) / <alpha-value>)', 700: 'rgb(var(--amber-700) / <alpha-value>)', 800: 'rgb(var(--amber-800) / <alpha-value>)', 900: 'rgb(var(--amber-900) / <alpha-value>)', 950: 'rgb(var(--amber-950) / <alpha-value>)' },
         // Primary TRAMA brand scale (Tally Red)
         trama: {
           ...tallyRedScale,
@@ -40,14 +43,17 @@ export default {
         },
         // Cinema Grading Bay (Dark Mode)
         dark: {
-          base: '#0B0B0D',       // Void / Canvas & preview well
-          surface: '#111114',    // Carbon / Chrome (rail, top bar)
-          card: '#17171B',       // Graphite / Docked panels & cards
-          elevated: '#202026',   // Slate / Controls, hover, popovers
-          border: 'rgba(255, 255, 255, 0.10)',
-          'border-subtle': 'rgba(255, 255, 255, 0.06)',
-          'border-strong': 'rgba(255, 255, 255, 0.18)',
-          hover: 'rgba(255, 255, 255, 0.05)',
+          // Theme-aware: these are the Grading Bay values under `.dark`; with no `.dark` ancestor
+          // (Light Mode) they resolve to the Film-Lab equivalents, so a dark-only class never paints
+          // a black box on the light table. Values live in src/index.css.
+          base: 'rgb(var(--dk-base) / <alpha-value>)',
+          surface: 'rgb(var(--dk-surface) / <alpha-value>)',
+          card: 'rgb(var(--dk-card) / <alpha-value>)',
+          elevated: 'rgb(var(--dk-elevated) / <alpha-value>)',
+          border: 'var(--dk-border)',
+          'border-subtle': 'var(--dk-border-subtle)',
+          'border-strong': 'var(--dk-border-strong)',
+          hover: 'var(--dk-hover)',
         },
         // Film-Lab Light Table (Light Mode)
         light: {

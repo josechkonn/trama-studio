@@ -57,7 +57,7 @@ const Switch = ({ t, on, onChange, label }: { t: Theme; on: boolean; onChange: (
     aria-checked={on}
     aria-label={label}
     onClick={() => onChange(!on)}
-    className={`relative w-9 h-5 rounded-full transition-colors flex-shrink-0 ${on ? 'bg-amber-500' : t.track}`}
+    className={`relative w-9 h-5 rounded-full transition-colors flex-shrink-0 ${on ? 'bg-trama-500' : t.track}`}
   >
     <span className={`absolute top-0.5 left-0.5 w-4 h-4 rounded-full bg-white shadow transition-transform ${on ? 'translate-x-4' : ''}`} />
   </button>
@@ -353,7 +353,7 @@ export const CreadorSettings: React.FC<CreadorSettingsProps> = ({ t, btnPrimary,
   };
 
   const desconectarTikTok = async () => {
-    if (!window.confirm('¿Desconectar tu cuenta de TikTok y borrar sus métricas guardadas en este Mac?')) return;
+    if (!window.confirm('¿Desconectar tu cuenta de TikTok y borrar sus métricas guardadas en este equipo?')) return;
     setOcupado('tiktok:delete');
     try {
       const r = await fetch(`${API}/api/creador/tiktok/cuenta`, { method: 'DELETE' });
@@ -459,10 +459,6 @@ export const CreadorSettings: React.FC<CreadorSettingsProps> = ({ t, btnPrimary,
 
   return (
     <div className="space-y-4">
-      <p className={`text-[13px] ${t.muted}`}>
-        Configura tu cuenta de TikTok, tu nicho y la memoria anti-repetición. Todo lo que conectes aquí se comparte automáticamente entre el <strong>Modo Creador</strong> y el <strong>Laboratorio</strong>.
-      </p>
-
       {/* Sub-navegación limpia en una sola línea */}
       <div className={`grid grid-cols-4 gap-1 p-1 rounded-xl border ${t.card}`}>
         {TABS.map((tb) => {
@@ -480,11 +476,11 @@ export const CreadorSettings: React.FC<CreadorSettingsProps> = ({ t, btnPrimary,
               <Icon className="w-3.5 h-3.5 flex-shrink-0" />
               <span className="whitespace-nowrap">{tb.label}</span>
               {tb.badge && (
-                <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-mono whitespace-nowrap flex-shrink-0 leading-none ${
+                <span className={`text-[11px] px-1.5 py-0.5 rounded-full font-mono tabular-nums whitespace-nowrap flex-shrink-0 leading-none ${
                   tb.ok
                     ? 'bg-emerald-500/15 text-emerald-400'
                     : activo
-                      ? 'bg-amber-500/20 text-amber-400'
+                      ? 'bg-trama-500/20 text-trama-400'
                       : 'bg-white/5 text-zinc-400'
                 }`}>
                   {tb.badge}
@@ -496,14 +492,14 @@ export const CreadorSettings: React.FC<CreadorSettingsProps> = ({ t, btnPrimary,
       </div>
 
       {feedback && (
-        <div className={`rounded-xl px-3.5 py-2.5 text-xs flex items-start gap-2 ${feedback.ok ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/25' : 'bg-amber-500/10 text-amber-400 border border-amber-500/25'}`}>
+        <div className={`rounded-xl px-3.5 py-2.5 text-xs flex items-start gap-2 ${feedback.ok ? 'bg-emerald-500/10 text-emerald-400 ' : 'bg-rose-500/10 text-rose-400 '}`}>
           {feedback.ok ? <Check className="w-4 h-4 flex-shrink-0 mt-0.5" /> : <AlertTriangle className="w-4 h-4 flex-shrink-0 mt-0.5" />}
           <span>{feedback.texto}</span>
         </div>
       )}
 
       {studioSync?.error && (
-        <div className="rounded-xl px-3.5 py-2.5 text-xs flex items-start gap-2 bg-amber-500/10 text-amber-300 border border-amber-500/25">
+        <div className="rounded-xl px-3.5 py-2.5 text-xs flex items-start gap-2 bg-amber-500/10 text-amber-300 ">
           <AlertTriangle className="w-4 h-4 flex-shrink-0 mt-0.5" />
           <span>{studioSync.error}</span>
         </div>
@@ -512,37 +508,33 @@ export const CreadorSettings: React.FC<CreadorSettingsProps> = ({ t, btnPrimary,
       {/* TAB 1: CUENTA Y TIKTOK */}
       {tab === 'cuenta' && (
         <div className="space-y-5">
-          <Group
-            t={t}
-            title="Cuenta de TikTok y TikTok Studio Analytics"
-            footer="Conectar TikTok sincroniza tus videos públicos y lee la retención y tiempo de visualización de TikTok Studio para Modo Creador y Laboratorio."
-          >
+          <Group t={t} title="TikTok">
             <Row
               t={t}
               title={
                 <span className="inline-flex items-center gap-2 flex-wrap">
-                  <UserCheck className="w-4 h-4 text-amber-500" />
-                  <span>{estado?.tiktok?.conectado ? (estado.tiktok.handle || 'Cuenta conectada') : 'Sin cuenta conectada'}</span>
+                  <UserCheck className="w-4 h-4 text-trama-400" />
+                  <span>{estado?.tiktok?.conectado ? (estado.tiktok.handle || 'Cuenta conectada') : 'Tu cuenta'}</span>
                   <Status t={t} ok={Boolean(estado?.tiktok?.conectado)}>
                     {estado?.conectandoChrome
-                      ? 'Esperando inicio de sesión en Chrome…'
+                      ? 'Esperando Chrome…'
                       : estado?.tiktok?.conectado
-                        ? `Conectada (${estado.tiktok.metodo || 'local'})`
-                        : 'Desconectada'}
+                        ? 'Conectada'
+                        : 'Sin conectar'}
                   </Status>
                 </span>
               }
               hint={
                 estado?.tiktok?.conectado
-                  ? `${estado.tiktok.seguidores ? `${estado.tiktok.seguidores.toLocaleString('es')} seguidores · ` : ''}${estado.cuentaPropiaResumen?.totalVideos || 0} videos · Última sync: ${fechaCorta(estado.tiktok.ultimaSincronizacion)}`
-                  : 'Conecta por Chrome, guarda tu @usuario o importa el CSV/JSON de TikTok Studio.'
+                  ? <span className="tabular-nums">{estado.tiktok.seguidores ? `${estado.tiktok.seguidores.toLocaleString('es')} seguidores · ` : ''}{estado.cuentaPropiaResumen?.totalVideos || 0} videos · {fechaCorta(estado.tiktok.ultimaSincronizacion)}</span>
+                  : undefined
               }
             >
               {estado?.tiktok?.conectado && (
                 <>
                   <button type="button" onClick={sincronizarTikTok} disabled={!!ocupado || esperandoChrome} className={btnGhost}>
                     {ocupado === 'tiktok:sync' || studioSync?.activo ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
-                    {studioSync?.activo ? (studioSync.fase || 'Sincronizando…') : 'Sincronizar todo'}
+                    {studioSync?.activo ? (studioSync.fase || 'Sincronizando…') : 'Sincronizar'}
                   </button>
                   <button type="button" onClick={desconectarTikTok} disabled={!!ocupado || esperandoChrome} className={btnGhost} aria-label="Desconectar TikTok">
                     <Trash2 className="w-3.5 h-3.5" />
@@ -559,17 +551,17 @@ export const CreadorSettings: React.FC<CreadorSettingsProps> = ({ t, btnPrimary,
                   <span>TikTok Studio Analytics</span>
                   <Status t={t} ok={Boolean(studio)}>
                     {estado?.conectandoStudio
-                      ? 'Esperando tu inicio de sesión…'
+                      ? 'Esperando login…'
                       : studio
-                        ? `Activo (${studio.videos} videos · ${fechaCorta(studio.actualizadoEn)})`
-                        : 'Sin conectar'}
+                        ? `Activo · ${studio.videos} videos`
+                        : 'Opcional'}
                   </Status>
                 </span>
               }
               hint={
                 studio
-                  ? `Paneles leídos: ${studio.paneles.join(', ') || 'general'}. Se actualiza automáticamente al sincronizar.`
-                  : 'Abre Chrome en modo guiado para iniciar sesión una vez; TRAMA leerá retención, tiempo visto y paneles privados.'
+                  ? `Actualizado ${fechaCorta(studio.actualizadoEn)}`
+                  : 'Lee retención y tiempo visto desde Chrome.'
               }
             >
               <button
@@ -579,29 +571,31 @@ export const CreadorSettings: React.FC<CreadorSettingsProps> = ({ t, btnPrimary,
                 className={studio ? btnGhost : btnPrimary}
               >
                 {ocupado === 'tiktok:studio' || estado?.conectandoStudio ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <BarChart3 className="w-3.5 h-3.5" />}
-                {estado?.conectandoStudio ? 'Esperando login…' : studio ? 'Reconectar Studio' : 'Conectar TikTok Studio'}
+                {estado?.conectandoStudio ? 'Esperando…' : studio ? 'Reconectar' : 'Conectar Studio'}
               </button>
             </Row>
 
-            <div className="px-4 py-3 space-y-3">
-              <div className="flex flex-wrap gap-2">
+            <div className="px-4 py-3 space-y-2.5">
+              <div className="flex items-center gap-2">
                 <input
                   type="text"
                   value={tiktokHandleInput}
                   onChange={(e) => setTiktokHandleInput(e.target.value)}
-                  placeholder="@tu_usuario_tiktok"
-                  className={`${inputCls} flex-1 min-w-[160px]`}
+                  placeholder="@tu_usuario"
+                  className={`${inputCls} flex-1 min-w-0`}
                 />
-                <button type="button" onClick={() => conectarTikTok('chrome')} disabled={!!ocupado || esperandoChrome} className={btnPrimary}>
+                <button type="button" onClick={() => conectarTikTok('chrome')} disabled={!!ocupado || esperandoChrome} className={`${btnPrimary} flex-shrink-0`}>
                   {ocupado === 'tiktok:chrome' || estado?.conectandoChrome ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Globe className="w-3.5 h-3.5" />}
                   Conectar con Chrome
                 </button>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
                 <button type="button" onClick={() => conectarTikTok('handle')} disabled={!!ocupado || !tiktokHandleInput.trim()} className={btnGhost}>
                   Guardar @usuario
                 </button>
                 <button type="button" onClick={() => setMostrarImportador((v) => !v)} className={btnGhost}>
                   <Upload className="w-3.5 h-3.5" />
-                  Importar CSV / JSON
+                  Importar CSV
                 </button>
               </div>
 
@@ -637,14 +631,14 @@ export const CreadorSettings: React.FC<CreadorSettingsProps> = ({ t, btnPrimary,
                       ['Duración óptima', analisis.duracionOptimaSeg ? `${analisis.duracionOptimaSeg} s` : '—']
                     ].map(([label, val]) => (
                       <div key={label} className={`rounded-lg border px-2.5 py-2 ${t.card}`}>
-                        <div className={`text-[10px] ${t.faint}`}>{label}</div>
+                        <div className={`text-[11px] ${t.faint}`}>{label}</div>
                         <div className="text-sm font-bold font-mono mt-0.5">{val}</div>
                       </div>
                     ))}
                   </div>
 
                   {analisis.alertasFatiga?.length > 0 && (
-                    <div className="rounded-lg border border-amber-500/35 bg-amber-500/10 p-2.5 space-y-1">
+                    <div className="rounded-lg bg-amber-500/10 p-2.5 space-y-1">
                       <div className="text-xs font-semibold text-amber-400 flex items-center gap-1.5">
                         <AlertTriangle className="w-3.5 h-3.5" />
                         Alertas de fatiga detectadas
@@ -678,11 +672,10 @@ export const CreadorSettings: React.FC<CreadorSettingsProps> = ({ t, btnPrimary,
             </div>
           </Group>
 
-          <Group t={t} title="Comportamiento al crear un video">
+          <Group t={t} title="Comportamiento">
             <Row
               t={t}
-              title="Activar Modo Creador por defecto"
-              hint="Los proyectos nuevos arrancan con el botón de Modo Creador encendido (puedes apagarlo en cualquier momento)."
+              title="Activar por defecto en proyectos nuevos"
             >
               <Switch
                 t={t}
@@ -693,8 +686,8 @@ export const CreadorSettings: React.FC<CreadorSettingsProps> = ({ t, btnPrimary,
             </Row>
             <Row
               t={t}
-              title="Dar recomendación estratégica antes de generar"
-              hint="Evalúa tu idea contra tendencias y tu propia cuenta antes de producir."
+              title="Recomendar ángulo antes de generar"
+              hint="Evalúa tu idea contra tendencias y tus videos."
             >
               <Switch
                 t={t}
@@ -705,8 +698,8 @@ export const CreadorSettings: React.FC<CreadorSettingsProps> = ({ t, btnPrimary,
             </Row>
             <Row
               t={t}
-              title="Diseccionar ritmo y cortes de videos virales"
-              hint="Descarga selectivamente outliers de referencia sin marca de agua y mide cortes/minuto y silencios con ffmpeg."
+              title="Analizar ritmo de videos virales"
+              hint="Mide cortes/minuto y silencios de referencias."
             >
               <Switch
                 t={t}
@@ -717,8 +710,7 @@ export const CreadorSettings: React.FC<CreadorSettingsProps> = ({ t, btnPrimary,
             </Row>
             <Row
               t={t}
-              title="Cruzar con señales externas (Reddit y Noticias)"
-              hint="Señales tempranas gratis fuera de TikTok para detectar temas antes de que se saturen."
+              title="Cruzar con Reddit y Noticias"
             >
               <Switch
                 t={t}
@@ -733,7 +725,7 @@ export const CreadorSettings: React.FC<CreadorSettingsProps> = ({ t, btnPrimary,
 
       {/* TAB 2: NICHO Y RADAR */}
       {tab === 'nicho' && (
-        <Group t={t} title="Perfil del Nicho y Radar" footer="Estas semillas guían los pulsos de tendencias y permiten calcular la línea base de cada referente de tu sector.">
+        <Group t={t} title="Perfil del nicho">
           <div className="p-4 space-y-3">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <label className="space-y-1">
@@ -780,11 +772,11 @@ export const CreadorSettings: React.FC<CreadorSettingsProps> = ({ t, btnPrimary,
               </label>
               <label className="space-y-1">
                 <span className={`text-xs ${t.muted}`}>Umbral Outlier</span>
-                <select value={umbralOutlier} onChange={(e) => setUmbralOutlier(Number(e.target.value))} className={`${inputCls} !font-sans`}>
-                  <option value={2}>2x sobre mediana (sensible)</option>
-                  <option value={3}>3x sobre mediana (recomendado)</option>
-                  <option value={5}>5x sobre mediana (solo explosivos)</option>
-                  <option value={8}>8x sobre mediana (extremo)</option>
+                <select value={umbralOutlier} onChange={(e) => setUmbralOutlier(Number(e.target.value))} className={`${inputCls} !font-sans pr-7`}>
+                  <option value={2}>2x mediana (sensible)</option>
+                  <option value={3}>3x mediana (rec.)</option>
+                  <option value={5}>5x mediana (explosivo)</option>
+                  <option value={8}>8x mediana (extremo)</option>
                 </select>
               </label>
               <label className="space-y-1">
@@ -811,7 +803,7 @@ export const CreadorSettings: React.FC<CreadorSettingsProps> = ({ t, btnPrimary,
               <label className="space-y-1">
                 <span className={`text-xs ${t.muted}`}>Hashtags núcleo</span>
                 <textarea
-                  rows={2}
+                  rows={3}
                   value={nichoHashtags}
                   onChange={(e) => setNichoHashtags(e.target.value)}
                   placeholder="#inteligenciaartificial, #emprendimiento, #productividad"
@@ -821,7 +813,7 @@ export const CreadorSettings: React.FC<CreadorSettingsProps> = ({ t, btnPrimary,
               <label className="space-y-1">
                 <span className={`text-xs ${t.muted}`}>Watchlist de referentes / competidores</span>
                 <textarea
-                  rows={2}
+                  rows={3}
                   value={nichoWatchlist}
                   onChange={(e) => setNichoWatchlist(e.target.value)}
                   placeholder="@referente1, @referente2, @referente3"
@@ -843,19 +835,19 @@ export const CreadorSettings: React.FC<CreadorSettingsProps> = ({ t, btnPrimary,
       {/* TAB 3: TENDENCIAS Y APIS */}
       {tab === 'tendencias' && (
         <div className="space-y-5">
-          <Group t={t} title="Pulso de Tendencias">
+          <Group t={t} title="Pulso de tendencias">
             <Row
               t={t}
-              title={<span className="inline-flex items-center gap-2"><Activity className="w-4 h-4 text-amber-500" />Último pulso de tendencias</span>}
+              title={<span className="inline-flex items-center gap-2"><Activity className="w-4 h-4 text-trama-400" />Último pulso</span>}
               hint={
                 pulso
-                  ? `${fechaCorta(pulso.fecha)} · ${pulso.totalAnalizados} videos · ${pulso.tendenciasConfirmadas} confirmadas · ${pulso.cisnesNegros} cisnes negros`
-                  : 'Aún no se ha ejecutado ningún pulso. Puedes correr uno ahora o dejar que la IA lo haga al crear un video.'
+                  ? <span className="tabular-nums">{fechaCorta(pulso.fecha)} · {pulso.totalAnalizados} videos · {pulso.tendenciasConfirmadas} {pulso.tendenciasConfirmadas === 1 ? 'tendencia' : 'tendencias'}</span>
+                  : 'Aún sin ejecutar.'
               }
             >
               <button type="button" onClick={ejecutarPulso} disabled={ocupado === 'pulso'} className={btnPrimary}>
                 {ocupado === 'pulso' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Flame className="w-3.5 h-3.5" />}
-                Ejecutar pulso ahora
+                Ejecutar pulso
               </button>
             </Row>
 
@@ -899,7 +891,7 @@ export const CreadorSettings: React.FC<CreadorSettingsProps> = ({ t, btnPrimary,
                     {pulso.senalesExternas.slice(0, 4).map((s, idx) => (
                       <div key={idx} className={`flex items-center justify-between gap-2 text-xs px-2.5 py-1 rounded-lg border ${t.card}`}>
                         <span className="truncate">{s.titulo}</span>
-                        <span className={`flex-shrink-0 text-[10px] ${t.faint}`}>{s.fuente}</span>
+                        <span className={`flex-shrink-0 text-[11px] ${t.faint}`}>{s.fuente}</span>
                       </div>
                     ))}
                   </div>
@@ -909,10 +901,10 @@ export const CreadorSettings: React.FC<CreadorSettingsProps> = ({ t, btnPrimary,
 
             <Row
               t={t}
-              title="Herramientas locales de disección de video"
+              title="Herramientas locales"
               hint={
                 <span className="font-mono">
-                  ffmpeg: {estado?.binarios?.ffmpeg ? 'OK' : 'Falta'} · ffprobe: {estado?.binarios?.ffprobe ? 'OK' : 'Falta'} · yt-dlp: {estado?.binarios?.ytDlp ? 'OK' : 'Opcional (usa respaldo TikTok HD)'}
+                  ffmpeg: {estado?.binarios?.ffmpeg ? 'OK' : 'Falta'} · ffprobe: {estado?.binarios?.ffprobe ? 'OK' : 'Falta'} · yt-dlp: {estado?.binarios?.ytDlp ? 'OK' : 'Opcional'}
                 </span>
               }
             />
@@ -920,8 +912,7 @@ export const CreadorSettings: React.FC<CreadorSettingsProps> = ({ t, btnPrimary,
 
           <Group
             t={t}
-            title="Motores opcionales de scraping de tendencias"
-            footer="Ninguna clave es obligatoria para empezar (sin ellas usa búsqueda web, Reddit, Noticias y Chrome). Con Apify o Scrape Creators los pulsos de TikTok son 100% automáticos sin CAPTCHAs."
+            title="APIs de scraping (opcional)"
           >
             {(estado?.proveedores || []).map((p) => (
               <div key={p.id} className="px-4 py-3 space-y-2">
@@ -999,28 +990,24 @@ export const CreadorSettings: React.FC<CreadorSettingsProps> = ({ t, btnPrimary,
 
       {/* TAB 4: MEMORIA Y GRAFO */}
       {tab === 'memoria' && (
-        <Group
-          t={t}
-          title="Grafo de Memoria Anti-Repetición (Videos · Temas · Entidades · Referencias)"
-          footer="Cada video que produces en TRAMA o publicas en TikTok se enlaza en un grafo con sus temas, marcas, fórmula, gancho y referencia viral para bloquear repeticiones y proponer territorios vírgenes."
-        >
+        <Group t={t} title="Memoria anti-repetición">
           <Row
             t={t}
             title={
-              <span className="inline-flex items-center gap-2">
+              <span className="inline-flex items-center gap-2 flex-wrap">
                 <Network className="w-4 h-4 text-emerald-500" />
-                Memoria viva del creador
+                Grafo de temas
                 {grafo && (
                   <Status t={t} ok={grafo.estadisticas.videos > 0}>
-                    {grafo.estadisticas.videos} videos · {grafo.estadisticas.temas} temas · {grafo.estadisticas.entidades} entidades
+                    <span className="tabular-nums">{grafo.estadisticas.videos} videos · {grafo.estadisticas.temas} temas</span>
                   </Status>
                 )}
               </span>
             }
             hint={
               grafo
-                ? `${grafo.estadisticas.aristas} conexiones · ${grafo.estadisticas.referencias} referencias virales registradas · actualizado ${fechaCorta(grafo.actualizadoEn)}`
-                : 'Cargando grafo de memoria…'
+                ? `Actualizado ${fechaCorta(grafo.actualizadoEn)}`
+                : 'Cargando…'
             }
           >
             <div className="flex items-center gap-2">
@@ -1072,7 +1059,7 @@ export const CreadorSettings: React.FC<CreadorSettingsProps> = ({ t, btnPrimary,
               pos.set(n.id, { x: cx + Math.cos(ang) * 215, y: cy + Math.sin(ang) * 88 });
             });
             const colorTipo = (tipo: string) =>
-              tipo === 'video' ? '#f59e0b' : tipo === 'entidad' ? '#38bdf8' : tipo === 'formula' ? '#c084fc' : '#10b981';
+              tipo === 'video' ? '#DC2E38' : tipo === 'entidad' ? '#38bdf8' : tipo === 'formula' ? '#c084fc' : '#10b981';
 
             return (
               <div className="px-4 py-3 space-y-2">
@@ -1131,17 +1118,17 @@ export const CreadorSettings: React.FC<CreadorSettingsProps> = ({ t, btnPrimary,
                       );
                     })}
                   </svg>
-                  <div className="px-3 py-1.5 border-t border-white/[0.06] flex flex-wrap items-center justify-between gap-2 text-[10px] text-zinc-400">
+                  <div className="px-3 py-1.5 border-t border-white/[0.06] flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
                     <div className="flex items-center gap-3">
-                      <span className="inline-flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-amber-500" />Videos</span>
+                      <span className="inline-flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-trama-500" />Videos</span>
                       <span className="inline-flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-emerald-500" />Temas</span>
                       <span className="inline-flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-sky-400" />Entidades</span>
                       <span className="inline-flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-purple-400" />Fórmulas</span>
                     </div>
-                    <span className="truncate max-w-[230px] text-zinc-300 font-medium">
+                    <span className="truncate max-w-[230px] text-slate-300 font-medium">
                       {nodoHover
                         ? grafo.nodosVisuales.find((x) => x.id === nodoHover)?.etiqueta || ''
-                        : 'Pasa el cursor por un nodo para ver sus conexiones'}
+                        : 'Pasa el cursor por un nodo'}
                     </span>
                   </div>
                 </div>
@@ -1154,7 +1141,7 @@ export const CreadorSettings: React.FC<CreadorSettingsProps> = ({ t, btnPrimary,
                     <div className="flex flex-wrap gap-1">
                       {grafo.territoriosVirgenes.length > 0 ? (
                         grafo.territoriosVirgenes.map((tv) => (
-                          <span key={tv} className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                          <span key={tv} className="text-[11px] px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 ">
                             {tv}
                           </span>
                         ))
@@ -1170,7 +1157,7 @@ export const CreadorSettings: React.FC<CreadorSettingsProps> = ({ t, btnPrimary,
                     <div className="flex flex-wrap gap-1">
                       {grafo.temasEnEnfriamiento.length > 0 ? (
                         grafo.temasEnEnfriamiento.slice(0, 8).map((te) => (
-                          <span key={te.tema} className="text-[10px] px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30">
+                          <span key={te.tema} className="text-[11px] px-2 py-0.5 rounded bg-amber-500/15 text-amber-300 ">
                             {te.tema} · {te.veces}x
                           </span>
                         ))
@@ -1212,10 +1199,10 @@ export const CreadorSettings: React.FC<CreadorSettingsProps> = ({ t, btnPrimary,
               <div
                 className={`p-2.5 rounded-lg border text-xs space-y-1 ${
                   resultadoPrueba.bloqueaRepeticion
-                    ? 'bg-rose-500/10 border-rose-500/35 text-rose-200'
+                    ? 'bg-rose-500/10 text-rose-200'
                     : resultadoPrueba.riesgoRepeticion === 'medio'
-                      ? 'bg-amber-500/10 border-amber-500/35 text-amber-200'
-                      : 'bg-emerald-500/10 border-emerald-500/35 text-emerald-200'
+                      ? 'bg-amber-500/10 text-amber-200'
+                      : 'bg-emerald-500/10 text-emerald-200'
                 }`}
               >
                 <div className="font-semibold">
@@ -1234,7 +1221,7 @@ export const CreadorSettings: React.FC<CreadorSettingsProps> = ({ t, btnPrimary,
                   <div key={v.id} className={`flex items-center justify-between gap-2 text-xs px-2.5 py-1.5 rounded-lg border ${t.card}`}>
                     <div className="min-w-0 flex-1">
                       <div className="truncate font-medium">{v.titulo}</div>
-                      <div className={`text-[10px] truncate ${t.faint}`}>
+                      <div className={`text-[11px] truncate ${t.faint}`}>
                         {v.origen} · hace {v.diasAtras} d{v.formula ? ` · ${v.formula}` : ''}{v.temas.length ? ` · ${v.temas.slice(0, 3).join(', ')}` : ''}
                       </div>
                     </div>

@@ -40,7 +40,7 @@ jobs:
             package: npx electron-builder --mac dmg --x64 --publish never
           - name: Windows x64
             runner: windows-latest
-            package: npx electron-builder --win nsis --x64 --publish never
+            package: node scripts/preparar-vc-redist.mjs && npx electron-builder --win nsis --x64 --publish never
           - name: Linux x64
             runner: ubuntu-22.04
             package: npx electron-builder --linux AppImage deb --x64 --publish never

@@ -23,15 +23,19 @@ export function duracionReset(texto) {
 }
 
 export class GestorCuentasAntigravity {
-  constructor(appSupportDir = path.join(appDataDir())) {
+  constructor(appSupportDir = path.join(appDataDir()), opciones = {}) {
     this.appSupportDir = appSupportDir;
     this.datosAgyDir = path.join(appSupportDir, 'data', 'antigravity');
     this.tokenDir = path.join(this.datosAgyDir, 'antigravity-acp');
     this.tokenFile = path.join(this.tokenDir, 'acp_token.json');
     this.cuentasFile = path.join(this.datosAgyDir, 'cuentas.json');
     this.servidorOAuth = null;
+    this.loginAcpActivo = null;
     this.catalogoMem = null;
     this.promesaCatalogo = null;
+    this._lanzarAcp = opciones.lanzarAcp || lanzarAgyAcp;
+    this._resolverCredencialesCustom = opciones.resolverCredenciales || null;
+    this._obtenerUserInfoCustom = opciones.obtenerUserInfo || null;
     fs.mkdirSync(this.tokenDir, { recursive: true });
   }
 
@@ -83,6 +87,9 @@ export class GestorCuentasAntigravity {
    * Resuelve dinámicamente client_id y client_secret sin valores quemados (hardcodeados)
    */
   resolverCredenciales(token = null) {
+    if (this._resolverCredencialesCustom) {
+      return this._resolverCredencialesCustom(token);
+    }
     const data = this.cargarCuentasData();
     const config = data.configOAuth || {};
 
@@ -102,6 +109,7 @@ export class GestorCuentasAntigravity {
     if (!clientId || !clientSecret) {
       const candidates = [
         this.tokenFile,
+        path.join(os.homedir(), '.gemini', 'antigravity-acp', 'acp_token.json'),
         path.join(path.dirname(appDataDir()), 'Sloth', 'data', 'antigravity', 'antigravity-acp', 'acp_token.json')
       ];
       for (const p of candidates) {
@@ -138,6 +146,9 @@ export class GestorCuentasAntigravity {
   }
 
   async obtenerUserInfo(token) {
+    if (this._obtenerUserInfoCustom) {
+      return this._obtenerUserInfoCustom(token);
+    }
     try {
       const { clientId, clientSecret } = this.resolverCredenciales(token);
       if (!clientId || !clientSecret || !token?.refresh_token) {
@@ -196,7 +207,7 @@ export class GestorCuentasAntigravity {
           };
           const info = await this.obtenerUserInfo(ideToken);
           const email = info?.email || '';
-          const nombre = info?.name || 'José Chacón (IDE Antigravity)';
+          const nombre = info?.name || 'Cuenta Google (IDE)';
           const picture = info?.picture || null;
 
           const existe = data.cuentas.find(c => c.email.toLowerCase() === email.toLowerCase());
@@ -241,7 +252,7 @@ export class GestorCuentasAntigravity {
         if (slothToken.refresh_token && slothToken.client_id) {
           const info = await this.obtenerUserInfo(slothToken);
           const email = info?.email || '';
-          const nombre = info?.name || 'Emily Contreras (Sloth)';
+          const nombre = info?.name || 'Cuenta Google (local)';
           const picture = info?.picture || null;
 
           const existe = data.cuentas.find(c => c.email.toLowerCase() === email.toLowerCase());
@@ -456,10 +467,138 @@ export class GestorCuentasAntigravity {
     return horas.length ? Math.min(...horas) : null;
   }
 
+  registrarCuentaDesdeToken(token, info, origen = 'oauth-login') {
+    const email = info?.email || `cuenta_${Date.now()}@google.com`;
+    const nombre = info?.name || 'Cuenta Google';
+    const picture = info?.picture || null;
+
+    const data = this.cargarCuentasData();
+    const existe = data.cuentas.find(c => c.email.toLowerCase() === email.toLowerCase());
+    if (!existe) {
+      data.cuentas.push({
+        id: email.replace(/[^a-zA-Z0-9]/g, '_'),
+        email,
+        nombre,
+        picture,
+        origen,
+        token,
+        estadoCuota: {
+          disponible: true,
+          mensaje: 'Cuota activa y disponible',
+          resetsIn: null,
+          verificadoAt: Date.now()
+        }
+      });
+    } else {
+      if (token.refresh_token) existe.token = token;
+      existe.nombre = nombre;
+      existe.picture = picture;
+      existe.origen = origen;
+    }
+
+    data.activa = email;
+    if (token.refresh_token) {
+      fs.writeFileSync(this.tokenFile, JSON.stringify(token, null, 2), 'utf8');
+    }
+    this.guardarCuentasData(data);
+    console.log(`[TRAMA Studio] Cuenta conectada con éxito: ${email} (${origen})`);
+    return email;
+  }
+
+  async iniciarLoginAcpNativo() {
+    if (this.loginAcpActivo) {
+      try { this.loginAcpActivo.close(false); } catch {}
+      this.loginAcpActivo = null;
+    }
+
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'trama_agy_login_'));
+    const tokenDir = path.join(tempDir, 'data', 'antigravity', 'antigravity-acp');
+    fs.mkdirSync(tokenDir, { recursive: true });
+    fs.writeFileSync(path.join(tokenDir, 'settings.json'), JSON.stringify({ auth: { type: 'oauth-personal' } }, null, 2));
+
+    let launch;
+    try {
+      launch = this._lanzarAcp(tempDir);
+    } catch {
+      try { fs.rmSync(tempDir, { recursive: true, force: true }); } catch {}
+      throw new Error('No se encontró Antigravity instalado en este equipo. Instala Antigravity (IDE o CLI) e inicia sesión allí, o configura credenciales OAuth en Avanzado.');
+    }
+
+    const cleanEnv = {
+      ...launch.env,
+      GEMINI_HOME: path.join(tempDir, 'data', 'antigravity'),
+      AGY_ACP_FORCE_FILE_STORAGE: '1'
+    };
+
+    let authUrlDetectada = null;
+    let resolverUrl = null;
+    const esperaUrl = new Promise((resolve) => {
+      resolverUrl = resolve;
+    });
+
+    const rpc = new RpcLineas('ACP-Login', launch.command, launch.args, { env: cleanEnv }, {
+      alTexto: (linea) => {
+        const match = String(linea || '').match(/https:\/\/accounts\.google\.com\/[^\s"'<>]+/);
+        if (match && !authUrlDetectada) {
+          authUrlDetectada = match[0];
+          resolverUrl?.(authUrlDetectada);
+        }
+      }
+    });
+    this.loginAcpActivo = rpc;
+
+    const completado = (async () => {
+      try {
+        await rpc.request('initialize', {
+          protocolVersion: 1,
+          clientCapabilities: { fs: { readTextFile: true, writeTextFile: false }, terminal: false },
+          clientInfo: { name: 'trama-login', version: '1.0' }
+        }, 30000);
+
+        await rpc.request('authenticate', { methodId: 'oauth-personal' }, 180000);
+
+        const candidatosToken = [
+          path.join(tokenDir, 'acp_token.json'),
+          path.join(tempDir, 'antigravity-acp', 'acp_token.json')
+        ];
+        const tokenPath = candidatosToken.find((p) => fs.existsSync(p));
+        if (!tokenPath) {
+          throw new Error('Antigravity completó el acceso pero no guardó el token local.');
+        }
+
+        const token = JSON.parse(fs.readFileSync(tokenPath, 'utf8'));
+        const info = await this.obtenerUserInfo(token);
+        return this.registrarCuentaDesdeToken(token, info, 'acp-oauth');
+      } finally {
+        if (this.loginAcpActivo === rpc) this.loginAcpActivo = null;
+        try { rpc.close(false); } catch {}
+        try { fs.rmSync(tempDir, { recursive: true, force: true }); } catch {}
+      }
+    })();
+
+    let timerId;
+    const timeoutUrl = new Promise((resolve) => {
+      timerId = setTimeout(() => resolve(null), 2500);
+      timerId.unref?.();
+    });
+    // Avoid unhandled rejection if caller doesn't await completado directly (e.g. HTTP route)
+    completado.catch((err) => {
+      console.warn('[TRAMA Studio] Login ACP nativo no completado:', err.message);
+    });
+    const authUrl = await Promise.race([
+      esperaUrl,
+      completado.then(() => authUrlDetectada).catch(() => authUrlDetectada),
+      timeoutUrl
+    ]);
+    clearTimeout(timerId);
+
+    return { authUrl: authUrl || null, port: null, modo: 'acp-nativo', completado };
+  }
+
   async iniciarLoginOAuth() {
     const { clientId, clientSecret } = this.resolverCredenciales();
     if (!clientId || !clientSecret) {
-      throw new Error('No hay Client ID ni Client Secret configurados para Google OAuth. Por favor configúralos en Ajustes o vincula la sesión activa.');
+      return this.iniciarLoginAcpNativo();
     }
 
     if (this.servidorOAuth) {

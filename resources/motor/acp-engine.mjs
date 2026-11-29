@@ -1,6 +1,6 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync, statSync, rmSync } from 'node:fs';
-import { appDataDir } from './plataforma.mjs';
+import { appDataDir, carpetasHerramientas, nombreEjecutable } from './plataforma.mjs';
 import { rm } from 'node:fs/promises';
 import { tmpdir, homedir } from 'node:os';
 import { dirname, join, extname, resolve } from 'node:path';
@@ -299,6 +299,28 @@ function formatearSalida(u) {
   return texto || (typeof u.rawOutput === 'string' ? u.rawOutput : u.rawOutput ? JSON.stringify(u.rawOutput, null, 2) : '');
 }
 
+function buscarCliAntigravity() {
+  const nombres = process.platform === 'win32'
+    ? ['agy.exe', 'agy.cmd', 'antigravity.exe', 'antigravity.cmd']
+    : ['agy', 'antigravity'];
+  const pathDirs = String(process.env.PATH || '').split(process.platform === 'win32' ? ';' : ':').filter(Boolean);
+  const winDirs = process.platform === 'win32'
+    ? [
+        join(process.env.LOCALAPPDATA || join(homedir(), 'AppData', 'Local'), 'Programs', 'Antigravity'),
+        join(process.env.LOCALAPPDATA || join(homedir(), 'AppData', 'Local'), 'Programs', 'antigravity'),
+        join(process.env.APPDATA || join(homedir(), 'AppData', 'Roaming'), 'npm')
+      ]
+    : [];
+  const dirs = [...new Set([...carpetasHerramientas(), ...winDirs, ...pathDirs])];
+  for (const dir of dirs) {
+    for (const nombre of nombres) {
+      const full = join(dir, nombre);
+      if (existsSync(full)) return full;
+    }
+  }
+  return null;
+}
+
 /**
  * Lanza el servidor ACP de Antigravity garantizando autenticación OAuth personal
  */
@@ -310,9 +332,17 @@ export function lanzarAgyAcp(baseAppSupport = appDataDir(), binary = process.env
     ...(process.resourcesPath ? [join(process.resourcesPath, 'agy_acp_server.par')] : [])
   ];
 
-  const exe = binary || exeCandidates.find(p => existsSync(p));
+  let exe = binary || exeCandidates.find(p => existsSync(p));
+  let args = [];
   if (!exe) {
-    throw new Error('Servidor Antigravity ACP (agy_acp_server.par) no encontrado en el sistema.');
+    const cli = buscarCliAntigravity();
+    if (cli) {
+      exe = cli;
+      args = ['acp'];
+    }
+  }
+  if (!exe) {
+    throw new Error('No se encontró Antigravity en este equipo. Instala Antigravity (IDE o CLI) para conectar tu cuenta de Google.');
   }
 
   const datosAgy = join(baseAppSupport, 'data', 'antigravity');
@@ -368,7 +398,7 @@ export function lanzarAgyAcp(baseAppSupport = appDataDir(), binary = process.env
     ANTIGRAVITY_HARNESS_PATH: harness
   };
 
-  return { command: exe, args: [], env };
+  return { command: exe, args, env };
 }
 
 /**

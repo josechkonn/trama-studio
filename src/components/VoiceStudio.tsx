@@ -57,7 +57,7 @@ export const VoiceStudio: React.FC<VoiceStudioProps> = ({
             </p>
           </div>
 
-          <div className="flex items-center space-x-2 px-3 py-1.5 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-xs font-semibold">
+          <div className="flex items-center space-x-2 px-3 py-1.5 rounded bg-emerald-500/10 text-emerald-400 text-xs font-semibold">
             <Radio className="w-3.5 h-3.5 animate-pulse" />
             <span>CDP Activo (24 kHz Mono WAV)</span>
           </div>
@@ -73,10 +73,10 @@ export const VoiceStudio: React.FC<VoiceStudioProps> = ({
                 onClick={() => setSelectedVoice(v.nombre)}
                 className={`p-4 rounded-2xl border cursor-pointer transition-all duration-150 flex flex-col justify-between ${
                   isSelected
-                    ? 'bg-amber-500/10 border-amber-400 shadow-md ring-1 ring-amber-400/40'
+                    ? 'bg-amber-500/10 shadow-md ring-1 ring-amber-400/40'
                     : darkMode
                       ? 'bg-dark-card/60 border-dark-border hover:border-slate-600'
-                      : 'bg-white border-light-border hover:border-slate-300'
+                      : 'bg-white border-light-border hover:border-zinc-300'
                 }`}
               >
                 <div>
@@ -126,7 +126,7 @@ export const VoiceStudio: React.FC<VoiceStudioProps> = ({
           <div className="flex items-center justify-between mb-3">
             <div className="flex items-center space-x-2">
               <Sliders className="w-4 h-4 text-amber-400" />
-              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-200">
+              <h3 className="text-xs font-bold text-slate-200">
                 Banco de Prueba Fonética (cifras.py)
               </h3>
             </div>
@@ -139,7 +139,7 @@ export const VoiceStudio: React.FC<VoiceStudioProps> = ({
               value={testText}
               onChange={(e) => setTestText(e.target.value)}
               className={`w-full px-3.5 py-2.5 rounded-xl text-xs outline-none border transition-all ${
-                darkMode ? 'bg-slate-950/60 border-slate-800 text-slate-200 focus:border-amber-400' : 'bg-slate-50 border-slate-300 text-slate-900 focus:border-amber-400'
+                darkMode ? 'bg-slate-950/60 border-slate-800 text-slate-200 focus:border-amber-400' : 'bg-zinc-50 border-zinc-300 text-zinc-900 focus:border-trama-400'
               }`}
             />
 

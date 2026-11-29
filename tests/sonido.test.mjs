@@ -229,6 +229,11 @@ test('el prompt de sonido refleja biblioteca libre activa/pausada y quién mezcl
   const { instruccionesSonido } = await import('../resources/motor/sonido/perfiles.mjs')
   assert.match(instruccionesSonido('motion-flujo', { catalogoLibre: true }), /buscar_musica[\s\S]*buscar_efectos[\s\S]*descargar_sonido[\s\S]*COMPRUEBA/)
   assert.match(instruccionesSonido('tutorial-web', { catalogoLibre: false }), /en pausa/)
-  assert.match(instruccionesSonido('documental-ev1', { catalogoLibre: true }), /mezcla en su skill/)
+  assert.match(instruccionesSonido('video-propio', { catalogoLibre: true }), /mezcla en su skill/)
   assert.equal(instruccionesSonido('no-existe'), '')
+})
+
+test('PERFILES solo expone estilos activos de TRAMA Studio', () => {
+  const ids = Object.keys(PERFILES).sort()
+  assert.deepEqual(ids, ['explicativo-3d', 'motion-flujo', 'tutorial-web', 'video-propio'])
 })

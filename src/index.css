@@ -2,6 +2,80 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Theme-aware scales used by tailwind `slate-*` and `amber-*` (see tailwind.config.js).
+   Light Mode (default) inverts them onto the Film-Lab paper; `.dark` (html or any subtree,
+   e.g. the Memoria dark well) restores the Cinema Grading Bay values. */
+:root {
+  --dk-base: 239 236 231;
+  --dk-surface: 246 244 240;
+  --dk-card: 255 255 255;
+  --dk-elevated: 234 230 223;
+  --dk-border: rgba(20, 20, 23, 0.12);
+  --dk-border-subtle: rgba(20, 20, 23, 0.07);
+  --dk-border-strong: rgba(20, 20, 23, 0.22);
+  --dk-hover: rgba(20, 20, 23, 0.04);
+  --slate-50: 11 11 13;
+  --slate-100: 20 20 23;
+  --slate-200: 38 38 43;
+  --slate-300: 58 58 64;
+  --slate-400: 87 87 96;
+  --slate-500: 107 107 116;
+  --slate-600: 138 138 148;
+  --slate-700: 211 206 197;
+  --slate-800: 228 224 216;
+  --slate-900: 246 244 240;
+  --slate-950: 255 255 255;
+  --amber-50: 74 13 18;
+  --amber-100: 117 21 28;
+  --amber-200: 142 23 32;
+  --amber-300: 180 29 38;
+  --amber-400: 201 36 46;
+  --amber-500: 220 46 56;
+  --amber-600: 201 36 46;
+  --amber-700: 255 199 202;
+  --amber-800: 255 224 226;
+  --amber-900: 255 241 242;
+  --amber-950: 255 241 242;
+}
+.dark {
+  --dk-base: 11 11 13;
+  --dk-surface: 17 17 20;
+  --dk-card: 23 23 27;
+  --dk-elevated: 32 32 38;
+  --dk-border: rgba(255, 255, 255, 0.10);
+  --dk-border-subtle: rgba(255, 255, 255, 0.06);
+  --dk-border-strong: rgba(255, 255, 255, 0.18);
+  --dk-hover: rgba(255, 255, 255, 0.05);
+  --slate-50: 250 250 250;
+  --slate-100: 244 244 245;
+  --slate-200: 228 228 231;
+  --slate-300: 212 212 216;
+  --slate-400: 161 161 170;
+  --slate-500: 113 113 122;
+  --slate-600: 82 82 91;
+  --slate-700: 63 63 70;
+  --slate-800: 39 39 42;
+  --slate-900: 24 24 27;
+  --slate-950: 9 9 11;
+  --amber-50: 255 241 242;
+  --amber-100: 255 224 226;
+  --amber-200: 255 199 202;
+  --amber-300: 255 133 140;
+  --amber-400: 255 77 86;
+  --amber-500: 220 46 56;
+  --amber-600: 201 36 46;
+  --amber-700: 180 29 38;
+  --amber-800: 142 23 32;
+  --amber-900: 117 21 28;
+  --amber-950: 74 13 18;
+}
+
+/* Pale status text written for dark surfaces gets a readable shade on the light table. */
+:root:not(.dark) :is(.text-emerald-200, .text-emerald-300, .text-emerald-400, .text-green-300, .text-green-400):not(.dark *) { color: #047857; }
+:root:not(.dark) :is(.text-red-200, .text-red-300, .text-red-400, .text-rose-200, .text-rose-300, .text-rose-400):not(.dark *) { color: #B91C1C; }
+:root:not(.dark) :is(.text-sky-200, .text-sky-300, .text-sky-400, .text-cyan-300, .text-cyan-400, .text-blue-300, .text-blue-400, .text-indigo-400):not(.dark *) { color: #0369A1; }
+:root:not(.dark) :is(.text-purple-100, .text-purple-300, .text-purple-400):not(.dark *) { color: #6D28D9; }
+
 /* TRAMA Studio — Cinema Grading Bay (Dark) & Film-Lab Light Table (Light) */
 :root {
   color-scheme: light;
@@ -115,141 +189,17 @@
   color: var(--trama-ink);
 }
 
-/* ============================================================================
- * Film-Lab Light Table — Light-Mode Normalization Layer
- * Prevents legacy dark-only Tailwind utilities inside inner panels/modals
- * from rendering invisible white text or dark slate boxes on light surfaces,
- * while strictly preserving video preview wells (.bg-trama-well / .bg-black)
- * and filled Tally Red primary buttons (.bg-trama-500 / .bg-trama-600).
- * ============================================================================ */
-html:not(.dark) :is(
-  .text-slate-100,
-  .text-slate-200,
-  .text-zinc-100,
-  .text-zinc-200
-):not(.bg-trama-well *):not(.bg-black *):not(.bg-trama-500):not(.bg-trama-600):not(.bg-amber-500) {
-  color: #141417;
-}
-
-html:not(.dark) :is(
-  .text-slate-300,
-  .text-zinc-300
-):not(.bg-trama-well *):not(.bg-black *):not(.bg-trama-500):not(.bg-trama-600) {
-  color: #3A3A42;
-}
-
-html:not(.dark) :is(
-  .text-slate-400,
-  .text-zinc-400
-):not(.bg-trama-well *):not(.bg-black *) {
-  color: #575760;
-}
-
-html:not(.dark) :is(
-  .text-amber-50,
-  .text-amber-100,
-  .text-amber-200,
-  .text-amber-300,
-  .text-amber-400
-):not(.bg-trama-well *):not(.bg-black *) {
-  color: #B41D26;
-}
-
-html:not(.dark) :is(
-  .bg-slate-950,
-  .bg-slate-950\/95,
-  .bg-slate-950\/90,
-  .bg-slate-950\/80,
-  .bg-slate-950\/70,
-  .bg-slate-950\/60,
-  .bg-slate-950\/50,
-  .bg-slate-900,
-  .bg-slate-900\/95,
-  .bg-slate-900\/90,
-  .bg-slate-900\/80,
-  .bg-slate-900\/70,
-  .bg-slate-900\/60,
-  .bg-slate-900\/50,
-  .bg-slate-900\/40,
-  .bg-zinc-950,
-  .bg-zinc-900,
-  .bg-dark-base,
-  .bg-dark-surface,
-  .bg-dark-card
-):not(.bg-trama-well):not(.bg-trama-well *):not(.bg-black):not(.bg-black *) {
-  background-color: #FFFFFF;
-}
-
-html:not(.dark) :is(
-  .bg-slate-800,
-  .bg-slate-800\/90,
-  .bg-slate-800\/80,
-  .bg-slate-800\/70,
-  .bg-slate-800\/60,
-  .bg-slate-800\/50,
-  .bg-slate-800\/40,
-  .bg-zinc-800,
-  .bg-dark-elevated
-):not(.bg-trama-well):not(.bg-trama-well *):not(.bg-black):not(.bg-black *) {
-  background-color: #EAE6DF;
-}
-
-html:not(.dark) :is(
-  .border-slate-800,
-  .border-slate-800\/90,
-  .border-slate-800\/80,
-  .border-slate-800\/60,
-  .border-slate-700,
-  .border-slate-700\/80,
-  .border-slate-600,
-  .border-zinc-800,
-  .border-zinc-700,
-  .border-dark-border,
-  .border-dark-border-subtle
-):not(.bg-trama-well):not(.bg-trama-well *):not(.bg-black):not(.bg-black *) {
-  border-color: rgba(20, 20, 23, 0.12);
-}
-
-html:not(.dark) :is(
-  .hover\:bg-slate-800:hover,
-  .hover\:bg-slate-800\/80:hover,
-  .hover\:bg-slate-800\/60:hover,
-  .hover\:bg-slate-700:hover
-):not(.bg-trama-well *):not(.bg-black *) {
-  background-color: #E2DDD5;
-}
-
-html:not(.dark) :is(
-  .hover\:text-white:hover,
-  .hover\:text-slate-200:hover,
-  .hover\:text-slate-100:hover
-):not(.bg-trama-well *):not(.bg-black *):not(.bg-trama-500):not(.bg-trama-600) {
-  color: #141417;
-}
-
-html:not(.dark) :is(
-  .bg-slate-900,
-  .bg-slate-900\/90,
-  .bg-slate-900\/80,
-  .bg-slate-800
-).text-white:not(.bg-trama-well *):not(.bg-black *) {
-  color: #141417;
-}
-
-/* Light-mode semantic tints & readable dark-mode-authored status text */
-html:not(.dark) :is(.bg-red-950\/50, .bg-red-950\/40, .bg-amber-950\/50):not(.bg-trama-well *):not(.bg-black *) {
+/* Light-mode semantic tints for dark-authored status surfaces (the neutral and red scales
+   are theme-aware variables above; `.dark` subtrees such as the Memoria well are left alone). */
+html:not(.dark) :is(.bg-red-950\/50, .bg-red-950\/40, .bg-amber-950\/50):not(.dark *) {
   background-color: rgba(201, 36, 46, 0.10);
 }
-html:not(.dark) :is(.text-red-200, .text-red-300, .text-red-400):not(.bg-trama-well *):not(.bg-black *) {
-  color: #B41D26;
-}
-html:not(.dark) :is(.bg-emerald-950\/20, .bg-emerald-950\/40):not(.bg-trama-well *):not(.bg-black *) {
+html:not(.dark) :is(.bg-emerald-950\/20, .bg-emerald-950\/40):not(.dark *) {
   background-color: rgba(16, 185, 129, 0.10);
 }
-html:not(.dark) :is(.text-emerald-300, .text-emerald-400):not(.bg-trama-well *):not(.bg-black *) {
-  color: #047857;
-}
-html:not(.dark) :is(.text-sky-300, .text-sky-400, .text-blue-300, .text-blue-400):not(.bg-trama-well *):not(.bg-black *) {
-  color: #0369A1;
-}
 
+
+/* Dark-authored hover ink ("hover:text-white") on the light table. */
+:root:not(.dark) .hover\:text-white:hover:not(.dark *):not(.bg-trama-500):not(.bg-trama-600):not(.bg-amber-500) {
+  color: #141417;
+}

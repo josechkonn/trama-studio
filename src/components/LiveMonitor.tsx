@@ -85,7 +85,7 @@ export const LiveMonitor: React.FC<LiveMonitorProps> = ({
 
   return (
     <div className="flex-1 flex flex-col h-full overflow-hidden select-none bg-light-surface dark:bg-dark-base text-slate-200">
-      <div className={`px-6 py-3 border-b flex items-center gap-3 ${darkMode ? 'bg-slate-900/50 border-slate-800' : 'bg-white border-slate-200 text-slate-800'}`}>
+      <div className={`px-6 py-3 border-b flex items-center gap-3 ${darkMode ? 'bg-slate-900/50 border-slate-800' : 'bg-white border-zinc-200 text-zinc-800'}`}>
         <Film className="w-4 h-4 text-amber-400 flex-shrink-0" />
         <span className="text-sm font-semibold truncate">{hasVideo ? 'Video del proyecto' : 'Monitor del proyecto'}</span>
         <span className="ml-auto text-xs text-slate-400">{hasVideo ? 'Archivo de video' : project.audioLocucionUrl ? 'Locución disponible' : 'Esperando montaje'}</span>

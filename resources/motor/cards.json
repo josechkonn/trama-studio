@@ -414,9 +414,8 @@
   {
     "id": "nuevo-estilo",
     "title": "Nuevo estilo",
-    "description": "Cuéntale el video que quieres hacer, o pásale ejemplos, y Sloth arma tu propio estilo con su card, listo para usarlo como los demás.",
+    "description": "Diseña tu propio estilo audiovisual en el Taller del Laboratorio con ayuda de la IA y del Council, guárdalo en tu equipo o impórtalo en .trama-style.",
     "skill": "crear-estilo",
-    "icon": "mas",
-    "cwd": "{app}/skills"
+    "icon": "mas"
   }
 ]

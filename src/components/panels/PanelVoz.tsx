@@ -934,22 +934,16 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-800/80">
           <div className="min-w-0">
             <div className="flex items-center flex-wrap gap-2">
-              <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-amber-500/15 text-amber-400 border border-amber-500/30">
-                Etapa 3 · Sonido y Locución
-              </span>
               {hasAudio && (
-                <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 flex items-center space-x-1">
-                  <Check className="w-3 h-3 stroke-[3]" />
-                  <span>Audio Listo</span>
+                <span className="text-[12px] text-emerald-400 flex items-center gap-1">
+                  <Check className="w-3.5 h-3.5" />
+                  <span>Audio listo</span>
                 </span>
               )}
             </div>
-            <h2 className="text-xl sm:text-2xl font-black tracking-tight text-slate-100 mt-1.5">
-              Locución y Voz del Video
+            <h2 className="text-[18px] font-semibold text-slate-100 mt-1.5">
+              Voz
             </h2>
-            <p className="text-xs text-slate-400 mt-0.5">
-              Genera gratis con Google AI Studio, usa tus voces personalizadas de ElevenLabs o sube tu propia narración.
-            </p>
           </div>
 
           {hasAudio && (
@@ -957,7 +951,7 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
               type="button"
               onClick={handleContinueToVideo}
               disabled={busy}
-              className="px-5 py-2.5 rounded-xl text-xs font-extrabold bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 flex items-center space-x-2 shadow-lg shadow-amber-500/20 active:scale-95 transition-all flex-shrink-0"
+              className="px-5 py-2.5 rounded-xl text-xs font-semibold bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 flex items-center space-x-2 shadow-lg shadow-amber-500/20 active:scale-95 transition-all flex-shrink-0"
             >
               <span>Aprobar Voz y Continuar a Video</span>
               <ArrowRight className="w-4 h-4" />
@@ -998,22 +992,22 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
 
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center space-x-3 min-w-0">
-                <div className="w-10 h-10 rounded-2xl bg-emerald-500/20 border border-emerald-500/40 text-emerald-400 flex items-center justify-center flex-shrink-0">
+                <div className="w-10 h-10 rounded-2xl text-emerald-400 flex items-center justify-center flex-shrink-0">
                   <CheckCircle2 className="w-5 h-5" />
                 </div>
                 <div className="min-w-0">
                   <div className="flex items-center space-x-2">
-                    <span className="text-sm font-extrabold text-slate-100 truncate">
+                    <span className="text-sm font-semibold text-slate-100 truncate">
                       {project.vozOrigen === 'custom-upload'
                         ? 'Locución con Audio Propio Subido'
                         : project.vozOrigen === 'elevenlabs'
                           ? `Locución ElevenLabs (${currentVoice})`
                           : `Locución Google AI Studio (${currentVoice})`}
                     </span>
-                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${
+                    <span className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${
                       isPlaying
-                        ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30 animate-pulse'
-                        : 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30'
+                        ? 'text-amber-300 animate-pulse'
+                        : 'text-emerald-400 '
                     }`}>
                       {isPlaying ? 'Reproduciendo' : 'WAV Listo'}
                     </span>
@@ -1035,7 +1029,7 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
                     onClick={() => handleChangeRate(r)}
                     className={`px-2.5 py-0.5 rounded-lg text-[11px] font-mono font-bold transition-colors ${
                       playbackRate === r
-                        ? 'bg-trama-500 text-[#F4F1EC]'
+                        ? 'bg-slate-700 text-slate-100'
                         : 'text-slate-400 hover:text-slate-200'
                     }`}
                   >
@@ -1161,26 +1155,26 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
             }}
             className={`w-full min-w-0 py-2.5 px-3 rounded-xl text-left transition-all flex items-center space-x-2.5 overflow-hidden ${
               activeMode === 'ai-studio'
-                ? 'bg-trama-500 text-[#F4F1EC] shadow-md shadow-amber-500/20'
+                ? 'bg-slate-800 text-slate-100'
                 : 'text-slate-400 hover:text-slate-200 hover:bg-slate-900/60'
             }`}
           >
             <div className={`p-2 rounded-lg flex-shrink-0 ${
-              activeMode === 'ai-studio' ? 'bg-slate-950/20 text-slate-950' : 'bg-slate-800/80 text-amber-400'
+              activeMode === 'ai-studio' ? 'text-slate-200' : 'text-slate-500'
             }`}>
               <Sparkles className="w-4 h-4" />
             </div>
             <div className="min-w-0 flex-1 overflow-hidden">
               <div className="flex items-center space-x-1.5 min-w-0">
-                <span className="text-xs font-black tracking-tight truncate">Google AI Studio</span>
-                <span className={`text-[9px] px-1.5 py-0.2 rounded font-bold uppercase flex-shrink-0 ${
-                  activeMode === 'ai-studio' ? 'bg-slate-950/20 text-slate-900' : 'bg-amber-500/15 text-amber-300'
+                <span className="text-xs font-semibold tracking-tight truncate">Google AI Studio</span>
+                <span className={`text-[11px] px-1.5 py-0.2 rounded font-bold flex-shrink-0 hidden 2xl:inline ${
+                  activeMode === 'ai-studio' ? 'text-slate-400' : 'text-slate-500'
                 }`}>
                   Gratis
                 </span>
               </div>
-              <p className={`text-[10px] truncate mt-0.5 ${
-                activeMode === 'ai-studio' ? 'text-slate-900 font-medium' : 'text-slate-500'
+              <p className={`text-[11px] truncate mt-0.5 ${
+                activeMode === 'ai-studio' ? 'text-slate-400' : 'text-slate-500'
               }`}>
                 Achird, Kore, Orus (+60)
               </p>
@@ -1214,12 +1208,12 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
             </div>
             <div className="min-w-0 flex-1 overflow-hidden">
               <div className="flex items-center space-x-1.5 min-w-0">
-                <span className="text-xs font-black tracking-tight truncate">ElevenLabs</span>
-                <span className={`text-[9px] px-1.5 py-0.2 rounded font-bold uppercase flex-shrink-0 ${
+                <span className="text-xs font-semibold tracking-tight truncate">ElevenLabs</span>
+                <span className={`text-[11px] px-1.5 py-0.2 rounded font-bold flex-shrink-0 hidden 2xl:inline ${
                   activeMode === 'elevenlabs'
                     ? 'bg-slate-950/20 text-slate-900'
                     : elevenStatus?.conectado
-                      ? 'bg-emerald-500/15 text-emerald-300'
+                      ? 'text-emerald-300'
                       : 'bg-slate-800 text-slate-400'
                 }`}>
                   {elevenStatus?.conectado && elevenStatus.suscripcion
@@ -1227,8 +1221,8 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
                     : 'Voces Pro'}
                 </span>
               </div>
-              <p className={`text-[10px] truncate mt-0.5 ${
-                activeMode === 'elevenlabs' ? 'text-slate-900 font-medium' : 'text-slate-500'
+              <p className={`text-[11px] truncate mt-0.5 ${
+                activeMode === 'elevenlabs' ? 'text-slate-400' : 'text-slate-500'
               }`}>
                 {elevenStatus?.conectado
                   ? `${elevenStatus.vocesPersonalizadas} personalizada${elevenStatus.vocesPersonalizadas === 1 ? '' : 's'} · ${elevenStatus.voces.length} voces`
@@ -1263,19 +1257,19 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
             </div>
             <div className="min-w-0 flex-1 overflow-hidden">
               <div className="flex items-center space-x-1.5 min-w-0">
-                <span className="text-xs font-black tracking-tight truncate">VoiceStudio</span>
-                <span className={`text-[9px] px-1.5 py-0.2 rounded font-bold uppercase flex-shrink-0 ${
+                <span className="text-xs font-semibold tracking-tight truncate">VoiceStudio</span>
+                <span className={`text-[11px] px-1.5 py-0.2 rounded font-bold flex-shrink-0 hidden 2xl:inline ${
                   activeMode === 'voicestudio'
                     ? 'bg-slate-950/20 text-slate-900'
                     : vsStatus?.ejecutando
-                      ? 'bg-emerald-500/15 text-emerald-300'
+                      ? 'text-emerald-300'
                       : 'bg-slate-800 text-slate-400'
                 }`}>
                   Local · 0 tok
                 </span>
               </div>
-              <p className={`text-[10px] truncate mt-0.5 ${
-                activeMode === 'voicestudio' ? 'text-slate-900 font-medium' : 'text-slate-500'
+              <p className={`text-[11px] truncate mt-0.5 ${
+                activeMode === 'voicestudio' ? 'text-slate-400' : 'text-slate-500'
               }`}>
                 {vsStatus?.ejecutando
                   ? `${vsStatus.vocesClonadas} clonada${vsStatus.vocesClonadas === 1 ? '' : 's'} · Respaldo auto`
@@ -1295,26 +1289,26 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
             }}
             className={`w-full min-w-0 py-2.5 px-3 rounded-xl text-left transition-all flex items-center space-x-2.5 overflow-hidden ${
               activeMode === 'custom-upload'
-                ? 'bg-trama-500 text-[#F4F1EC] shadow-md shadow-amber-500/20'
+                ? 'bg-slate-800 text-slate-100'
                 : 'text-slate-400 hover:text-slate-200 hover:bg-slate-900/60'
             }`}
           >
             <div className={`p-2 rounded-lg flex-shrink-0 ${
-              activeMode === 'custom-upload' ? 'bg-slate-950/20 text-slate-950' : 'bg-slate-800/80 text-amber-400'
+              activeMode === 'custom-upload' ? 'text-slate-200' : 'text-slate-500'
             }`}>
               <FileAudio className="w-4 h-4" />
             </div>
             <div className="min-w-0 flex-1 overflow-hidden">
               <div className="flex items-center space-x-1.5 min-w-0">
-                <span className="text-xs font-black tracking-tight truncate">Audio Propio</span>
-                <span className={`text-[9px] px-1.5 py-0.2 rounded font-bold uppercase flex-shrink-0 ${
+                <span className="text-xs font-semibold tracking-tight truncate">Audio Propio</span>
+                <span className={`text-[11px] px-1.5 py-0.2 rounded font-bold flex-shrink-0 hidden 2xl:inline ${
                   activeMode === 'custom-upload' ? 'bg-slate-950/20 text-slate-900' : 'bg-slate-800 text-slate-400'
                 }`}>
                   Subir
                 </span>
               </div>
-              <p className={`text-[10px] truncate mt-0.5 ${
-                activeMode === 'custom-upload' ? 'text-slate-900 font-medium' : 'text-slate-500'
+              <p className={`text-[11px] truncate mt-0.5 ${
+                activeMode === 'custom-upload' ? 'text-slate-400' : 'text-slate-500'
               }`}>
                 Grabación WAV o MP3
               </p>
@@ -1324,7 +1318,7 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
 
         {/* ALERTA INLINE DE ERROR EN SÍNTESIS (NUNCA FALLAR EN SILENCIO) */}
         {synthError && (
-          <div className="p-3.5 rounded-2xl bg-red-950/50 border border-red-500/40 text-xs text-red-200 flex items-start gap-2.5 animate-fadeIn">
+          <div className="p-3.5 rounded-2xl bg-red-950/50 text-xs text-red-200 flex items-start gap-2.5 animate-fadeIn">
             <AlertCircle className="w-4 h-4 text-red-400 flex-shrink-0 mt-0.5" />
             <div className="flex-1 min-w-0">
               <p className="font-bold text-red-300">No se pudo generar la locución</p>
@@ -1349,8 +1343,8 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
                 <div className="flex items-center space-x-3 min-w-0">
                   <div className={`w-8 h-8 rounded-xl flex items-center justify-center flex-shrink-0 ${
                     isConnectedAIStudio
-                      ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/40'
-                      : 'bg-amber-500/20 text-amber-400 border border-amber-500/40'
+                      ? 'text-emerald-400 '
+                      : 'text-amber-400 '
                   }`}>
                     {vozStatus.conectando ? (
                       <RotateCw className="w-4 h-4 animate-spin" />
@@ -1408,7 +1402,7 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
                       type="button"
                       onClick={handleConectarGoogle}
                       disabled={vozStatus.conectando}
-                      className="px-4 py-2 rounded-xl bg-trama-500 hover:bg-trama-400 text-[#F4F1EC] text-xs font-black flex items-center space-x-1.5 shadow-md active:scale-95 transition-all"
+                      className="px-4 py-2 rounded-xl bg-trama-500 hover:bg-trama-400 text-[#F4F1EC] text-xs font-semibold flex items-center space-x-1.5 shadow-md active:scale-95 transition-all"
                     >
                       <LogIn className="w-3.5 h-3.5" />
                       <span>{vozStatus.conectando ? 'Conectando...' : 'Conectar con Google'}</span>
@@ -1476,21 +1470,18 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
 
             {/* HERO CARD DE LA VOZ ACTIVA SELECCIONADA */}
             <div className={`p-5 rounded-2xl border ${
-              darkMode ? 'bg-dark-base border-slate-800/90' : 'bg-white border-slate-200'
+              darkMode ? 'bg-dark-base border-slate-800/90' : 'bg-white border-zinc-200'
             }`}>
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div className="flex items-center space-x-3.5">
-                  <div className="w-12 h-12 rounded-2xl bg-amber-500/20 border border-amber-500/40 text-amber-400 flex items-center justify-center flex-shrink-0 shadow-inner">
-                    <Mic className="w-6 h-6" />
+                  <div className="w-10 h-10 rounded-full bg-slate-800 text-slate-300 flex items-center justify-center flex-shrink-0">
+                    <Mic className="w-5 h-5" />
                   </div>
                   <div>
                     <div className="flex items-center space-x-2">
-                      <h3 className="text-lg font-black text-slate-100 tracking-tight">
+                      <h3 className="text-lg font-semibold text-slate-100 tracking-tight">
                         {selectedVoiceInfo.nombre}
                       </h3>
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-amber-500/20 text-amber-300 border border-amber-500/30">
-                        Voz Seleccionada
-                      </span>
                     </div>
                     <p className="text-xs text-slate-300 mt-0.5">
                       {selectedVoiceInfo.descripcion}
@@ -1499,13 +1490,13 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
                 </div>
 
                 <div className="flex items-center flex-wrap gap-1.5">
-                  <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-slate-900 border border-slate-800 text-slate-400">
+                  <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-slate-900 border border-slate-800 text-slate-400">
                     24 kHz Mono
                   </span>
-                  <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-slate-900 border border-slate-800 text-slate-400">
+                  <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-slate-900 border border-slate-800 text-slate-400">
                     −16.0 LUFS
                   </span>
-                  <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-slate-900 border border-slate-800 text-slate-400">
+                  <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-slate-900 border border-slate-800 text-slate-400">
                     Español Neutro
                   </span>
                 </div>
@@ -1514,12 +1505,12 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
 
             {/* GRILLA VISUAL DE VOCES DESTACADAS (SELECCIÓN RÁPIDA CON 1 CLIC) */}
             <div className={`p-5 rounded-2xl border space-y-3.5 ${
-              darkMode ? 'bg-dark-base border-slate-800/90' : 'bg-white border-slate-200'
+              darkMode ? 'bg-dark-base border-slate-800/90' : 'bg-white border-zinc-200'
             }`}>
               <div className="flex items-center justify-between pb-2 border-b border-slate-800/70">
-                <span className="text-xs font-black uppercase tracking-wider text-slate-300 flex items-center space-x-2">
+                <span className="text-xs font-semibold text-slate-300 flex items-center space-x-2">
                   <Sparkles className="w-3.5 h-3.5 text-amber-400" />
-                  <span>Voces de Estudio Destacadas (1 Clic)</span>
+                  <span>Voces destacadas</span>
                 </span>
                 <span className="text-[11px] text-slate-500">
                   Haz clic en cualquier voz para activarla
@@ -1542,17 +1533,15 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
                       }
                       className={`p-3.5 rounded-xl border text-left transition-all ${
                         active
-                          ? 'bg-amber-500/20 border-amber-400 ring-1 ring-amber-400/50 shadow-md shadow-amber-500/10'
-                          : 'bg-light-surface dark:bg-dark-base border-slate-800/90 hover:border-slate-700 text-slate-300 hover:bg-slate-900/40'
+                          ? 'bg-slate-800 border-slate-500'
+                          : 'border-slate-800/90 hover:border-slate-600 text-slate-300'
                       }`}
                     >
                       <div className="flex items-center justify-between">
-                        <span className={`text-sm font-black ${active ? 'text-amber-300' : 'text-slate-100'}`}>
+                        <span className="text-[14px] font-semibold text-slate-100">
                           {v.nombre}
                         </span>
-                        <span className={`text-[9px] px-1.5 py-0.5 rounded font-mono font-bold uppercase ${
-                          active ? 'bg-amber-400 text-slate-950' : 'bg-slate-800 text-slate-400'
-                        }`}>
+                        <span className="text-[11px] text-slate-500">
                           {v.rol}
                         </span>
                       </div>
@@ -1619,14 +1608,14 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
 
             {/* PANEL DE CONTROL DE ESTILO Y VELOCIDAD */}
             <div className={`p-5 rounded-2xl border space-y-4 ${
-              darkMode ? 'bg-dark-base border-slate-800/90' : 'bg-white border-slate-200'
+              darkMode ? 'bg-dark-base border-slate-800/90' : 'bg-white border-zinc-200'
             }`}>
               <div className="flex items-center justify-between pb-2 border-b border-slate-800/70">
-                <span className="text-xs font-black uppercase tracking-wider text-slate-300 flex items-center space-x-2">
+                <span className="text-xs font-semibold text-slate-300 flex items-center space-x-2">
                   <Sliders className="w-3.5 h-3.5 text-amber-400" />
                   <span>Dirección Escénica y Velocidad (Style Instructions)</span>
                 </span>
-                <span className="text-[10px] text-slate-400 font-mono">
+                <span className="text-[11px] text-slate-400 font-mono">
                   Soporta pausas y emociones
                 </span>
               </div>
@@ -1651,7 +1640,7 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
                         }
                         className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-all ${
                           active
-                            ? 'bg-amber-500/20 border-amber-400 text-amber-300 shadow-sm'
+                            ? 'text-amber-300 shadow-sm'
                             : 'bg-light-surface dark:bg-dark-base border-slate-800 text-slate-400 hover:text-slate-200 hover:border-slate-700'
                         }`}
                       >
@@ -1678,13 +1667,13 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
                 />
 
                 <div className="flex items-center space-x-2 pt-0.5">
-                  <span className="text-[10px] text-slate-500">Insertar expresión en texto:</span>
+                  <span className="text-[11px] text-slate-500">Insertar expresión en texto:</span>
                   {['<short pause>', '<sigh>', '<laugh>', '<breath>'].map((tag) => (
                     <button
                       key={tag}
                       type="button"
                       onClick={() => handleInsertTag(tag)}
-                      className="text-[10px] font-mono px-2 py-0.5 rounded bg-slate-900 border border-slate-800 text-slate-400 hover:text-amber-300 hover:border-amber-400/40 transition-colors"
+                      className="text-[11px] font-mono px-2 py-0.5 rounded bg-slate-900 border border-slate-800 text-slate-400 hover:text-amber-300 hover:border-amber-400/40 transition-colors"
                     >
                       +{tag}
                     </button>
@@ -1710,7 +1699,7 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
                       }
                       className={`px-3 py-1 rounded-lg text-xs font-mono font-bold transition-colors ${
                         Math.abs(currentSpeed - opt.value) < 0.02
-                          ? 'bg-trama-500 text-[#F4F1EC]'
+                          ? 'bg-slate-700 text-slate-100'
                           : 'text-slate-400 hover:text-slate-200'
                       }`}
                     >
@@ -1726,7 +1715,7 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
               type="button"
               disabled={busy || vozStatus.conectando}
               onClick={handleGenerateAiVoice}
-              className="w-full py-4 px-6 rounded-2xl text-sm font-black bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 flex items-center justify-center space-x-2.5 shadow-xl shadow-amber-500/20 active:scale-95 transition-all cursor-pointer"
+              className="w-full py-4 px-6 rounded-2xl text-sm font-semibold bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 flex items-center justify-center space-x-2.5 shadow-xl shadow-amber-500/20 active:scale-95 transition-all cursor-pointer"
             >
               {isSynthesizingLocal || isGenerating ? (
                 <>
@@ -1768,18 +1757,18 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
                 <div className="flex items-center space-x-3 min-w-0">
                   <div className={`w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0 ${
                     elevenStatus?.conectado
-                      ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/40'
-                      : 'bg-amber-500/20 text-amber-400 border border-amber-500/40'
+                      ? 'text-emerald-400 '
+                      : 'text-amber-400 '
                   }`}>
                     <AudioWaveform className="w-4 h-4" />
                   </div>
                   <div className="min-w-0">
                     <div className="flex items-center space-x-2">
-                      <span className="text-xs font-black text-slate-100">
+                      <span className="text-xs font-semibold text-slate-100">
                         {elevenStatus?.conectado ? 'ElevenLabs Conectado' : 'Conectar ElevenLabs'}
                       </span>
                       {elevenStatus?.conectado && elevenStatus.suscripcion?.tier && (
-                        <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 uppercase font-bold">
+                        <span className="text-[11px] px-2 py-0.5 rounded text-emerald-300 font-bold">
                           Plan {elevenStatus.suscripcion.tier}
                         </span>
                       )}
@@ -1849,7 +1838,7 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
                     />
                   </div>
                   {elevenQuotaExceeded && (
-                    <div className="p-2.5 rounded-xl bg-amber-950/50 border border-amber-500/40 text-[11px] text-amber-200 flex flex-wrap items-center justify-between gap-2">
+                    <div className="p-2.5 rounded-xl bg-amber-950/50 text-[11px] text-amber-200 flex flex-wrap items-center justify-between gap-2">
                       <span>
                         Este guion necesita <strong>~{estimatedElevenCredits.toLocaleString('es')}</strong> tokens y te quedan{' '}
                         <strong>{elevenStatus.suscripcion.disponibles.toLocaleString('es')}</strong>.
@@ -1859,7 +1848,7 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
                           <button
                             type="button"
                             onClick={() => setProject((p) => ({ ...p, elevenLabsModel: 'eleven_flash_v2_5' }))}
-                            className="px-2.5 py-1 rounded-lg bg-emerald-500 text-slate-950 font-black text-[11px]"
+                            className="px-2.5 py-1 rounded-lg bg-emerald-500 text-slate-950 font-semibold text-[11px]"
                           >
                             Usar Flash v2.5 (~{estimatedFlashCredits.toLocaleString('es')} tok)
                           </button>
@@ -1875,7 +1864,7 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
                               ...(selectedVsVoice ? { vozSeleccionada: selectedVsVoice.nombre, voiceStudioVoiceId: selectedVsVoice.id } : {})
                             }));
                           }}
-                          className="px-2.5 py-1 rounded-lg bg-emerald-500 text-slate-950 font-black text-[11px]"
+                          className="px-2.5 py-1 rounded-lg bg-emerald-500 text-slate-950 font-semibold text-[11px]"
                         >
                           Usar VoiceStudio local (0 tok)
                         </button>
@@ -1885,7 +1874,7 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
                             setActiveMode('ai-studio');
                             setProject((p) => ({ ...p, vozModo: 'ai-studio', vozOrigen: 'ai-studio' }));
                           }}
-                          className="px-2.5 py-1 rounded-lg bg-trama-500 text-[#F4F1EC] font-black text-[11px]"
+                          className="px-2.5 py-1 rounded-lg bg-trama-500 text-[#F4F1EC] font-semibold text-[11px]"
                         >
                           Usar AI Studio gratis
                         </button>
@@ -1910,7 +1899,7 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
                       type="button"
                       disabled={savingElevenKey || !elevenKeyInput.trim()}
                       onClick={handleConectarElevenInline}
-                      className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 text-xs font-black flex items-center space-x-1.5"
+                      className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 text-xs font-semibold flex items-center space-x-1.5"
                     >
                       <Key className="w-3.5 h-3.5" />
                       <span>{savingElevenKey ? 'Probando...' : 'Conectar'}</span>
@@ -1925,10 +1914,10 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
                 {/* TUS VOCES PERSONALIZADAS / CLONADAS */}
                 {elevenCustomVoices.length > 0 && (
                   <div className={`p-5 rounded-2xl border space-y-3.5 ${
-                    darkMode ? 'bg-dark-base border-emerald-500/30' : 'bg-white border-slate-200'
+                    darkMode ? 'bg-dark-base border-emerald-500/30' : 'bg-white border-zinc-200'
                   }`}>
                     <div className="flex items-center justify-between pb-2 border-b border-slate-800/70">
-                      <span className="text-xs font-black uppercase tracking-wider text-emerald-300 flex items-center space-x-2">
+                      <span className="text-xs font-semibold text-emerald-300 flex items-center space-x-2">
                         <Star className="w-3.5 h-3.5 text-amber-400 fill-amber-400" />
                         <span>Tus Voces Personalizadas y Clonadas ({elevenCustomVoices.length})</span>
                       </span>
@@ -1951,16 +1940,16 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
                             }
                             className={`p-3.5 rounded-xl border cursor-pointer transition-all flex items-center justify-between gap-2 ${
                               active
-                                ? 'bg-emerald-500/15 border-emerald-400 ring-1 ring-emerald-400/50'
+                                ? 'bg-slate-800 ring-1 ring-slate-500'
                                 : 'bg-light-surface dark:bg-dark-base border-slate-800 hover:border-slate-700'
                             }`}
                           >
                             <div className="min-w-0">
                               <div className="flex items-center gap-1.5">
-                                <span className={`text-sm font-black truncate ${active ? 'text-emerald-300' : 'text-slate-100'}`}>
+                                <span className={`text-sm font-semibold truncate ${active ? 'text-emerald-300' : 'text-slate-100'}`}>
                                   {v.nombre}
                                 </span>
-                                <span className="text-[9px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 font-bold uppercase flex-shrink-0">
+                                <span className="text-[11px] px-1.5 py-0.5 rounded text-amber-300 font-bold flex-shrink-0">
                                   {v.categoria === 'cloned' ? 'Clonada' : 'Personalizada'}
                                 </span>
                               </div>
@@ -1991,10 +1980,10 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
                 {/* TU BIBLIOTECA GUARDADA */}
                 {elevenLibraryVoices.length > 0 && (
                   <div className={`p-5 rounded-2xl border space-y-3.5 ${
-                    darkMode ? 'bg-dark-base border-slate-800/90' : 'bg-white border-slate-200'
+                    darkMode ? 'bg-dark-base border-slate-800/90' : 'bg-white border-zinc-200'
                   }`}>
                     <div className="flex items-center justify-between pb-2 border-b border-slate-800/70">
-                      <span className="text-xs font-black uppercase tracking-wider text-slate-300 flex items-center space-x-2">
+                      <span className="text-xs font-semibold text-slate-300 flex items-center space-x-2">
                         <Sparkles className="w-3.5 h-3.5 text-emerald-400" />
                         <span>Tu Biblioteca Guardada ({elevenLibraryVoices.length})</span>
                       </span>
@@ -2017,17 +2006,17 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
                             }
                             className={`p-3 rounded-xl border cursor-pointer transition-all flex items-center justify-between gap-2 ${
                               active
-                                ? 'bg-emerald-500/15 border-emerald-400 ring-1 ring-emerald-400/50'
+                                ? 'bg-slate-800 ring-1 ring-slate-500'
                                 : 'bg-light-surface dark:bg-dark-base border-slate-800 hover:border-slate-700'
                             }`}
                           >
                             <div className="min-w-0">
                               <div className="flex items-center gap-1.5">
-                                <span className={`text-xs font-black truncate ${active ? 'text-emerald-300' : 'text-slate-100'}`}>
+                                <span className={`text-xs font-semibold truncate ${active ? 'text-emerald-300' : 'text-slate-100'}`}>
                                   {v.nombre}
                                 </span>
                                 {v.idioma && (
-                                  <span className="text-[9px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 font-mono uppercase flex-shrink-0">
+                                  <span className="text-[11px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 font-mono flex-shrink-0">
                                     {v.idioma}
                                   </span>
                                 )}
@@ -2056,7 +2045,7 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
 
                 {/* CATÁLOGO COMPLETO + MODELO + VELOCIDAD */}
                 <div className={`p-5 rounded-2xl border space-y-4 ${
-                  darkMode ? 'bg-dark-base border-slate-800/90' : 'bg-white border-slate-200'
+                  darkMode ? 'bg-dark-base border-slate-800/90' : 'bg-white border-zinc-200'
                 }`}>
                   <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
                     <div className="sm:col-span-7">
@@ -2118,21 +2107,21 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
                             onClick={() => setProject((p) => ({ ...p, elevenLabsModel: m.id }))}
                             className={`p-2.5 rounded-xl border text-left transition-all ${
                               active
-                                ? 'bg-emerald-500/15 border-emerald-400 text-emerald-200'
+                                ? 'text-emerald-200'
                                 : 'bg-light-surface dark:bg-dark-base border-slate-800 text-slate-400 hover:border-slate-700'
                             }`}
                           >
                             <div className="flex items-center justify-between gap-1">
-                              <span className="text-xs font-black">{m.nombre}</span>
+                              <span className="text-xs font-semibold">{m.nombre}</span>
                               {m.badge && (
-                                <span className={`text-[9px] px-1.5 py-0.5 rounded font-bold uppercase ${
-                                  m.factorCosto < 1 ? 'bg-emerald-500/20 text-emerald-300' : 'bg-slate-800 text-slate-300'
+                                <span className={`text-[11px] px-1.5 py-0.5 rounded font-bold ${
+                                  m.factorCosto < 1 ? 'text-emerald-300' : 'bg-slate-800 text-slate-300'
                                 }`}>
                                   {m.badge}
                                 </span>
                               )}
                             </div>
-                            <p className="text-[10px] text-slate-400 mt-0.5">{m.descripcion}</p>
+                            <p className="text-[11px] text-slate-400 mt-0.5">{m.descripcion}</p>
                           </button>
                         );
                       })}
@@ -2171,11 +2160,11 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
                     <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-800/70">
                       <div className="flex items-center space-x-2">
                         <Sparkles className="w-4 h-4 text-emerald-400" />
-                        <span className="text-xs font-black uppercase tracking-wider text-emerald-300">
+                        <span className="text-xs font-semibold text-emerald-300">
                           Emociones Automáticas · Eleven v4 (Audio Tags)
                         </span>
                         {emotionsBadge && (
-                          <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 font-bold">
+                          <span className="text-[11px] px-2 py-0.5 rounded text-emerald-300 font-bold">
                             {emotionsBadge}
                           </span>
                         )}
@@ -2196,7 +2185,7 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
                         type="button"
                         disabled={enrichingEmotions}
                         onClick={() => handleInyectarEmociones(Boolean(elevenEmotionalDraft.trim()))}
-                        className="px-3.5 py-2 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/50 text-emerald-200 text-xs font-black flex items-center space-x-1.5 transition-all active:scale-95"
+                        className="px-3.5 py-2 rounded-xl hover:bg-emerald-500/30 text-emerald-200 text-xs font-semibold flex items-center space-x-1.5 transition-all active:scale-95"
                       >
                         {enrichingEmotions ? <RotateCw className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
                         <span>{enrichingEmotions ? 'Analizando emociones...' : 'Meter emociones al guion ahora (v4)'}</span>
@@ -2216,7 +2205,7 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
                     </div>
 
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="text-[10px] text-slate-500 mr-1">Insertar emoción:</span>
+                      <span className="text-[11px] text-slate-500 mr-1">Insertar emoción:</span>
                       {(elevenStatus.etiquetasEmocion || [
                         { tag: '[excited]', label: 'Entusiasmado' },
                         { tag: '[curious]', label: 'Curioso' },
@@ -2233,7 +2222,7 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
                           type="button"
                           onClick={() => handleInsertElevenTag(item.tag)}
                           title={item.label}
-                          className="text-[10px] font-mono px-2 py-0.5 rounded bg-slate-900 border border-slate-800 text-slate-300 hover:text-emerald-300 hover:border-emerald-400/40 transition-colors"
+                          className="text-[11px] font-mono px-2 py-0.5 rounded bg-slate-900 border border-slate-800 text-slate-300 hover:text-emerald-300 hover:border-emerald-400/40 transition-colors"
                         >
                           +{item.tag}
                         </button>
@@ -2255,7 +2244,7 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
                   type="button"
                   disabled={busy || elevenQuotaExceeded || !selectedElevenVoice}
                   onClick={handleGenerateElevenVoice}
-                  className="w-full py-4 px-6 rounded-2xl text-sm font-black bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 flex items-center justify-center space-x-2.5 shadow-xl shadow-emerald-500/20 active:scale-95 transition-all cursor-pointer"
+                  className="w-full py-4 px-6 rounded-2xl text-sm font-semibold bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 flex items-center justify-center space-x-2.5 shadow-xl shadow-emerald-500/20 active:scale-95 transition-all cursor-pointer"
                 >
                   {isSynthesizingLocal || isGenerating ? (
                     <>
@@ -2295,24 +2284,24 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center space-x-3 min-w-0">
                   <div className={`p-2.5 rounded-xl flex-shrink-0 ${
-                    vsStatus?.ejecutando ? 'bg-emerald-500/15 text-emerald-400' : 'bg-amber-500/15 text-amber-400'
+                    vsStatus?.ejecutando ? 'text-emerald-400' : 'text-amber-400'
                   }`}>
                     <HardDrive className="w-5 h-5" />
                   </div>
                   <div className="min-w-0">
                     <div className="flex items-center flex-wrap gap-2">
-                      <h3 className="text-sm font-black text-slate-100">
+                      <h3 className="text-sm font-semibold text-slate-100">
                         VoiceStudio Local (Apple Silicon)
                       </h3>
-                      <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
+                      <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full border ${
                         vsStatus?.ejecutando
-                          ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
-                          : 'bg-amber-500/15 border-amber-500/40 text-amber-300'
+                          ? 'text-emerald-300'
+                          : 'text-amber-300'
                       }`}>
                         {vsStatus?.ejecutando ? 'Activo · 0 tokens' : vsStatus?.instalado ? 'En reposo' : 'No instalado'}
                       </span>
                       {vsStatus?.respaldoAutomaticoElevenLabs && (
-                        <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-300">
+                        <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded text-emerald-300">
                           <ShieldCheck className="w-3 h-3" /> Respaldo auto de ElevenLabs
                         </span>
                       )}
@@ -2331,7 +2320,7 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
                       type="button"
                       disabled={startingVs}
                       onClick={handleStartVoiceStudio}
-                      className="px-3.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-black flex items-center space-x-1.5"
+                      className="px-3.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-semibold flex items-center space-x-1.5"
                     >
                       <Power className={`w-3.5 h-3.5 ${startingVs ? 'animate-pulse' : ''}`} />
                       <span>{startingVs ? 'Iniciando...' : 'Iniciar VoiceStudio'}</span>
@@ -2352,7 +2341,7 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
                   <button
                     type="button"
                     onClick={() => setVsCloneOpen((v) => !v)}
-                    className="px-3 py-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-300 text-xs font-black flex items-center space-x-1.5"
+                    className="px-3 py-2 rounded-xl text-emerald-300 text-xs font-semibold flex items-center space-x-1.5"
                   >
                     <Mic className="w-3.5 h-3.5" />
                     <span>{vsCloneOpen ? 'Cerrar clonador' : '+ Clonar voz'}</span>
@@ -2396,7 +2385,7 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
                       type="button"
                       disabled={vsCloning || !vsCloneName.trim() || !vsCloneFile}
                       onClick={handleCloneVsVoice}
-                      className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 text-xs font-black"
+                      className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 text-xs font-semibold"
                     >
                       {vsCloning ? 'Clonando...' : 'Clonar ahora'}
                     </button>
@@ -2408,10 +2397,10 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
             {vsStatus?.ejecutando && (
               <>
                 <div className={`p-5 rounded-2xl border space-y-3.5 ${
-                  darkMode ? 'bg-dark-base border-emerald-500/30' : 'bg-white border-slate-200'
+                  darkMode ? 'bg-dark-base border-emerald-500/30' : 'bg-white border-zinc-200'
                 }`}>
                   <div className="flex items-center justify-between pb-2 border-b border-slate-800/70">
-                    <span className="text-xs font-black uppercase tracking-wider text-emerald-300 flex items-center space-x-2">
+                    <span className="text-xs font-semibold text-emerald-300 flex items-center space-x-2">
                       <Star className="w-3.5 h-3.5 text-emerald-400 fill-emerald-400" />
                       <span>Voces Clonadas y Locales ({vsStatus.voces.length})</span>
                     </span>
@@ -2436,22 +2425,22 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
                           }}
                           className={`p-3 rounded-xl border transition-all cursor-pointer flex items-center justify-between gap-2 ${
                             isSel
-                              ? 'bg-emerald-500/15 border-emerald-400 ring-1 ring-emerald-400/40'
+                              ? 'bg-slate-800 ring-1 ring-slate-500'
                               : 'bg-light-surface dark:bg-dark-base border-slate-800 hover:border-slate-600'
                           }`}
                         >
                           <div className="min-w-0 flex-1">
                             <div className="flex items-center gap-1.5">
-                              <span className={`text-xs font-black truncate ${isSel ? 'text-emerald-200' : 'text-slate-100'}`}>
+                              <span className={`text-xs font-semibold truncate ${isSel ? 'text-emerald-200' : 'text-slate-100'}`}>
                                 {v.nombre}
                               </span>
                               {v.esClonada && (
-                                <span className="text-[9px] px-1.5 py-0.2 rounded bg-emerald-500/20 text-emerald-300 font-bold">
+                                <span className="text-[11px] px-1.5 py-0.2 rounded text-emerald-300 font-bold">
                                   ★ Clonada
                                 </span>
                               )}
                             </div>
-                            <p className="text-[10px] text-slate-400 truncate mt-0.5">
+                            <p className="text-[11px] text-slate-400 truncate mt-0.5">
                               {v.idioma} · {v.descripcion}
                             </p>
                           </div>
@@ -2481,11 +2470,11 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
                 {/* Motor VoiceStudio (OmniVoice 24 kHz vs VoxCPM2 48 kHz + Emociones MPS) */}
                 {vsStatus.motores && vsStatus.motores.some((m) => m.id === 'voxcpm2') && (
                   <div className={`p-4 rounded-2xl border space-y-3 ${
-                    darkMode ? 'bg-dark-base border-slate-800' : 'bg-white border-slate-200'
+                    darkMode ? 'bg-dark-base border-slate-800' : 'bg-white border-zinc-200'
                   }`}>
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div>
-                        <div className="text-xs font-black text-slate-200">Motor de síntesis y emociones local</div>
+                        <div className="text-xs font-semibold text-slate-200">Motor de síntesis y emociones local</div>
                         <p className="text-[11px] text-slate-500">
                           {vsStatus.motorActivo === 'voxcpm2'
                             ? 'VoxCPM2 activo: 48 kHz estudio en Apple Silicon con dirección emocional controlada (tipo ElevenLabs).'
@@ -2549,9 +2538,9 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
                               key={lbl}
                               type="button"
                               onClick={() => setProject((p) => ({ ...p, vozEstilo: prompt }))}
-                              className={`px-2.5 py-1 rounded-lg text-[10.5px] font-semibold border transition-colors ${
+                              className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors ${
                                 project.vozEstilo === prompt
-                                  ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-200'
+                                  ? 'text-emerald-200'
                                   : 'bg-slate-900/90 border-slate-700/80 text-slate-300 hover:text-white'
                               }`}
                             >
@@ -2573,10 +2562,10 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
 
                 {/* Velocidad VoiceStudio */}
                 <div className={`p-4 rounded-2xl border flex flex-wrap items-center justify-between gap-3 ${
-                  darkMode ? 'bg-dark-base border-slate-800' : 'bg-white border-slate-200'
+                  darkMode ? 'bg-dark-base border-slate-800' : 'bg-white border-zinc-200'
                 }`}>
                   <div>
-                    <div className="text-xs font-black text-slate-200">Velocidad de locución</div>
+                    <div className="text-xs font-semibold text-slate-200">Velocidad de locución</div>
                     <p className="text-[11px] text-slate-500">1.0x conserva la cadencia más natural de la voz clonada</p>
                   </div>
                   <div className="flex items-center gap-1.5">
@@ -2601,7 +2590,7 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
                   type="button"
                   disabled={busy || !selectedVsVoice || !vsStatus.modeloListo}
                   onClick={handleGenerateVoiceStudioVoice}
-                  className="w-full py-4 px-6 rounded-2xl text-sm font-black bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 flex items-center justify-center space-x-2.5 shadow-xl shadow-emerald-500/20 active:scale-95 transition-all cursor-pointer"
+                  className="w-full py-4 px-6 rounded-2xl text-sm font-semibold bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 flex items-center justify-center space-x-2.5 shadow-xl shadow-emerald-500/20 active:scale-95 transition-all cursor-pointer"
                 >
                   {isSynthesizingLocal || isGenerating ? (
                     <>
@@ -2633,7 +2622,7 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
         {activeMode === 'custom-upload' && (
           <div className="space-y-4 animate-fadeIn">
             <div className={`p-6 sm:p-8 rounded-2xl border space-y-5 ${
-              darkMode ? 'bg-dark-base border-slate-800/90' : 'bg-white border-slate-200'
+              darkMode ? 'bg-dark-base border-slate-800/90' : 'bg-white border-zinc-200'
             }`}>
               <div className="flex items-center justify-between pb-3 border-b border-slate-800/70">
                 <div className="flex items-center space-x-3">
@@ -2641,7 +2630,7 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
                     <FileAudio className="w-6 h-6" />
                   </div>
                   <div>
-                    <h3 className="text-base font-black text-slate-100">
+                    <h3 className="text-base font-semibold text-slate-100">
                       Subir mi Propio Archivo de Audio
                     </h3>
                     <p className="text-xs text-slate-400 mt-0.5">
@@ -2650,7 +2639,7 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
                   </div>
                 </div>
                 {project.vozOrigen === 'custom-upload' && hasAudio && (
-                  <span className="px-3 py-1 rounded-full text-xs font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+                  <span className="px-3 py-1 rounded text-xs font-bold text-emerald-300 ">
                     Audio Propio Activo
                   </span>
                 )}
@@ -2683,11 +2672,11 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
                 onClick={() => fileInputRef.current?.click()}
                 className={`p-10 sm:p-14 rounded-2xl border-2 border-dashed text-center transition-all cursor-pointer ${
                   isDragOver
-                    ? 'border-amber-400 bg-amber-500/15 text-amber-200 scale-[1.01]'
+                    ? ' text-amber-200 scale-[1.01]'
                     : 'border-slate-700/80 bg-light-surface dark:bg-dark-base hover:border-amber-400/70 text-slate-300 hover:bg-slate-900/30'
                 }`}
               >
-                <div className="w-16 h-16 rounded-2xl bg-amber-500/15 border border-amber-500/30 text-amber-400 flex items-center justify-center mx-auto mb-4">
+                <div className="w-16 h-16 rounded-2xl text-amber-400 flex items-center justify-center mx-auto mb-4">
                   <Upload className="w-8 h-8" />
                 </div>
                 <p className="text-base font-bold text-slate-100">
@@ -2699,7 +2688,7 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
               </div>
 
               {uploadError && (
-                <p className="text-xs text-red-400 font-semibold p-3 rounded-xl bg-red-950/40 border border-red-500/30">
+                <p className="text-xs text-red-400 font-semibold p-3 rounded-xl bg-red-950/40 ">
                   {uploadError}
                 </p>
               )}
@@ -2725,7 +2714,7 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
         {/* TEXTO DEL GUION DE REFERENCIA (DESPLEGABLE / VERIFICACIÓN)             */}
         {/* ===================================================================== */}
         <div className={`p-4 rounded-2xl border space-y-3 ${
-          darkMode ? 'bg-dark-base/90 border-slate-800/80' : 'bg-white border-slate-200'
+          darkMode ? 'bg-dark-base/90 border-slate-800/80' : 'bg-white border-zinc-200'
         }`}>
           <div
             onClick={() => setIsScriptExpanded(!isScriptExpanded)}
@@ -2733,7 +2722,7 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
           >
             <div className="flex items-center space-x-2">
               <Volume2 className="w-4 h-4 text-amber-400" />
-              <h3 className="text-xs font-bold text-slate-300 uppercase tracking-wider">
+              <h3 className="text-xs font-bold text-slate-300 ">
                 Guion a Narrar (Normalizado con cifras.py)
               </h3>
             </div>

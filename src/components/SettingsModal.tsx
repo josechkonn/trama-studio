@@ -1,3 +1,4 @@
+import { ActualizacionesCard } from './Actualizaciones';
 import { CodexSettings } from './CodexSettings';
 import { ClaudeCodeSettings } from './ClaudeCodeSettings';
 import { CreadorSettings } from './CreadorSettings';
@@ -35,7 +36,9 @@ import {
   Upload,
   PlaySquare,
   FolderSearch,
-  Download
+  Download,
+  ChevronDown,
+  ChevronRight
 } from 'lucide-react';
 import { TripoConfig, AIStudioStatus, ElevenLabsStatus, VoiceStudioStatus } from '../types';
 import { FEATURE_FLAGS } from '../featureFlags';
@@ -72,6 +75,14 @@ export interface AntigravityCuenta {
 
 const horaCorta = (ms: number) => new Date(ms).toLocaleTimeString('es', { hour: '2-digit', minute: '2-digit' });
 const duracionCorta = (s: number) => s >= 60 ? `${Math.floor(s / 60)} min ${Math.round(s % 60)} s` : `${Math.round(s)} s`;
+const formatearResetsIn = (s?: string | null) =>
+  String(s || '')
+    .replace(/\bdays\b/gi, 'días')
+    .replace(/\bday\b/gi, 'día')
+    .replace(/\bhours\b/gi, 'horas')
+    .replace(/\bhour\b/gi, 'hora')
+    .replace(/\bminutes\b/gi, 'minutos')
+    .replace(/\bminute\b/gi, 'minuto');
 
 interface WorkspaceState {
   rootPath: string;
@@ -126,7 +137,7 @@ const palette = (darkMode: boolean) => darkMode
       faint: 'text-[#63636E]',
       input: 'bg-dark-base border-dark-border text-[#F4F1EC] placeholder:text-[#63636E] focus:border-trama-400',
       ghost: 'bg-dark-elevated hover:border-dark-border-strong border border-dark-border text-[#F4F1EC]',
-      navOn: 'bg-trama-500/15 text-[#F4F1EC] border border-trama-500/35',
+      navOn: 'bg-dark-elevated text-[#F4F1EC] ',
       navOff: 'text-[#A1A1AA] hover:text-[#F4F1EC] hover:bg-dark-elevated/70 border border-transparent',
       track: 'bg-white/10'
     }
@@ -140,7 +151,7 @@ const palette = (darkMode: boolean) => darkMode
       faint: 'text-[#8A8A94]',
       input: 'bg-light-card border-light-border text-[#141417] placeholder:text-[#8A8A94] focus:border-trama-600',
       ghost: 'bg-light-elevated hover:border-light-border-strong border border-light-border text-[#141417]',
-      navOn: 'bg-trama-600/10 text-[#141417] border border-trama-600/25',
+      navOn: 'bg-light-elevated text-[#141417] ',
       navOff: 'text-[#575760] hover:text-[#141417] hover:bg-light-elevated border border-transparent',
       track: 'bg-black/10'
     };
@@ -154,7 +165,7 @@ const Switch = ({ t, on, onChange, label }: { t: Theme; on: boolean; onChange: (
     aria-checked={on}
     aria-label={label}
     onClick={() => onChange(!on)}
-    className={`relative w-9 h-5 rounded-full transition-colors flex-shrink-0 ${on ? 'bg-amber-500' : t.track}`}
+    className={`relative w-9 h-5 rounded-full transition-colors flex-shrink-0 ${on ? 'bg-trama-500' : t.track}`}
   >
     <span className={`absolute top-0.5 left-0.5 w-4 h-4 rounded-full bg-white shadow transition-transform ${on ? 'translate-x-4' : ''}`} />
   </button>
@@ -179,8 +190,8 @@ const Group = ({ t, title, children, footer }: { t: Theme; title?: string; child
 );
 
 const Status = ({ t, ok, children }: { t: Theme; ok: boolean; children: React.ReactNode }) => (
-  <span className={`inline-flex items-center gap-1.5 text-xs ${ok ? 'text-emerald-500' : t.muted}`}>
-    <span className={`w-1.5 h-1.5 rounded-full ${ok ? 'bg-emerald-500' : 'bg-zinc-500'}`} />
+  <span className={`inline-flex items-center gap-1.5 text-xs whitespace-nowrap flex-shrink-0 ${ok ? 'text-emerald-500' : t.muted}`}>
+    <span className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${ok ? 'bg-emerald-500' : 'bg-zinc-500'}`} />
     {children}
   </span>
 );
@@ -228,24 +239,20 @@ const SonidoSettings = ({ t, btnGhost, onEstado }: { t: Theme; btnGhost: string;
 
   return (
     <>
-      <p className={`text-[13px] ${t.muted}`}>
-        Biblioteca abierta de música y efectos de sonido sin copyright mediante{' '}
-        <a href={catalogoUrl} target="_blank" rel="noreferrer" className="text-amber-500 underline inline-flex items-center gap-0.5">Openverse<ExternalLink className="w-3 h-3" /></a>
-        {' '}(Freesound CC0, Jamendo y Wikimedia Commons). Es 100% gratuita, abierta y no requiere cuenta ni suscripción: la IA busca, descarga al proyecto y el motor sonoro mezcla y comprueba niveles automáticamente.
-      </p>
-
-      <Group t={t} title="Biblioteca abierta (Sin copyright)" footer={<>Los efectos de sonido (SFX) siempre priorizan licencias CC0 / Dominio Público sin atribución. Si desactivas la biblioteca, cada estilo usa solo su kit local.</>}>
+      <Group t={t} title="Biblioteca sin copyright">
         <Row
           t={t}
           title={
-            <span className="inline-flex items-center gap-2">
-              Openverse Audio
+            <span className="inline-flex items-center gap-2 flex-wrap">
+              <a href={catalogoUrl} target="_blank" rel="noreferrer" className="hover:underline inline-flex items-center gap-1">
+                Openverse Audio<ExternalLink className={`w-3 h-3 ${t.faint}`} />
+              </a>
               <Status t={t} ok={!cuenta?.error && (cuenta?.activa ?? true)}>
                 {cuenta?.error ? 'Con error' : (cuenta?.activa ?? true) ? 'Activa · Gratis' : 'En pausa'}
               </Status>
             </span>
           }
-          hint={cuenta?.proveedor || 'Freesound CC0 + Jamendo + Wikimedia Commons · Sin API key'}
+          hint="Música y efectos libres. Sin cuenta ni API key."
         >
           <Switch
             t={t}
@@ -257,25 +264,25 @@ const SonidoSettings = ({ t, btnGhost, onEstado }: { t: Theme; btnGhost: string;
 
         <Row
           t={t}
-          title="Filtro de licencia para música"
+          title="Licencia de música"
           hint={cuenta?.licencia === 'cc0'
-            ? 'Solo CC0 / Dominio Público: cero copyright y cero atribución requerida.'
-            : 'Uso comercial (CC0 + CC-BY): incluye música instrumental de Jamendo y Freesound.'}
+            ? 'Solo dominio público (CC0).'
+            : 'Uso comercial (CC0 + CC-BY).'}
         >
           <div className="flex items-center gap-1.5">
             <button
               type="button"
               disabled={!!ocupado}
               onClick={() => pedir('licencia', '/api/sonido/licencia', { method: 'POST', body: JSON.stringify({ licencia: 'comercial' }) })}
-              className={`px-2.5 h-7 rounded-md text-xs font-medium transition-colors ${(cuenta?.licencia || 'comercial') === 'comercial' ? 'bg-amber-500 text-white' : t.ghost}`}
+              className={`px-2.5 h-7 rounded-md text-xs font-medium transition-colors ${(cuenta?.licencia || 'comercial') === 'comercial' ? 'bg-trama-500 text-white' : t.ghost}`}
             >
-              Comercial (CC0 + CC-BY)
+              Comercial
             </button>
             <button
               type="button"
               disabled={!!ocupado}
               onClick={() => pedir('licencia', '/api/sonido/licencia', { method: 'POST', body: JSON.stringify({ licencia: 'cc0' }) })}
-              className={`px-2.5 h-7 rounded-md text-xs font-medium transition-colors ${cuenta?.licencia === 'cc0' ? 'bg-amber-500 text-white' : t.ghost}`}
+              className={`px-2.5 h-7 rounded-md text-xs font-medium transition-colors ${cuenta?.licencia === 'cc0' ? 'bg-trama-500 text-white' : t.ghost}`}
             >
               Solo CC0
             </button>
@@ -284,23 +291,34 @@ const SonidoSettings = ({ t, btnGhost, onEstado }: { t: Theme; btnGhost: string;
 
         <Row
           t={t}
-          title="Herramientas MCP disponibles"
-          hint={`buscar_musica · buscar_efectos · descargar_sonido · última prueba: ${fecha(cuenta?.verificada)}`}
+          title="Conexión"
+          hint={`Última prueba: ${fecha(cuenta?.verificada)}`}
         >
           <button type="button" className={btnGhost} disabled={!!ocupado} onClick={() => pedir('verificar', '/api/sonido/verificar')}>
-            {ocupado === 'verificar' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}Probar conexión
+            {ocupado === 'verificar' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}Probar
           </button>
         </Row>
       </Group>
-      {error && <p role="alert" className="text-[13px] text-amber-500">{error}</p>}
+      {error && <p role="alert" className="text-[13px] text-rose-400">{error}</p>}
 
-      <Group t={t} title="Motor sonoro de cada estilo" footer="La música se mide contra la voz: baja mientras se habla y sube en los silencios largos. Al montar, el motor comprueba que cada efecto suene en su cuadro y que la música no tape la voz.">
-        {perfiles.map(p => (
-          <Row key={p.id} t={t} title={p.nombre} hint={<>{POLITICA[p.musica] || p.musica} · {p.bajoVoz} dB bajo la voz, {p.hueco} dB en silencios · efectos: {p.efectos.join(', ')}</>}>
-            <span className={`text-xs ${t.faint}`}>{MONTAJE[p.montaje] || p.montaje}</span>
-          </Row>
-        ))}
-      </Group>
+      {perfiles.length > 0 && (
+        <Group t={t} title="Mezcla por estilo">
+          {perfiles.map(p => (
+            <Row
+              key={p.id}
+              t={t}
+              title={p.nombre}
+              hint={
+                <span className="tabular-nums">
+                  {POLITICA[p.musica] || p.musica} · {p.bajoVoz} dB voz / {p.hueco} dB silencios · {p.efectos.join(', ')}
+                </span>
+              }
+            >
+              <span className={`text-xs whitespace-nowrap ${t.faint}`}>{MONTAJE[p.montaje] || p.montaje}</span>
+            </Row>
+          ))}
+        </Group>
+      )}
     </>
   );
 };
@@ -333,25 +351,28 @@ const ApisRecursosSettings = ({ t, btnPrimary, btnGhost, inputCls, onEstado }: {
   return (
     <>
       <p className={`text-[13px] ${t.muted}`}>
-        La dirección de motion graphics del estilo Flujo (skill <span className="font-mono">motion-video-director</span>) busca sola fotos y clips profesionales, efectos de sonido y fuentes para investigar. Ninguna clave es obligatoria: sin ellas usa LottieFiles, Iconify, Openverse y Wikimedia. Con ellas, el material sube de nivel.
+        Opcionales. Sin claves, TRAMA usa bibliotecas gratuitas (LottieFiles, Iconify, Openverse y Wikimedia).
       </p>
-      <Group t={t} title="APIs" footer="Las claves se guardan solo en este Mac, fuera de los proyectos, y la IA nunca las ve: el buscador de recursos las usa por ella. TRAMA prueba cada clave antes de guardarla.">
+      <Group t={t} title="Claves opcionales">
         {apis.map(a => (
           <div key={a.id} className="px-4 py-3 space-y-2">
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
-                <div className="text-[13px] font-medium inline-flex items-center gap-2">{a.nombre} <Status t={t} ok={a.configurada}>{a.configurada ? 'Conectada' : 'Sin conectar'}</Status></div>
+                <div className="text-[13px] font-medium inline-flex items-center gap-2 flex-wrap">
+                  {a.nombre}
+                  <Status t={t} ok={a.configurada}>{a.configurada ? 'Conectada' : 'Opcional'}</Status>
+                </div>
                 <div className={`text-xs mt-0.5 ${t.muted}`}>{a.para}</div>
                 {a.configurada && <div className={`text-xs mt-0.5 font-mono ${t.faint}`}>{a.muestra}</div>}
               </div>
               <div className="flex items-center gap-2 flex-shrink-0">
-                <a href={a.donde} target="_blank" rel="noreferrer" className="text-xs text-amber-500 underline inline-flex items-center gap-0.5">Sacar clave<ExternalLink className="w-3 h-3" /></a>
+                <a href={a.donde} target="_blank" rel="noreferrer" className="text-xs text-trama-400 underline inline-flex items-center gap-0.5">Sacar clave<ExternalLink className="w-3 h-3" /></a>
                 {a.configurada && (
                   <>
                     <button type="button" className={btnGhost} disabled={!!ocupado} onClick={() => pedir(a.id, 'probar', `/api/apis-recursos/${a.id}/probar`, { method: 'POST' })}>
                       {ocupado === `probar:${a.id}` ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}Probar
                     </button>
-                    <button type="button" className={btnGhost} disabled={!!ocupado} aria-label={`Borrar la clave de ${a.nombre}`} onClick={() => { if (window.confirm(`¿Borrar la clave de ${a.nombre} de este Mac?`)) pedir(a.id, 'borrar', `/api/apis-recursos/${a.id}`, { method: 'DELETE' }); }}>
+                    <button type="button" className={btnGhost} disabled={!!ocupado} aria-label={`Borrar la clave de ${a.nombre}`} onClick={() => { if (window.confirm(`¿Borrar la clave de ${a.nombre} de este equipo?`)) pedir(a.id, 'borrar', `/api/apis-recursos/${a.id}`, { method: 'DELETE' }); }}>
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
                   </>
@@ -363,17 +384,13 @@ const ApisRecursosSettings = ({ t, btnPrimary, btnGhost, inputCls, onEstado }: {
                 <input type={ver[a.id] ? 'text' : 'password'} value={valores[a.id] || ''} onChange={e => setValores(v => ({ ...v, [a.id]: e.target.value }))} placeholder={a.configurada ? `Cambiar ${a.campo}` : a.campo} className={`${inputCls} pr-8`} autoComplete="off" spellCheck={false} aria-label={`${a.campo} de ${a.nombre}`} />
                 <button type="button" onClick={() => setVer(v => ({ ...v, [a.id]: !v[a.id] }))} aria-label={ver[a.id] ? 'Ocultar clave' : 'Mostrar clave'} className={`absolute right-2 top-1/2 -translate-y-1/2 ${t.faint}`}>{ver[a.id] ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}</button>
               </div>
-              <button type="button" className={btnPrimary} disabled={!(valores[a.id] || '').trim() || !!ocupado} onClick={async () => { if (await pedir(a.id, 'guardar', `/api/apis-recursos/${a.id}`, { method: 'POST', body: JSON.stringify({ clave: valores[a.id].trim() }) })) setValores(v => ({ ...v, [a.id]: '' })); }}>
-                {ocupado === `guardar:${a.id}` ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Key className="w-3.5 h-3.5" />}Probar y guardar
+              <button type="button" className={(valores[a.id] || '').trim() ? btnPrimary : btnGhost} disabled={!(valores[a.id] || '').trim() || !!ocupado} onClick={async () => { if (await pedir(a.id, 'guardar', `/api/apis-recursos/${a.id}`, { method: 'POST', body: JSON.stringify({ clave: valores[a.id].trim() }) })) setValores(v => ({ ...v, [a.id]: '' })); }}>
+                {ocupado === `guardar:${a.id}` ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Key className="w-3.5 h-3.5" />}Guardar
               </button>
             </div>
-            {estado[a.id] && <p role="status" className={`text-xs ${estado[a.id].ok ? 'text-emerald-500' : 'text-amber-500'}`}>{estado[a.id].texto}</p>}
+            {estado[a.id] && <p role="status" className={`text-xs ${estado[a.id].ok ? 'text-emerald-500' : 'text-rose-400'}`}>{estado[a.id].texto}</p>}
           </div>
         ))}
-      </Group>
-      <Group t={t} title="Siempre disponibles, sin clave">
-        <Row t={t} title="LottieFiles" hint="Animaciones Lottie (íconos y personajes animados) para el elemento «lottie» de Flujo." />
-        <Row t={t} title="Iconify · Simple Icons · Openverse · Wikimedia" hint="Íconos, logos de marca, fotos y texturas con licencia." />
       </Group>
     </>
   );
@@ -400,6 +417,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [sonidoLibreActivo, setSonidoLibreActivo] = useState(true);
   const [creadorListo, setCreadorListo] = useState(false);
   const [youtubeConectado, setYoutubeConectado] = useState(false);
+  const [codexConectado, setCodexConectado] = useState(false);
+  const [claudeConectado, setClaudeConectado] = useState(false);
 
   useEffect(() => {
     if (!isOpen || !FEATURE_FLAGS.youtube) return;
@@ -493,11 +512,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [customClientSecret, setCustomClientSecret] = useState('');
   const [mostrarConfigOAuth, setMostrarConfigOAuth] = useState(false);
   const [guardandoConfigOAuth, setGuardandoConfigOAuth] = useState(false);
-  const [oauthFeedback, setOauthFeedback] = useState<string | null>(null);
+  const [oauthFeedback, setOauthFeedback] = useState<{ ok: boolean; text: string } | null>(null);
+  const [conectandoOAuth, setConectandoOAuth] = useState(false);
   const agyRef = useRef({ cuentas: agyCuentas, activa: agyCuentaActiva });
   agyRef.current = { cuentas: agyCuentas, activa: agyCuentaActiva };
 
-  const flash = (text: string, ms = 3500) => { setOauthFeedback(text); window.setTimeout(() => setOauthFeedback(null), ms); };
+  const flash = (text: string, ok = true, ms = 4000) => {
+    setOauthFeedback({ ok, text });
+    window.setTimeout(() => setOauthFeedback(prev => (prev?.text === text ? null : prev)), ms);
+  };
 
   const cargarAgyCuentas = async () => {
     try {
@@ -569,10 +592,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   };
 
   const handleIniciarOAuth = async () => {
+    setConectandoOAuth(true);
     try {
-      setOauthFeedback('Se abrió el navegador para iniciar sesión con Google…');
+      setOauthFeedback({ ok: true, text: 'Se abrió el navegador para iniciar sesión con Google…' });
       const data = await postJson('/api/antigravity/iniciar-oauth');
-      if (!data.success) { setOauthFeedback(`Error: ${data.error}`); return; }
+      if (!data.success) {
+        setOauthFeedback({ ok: false, text: data.error || 'No se pudo iniciar sesión.' });
+        return;
+      }
       const poll = window.setInterval(async () => {
         const d = await (await fetch(`${API}/api/antigravity/cuentas`)).json();
         const { cuentas, activa } = agyRef.current;
@@ -584,13 +611,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             window.clearInterval(poll);
             setAgyCuentas(d.cuentas);
             setAgyCuentaActiva(d.activa);
-            flash('Cuenta de Google conectada.');
+            window.dispatchEvent(new Event('trama-antigravity-updated'));
+            flash('Cuenta de Google conectada.', true);
           }
         }
       }, 2000);
-      window.setTimeout(() => window.clearInterval(poll), 60000);
+      window.setTimeout(() => window.clearInterval(poll), 120000);
     } catch (e: any) {
-      setOauthFeedback(`Error: ${e.message}`);
+      setOauthFeedback({ ok: false, text: e.message || 'No se pudo iniciar sesión.' });
+    } finally {
+      setConectandoOAuth(false);
     }
   };
 
@@ -610,10 +640,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       if (data.success) {
         setConfigOAuth({ clientId: data.clientId, tieneClientSecret: data.tieneClientSecret });
         setCustomClientSecret('');
-        flash('Credenciales guardadas.');
+        flash('Credenciales guardadas.', true);
       }
     } catch (e: any) {
-      setOauthFeedback(`Error: ${e.message}`);
+      setOauthFeedback({ ok: false, text: e.message });
     } finally {
       setGuardandoConfigOAuth(false);
     }
@@ -640,6 +670,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [vsCloneFile, setVsCloneFile] = useState<File | null>(null);
   const [vsPlayingId, setVsPlayingId] = useState<string | null>(null);
   const vsAudioRef = useRef<HTMLAudioElement | null>(null);
+  const [mostrarCambiarElevenKey, setMostrarCambiarElevenKey] = useState(false);
+  const [mostrarVsClonar, setMostrarVsClonar] = useState(false);
+  const [mostrarVsUrl, setMostrarVsUrl] = useState(false);
+  const [mostrarGeminiKeyForm, setMostrarGeminiKeyForm] = useState(false);
 
   const refreshVozStatus = () => {
     fetch(`${API}/api/voz`).then(r => r.json()).then(data => { if (data) setAiStudioStatus(prev => ({ ...prev, ...data })); }).catch(() => {});
@@ -751,6 +785,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     cargarAgyCuentas();
     fetch(`${API}/api/sonido/cuenta`).then(r => r.json()).then(d => setSonidoLibreActivo(Boolean(d.cuenta?.activa))).catch(() => {});
     fetch(`${API}/api/creador/config`).then(r => r.json()).then(d => setCreadorListo(Boolean(d.listo))).catch(() => {});
+    fetch(`${API}/api/codex/status`).then(r => r.json()).then(d => setCodexConectado(Boolean(d.account))).catch(() => {});
+    fetch(`${API}/api/claude-code/status`).then(r => r.json()).then(d => setClaudeConectado(Boolean(d.account))).catch(() => {});
     if (FEATURE_FLAGS.tripoAi) {
       fetch(`${API}/api/tripo-web/estado`).then(r => r.json()).then(d => { if (d.cuenta) setTripoWebStatus(d.cuenta); }).catch(() => {});
       fetch(`${API}/api/tripo/config`).then(r => r.json()).then(data => {
@@ -774,18 +810,39 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const btnGhost = `px-3 h-8 rounded-control text-[13px] font-medium disabled:opacity-50 inline-flex items-center gap-1.5 transition-colors ${t.ghost}`;
   const inputCls = `w-full h-8 rounded-control border px-2.5 text-[13px] font-mono outline-none transition-colors ${t.input}`;
 
-  const nav: { id: Section; label: string; icon: React.ElementType; badge?: boolean }[] = [
-    { id: 'almacenamiento', label: 'Almacenamiento', icon: HardDrive, badge: ws?.disponible === false },
-    { id: 'creador', label: 'Modo Creador', icon: Flame },
-    ...(FEATURE_FLAGS.youtube ? [{ id: 'youtube' as Section, label: 'YouTube', icon: PlaySquare }] : []),
-    { id: 'codex', label: 'ChatGPT · Codex', icon: Bot },
-    { id: 'claude', label: 'Claude Code', icon: Bot },
-    { id: 'antigravity', label: 'Antigravity', icon: Cpu },
-    { id: 'voz', label: 'Voz', icon: Mic },
-    { id: 'sonido', label: 'Sonido · Libre (CC0)', icon: Music },
-    { id: 'apis', label: 'APIs de recursos', icon: Layers },
-    ...(FEATURE_FLAGS.tripoAi ? [{ id: 'tripo3d' as Section, label: 'Modelos 3D', icon: Box }] : [])
+  const navGroups: { title: string; items: { id: Section; label: string; icon: React.ElementType; badge?: boolean }[] }[] = [
+    {
+      title: 'IA · elige una',
+      items: [
+        { id: 'antigravity', label: 'Antigravity', icon: Cpu },
+        { id: 'codex', label: 'ChatGPT · Codex', icon: Bot },
+        { id: 'claude', label: 'Claude Code', icon: Bot }
+      ]
+    },
+    {
+      title: 'Audio',
+      items: [
+        { id: 'voz', label: 'Voz', icon: Mic },
+        { id: 'sonido', label: 'Sonido', icon: Music }
+      ]
+    },
+    {
+      title: 'Creador',
+      items: [
+        { id: 'creador', label: 'Modo Creador', icon: Flame },
+        ...(FEATURE_FLAGS.youtube ? [{ id: 'youtube' as Section, label: 'YouTube', icon: PlaySquare }] : [])
+      ]
+    },
+    {
+      title: 'Sistema',
+      items: [
+        { id: 'almacenamiento', label: 'Almacenamiento', icon: HardDrive, badge: ws?.disponible === false },
+        { id: 'apis', label: 'APIs de recursos', icon: Layers },
+        ...(FEATURE_FLAGS.tripoAi ? [{ id: 'tripo3d' as Section, label: 'Modelos 3D', icon: Box }] : [])
+      ]
+    }
   ];
+  const nav = navGroups.flatMap(g => g.items);
 
   const usedPct = ws?.espacio ? Math.round(((ws.espacio.total - ws.espacio.libre) / ws.espacio.total) * 100) : 0;
   const GROUPED: Record<string, string> = { videos: 'Videos terminados (16:9 y 9:16)', imagenes: 'Portadas, recortes y referencias', audio: 'Locuciones, efectos y música' };
@@ -799,30 +856,40 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       className="fixed inset-0 z-50 flex items-center justify-center p-6 bg-black/50 backdrop-blur-sm select-none animate-fadeIn"
       onMouseDown={e => { if (e.target === e.currentTarget && !applying) onClose(); }}
     >
-      <div className={`w-full max-w-4xl h-[min(640px,88vh)] rounded-modal border overflow-hidden flex ${t.shell}`}>
+      <div className={`w-full max-w-4xl h-[min(680px,88vh)] rounded-modal border overflow-hidden flex ${t.shell}`}>
         {/* Barra lateral */}
-        <aside className={`w-52 flex-shrink-0 border-r flex flex-col ${t.side}`}>
-          <div className="px-4 pt-5 pb-4">
-            <h2 className="text-[15px] font-semibold tracking-tight">Opciones</h2>
+        <aside className={`w-56 flex-shrink-0 border-r flex flex-col ${t.side}`}>
+          <div className="px-4 pt-5 pb-3">
+            <h2 className="text-[14px] font-semibold tracking-tight">Opciones</h2>
           </div>
-          <nav className="px-2 space-y-0.5 flex-1">
-            {nav.map(({ id, label, icon: Icon, badge }) => (
-              <button
-                key={id}
-                type="button"
-                onClick={() => setSection(id)}
-                className={`w-full flex items-center gap-2.5 px-2.5 h-8 rounded-lg text-[13px] transition-colors ${section === id ? t.navOn : t.navOff}`}
-              >
-                <Icon className="w-4 h-4 flex-shrink-0" />
-                <span className="flex-1 text-left truncate">{label}</span>
-                {badge && <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />}
-                {id === 'tripo3d' && tripoConfig.enabled && <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />}
-                {id === 'creador' && creadorListo && <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />}
-                {id === 'youtube' && youtubeConectado && <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />}
-                {id === 'voz' && (Boolean(aiStudioStatus.cuenta || aiStudioStatus.tieneApiKey) || Boolean(elevenStatus?.conectado)) && <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />}
-                {id === 'sonido' && sonidoLibreActivo && <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />}
-                {id === 'apis' && apisConectadas > 0 && <span className={`text-[10px] ${t.faint}`}>{apisConectadas}</span>}
-              </button>
+          <nav className="px-2 space-y-4 flex-1 overflow-y-auto pb-2">
+            {navGroups.map((group) => (
+              <div key={group.title} className="space-y-0.5">
+                <div className={`px-2.5 pb-1 text-[11px] font-semibold ${t.faint}`}>
+                  {group.title}
+                </div>
+                {group.items.map(({ id, label, icon: Icon, badge }) => (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => setSection(id)}
+                    className={`w-full flex items-center gap-2.5 px-2.5 h-8 rounded-lg text-[13px] transition-colors ${section === id ? t.navOn : t.navOff}`}
+                  >
+                    <Icon className="w-4 h-4 flex-shrink-0" />
+                    <span className="flex-1 text-left truncate">{label}</span>
+                    {badge && <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />}
+                    {id === 'antigravity' && agyCuentas.length > 0 && <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />}
+                    {id === 'codex' && codexConectado && <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />}
+                    {id === 'claude' && claudeConectado && <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />}
+                    {id === 'tripo3d' && tripoConfig.enabled && <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />}
+                    {id === 'creador' && creadorListo && <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />}
+                    {id === 'youtube' && youtubeConectado && <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />}
+                    {id === 'voz' && (Boolean(aiStudioStatus.cuenta || aiStudioStatus.tieneApiKey) || Boolean(elevenStatus?.conectado) || Boolean(vsStatus?.ejecutando)) && <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />}
+                    {id === 'sonido' && sonidoLibreActivo && <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />}
+                    {id === 'apis' && apisConectadas > 0 && <span className={`text-[11px] tabular-nums ${t.faint}`}>{apisConectadas}</span>}
+                  </button>
+                ))}
+              </div>
             ))}
           </nav>
           {ws && (
@@ -832,7 +899,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               className={`m-2 p-2.5 rounded-lg text-left text-[11px] leading-snug ${t.navOff}`}
               title={ws.rootPath}
             >
-              <div className={t.faint}>Guardando en</div>
+              <div className={t.faint}>Carpeta</div>
               <div className="truncate font-medium">{ws.volumen}</div>
             </button>
           )}
@@ -841,7 +908,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         {/* Contenido */}
         <div className="flex-1 min-w-0 flex flex-col">
           <header className={`h-14 px-6 flex items-center justify-between border-b flex-shrink-0 ${t.line}`}>
-            <h1 className="text-[15px] font-semibold">{nav.find(n => n.id === section)?.label}</h1>
+            <h1 className="text-[14px] font-semibold">{nav.find(n => n.id === section)?.label}</h1>
             <button
               type="button"
               onClick={onClose}
@@ -857,18 +924,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             {/* ============ ALMACENAMIENTO ============ */}
             {section === 'almacenamiento' && (
               <>
-                <p className={`text-[13px] ${t.muted}`}>
-                  Proyectos, videos, imágenes, audio y modelos 3D se guardan en una sola carpeta. Puedes ponerla en un disco externo.
-                </p>
-
                 {/* Carpeta actual */}
                 <div className={`rounded-xl border p-4 ${t.card}`}>
                   <div className="flex items-start gap-3">
-                    <div className="w-10 h-10 rounded-lg bg-amber-500/15 text-amber-500 flex items-center justify-center flex-shrink-0">
+                    <div className="w-10 h-10 rounded-lg bg-slate-800 text-slate-300 flex items-center justify-center flex-shrink-0">
                       <HardDrive className="w-5 h-5" />
                     </div>
                     <div className="flex-1 min-w-0">
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-2 flex-wrap">
                         <span className="text-[13px] font-semibold">{ws?.volumen || 'Cargando…'}</span>
                         {ws && (ws.disponible === false
                           ? <span className="inline-flex items-center gap-1 text-xs text-amber-500"><AlertTriangle className="w-3.5 h-3.5" />Disco desconectado</span>
@@ -878,22 +941,22 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       {ws?.espacio && (
                         <div className="mt-3">
                           <div className={`h-1.5 rounded-full overflow-hidden ${t.track}`}>
-                            <div className="h-full bg-amber-500 rounded-full" style={{ width: `${usedPct}%` }} />
+                            <div className="h-full bg-trama-500 rounded-full" style={{ width: `${usedPct}%` }} />
                           </div>
-                          <div className={`text-xs mt-1.5 ${t.faint}`}>
+                          <div className={`text-xs mt-1.5 tabular-nums ${t.faint}`}>
                             {formatBytes(ws.espacio.libre)} libres de {formatBytes(ws.espacio.total)}
                           </div>
                         </div>
                       )}
                     </div>
                   </div>
-                  <div className="flex gap-2 mt-4">
+                  <div className="flex flex-wrap gap-2 mt-4">
                     <button type="button" onClick={pickFolder} disabled={applying} className={btnPrimary}>
                       <FolderOpen className="w-4 h-4" />Cambiar carpeta…
                     </button>
                     {ws && (
                       <button type="button" onClick={() => openInFinder(ws.rootPath)} disabled={ws.disponible === false} className={btnGhost}>
-                        <ExternalLink className="w-3.5 h-3.5" />Mostrar en Finder
+                        <ExternalLink className="w-3.5 h-3.5" />Abrir carpeta
                       </button>
                     )}
                   </div>
@@ -955,7 +1018,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
                 {/* Qué hay dentro */}
                 {ws && ws.disponible !== false && (
-                  <Group t={t} title="Dentro de la carpeta" footer="TRAMA crea estas carpetas y las ordena por ti.">
+                  <Group t={t} title="Carpetas">
                     {mainFolders.map(f => (
                       <button
                         key={f.id}
@@ -971,6 +1034,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     ))}
                   </Group>
                 )}
+
+                <ActualizacionesCard btnGhost={btnGhost} mutedClass={t.muted} />
+                <ComponentesOpcionalesCard t={t} btnGhost={btnGhost} darkMode={darkMode} />
               </>
             )}
 
@@ -982,91 +1048,104 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             {section === 'apis' && <ApisRecursosSettings t={t} btnPrimary={btnPrimary} btnGhost={btnGhost} inputCls={inputCls} onEstado={setApisConectadas} />}
             {section === 'sonido' && <SonidoSettings t={t} btnGhost={btnGhost} onEstado={setSonidoLibreActivo} />}
 
-            {section === 'codex' && <CodexSettings selectedModel={selectedModel} setSelectedModel={setSelectedModel} />}
+            {section === 'codex' && <CodexSettings selectedModel={selectedModel} setSelectedModel={setSelectedModel} darkMode={darkMode} />}
 
             {/* ============ CLAUDE CODE ============ */}
-            {section === 'claude' && <ClaudeCodeSettings selectedModel={selectedModel} setSelectedModel={setSelectedModel} />}
+            {section === 'claude' && <ClaudeCodeSettings selectedModel={selectedModel} setSelectedModel={setSelectedModel} darkMode={darkMode} />}
 
             {/* ============ ANTIGRAVITY ============ */}
             {section === 'antigravity' && (
               <>
-                <p className={`text-[13px] ${t.muted}`}>
-                  La cuenta de Google con la que trabaja el agente. Si una se queda sin cuota, cambia a otra.
-                </p>
-
-                <Group t={t}
-                  title={`Cuentas (${agyCuentas.length})`}
-                >
-                  {agyCuentas.length === 0 && (
-                    <div className="px-4 py-6 text-center space-y-3">
-                      <p className={`text-[13px] ${t.muted}`}>{cargandoAgyCuentas ? 'Buscando cuentas…' : 'Aún no hay ninguna cuenta.'}</p>
-                      <button type="button" onClick={handleVincularIde} disabled={cargandoAgyCuentas} className={btnPrimary}>
-                        <Zap className="w-4 h-4" />Usar la sesión de Antigravity
+                <div className="flex items-center justify-between gap-3 flex-wrap">
+                  <p className={`text-[13px] ${t.muted}`}>
+                    Conecta tu cuenta de Google. Solo necesitas una IA conectada para usar TRAMA.
+                  </p>
+                  {agyCuentas.length > 0 && (
+                    <div className="flex items-center gap-2 flex-shrink-0">
+                      <button type="button" onClick={handleVincularIde} disabled={cargandoAgyCuentas} className={btnGhost}>
+                        <Zap className="w-3.5 h-3.5" />
+                        Detectar sesión
+                      </button>
+                      <button type="button" onClick={handleIniciarOAuth} disabled={conectandoOAuth} className={btnPrimary}>
+                        {conectandoOAuth ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />}
+                        Añadir cuenta
                       </button>
                     </div>
                   )}
-                  {agyCuentas.map(c => {
-                    const esActiva = c.email.toLowerCase() === (agyCuentaActiva || '').toLowerCase();
-                    const agotada = c.estadoCuota?.disponible === false;
-                    const comprobando = comprobandoEmail?.toLowerCase() === c.email.toLowerCase();
-                    return (
-                      <div key={c.id || c.email} className="flex items-center gap-3 px-4 py-3">
-                        <div className={`relative w-8 h-8 rounded-full flex items-center justify-center text-[13px] font-semibold flex-shrink-0 overflow-hidden ${t.ghost}`}>
-                          {(c.nombre || c.email).charAt(0).toUpperCase()}
-                          {c.picture && <img src={c.picture} alt="" referrerPolicy="no-referrer" onError={e => { e.currentTarget.style.display = 'none'; }} className="absolute inset-0 w-full h-full object-cover" />}
-                        </div>
-                        <div className="flex-1 min-w-0">
-                          <div className="flex items-center gap-2">
-                            <span className="text-[13px] font-medium truncate">{c.nombre || c.email}</span>
-                            {esActiva && <span className="text-[11px] px-1.5 rounded bg-amber-500/15 text-amber-500">En uso</span>}
-                          </div>
-                          <div className={`text-xs truncate ${t.muted}`}>
-                            {c.email}
-                            {' · '}
-                            {agotada
-                              ? <span className="text-rose-400">Sin cuota{c.estadoCuota?.agotadaHasta ? `, vuelve hacia las ${horaCorta(c.estadoCuota.agotadaHasta)}` : c.estadoCuota?.resetsIn ? `, vuelve en ${c.estadoCuota.resetsIn}` : ''}</span>
-                              : <span>{c.estadoCuota?.mensaje || 'Cuota disponible'}</span>}
-                          </div>
-                        </div>
-                        <button type="button" onClick={() => handleComprobarCuota(c.email)} disabled={comprobando} title="Comprobar cuota" aria-label="Comprobar cuota" className={`w-8 h-8 rounded-lg flex items-center justify-center ${t.navOff}`}>
-                          <RefreshCw className={`w-3.5 h-3.5 ${comprobando ? 'animate-spin' : ''}`} />
-                        </button>
-                        {!esActiva && <button type="button" onClick={() => handleSeleccionarAgyCuenta(c.email)} className={btnGhost}>Usar</button>}
-                        {agyCuentas.length > 1 && (
-                          <button type="button" onClick={() => handleEliminarCuenta(c.email)} title="Quitar cuenta" aria-label="Quitar cuenta" className={`w-8 h-8 rounded-lg flex items-center justify-center ${t.navOff} hover:!text-rose-400`}>
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        )}
-                      </div>
-                    );
-                  })}
-                </Group>
-
-                <div className="flex flex-wrap gap-2">
-                  <button type="button" onClick={handleIniciarOAuth} className={btnGhost}><Plus className="w-4 h-4" />Añadir cuenta de Google</button>
-                  <button type="button" onClick={handleVincularIde} disabled={cargandoAgyCuentas} className={btnGhost}><Zap className="w-3.5 h-3.5" />Importar sesión del IDE</button>
-                  <button type="button" onClick={() => setMostrarConfigOAuth(v => !v)} className={`${btnGhost} ml-auto`}><Key className="w-3.5 h-3.5" />Credenciales propias</button>
                 </div>
 
-                {oauthFeedback && <div className="rounded-lg px-3 py-2 text-[13px] bg-emerald-500/10 text-emerald-500">{oauthFeedback}</div>}
+                {oauthFeedback && (
+                  <div
+                    role={oauthFeedback.ok ? 'status' : 'alert'}
+                    className={`rounded-lg px-3 py-2 text-[13px] flex items-start gap-2 ${
+                      oauthFeedback.ok
+                        ? 'bg-emerald-500/10 text-emerald-400 '
+                        : 'bg-rose-500/10 text-rose-400 '
+                    }`}
+                  >
+                    {oauthFeedback.ok ? <Check className="w-4 h-4 mt-0.5 flex-shrink-0" /> : <AlertTriangle className="w-4 h-4 mt-0.5 flex-shrink-0" />}
+                    <span>{oauthFeedback.text}</span>
+                  </div>
+                )}
 
-                {mostrarConfigOAuth && (
-                  <Group t={t} title="Proyecto propio de Google Cloud" footer="Opcional. Sin esto, TRAMA usa las credenciales que detecta en tu Mac.">
-                    <div className="p-4 grid grid-cols-2 gap-3">
-                      <label className="space-y-1">
-                        <span className={`text-xs ${t.muted}`}>Client ID</span>
-                        <input type="text" value={customClientId} onChange={e => setCustomClientId(e.target.value)} placeholder="123456789-xyz.apps.googleusercontent.com" className={inputCls} />
-                      </label>
-                      <label className="space-y-1">
-                        <span className={`text-xs ${t.muted}`}>Client Secret</span>
-                        <input type="password" value={customClientSecret} onChange={e => setCustomClientSecret(e.target.value)} placeholder={configOAuth.tieneClientSecret ? 'Guardado' : 'GOCSPX-…'} className={inputCls} />
-                      </label>
-                      <div className="col-span-2 flex justify-end">
-                        <button type="button" onClick={handleGuardarConfigOAuth} disabled={guardandoConfigOAuth} className={btnGhost}>{guardandoConfigOAuth ? 'Guardando…' : 'Guardar'}</button>
+                <Group t={t} title={`Cuentas (${agyCuentas.length})`}>
+                  {agyCuentas.length === 0 && (
+                    <div className="px-4 py-6 text-center space-y-3">
+                      <p className={`text-[13px] ${t.muted}`}>
+                        {cargandoAgyCuentas ? 'Buscando cuentas…' : 'Sin cuenta conectada.'}
+                      </p>
+                      <div className="flex flex-wrap items-center justify-center gap-2">
+                        <button type="button" onClick={handleIniciarOAuth} disabled={conectandoOAuth || cargandoAgyCuentas} className={btnPrimary}>
+                          {conectandoOAuth ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />}
+                          Conectar cuenta de Google
+                        </button>
+                        <button type="button" onClick={handleVincularIde} disabled={cargandoAgyCuentas || conectandoOAuth} className={btnGhost}>
+                          <Zap className="w-3.5 h-3.5" />
+                          Detectar sesión local
+                        </button>
                       </div>
                     </div>
-                  </Group>
-                )}
+                  )}
+                  {agyCuentas.length > 0 && (
+                    <div className={`max-h-64 overflow-y-auto divide-y ${t.divide}`}>
+                      {agyCuentas.map(c => {
+                        const esActiva = c.email.toLowerCase() === (agyCuentaActiva || '').toLowerCase();
+                        const agotada = c.estadoCuota?.disponible === false;
+                        const comprobando = comprobandoEmail?.toLowerCase() === c.email.toLowerCase();
+                        const resetTxt = formatearResetsIn(c.estadoCuota?.resetsIn);
+                        return (
+                          <div key={c.id || c.email} className="flex items-center gap-3 px-4 py-2.5">
+                            <div className={`relative w-8 h-8 rounded-full flex items-center justify-center text-[13px] font-semibold flex-shrink-0 overflow-hidden ${t.ghost}`}>
+                              {(c.nombre || c.email || 'G').charAt(0).toUpperCase()}
+                              {c.picture && <img src={c.picture} alt="" referrerPolicy="no-referrer" onError={e => { e.currentTarget.style.display = 'none'; }} className="absolute inset-0 w-full h-full object-cover" />}
+                            </div>
+                            <div className="flex-1 min-w-0">
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <span className="text-[13px] font-medium truncate">{c.nombre || c.email || 'Cuenta Google'}</span>
+                                {esActiva && <span className="text-[11px] text-trama-400 font-medium">En uso</span>}
+                              </div>
+                              <div className={`text-xs truncate ${t.muted}`}>
+                                {c.email ? `${c.email} · ` : ''}
+                                {agotada
+                                  ? <span className="text-rose-400">Sin cuota{c.estadoCuota?.agotadaHasta ? `, vuelve ${horaCorta(c.estadoCuota.agotadaHasta)}` : resetTxt ? `, vuelve en ${resetTxt}` : ''}</span>
+                                  : <span>{c.estadoCuota?.mensaje || 'Disponible'}</span>}
+                              </div>
+                            </div>
+                            <button type="button" onClick={() => handleComprobarCuota(c.email)} disabled={comprobando} title="Comprobar cuota" aria-label="Comprobar cuota" className={`w-8 h-8 rounded-lg flex items-center justify-center ${t.navOff}`}>
+                              <RefreshCw className={`w-3.5 h-3.5 ${comprobando ? 'animate-spin' : ''}`} />
+                            </button>
+                            {!esActiva && <button type="button" onClick={() => handleSeleccionarAgyCuenta(c.email)} className={btnGhost}>Usar</button>}
+                            {agyCuentas.length > 1 && (
+                              <button type="button" onClick={() => handleEliminarCuenta(c.email)} title="Quitar cuenta" aria-label="Quitar cuenta" className={`w-8 h-8 rounded-lg flex items-center justify-center ${t.navOff} hover:!text-rose-400`}>
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </Group>
 
                 <Group t={t} title={agyTier?.name ? `Modelo · ${agyTier.name}` : 'Modelo'}>
                   {(agyModels.length ? agyModels.map(m => ({
@@ -1074,13 +1153,44 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     name: m.name,
                     description: ANTIGRAVITY_MODELS.find(f => f.id === m.id)?.description || (m.efforts?.length ? `Razonamiento: ${m.efforts.map(e => effortLabel(e.id)).join(' · ')}` : m.description)
                   })) : ANTIGRAVITY_MODELS).map(m => (
-                    <label key={m.id} className={`flex items-center gap-3 px-4 py-2.5 cursor-pointer ${darkMode ? 'hover:bg-white/[0.03]' : 'hover:bg-zinc-50'}`}>
-                      <input type="radio" name="agyModel" className="accent-amber-500" checked={selectedModel === m.id} onChange={() => setSelectedModel(m.id)} />
-                      <span className="text-[13px] font-medium w-40">{m.name}</span>
-                      <span className={`text-xs ${t.muted}`}>{m.description}</span>
+                    <label key={m.id} className={`flex items-center gap-3 px-4 py-2.5 cursor-pointer ${darkMode ? 'hover:bg-white/[0.03]' : 'hover:bg-black/[0.02]'}`}>
+                      <input type="radio" name="agyModel" className="accent-trama-500" checked={selectedModel === m.id} onChange={() => setSelectedModel(m.id)} />
+                      <span className="text-[13px] font-medium w-44 flex-shrink-0 truncate">{m.name}</span>
+                      <span className={`text-xs truncate ${t.muted}`}>{m.description}</span>
                     </label>
                   ))}
                 </Group>
+
+                {/* Opciones avanzadas colapsables */}
+                <div className="pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setMostrarConfigOAuth(v => !v)}
+                    className={`inline-flex items-center gap-1.5 text-xs font-medium ${t.faint} hover:${t.muted} transition-colors`}
+                  >
+                    {mostrarConfigOAuth ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
+                    Opciones avanzadas · Credenciales OAuth propias
+                  </button>
+                  {mostrarConfigOAuth && (
+                    <div className="mt-2">
+                      <Group t={t} footer="Opcional. Solo si prefieres usar tu propio proyecto de Google Cloud.">
+                        <div className="p-4 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <label className="space-y-1">
+                            <span className={`text-xs ${t.muted}`}>Client ID</span>
+                            <input type="text" value={customClientId} onChange={e => setCustomClientId(e.target.value)} placeholder="123456789-xyz.apps.googleusercontent.com" className={inputCls} />
+                          </label>
+                          <label className="space-y-1">
+                            <span className={`text-xs ${t.muted}`}>Client Secret</span>
+                            <input type="password" value={customClientSecret} onChange={e => setCustomClientSecret(e.target.value)} placeholder={configOAuth.tieneClientSecret ? 'Guardado' : 'GOCSPX-…'} className={inputCls} />
+                          </label>
+                          <div className="sm:col-span-2 flex justify-end">
+                            <button type="button" onClick={handleGuardarConfigOAuth} disabled={guardandoConfigOAuth} className={btnGhost}>{guardandoConfigOAuth ? 'Guardando…' : 'Guardar'}</button>
+                          </div>
+                        </div>
+                      </Group>
+                    </div>
+                  )}
+                </div>
               </>
             )}
 
@@ -1088,95 +1198,87 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             {section === 'voz' && (
               <>
                 <p className={`text-[13px] ${t.muted}`}>
-                  Conecta ElevenLabs (v4 con emociones), usa VoiceStudio local en tu Mac como motor gratis sin tokens o respaldo automático, o genera gratis con Google AI Studio.
+                  Conecta al menos un motor de voz. Los demás funcionan como respaldo opcional.
                 </p>
 
                 {/* --- ELEVENLABS CONECTOR --- */}
-                <Group
-                  t={t}
-                  title="ElevenLabs · Voces y Voces Personalizadas"
-                  footer="Tu API Key se guarda solo en este Mac (permisos 0600) y se sincroniza automáticamente con APIs de recursos. Antes de generar, TRAMA verifica tus tokens disponibles."
-                >
+                <Group t={t} title="ElevenLabs · Voces de estudio">
                   {elevenStatus?.conectado ? (
                     <>
-                      <Row
-                        t={t}
-                        title={
-                          <span className="inline-flex items-center gap-2">
-                            ElevenLabs
+                      <div className="px-4 py-3.5 space-y-2">
+                        <div className="flex items-center justify-between gap-3">
+                          <div className="flex items-center gap-2.5 flex-wrap min-w-0">
+                            <span className="text-[13px] font-semibold">ElevenLabs</span>
                             <Status t={t} ok>Conectada</Status>
                             {elevenStatus.suscripcion?.tier && (
-                              <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-500 uppercase font-semibold">
+                              <span className="text-[11px] text-trama-400 font-semibold whitespace-nowrap">
                                 Plan {elevenStatus.suscripcion.tier}
                               </span>
                             )}
-                          </span>
-                        }
-                        hint={
-                          <span className="font-mono">
-                            {elevenStatus.muestraClave}
-                            {elevenStatus.origenClave === 'apis-recursos' ? ' · detectada desde APIs de recursos' : ''}
-                            {' · '}
-                            {elevenStatus.voces.length} voces ({elevenStatus.vocesPersonalizadas} {elevenStatus.vocesPersonalizadas === 1 ? 'personalizada' : 'personalizadas'})
-                          </span>
-                        }
-                      >
-                        <button
-                          type="button"
-                          disabled={!!elevenBusy}
-                          onClick={async () => {
-                            setElevenBusy('refresh');
-                            setElevenMsg(null);
-                            try {
-                              const d = await postJson('/api/elevenlabs/refrescar');
-                              setElevenStatus(d);
-                              window.dispatchEvent(new CustomEvent('trama_elevenlabs_updated', { detail: d }));
-                              setElevenMsg({ ok: !!d.conectado, text: d.conectado ? 'Cuota y voces actualizadas.' : (d.error || 'No se pudo actualizar.') });
-                            } finally {
-                              setElevenBusy('');
-                            }
-                          }}
-                          className={btnGhost}
-                        >
-                          {elevenBusy === 'refresh' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
-                          Actualizar
-                        </button>
-                        <button
-                          type="button"
-                          disabled={!!elevenBusy}
-                          onClick={async () => {
-                            if (!window.confirm('¿Desconectar ElevenLabs de la sección Voz?')) return;
-                            setElevenBusy('disconnect');
-                            setElevenMsg(null);
-                            try {
-                              const d = await postJson('/api/elevenlabs/conectar', undefined, 'DELETE');
-                              setElevenStatus(d);
-                              window.dispatchEvent(new CustomEvent('trama_elevenlabs_updated', { detail: d }));
-                              setElevenMsg({ ok: true, text: 'ElevenLabs desconectado.' });
-                            } finally {
-                              setElevenBusy('');
-                            }
-                          }}
-                          className={btnGhost}
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                          Desconectar
-                        </button>
-                      </Row>
+                          </div>
+                          <div className="flex items-center gap-1.5 flex-shrink-0">
+                            <button
+                              type="button"
+                              disabled={!!elevenBusy}
+                              title="Actualizar cuota y voces"
+                              aria-label="Actualizar ElevenLabs"
+                              onClick={async () => {
+                                setElevenBusy('refresh');
+                                setElevenMsg(null);
+                                try {
+                                  const d = await postJson('/api/elevenlabs/refrescar');
+                                  setElevenStatus(d);
+                                  window.dispatchEvent(new CustomEvent('trama_elevenlabs_updated', { detail: d }));
+                                  setElevenMsg({ ok: !!d.conectado, text: d.conectado ? 'Cuota y voces actualizadas.' : (d.error || 'No se pudo actualizar.') });
+                                } finally {
+                                  setElevenBusy('');
+                                }
+                              }}
+                              className={`w-8 h-8 rounded-lg flex items-center justify-center ${t.ghost}`}
+                            >
+                              {elevenBusy === 'refresh' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={!!elevenBusy}
+                              title="Desconectar"
+                              aria-label="Desconectar ElevenLabs"
+                              onClick={async () => {
+                                if (!window.confirm('¿Desconectar ElevenLabs?')) return;
+                                setElevenBusy('disconnect');
+                                setElevenMsg(null);
+                                try {
+                                  const d = await postJson('/api/elevenlabs/conectar', undefined, 'DELETE');
+                                  setElevenStatus(d);
+                                  window.dispatchEvent(new CustomEvent('trama_elevenlabs_updated', { detail: d }));
+                                  setElevenMsg({ ok: true, text: 'ElevenLabs desconectado.' });
+                                } finally {
+                                  setElevenBusy('');
+                                }
+                              }}
+                              className={`w-8 h-8 rounded-lg flex items-center justify-center ${t.ghost} hover:!text-rose-400`}
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                        <div className={`text-xs font-mono tabular-nums ${t.muted}`}>
+                          {elevenStatus.muestraClave} · {elevenStatus.voces.length} voces ({elevenStatus.vocesPersonalizadas} {elevenStatus.vocesPersonalizadas === 1 ? 'propia' : 'propias'})
+                        </div>
+                      </div>
 
                       {/* Barra de tokens / caracteres disponibles */}
                       {elevenStatus.suscripcion && (
-                        <div className="px-4 py-3 space-y-2">
-                          <div className="flex items-center justify-between text-xs">
-                            <span className="font-medium">
-                              Tokens disponibles:{' '}
+                        <div className="px-4 py-3 space-y-1.5">
+                          <div className="flex items-center justify-between text-xs tabular-nums">
+                            <span>
                               <strong className={elevenStatus.suscripcion.disponibles < 500 ? 'text-amber-500' : 'text-emerald-500'}>
                                 {elevenStatus.suscripcion.disponibles.toLocaleString('es')}
                               </strong>{' '}
-                              <span className={t.muted}>de {elevenStatus.suscripcion.limite.toLocaleString('es')}</span>
+                              <span className={t.muted}>de {elevenStatus.suscripcion.limite.toLocaleString('es')} tokens</span>
                             </span>
                             <span className={`font-mono ${t.faint}`}>
-                              {elevenStatus.suscripcion.usados.toLocaleString('es')} usados ({elevenStatus.suscripcion.porcentajeUsado}%)
+                              {elevenStatus.suscripcion.porcentajeUsado}% usado
                             </span>
                           </div>
                           <div className={`h-1.5 rounded-full overflow-hidden ${t.track}`}>
@@ -1191,30 +1293,25 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                               style={{ width: `${Math.min(100, elevenStatus.suscripcion.porcentajeUsado)}%` }}
                             />
                           </div>
-                          <div className={`flex items-center justify-between text-[11px] ${t.faint}`}>
-                            <span>
-                              {elevenStatus.suscripcion.renuevaEn
-                                ? `Renueva el ${new Date(elevenStatus.suscripcion.renuevaEn).toLocaleDateString('es', { day: 'numeric', month: 'short', year: 'numeric' })}`
-                                : 'Suscripción activa'}
-                            </span>
-                            <span>
-                              Ranuras de voz personalizada: {elevenStatus.suscripcion.vocesUsadas}/{elevenStatus.suscripcion.limiteVoces || '—'}
-                            </span>
-                          </div>
+                          {elevenStatus.suscripcion.renuevaEn && (
+                            <div className={`text-[11px] tabular-nums ${t.faint}`}>
+                              Renueva el {new Date(elevenStatus.suscripcion.renuevaEn).toLocaleDateString('es', { day: 'numeric', month: 'short' })}
+                            </div>
+                          )}
                         </div>
                       )}
 
                       {/* Resumen de voces personalizadas / guardadas */}
                       {elevenStatus.voces.some(v => v.esGuardada) && (
                         <div className="px-4 py-3 space-y-1.5">
-                          <div className={`text-xs font-medium ${t.muted}`}>Tus voces personalizadas y biblioteca</div>
+                          <div className={`text-xs font-medium ${t.muted}`}>Tus voces</div>
                           <div className="flex flex-wrap gap-1.5">
                             {elevenStatus.voces.filter(v => v.esGuardada).slice(0, 10).map(v => (
                               <span
                                 key={v.voiceId}
                                 className={`text-[11px] px-2 py-0.5 rounded-full border ${
                                   v.esPersonalizada
-                                    ? 'bg-amber-500/15 border-amber-500/40 text-amber-400 font-semibold'
+                                    ? 'bg-trama-500/15 text-trama-400 font-semibold'
                                     : `${t.card} ${t.muted}`
                                 }`}
                               >
@@ -1226,11 +1323,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       )}
 
                       {/* Modelo por defecto */}
-                      <Row
-                        t={t}
-                        title="Modelo por defecto"
-                        hint="Eleven v4 y v4 Turbo son los más humanos y soportan emociones [tags] en +90 idiomas."
-                      >
+                      <Row t={t} title="Modelo por defecto">
                         <select
                           value={elevenStatus.modeloPorDefecto || 'eleven_v4'}
                           onChange={async (e) => {
@@ -1239,22 +1332,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             await postJson('/api/elevenlabs/config', { modeloPorDefecto: nextModel }).catch(() => {});
                             window.dispatchEvent(new CustomEvent('trama_elevenlabs_updated'));
                           }}
-                          className={`${inputCls} !w-64 !font-sans`}
+                          className={`${inputCls} !w-56 !font-sans`}
                         >
                           {(elevenStatus.modelos || []).map(m => (
                             <option key={m.id} value={m.id}>
-                              {m.nombre}{m.soportaEmociones ? ' · Emociones [tags]' : ''}
+                              {m.nombre}{m.soportaEmociones ? ' · Emociones' : ''}
                             </option>
                           ))}
                         </select>
                       </Row>
 
                       {/* Emociones automáticas v4 */}
-                      <Row
-                        t={t}
-                        title="Inyectar emociones automáticamente (Eleven v4)"
-                        hint="Añade etiquetas [urgent], [curious], [excited], [softly], [laughs warmly] al guion antes de sintetizar para que la voz suene humana."
-                      >
+                      <Row t={t} title="Emociones automáticas" hint="Añade matices vocales al guion en Eleven v4.">
                         <Switch
                           t={t}
                           on={elevenStatus.autoEmociones !== false}
@@ -1266,12 +1355,29 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           }}
                         />
                       </Row>
+
+                      {/* Cambiar clave colapsable cuando ya está conectada */}
+                      <div className="px-4 py-2.5">
+                        <button
+                          type="button"
+                          onClick={() => setMostrarCambiarElevenKey(v => !v)}
+                          className={`inline-flex items-center gap-1.5 text-xs font-medium ${t.muted} hover:underline`}
+                        >
+                          {mostrarCambiarElevenKey ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
+                          Cambiar API Key
+                        </button>
+                      </div>
                     </>
                   ) : (
                     <Row
                       t={t}
-                      title="Sin conectar"
-                      hint={elevenStatus?.error || 'Conecta tu API Key de ElevenLabs para usar tus voces clonadas/creadas y controlar tu saldo de tokens.'}
+                      title={
+                        <span className="inline-flex items-center gap-2.5 flex-wrap">
+                          <span>ElevenLabs</span>
+                          <Status t={t} ok={false}>Opcional</Status>
+                        </span>
+                      }
+                      hint={elevenStatus?.error || 'Voces de alta fidelidad y clonadas con tu API Key.'}
                     >
                       {elevenStatus?.hayClaveEnRecursos && (
                         <button
@@ -1284,7 +1390,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                               const d = await postJson('/api/elevenlabs/usar-clave-recursos');
                               setElevenStatus(d);
                               window.dispatchEvent(new CustomEvent('trama_elevenlabs_updated', { detail: d }));
-                              setElevenMsg({ ok: !!d.conectado, text: d.conectado ? 'Conectada usando tu clave guardada.' : (d.error || 'No se pudo conectar.') });
+                              setElevenMsg({ ok: !!d.conectado, text: d.conectado ? 'Conectada con tu clave guardada.' : (d.error || 'No se pudo conectar.') });
                             } finally {
                               setElevenBusy('');
                             }
@@ -1298,163 +1404,182 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     </Row>
                   )}
 
-                  {/* Input para conectar o cambiar API Key de ElevenLabs */}
-                  <div className="px-4 py-3 space-y-2">
-                    <div className="flex items-center justify-between">
-                      <span className="text-[13px] font-medium">
-                        {elevenStatus?.conectado ? 'Cambiar API Key de ElevenLabs' : 'Conectar con API Key de ElevenLabs'}
-                      </span>
-                      <a
-                        href="https://elevenlabs.io/app/settings/api-keys"
-                        target="_blank"
-                        rel="noreferrer"
-                        className="text-xs text-amber-500 underline inline-flex items-center gap-0.5"
-                      >
-                        Sacar API Key<ExternalLink className="w-3 h-3" />
-                      </a>
-                    </div>
-                    <div className="flex gap-2">
-                      <div className="relative flex-1">
-                        <input
-                          type={showElevenKey ? 'text' : 'password'}
-                          value={elevenKeyInput}
-                          onChange={e => setElevenKeyInput(e.target.value)}
-                          placeholder="sk_…"
-                          autoComplete="off"
-                          spellCheck={false}
-                          className={`${inputCls} pr-9`}
-                        />
-                        <button
-                          type="button"
-                          onClick={() => setShowElevenKey(v => !v)}
-                          aria-label={showElevenKey ? 'Ocultar' : 'Mostrar'}
-                          className={`absolute right-2 top-1/2 -translate-y-1/2 ${t.faint}`}
+                  {/* Input para conectar o cambiar API Key */}
+                  {(!elevenStatus?.conectado || mostrarCambiarElevenKey) && (
+                    <div className="px-4 py-3 space-y-2">
+                      <div className="flex items-center justify-between">
+                        <span className={`text-xs font-medium ${t.muted}`}>API Key de ElevenLabs</span>
+                        <a
+                          href="https://elevenlabs.io/app/settings/api-keys"
+                          target="_blank"
+                          rel="noreferrer"
+                          className="text-xs text-trama-400 underline inline-flex items-center gap-0.5"
                         >
-                          {showElevenKey ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                        </button>
+                          Obtener clave<ExternalLink className="w-3 h-3" />
+                        </a>
                       </div>
-                      <button
-                        type="button"
-                        disabled={!elevenKeyInput.trim() || !!elevenBusy}
-                        onClick={async () => {
-                          setElevenBusy('save');
-                          setElevenMsg(null);
-                          try {
-                            const d = await postJson('/api/elevenlabs/conectar', { apiKey: elevenKeyInput.trim() });
-                            if (!d.success) {
-                              setElevenMsg({ ok: false, text: d.error || 'ElevenLabs rechazó la clave.' });
-                            } else {
-                              setElevenStatus(d);
-                              setElevenKeyInput('');
-                              setElevenMsg({ ok: true, text: `Conectada · ${d.suscripcion?.disponibles?.toLocaleString('es') ?? 0} tokens disponibles y ${d.voces?.length ?? 0} voces cargadas.` });
-                              window.dispatchEvent(new CustomEvent('trama_elevenlabs_updated', { detail: d }));
-                            }
-                          } finally {
-                            setElevenBusy('');
-                          }
-                        }}
-                        className={btnPrimary}
-                      >
-                        {elevenBusy === 'save' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Key className="w-3.5 h-3.5" />}
-                        Probar y conectar
-                      </button>
-                    </div>
-                    {elevenMsg && (
-                      <p role="status" className={`text-xs ${elevenMsg.ok ? 'text-emerald-500' : 'text-amber-500'}`}>
-                        {elevenMsg.text}
-                      </p>
-                    )}
-                  </div>
-                </Group>
-
-                {/* --- VOICESTUDIO LOCAL CONECTOR --- */}
-                <Group
-                  t={t}
-                  title="VoiceStudio · Clonación Local (0 tokens · Respaldo automático)"
-                  footer="Corre 100% en tu Mac con Apple Silicon (OmniVoice / Metal). Si ElevenLabs no tiene tokens o falla, TRAMA cambia sola a la voz clonada equivalente (por ejemplo Bity → Bity) sin frenar tu video."
-                >
-                  <Row
-                    t={t}
-                    title={
-                      <span className="inline-flex items-center gap-2">
-                        VoiceStudio Local
-                        <Status t={t} ok={Boolean(vsStatus?.ejecutando && vsStatus?.modeloListo)}>
-                          {vsStatus?.ejecutando
-                            ? vsStatus.modeloListo ? 'Listo' : 'Descargando modelo…'
-                            : vsStatus?.incompleta ? 'Instalación incompleta'
-                            : vsStatus?.etapa === 'installing' || vsStatus?.etapa === 'setup_required' ? 'Configuración pendiente'
-                            : vsStatus?.instalado ? 'Instalado (en reposo)' : 'No instalado'}
-                        </Status>
-                        {vsStatus?.motorActivo && (
-                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-400 font-mono">
-                            {vsStatus.motorActivo}
-                          </span>
-                        )}
-                      </span>
-                    }
-                    hint={
-                      vsStatus?.ejecutando
-                        ? `${vsStatus.url} · ${vsStatus.vocesClonadas} voz(ces) clonada(s) · 0 tokens por generación`
-                        : vsStatus?.etapa === 'installing'
-                          ? 'VoiceStudio está instalando su entorno local (varios GB). Espera a que termine en su ventana.'
-                        : vsStatus?.etapa === 'setup_required'
-                          ? 'VoiceStudio necesita terminar su instalación: ábrelo y sigue sus pasos. En Windows puede pedir «Microsoft Visual C++ Redistributable (x64)».'
-                        : vsStatus?.incompleta
-                          ? `Falta ${vsStatus.exeEsperado || 'el ejecutable de VoiceStudio'}. Reinstálalo con «Descargar VoiceStudio» o elige dónde está.`
-                        : vsStatus?.instalado
-                          ? `${vsStatus.appPath || 'VoiceStudio'} · Se enciende en segundo plano al generar o con «Iniciar». La primera vez, ábrelo y pulsa «Instalar entorno local».`
-                          : 'Instala VoiceStudio desde github.com/debpalash/VoiceStudio o indica una URL remota abajo.'
-                    }
-                  >
-                    <div className="flex items-center gap-1.5">
-                      {!vsStatus?.ejecutando && vsStatus?.instalado && !vsStatus?.incompleta && (
+                      <div className="flex gap-2">
+                        <div className="relative flex-1">
+                          <input
+                            type={showElevenKey ? 'text' : 'password'}
+                            value={elevenKeyInput}
+                            onChange={e => setElevenKeyInput(e.target.value)}
+                            placeholder="sk_…"
+                            autoComplete="off"
+                            spellCheck={false}
+                            className={`${inputCls} pr-9`}
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setShowElevenKey(v => !v)}
+                            aria-label={showElevenKey ? 'Ocultar' : 'Mostrar'}
+                            className={`absolute right-2 top-1/2 -translate-y-1/2 ${t.faint}`}
+                          >
+                            {showElevenKey ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                          </button>
+                        </div>
                         <button
                           type="button"
-                          disabled={!!vsBusy}
+                          disabled={!elevenKeyInput.trim() || !!elevenBusy}
                           onClick={async () => {
-                            setVsBusy('start');
-                            setVsMsg(null);
+                            setElevenBusy('save');
+                            setElevenMsg(null);
                             try {
-                              const d = await postJson('/api/voicestudio/iniciar');
-                              if (d?.success) {
-                                setVsStatus(d);
-                                setVsMsg({ ok: true, text: `VoiceStudio activo en ${d.url} (${d.voces?.length || 0} voces listas).` });
-                                window.dispatchEvent(new CustomEvent('trama_voicestudio_updated', { detail: d }));
+                              const d = await postJson('/api/elevenlabs/conectar', { apiKey: elevenKeyInput.trim() });
+                              if (!d.success) {
+                                setElevenMsg({ ok: false, text: d.error || 'ElevenLabs rechazó la clave.' });
                               } else {
-                                setVsMsg({ ok: false, text: d?.error || 'No se pudo iniciar VoiceStudio.' });
+                                setElevenStatus(d);
+                                setElevenKeyInput('');
+                                setMostrarCambiarElevenKey(false);
+                                setElevenMsg({ ok: true, text: `Conectada · ${d.voces?.length ?? 0} voces cargadas.` });
+                                window.dispatchEvent(new CustomEvent('trama_elevenlabs_updated', { detail: d }));
                               }
                             } finally {
-                              setVsBusy('');
+                              setElevenBusy('');
                             }
                           }}
                           className={btnPrimary}
                         >
-                          {vsBusy === 'start' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Power className="w-3.5 h-3.5" />}
-                          Iniciar
+                          {elevenBusy === 'save' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Key className="w-3.5 h-3.5" />}
+                          Conectar
                         </button>
-                      )}
+                      </div>
+                    </div>
+                  )}
+                  {elevenMsg && (
+                    <div className="px-4 py-2">
+                      <p role="status" className={`text-xs ${elevenMsg.ok ? 'text-emerald-500' : 'text-rose-400'}`}>
+                        {elevenMsg.text}
+                      </p>
+                    </div>
+                  )}
+                </Group>
+
+                {/* --- VOICESTUDIO LOCAL CONECTOR --- */}
+                <Group t={t} title="VoiceStudio · Clonación local (Gratis)">
+                  {/* Cabecera aireada en dos filas para evitar colisiones de texto */}
+                  <div className="px-4 py-3.5 space-y-2.5">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex items-center gap-2.5 flex-wrap">
+                          <span className="text-[13px] font-semibold">VoiceStudio Local</span>
+                          <Status t={t} ok={Boolean(vsStatus?.ejecutando && vsStatus?.modeloListo)}>
+                            {vsStatus?.ejecutando
+                              ? vsStatus.modeloListo ? 'Listo' : 'Descargando modelo…'
+                              : vsStatus?.incompleta ? 'Instalación incompleta'
+                              : vsStatus?.etapa === 'installing' || vsStatus?.etapa === 'setup_required' ? 'Configuración pendiente'
+                              : vsStatus?.instalado ? 'En reposo' : 'No instalado'}
+                          </Status>
+                          {vsStatus?.motorActivo && (
+                            <span className="text-[11px] px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-400 font-mono whitespace-nowrap">
+                              {vsStatus.motorActivo}
+                            </span>
+                          )}
+                        </div>
+                        <p className={`text-xs ${t.muted}`}>
+                          {vsStatus?.ejecutando
+                            ? `${vsStatus.vocesClonadas} voz(ces) clonada(s) · 0 tokens · ${vsStatus.url}`
+                            : vsStatus?.etapa === 'installing'
+                              ? 'Instalando entorno local en VoiceStudio…'
+                            : vsStatus?.etapa === 'setup_required'
+                              ? 'Abre VoiceStudio y completa su instalación inicial.'
+                            : vsStatus?.incompleta
+                              ? 'Reinstala VoiceStudio o selecciona su carpeta.'
+                            : vsStatus?.instalado
+                              ? 'Se inicia automáticamente al generar, o pulsa Iniciar.'
+                              : 'Clonación local sin límites ni suscripción.'}
+                        </p>
+                      </div>
+
+                      <div className="flex items-center gap-1.5 flex-shrink-0">
+                        {!vsStatus?.ejecutando && vsStatus?.instalado && !vsStatus?.incompleta && (
+                          <button
+                            type="button"
+                            disabled={!!vsBusy}
+                            onClick={async () => {
+                              setVsBusy('start');
+                              setVsMsg(null);
+                              try {
+                                const d = await postJson('/api/voicestudio/iniciar');
+                                if (d?.success) {
+                                  setVsStatus(d);
+                                  setVsMsg({ ok: true, text: `VoiceStudio activo (${d.voces?.length || 0} voces).` });
+                                  window.dispatchEvent(new CustomEvent('trama_voicestudio_updated', { detail: d }));
+                                } else {
+                                  setVsMsg({ ok: false, text: d?.error || 'No se pudo iniciar VoiceStudio.' });
+                                }
+                              } finally {
+                                setVsBusy('');
+                              }
+                            }}
+                            className={btnPrimary}
+                          >
+                            {vsBusy === 'start' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Power className="w-3.5 h-3.5" />}
+                            Iniciar
+                          </button>
+                        )}
+                        {(!vsStatus?.instalado || vsStatus?.incompleta) && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const url = vsStatus?.urlDescarga || 'https://github.com/debpalash/VoiceStudio/releases/latest';
+                              const native = (window as any).tramaNative;
+                              if (native?.openExternal) native.openExternal(url);
+                              else window.open(url, '_blank', 'noopener');
+                            }}
+                            className={btnPrimary}
+                          >
+                            <Download className="w-3.5 h-3.5" />
+                            Descargar
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          disabled={!!vsBusy}
+                          title="Actualizar estado"
+                          aria-label="Actualizar estado de VoiceStudio"
+                          onClick={async () => {
+                            setVsBusy('refresh');
+                            try { await refreshVoiceStudioStatus(true); } finally { setVsBusy(''); }
+                          }}
+                          className={`w-8 h-8 rounded-lg flex items-center justify-center ${t.ghost}`}
+                        >
+                          <RefreshCw className={`w-3.5 h-3.5 ${vsBusy === 'refresh' ? 'animate-spin' : ''}`} />
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Acciones secundarias compactas */}
+                    <div className="flex flex-wrap items-center gap-2 pt-0.5">
                       <button
                         type="button"
                         disabled={!!vsBusy}
-                        onClick={async () => {
-                          setVsBusy('refresh');
-                          try { await refreshVoiceStudioStatus(true); } finally { setVsBusy(''); }
-                        }}
-                        className={btnGhost}
-                      >
-                        <RefreshCw className={`w-3.5 h-3.5 ${vsBusy === 'refresh' ? 'animate-spin' : ''}`} />
-                        Actualizar
-                      </button>
-                      {/* VoiceStudio installed somewhere TRAMA does not look: let the user point at it. */}
-                      <button
-                        type="button"
-                        disabled={!!vsBusy}
-                        title="Elige VoiceStudio.app (Mac), VoiceStudio.exe o su carpeta (Windows) o el AppImage (Linux)"
                         onClick={async () => {
                           const native = (window as any).tramaNative;
                           const ruta: string | null = native?.selectApp
                             ? await native.selectApp({ titulo: 'Buscar VoiceStudio', nombre: 'VoiceStudio' })
-                            : prompt('Ruta completa de VoiceStudio (la app, el ejecutable o su carpeta):', vsStatus?.appPath || '');
+                            : prompt('Ruta completa de VoiceStudio:', vsStatus?.appPath || '');
                           if (!ruta) return;
                           setVsBusy('ubicacion');
                           setVsMsg(null);
@@ -1465,7 +1590,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                               setVsMsg({ ok: true, text: `VoiceStudio encontrado en ${d.appPath || d.cliPath || ruta}.` });
                               window.dispatchEvent(new CustomEvent('trama_voicestudio_updated', { detail: d }));
                             } else {
-                              setVsMsg({ ok: false, text: d?.error || 'No encontré VoiceStudio en esa ubicación.' });
+                              setVsMsg({ ok: false, text: d?.error || 'No se encontró VoiceStudio en esa ubicación.' });
                             }
                           } catch (e: any) {
                             setVsMsg({ ok: false, text: e.message });
@@ -1476,35 +1601,36 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         className={btnGhost}
                       >
                         <FolderSearch className="w-3.5 h-3.5" />
-                        {vsStatus?.instalado ? 'Cambiar ubicación' : 'Buscar ubicación…'}
+                        {vsStatus?.instalado ? 'Cambiar ubicación' : 'Buscar ubicación'}
                       </button>
-                      {(!vsStatus?.instalado || vsStatus?.incompleta) && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const url = vsStatus?.urlDescarga || 'https://github.com/debpalash/VoiceStudio/releases/latest';
-                            const native = (window as any).tramaNative;
-                            if (native?.openExternal) native.openExternal(url);
-                            else window.open(url, '_blank', 'noopener');
-                          }}
-                          className={btnPrimary}
-                        >
-                          <Download className="w-3.5 h-3.5" />
-                          Descargar VoiceStudio
-                        </button>
-                      )}
+                      <button
+                        type="button"
+                        onClick={() => setMostrarVsClonar(v => !v)}
+                        className={btnGhost}
+                      >
+                        <Mic className="w-3.5 h-3.5" />
+                        Clonar voz
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setMostrarVsUrl(v => !v)}
+                        className={`ml-auto inline-flex items-center gap-1 text-xs ${t.faint} hover:${t.muted}`}
+                      >
+                        {mostrarVsUrl ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
+                        URL remota
+                      </button>
                     </div>
-                  </Row>
+                  </div>
 
                   <Row
                     t={t}
                     title={
                       <span className="inline-flex items-center gap-1.5">
                         <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
-                        Respaldo automático si ElevenLabs no está disponible
+                        Respaldo automático de ElevenLabs
                       </span>
                     }
-                    hint="Cuando ElevenLabs no tenga tokens suficientes o falle la conexión, usa VoiceStudio local automáticamente con tu voz equivalente (ej. Bity)."
+                    hint="Usa tu voz local si ElevenLabs se queda sin tokens."
                   >
                     <Switch
                       t={t}
@@ -1518,13 +1644,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     />
                   </Row>
 
-                  {/* Selector de motor TTS local (OmniVoice 24 kHz vs VoxCPM2 48 kHz + Emociones MPS) */}
+                  {/* Selector de motor TTS local */}
                   {vsStatus?.ejecutando && vsStatus.motores && vsStatus.motores.length > 0 && (
-                    <Row
-                      t={t}
-                      title="Motor TTS local (Apple Silicon)"
-                      hint="VoxCPM2 (48 kHz MPS) añade dirección emocional en español tipo ElevenLabs; OmniVoice (24 kHz) soporta 600+ idiomas y etiquetas [laughter]/[sigh]."
-                    >
+                    <Row t={t} title="Motor TTS local">
                       <select
                         value={vsStatus.motorActivo || 'omnivoice'}
                         disabled={!!vsBusy}
@@ -1536,7 +1658,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             const d = await postJson('/api/voicestudio/motor', { motor });
                             if (d?.success) {
                               setVsStatus(d);
-                              setVsMsg({ ok: true, text: `Motor local activo: ${d.motorActivo} (${motor === 'voxcpm2' ? '48 kHz + dirección emocional MPS' : 'listo'}).` });
+                              setVsMsg({ ok: true, text: `Motor local activo: ${d.motorActivo}.` });
                               window.dispatchEvent(new CustomEvent('trama_voicestudio_updated', { detail: d }));
                             } else {
                               setVsMsg({ ok: false, text: d?.error || 'No se pudo cambiar de motor.' });
@@ -1545,16 +1667,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             setVsBusy('');
                           }
                         }}
-                        className={`${inputCls} !w-64 !font-sans`}
+                        className={`${inputCls} !w-60 !font-sans`}
                       >
                         {vsStatus.motores
                           .filter((m) => ['omnivoice', 'voxcpm2', 'mlx-audio'].includes(m.id) || m.clona)
                           .map((m) => (
                             <option key={m.id} value={m.id}>
                               {m.id === 'voxcpm2'
-                                ? 'VoxCPM2 · 48 kHz + Emociones (MPS)'
+                                ? 'VoxCPM2 · 48 kHz + Emociones'
                                 : m.id === 'omnivoice'
-                                  ? 'OmniVoice · 24 kHz + 600 idiomas (MPS)'
+                                  ? 'OmniVoice · 24 kHz + 600 idiomas'
                                   : `${m.nombre}${m.emociones ? ' · Emociones' : ''}`}
                             </option>
                           ))}
@@ -1565,14 +1687,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   {/* Lista de voces clonadas locales */}
                   {vsStatus?.voces && vsStatus.voces.length > 0 && (
                     <div className="px-4 py-3 space-y-2">
-                      <div className={`text-xs font-medium ${t.muted}`}>Voces disponibles en VoiceStudio</div>
+                      <div className={`text-xs font-medium ${t.muted}`}>Voces en VoiceStudio</div>
                       <div className="flex flex-wrap gap-2">
                         {vsStatus.voces.map((v) => (
                           <div
                             key={v.id}
                             className={`inline-flex items-center gap-1.5 text-[11px] px-2.5 py-1 rounded-full border ${
                               v.esClonada
-                                ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300 font-semibold'
+                                ? 'bg-emerald-500/15 text-emerald-300 font-semibold'
                                 : `${t.card} ${t.muted}`
                             }`}
                           >
@@ -1593,139 +1715,172 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     </div>
                   )}
 
-                  {/* Clonar nueva voz desde audio en 1 paso */}
-                  <div className="px-4 py-3 space-y-2">
-                    <div className="text-[12px] font-semibold">Clonar nueva voz en VoiceStudio (muestra limpia de 10–15 s)</div>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                      <input
-                        type="text"
-                        value={vsCloneName}
-                        onChange={(e) => setVsCloneName(e.target.value)}
-                        placeholder="Nombre de la voz (ej. Bity, Narrador…)"
-                        className={`${inputCls} !font-sans`}
-                      />
-                      <label className={`${btnGhost} cursor-pointer justify-center truncate`}>
-                        <Upload className="w-3.5 h-3.5 flex-shrink-0" />
-                        <span className="truncate">{vsCloneFile ? vsCloneFile.name : 'Elegir audio (.wav / .mp3 / .m4a)'}</span>
+                  {/* Clonar nueva voz (colapsable) */}
+                  {mostrarVsClonar && (
+                    <div className="px-4 py-3 space-y-2">
+                      <div className="text-xs font-medium">Clonar voz desde muestra de 10–15 s</div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                         <input
-                          type="file"
-                          accept="audio/*,video/*,.wav,.mp3,.m4a,.mp4"
-                          className="hidden"
-                          onChange={(e) => setVsCloneFile(e.target.files?.[0] || null)}
+                          type="text"
+                          value={vsCloneName}
+                          onChange={(e) => setVsCloneName(e.target.value)}
+                          placeholder="Nombre (ej. Bity, Narrador)"
+                          className={`${inputCls} !font-sans`}
                         />
-                      </label>
+                        <label className={`${btnGhost} cursor-pointer justify-center truncate`}>
+                          <Upload className="w-3.5 h-3.5 flex-shrink-0" />
+                          <span className="truncate">{vsCloneFile ? vsCloneFile.name : 'Elegir audio (.wav / .mp3)'}</span>
+                          <input
+                            type="file"
+                            accept="audio/*,video/*,.wav,.mp3,.m4a,.mp4"
+                            className="hidden"
+                            onChange={(e) => setVsCloneFile(e.target.files?.[0] || null)}
+                          />
+                        </label>
+                      </div>
+                      <div className="flex gap-2">
+                        <input
+                          type="text"
+                          value={vsCloneRefText}
+                          onChange={(e) => setVsCloneRefText(e.target.value)}
+                          placeholder="Transcripción del audio (opcional)"
+                          className={`${inputCls} flex-1 !font-sans`}
+                        />
+                        <button
+                          type="button"
+                          disabled={!vsCloneName.trim() || !vsCloneFile || !!vsBusy}
+                          onClick={async () => {
+                            if (!vsCloneFile || !vsCloneName.trim()) return;
+                            setVsBusy('clone');
+                            setVsMsg(null);
+                            try {
+                              const b64 = await new Promise<string>((ok, mal) => {
+                                const rd = new FileReader();
+                                rd.onload = () => ok(String(rd.result || ''));
+                                rd.onerror = () => mal(new Error('No se pudo leer el archivo'));
+                                rd.readAsDataURL(vsCloneFile);
+                              });
+                              const d = await postJson('/api/voicestudio/clonar', {
+                                nombre: vsCloneName.trim(),
+                                audioBase64: b64,
+                                audioFilename: vsCloneFile.name,
+                                refText: vsCloneRefText.trim(),
+                                idioma: 'Spanish'
+                              });
+                              if (!d?.success) {
+                                setVsMsg({ ok: false, text: d?.error || 'No se pudo clonar la voz.' });
+                              } else {
+                                setVsStatus(d);
+                                setVsCloneName('');
+                                setVsCloneRefText('');
+                                setVsCloneFile(null);
+                                setMostrarVsClonar(false);
+                                setVsMsg({ ok: true, text: `Voz «${d.perfil?.nombre || 'nueva'}» clonada.` });
+                                window.dispatchEvent(new CustomEvent('trama_voicestudio_updated', { detail: d }));
+                              }
+                            } finally {
+                              setVsBusy('');
+                            }
+                          }}
+                          className={btnPrimary}
+                        >
+                          {vsBusy === 'clone' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Mic className="w-3.5 h-3.5" />}
+                          Clonar
+                        </button>
+                      </div>
                     </div>
-                    <div className="flex gap-2">
+                  )}
+
+                  {/* URL personalizada opcional (colapsable) */}
+                  {mostrarVsUrl && (
+                    <div className="px-4 py-3 flex items-center gap-2">
                       <input
                         type="text"
-                        value={vsCloneRefText}
-                        onChange={(e) => setVsCloneRefText(e.target.value)}
-                        placeholder="Transcripción exacta del audio (opcional, mejora mucho la clonación)"
-                        className={`${inputCls} flex-1 !font-sans`}
+                        value={vsUrlInput}
+                        onChange={(e) => setVsUrlInput(e.target.value)}
+                        placeholder="http://127.0.0.1:3900"
+                        className={`${inputCls} flex-1`}
                       />
                       <button
                         type="button"
-                        disabled={!vsCloneName.trim() || !vsCloneFile || !!vsBusy}
+                        disabled={!!vsBusy}
                         onClick={async () => {
-                          if (!vsCloneFile || !vsCloneName.trim()) return;
-                          setVsBusy('clone');
-                          setVsMsg(null);
+                          setVsBusy('url');
                           try {
-                            const b64 = await new Promise<string>((ok, mal) => {
-                              const rd = new FileReader();
-                              rd.onload = () => ok(String(rd.result || ''));
-                              rd.onerror = () => mal(new Error('No se pudo leer el archivo'));
-                              rd.readAsDataURL(vsCloneFile);
-                            });
-                            const d = await postJson('/api/voicestudio/clonar', {
-                              nombre: vsCloneName.trim(),
-                              audioBase64: b64,
-                              audioFilename: vsCloneFile.name,
-                              refText: vsCloneRefText.trim(),
-                              idioma: 'Spanish'
-                            });
-                            if (!d?.success) {
-                              setVsMsg({ ok: false, text: d?.error || 'No se pudo clonar la voz.' });
-                            } else {
+                            const d = await postJson('/api/voicestudio/config', { urlPersonalizada: vsUrlInput.trim() });
+                            if (d?.success) {
                               setVsStatus(d);
-                              setVsCloneName('');
-                              setVsCloneRefText('');
-                              setVsCloneFile(null);
-                              setVsMsg({ ok: true, text: `Voz «${d.perfil?.nombre || 'nueva'}» clonada y lista en VoiceStudio.` });
                               window.dispatchEvent(new CustomEvent('trama_voicestudio_updated', { detail: d }));
+                              setVsMsg({ ok: true, text: 'URL guardada.' });
                             }
                           } finally {
                             setVsBusy('');
                           }
                         }}
-                        className={btnPrimary}
+                        className={btnGhost}
                       >
-                        {vsBusy === 'clone' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Mic className="w-3.5 h-3.5" />}
-                        Clonar voz
+                        Guardar
                       </button>
                     </div>
-                    {vsMsg && (
-                      <p role="status" className={`text-xs ${vsMsg.ok ? 'text-emerald-400' : 'text-amber-400'}`}>
+                  )}
+
+                  {vsMsg && (
+                    <div className="px-4 py-2">
+                      <p role="status" className={`text-xs ${vsMsg.ok ? 'text-emerald-400' : 'text-rose-400'}`}>
                         {vsMsg.text}
                       </p>
-                    )}
-                  </div>
-
-                  {/* URL personalizada opcional */}
-                  <div className="px-4 py-3 flex items-center gap-2">
-                    <input
-                      type="text"
-                      value={vsUrlInput}
-                      onChange={(e) => setVsUrlInput(e.target.value)}
-                      placeholder="URL local o remota (auto: http://127.0.0.1:3900)"
-                      className={`${inputCls} flex-1`}
-                    />
-                    <button
-                      type="button"
-                      disabled={!!vsBusy}
-                      onClick={async () => {
-                        setVsBusy('url');
-                        try {
-                          const d = await postJson('/api/voicestudio/config', { urlPersonalizada: vsUrlInput.trim() });
-                          if (d?.success) {
-                            setVsStatus(d);
-                            window.dispatchEvent(new CustomEvent('trama_voicestudio_updated', { detail: d }));
-                            setVsMsg({ ok: true, text: 'URL de VoiceStudio guardada.' });
-                          }
-                        } finally {
-                          setVsBusy('');
-                        }
-                      }}
-                      className={btnGhost}
-                    >
-                      Guardar URL
-                    </button>
-                  </div>
+                    </div>
+                  )}
                 </Group>
 
-                <Group t={t} title="Cuentas de Google AI Studio (Gratis)" footer="Se usa la cuenta «En uso»; cuando una llega a su límite de Google (429), pasa sola a la siguiente y vuelve a ella cuando se libera. Google no informa de los créditos que quedan: se muestra el estado de cada cuenta y lo que generó hoy.">
-                  {!(aiStudioStatus.cuentas || []).length && !aiStudioStatus.conectando && (
-                    <div className={`px-4 py-3 text-[13px] ${t.muted}`}>Aún no hay ninguna cuenta. Se abre Chrome una vez para iniciar sesión.</div>
-                  )}
+                {/* --- GOOGLE AI STUDIO (GRATIS) --- */}
+                <Group t={t} title="Google AI Studio · Gratis">
+                  <Row
+                    t={t}
+                    title={
+                      <span className="inline-flex items-center gap-2.5 flex-wrap">
+                        <span>Cuentas conectadas</span>
+                        <Status t={t} ok={(aiStudioStatus.cuentas || []).length > 0}>
+                          {(aiStudioStatus.cuentas || []).length > 0 ? `${aiStudioStatus.cuentas?.length} activa(s)` : 'Sin conectar'}
+                        </Status>
+                      </span>
+                    }
+                    hint="Rota automáticamente si una cuenta llega al límite."
+                  >
+                    {!!aiStudioStatus.cuenta && (
+                      <button type="button" onClick={() => vozAction('/api/voz/voces')} className={btnGhost}>
+                        <RefreshCw className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      disabled={aiStudioStatus.conectando}
+                      onClick={() => { setAiStudioStatus(prev => ({ ...prev, conectando: true, error: undefined })); postJson('/api/voz/conectar', { nueva: true }).then(d => setAiStudioStatus(prev => ({ ...prev, ...d, conectando: true }))); }}
+                      className={btnPrimary}
+                    >
+                      <Plus className="w-4 h-4" />Añadir cuenta
+                    </button>
+                  </Row>
+
                   {(aiStudioStatus.cuentas || []).map(c => (
                     <div key={c.id} className="flex items-center gap-3 px-4 py-3">
                       <div className={`w-8 h-8 rounded-full flex items-center justify-center text-[13px] font-semibold flex-shrink-0 ${t.ghost}`}>
                         {c.tipo === 'apikey' ? <Key className="w-3.5 h-3.5" /> : c.nombre.charAt(0).toUpperCase()}
                       </div>
                       <div className="flex-1 min-w-0">
-                        <div className="flex items-center gap-2">
+                        <div className="flex items-center gap-2 flex-wrap">
                           <span className="text-[13px] font-medium truncate">{c.nombre}</span>
-                          {c.activa && <span className="text-[11px] px-1.5 rounded bg-amber-500/15 text-amber-500">En uso</span>}
+                          {c.activa && <span className="text-[11px] text-trama-400 font-medium">En uso</span>}
                         </div>
-                        <div className={`text-xs truncate ${t.muted}`}>
+                        <div className={`text-xs truncate tabular-nums ${t.muted}`}>
                           {c.estado === 'agotada'
-                            ? <span className="text-rose-400">{c.motivo || 'Sin cuota'}{c.agotadaHasta ? ` · vuelve hacia las ${horaCorta(c.agotadaHasta)}` : ''}</span>
+                            ? <span className="text-rose-400">{c.motivo || 'Sin cuota'}{c.agotadaHasta ? ` · vuelve ${horaCorta(c.agotadaHasta)}` : ''}</span>
                             : <span className="text-emerald-500">Disponible</span>}
                           {' · '}hoy: {c.hoy.audios} {c.hoy.audios === 1 ? 'audio' : 'audios'}{c.hoy.segundos ? ` (${duracionCorta(c.hoy.segundos)})` : ''}
                         </div>
                       </div>
                       {c.estado === 'agotada' && (
-                        <button type="button" onClick={() => vozAction(`/api/voz/cuentas/${c.id}/liberar`)} title="Volver a intentarla ya" className={btnGhost}>Reintentar</button>
+                        <button type="button" onClick={() => vozAction(`/api/voz/cuentas/${c.id}/liberar`)} title="Reintentar" className={btnGhost}>Reintentar</button>
                       )}
                       {!c.activa && <button type="button" onClick={() => vozAction(`/api/voz/cuentas/${c.id}/activar`)} className={btnGhost}>Usar</button>}
                       <button type="button" onClick={() => postJson(`/api/voz/cuentas/${c.id}`, undefined, 'DELETE').then(d => { setAiStudioStatus(prev => ({ ...prev, ...d })); window.dispatchEvent(new CustomEvent('trama_voz_updated')); })} title="Quitar cuenta" aria-label="Quitar cuenta" className={`w-8 h-8 rounded-lg flex items-center justify-center ${t.navOff} hover:!text-rose-400`}>
@@ -1734,57 +1889,57 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     </div>
                   ))}
                   {aiStudioStatus.conectando && (
-                    <div className={`flex items-center gap-2 px-4 py-3 text-[13px] ${t.muted}`}>
-                      <Loader2 className="w-4 h-4 animate-spin text-amber-500" />Inicia sesión con la otra cuenta en la ventana de Chrome que se abrió. Se cerrará sola.
+                    <div className={`flex items-center gap-2 px-4 py-3 text-xs ${t.muted}`}>
+                      <Loader2 className="w-4 h-4 animate-spin text-trama-400" />Inicia sesión en la ventana de Chrome. Se cerrará sola.
                     </div>
                   )}
                   {aiStudioStatus.error && <div className="px-4 py-2.5 text-xs text-rose-400">{aiStudioStatus.error}</div>}
-                </Group>
 
-                <div className="flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    disabled={aiStudioStatus.conectando}
-                    onClick={() => { setAiStudioStatus(prev => ({ ...prev, conectando: true, error: undefined })); postJson('/api/voz/conectar', { nueva: true }).then(d => setAiStudioStatus(prev => ({ ...prev, ...d, conectando: true }))); }}
-                    className={btnPrimary}
-                  >
-                    <Plus className="w-4 h-4" />Añadir cuenta de Google
-                  </button>
-                  {!!aiStudioStatus.cuenta && <button type="button" onClick={() => vozAction('/api/voz/voces')} className={btnGhost}>Actualizar voces</button>}
-                </div>
-
-                <Group t={t} title="Añadir una clave de API de Gemini" footer="Opcional. Cada clave entra al grupo de arriba como una cuenta más y también rota cuando se agota.">
-                  <div className="p-4 flex items-center gap-2">
-                    <div className="relative flex-1">
-                      <input
-                        type={showGeminiKey ? 'text' : 'password'}
-                        value={geminiApiKeyInput}
-                        onChange={e => setGeminiApiKeyInput(e.target.value)}
-                        placeholder="AIzaSy…"
-                        className={`${inputCls} pr-9`}
-                      />
-                      <button type="button" onClick={() => setShowGeminiKey(v => !v)} aria-label={showGeminiKey ? 'Ocultar' : 'Mostrar'} className={`absolute right-2 top-1/2 -translate-y-1/2 ${t.faint}`}>
-                        {showGeminiKey ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                      </button>
-                    </div>
+                  {/* Clave de API de Gemini colapsable */}
+                  <div className="px-4 py-2.5 space-y-2">
                     <button
                       type="button"
-                      disabled={savingGeminiKey || !geminiApiKeyInput.trim()}
-                      onClick={async () => {
-                        setSavingGeminiKey(true);
-                        try {
-                          const d = await postJson('/api/voz/apikey', { apiKey: geminiApiKeyInput });
-                          setAiStudioStatus(prev => ({ ...prev, ...d }));
-                          setGeminiApiKeyInput('');
-                          window.dispatchEvent(new CustomEvent('trama_voz_updated'));
-                        } finally {
-                          setSavingGeminiKey(false);
-                        }
-                      }}
-                      className={btnGhost}
+                      onClick={() => setMostrarGeminiKeyForm(v => !v)}
+                      className={`inline-flex items-center gap-1.5 text-xs font-medium ${t.muted} hover:underline`}
                     >
-                      Añadir
+                      {mostrarGeminiKeyForm ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
+                      Usar clave de API de Gemini (opcional)
                     </button>
+                    {mostrarGeminiKeyForm && (
+                      <div className="flex items-center gap-2 pt-1">
+                        <div className="relative flex-1">
+                          <input
+                            type={showGeminiKey ? 'text' : 'password'}
+                            value={geminiApiKeyInput}
+                            onChange={e => setGeminiApiKeyInput(e.target.value)}
+                            placeholder="AIzaSy…"
+                            className={`${inputCls} pr-9`}
+                          />
+                          <button type="button" onClick={() => setShowGeminiKey(v => !v)} aria-label={showGeminiKey ? 'Ocultar' : 'Mostrar'} className={`absolute right-2 top-1/2 -translate-y-1/2 ${t.faint}`}>
+                            {showGeminiKey ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                          </button>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={savingGeminiKey || !geminiApiKeyInput.trim()}
+                          onClick={async () => {
+                            setSavingGeminiKey(true);
+                            try {
+                              const d = await postJson('/api/voz/apikey', { apiKey: geminiApiKeyInput });
+                              setAiStudioStatus(prev => ({ ...prev, ...d }));
+                              setGeminiApiKeyInput('');
+                              setMostrarGeminiKeyForm(false);
+                              window.dispatchEvent(new CustomEvent('trama_voz_updated'));
+                            } finally {
+                              setSavingGeminiKey(false);
+                            }
+                          }}
+                          className={btnGhost}
+                        >
+                          Añadir
+                        </button>
+                      </div>
+                    )}
                   </div>
                 </Group>
               </>
@@ -1883,5 +2038,95 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         </div>
       </div>
     </div>
+  );
+};
+
+const ComponentesOpcionalesCard: React.FC<{ t: Theme; btnGhost: string; darkMode: boolean }> = ({ t, btnGhost }) => {
+  const [piezas, setPiezas] = useState<any>(null);
+  const [cargando, setCargando] = useState(false);
+
+  const cargar = async () => {
+    try {
+      const d = await (await fetch(`${API}/api/piezas`)).json();
+      if (d?.success) setPiezas(d.piezas);
+    } catch {}
+  };
+
+  useEffect(() => {
+    cargar();
+    const id = window.setInterval(cargar, 2000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  const instalar = async (id: 'reaVideo' | 'voiceStudio') => {
+    setCargando(true);
+    try {
+      await fetch(`${API}/api/piezas/${id}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+      await cargar();
+    } finally {
+      setCargando(false);
+    }
+  };
+
+  const rea = piezas?.reaVideo;
+  const vs = piezas?.voiceStudio;
+
+  return (
+    <Group t={t} title="Componentes opcionales" footer="Se instalan bajo demanda fuera del instalador base para mantener la app ligera.">
+      <Row
+        t={t}
+        title="Análisis de video (rea-video)"
+        hint={
+          rea?.instalacion?.activa
+            ? rea.instalacion.progreso?.detalle || 'Instalando en entorno aislado…'
+            : rea?.estado?.listo
+              ? 'Listo en entorno Python aislado (~420 MB).'
+              : rea?.instalacion?.error
+                ? `Error: ${rea.instalacion.error}`
+                : 'Deconstruye videos de referencia en VIDEO.md + report.html (~420 MB).'
+        }
+      >
+        {rea?.instalacion?.activa ? (
+          <span className={`inline-flex items-center gap-1.5 text-xs ${t.muted}`}>
+            <Loader2 className="w-3.5 h-3.5 animate-spin" /> Instalando
+          </span>
+        ) : rea?.estado?.listo ? (
+          <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-500">
+            <Check className="w-3.5 h-3.5" /> Instalado
+          </span>
+        ) : (
+          <button type="button" onClick={() => instalar('reaVideo')} disabled={cargando} className={btnGhost}>
+            <Download className="w-3.5 h-3.5 inline mr-1" /> Instalar
+          </button>
+        )}
+      </Row>
+      <Row
+        t={t}
+        title="VoiceStudio (voz local)"
+        hint={
+          vs?.instalacion?.activa
+            ? vs.instalacion.progreso?.detalle || 'Descargando instalador oficial…'
+            : vs?.estado?.instalado
+              ? 'Instalado en este equipo.'
+              : vs?.instalacion?.error
+                ? `Error: ${vs.instalacion.error}`
+                : 'Descarga y abre el instalador oficial (~650 MB + modelos).'
+        }
+      >
+        {vs?.instalacion?.activa ? (
+          <span className={`inline-flex items-center gap-1.5 text-xs ${t.muted}`}>
+            <Loader2 className="w-3.5 h-3.5 animate-spin" /> Descargando
+          </span>
+        ) : vs?.estado?.instalado ? (
+          <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-500">
+            <Check className="w-3.5 h-3.5" /> Instalado
+          </span>
+        ) : (
+          <button type="button" onClick={() => instalar('voiceStudio')} disabled={cargando} className={btnGhost}>
+            <Download className="w-3.5 h-3.5 inline mr-1" /> Instalar
+          </button>
+        )}
+      </Row>
+    </Group>
   );
 };

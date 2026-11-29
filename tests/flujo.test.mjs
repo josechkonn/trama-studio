@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { anclarPartitura, auditarPartitura, normalizarPartitura, tramosQuietos, vozEstimada } from '../resources/motor/flujo/partitura.mjs'
 import { analizar, cuadrosRotos, UMBRAL_QUIETO } from '../resources/motor/flujo/comprobar-movimiento.mjs'
-import { planEfectos } from '../resources/motor/flujo/montaje.mjs'
+import { planEfectos, indicePropios } from '../resources/motor/flujo/montaje.mjs'
 import { buildFlujoPrompt, PALABRAS_POR_SEGUNDO_FLUJO } from '../resources/motor/flujo/prompt.mjs'
 import { contenido, diferencia, momentos } from '../resources/motor/flujo/revisar.mjs'
 
@@ -260,4 +260,13 @@ test('un cuadro roto (mosaico de la GPU) se detecta; un barrido rápido real no'
   assert.equal(rotos.length, 1)
   assert.equal(rotos[0].desde, 10)
   assert.equal(rotos[0].hasta, 10)
+})
+
+test('el índice de componentes propios acepta export por defecto o con nombre (no rompe el build)', () => {
+  const indice = indicePropios(['SelloLacrado', 'CartaLacrada'])
+  assert.ok(!/import SelloLacrado from/.test(indice), 'no debe exigir export default')
+  assert.match(indice, /import \* as m_SelloLacrado from '\.\/SelloLacrado'/)
+  assert.match(indice, /SelloLacrado: \(m_SelloLacrado as any\)\.default \?\? \(m_SelloLacrado as any\)\.SelloLacrado/)
+  assert.match(indice, /export default propios/)
+  assert.match(indicePropios([]), /const propios: Record<string, unknown> = \{  \}/)
 })
