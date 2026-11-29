@@ -107,7 +107,7 @@ export const NewsRadar: React.FC<NewsRadarProps> = ({ darkMode, onSelectTopic })
             onChange={(e) => setSearchTerm(e.target.value)}
             placeholder="Filtrar por tema, autor o palabra clave..."
             className={`w-full pl-10 pr-4 py-2.5 rounded-xl text-xs outline-none border transition-all ${
-              darkMode ? 'bg-dark-card/60 border-dark-border text-slate-100 focus:border-amber-400' : 'bg-white border-light-border text-slate-900 focus:border-amber-400'
+              darkMode ? 'bg-dark-card/60 border-dark-border text-slate-100 focus:border-amber-400' : 'bg-white border-light-border text-zinc-900 focus:border-trama-400'
             }`}
           />
         </div>
@@ -118,7 +118,7 @@ export const NewsRadar: React.FC<NewsRadarProps> = ({ darkMode, onSelectTopic })
             <div
               key={item.id}
               className={`p-5 rounded-2xl border transition-all ${
-                darkMode ? 'bg-dark-card/60 border-dark-border hover:border-slate-700' : 'bg-white border-light-border hover:border-slate-300'
+                darkMode ? 'bg-dark-card/60 border-dark-border hover:border-slate-700' : 'bg-white border-light-border hover:border-zinc-300'
               }`}
             >
               <div className="flex items-center justify-between mb-2">

@@ -117,7 +117,7 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
               className={`w-full pl-10 pr-4 py-2.5 rounded-xl text-xs outline-none border transition-all ${
                 darkMode 
                   ? 'bg-slate-900/80 border-slate-800 text-slate-100 placeholder-slate-500 focus:border-amber-400' 
-                  : 'bg-white border-slate-200 text-slate-900 placeholder-slate-400 focus:border-amber-400'
+                  : 'bg-white border-zinc-200 text-zinc-900 placeholder-zinc-400 focus:border-trama-400'
               }`}
             />
           </div>
@@ -205,7 +205,7 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
                   className={`rounded-2xl border overflow-hidden flex flex-col justify-between group transition-all duration-200 ${
                     darkMode 
                       ? 'bg-dark-base border-slate-800/80 hover:border-amber-400/60 hover:shadow-xl hover:shadow-amber-500/10' 
-                      : 'bg-white border-slate-200 hover:border-amber-400 hover:shadow-lg'
+                      : 'bg-white border-zinc-200 hover:border-trama-400 hover:shadow-lg'
                   }`}
                 >
                   {/* Contenedor del Thumbnail */}
@@ -310,7 +310,7 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
                   className={`rounded-2xl border overflow-hidden flex flex-col justify-between group transition-all duration-200 ${
                     darkMode 
                       ? 'bg-dark-base border-slate-800/80 hover:border-amber-400/60 hover:shadow-xl hover:shadow-amber-500/10' 
-                      : 'bg-white border-slate-200 hover:border-amber-400 hover:shadow-lg'
+                      : 'bg-white border-zinc-200 hover:border-trama-400 hover:shadow-lg'
                   }`}
                 >
                   {/* Contenedor de la Imagen */}

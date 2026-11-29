@@ -1118,14 +1118,14 @@ export const CreadorSettings: React.FC<CreadorSettingsProps> = ({ t, btnPrimary,
                       );
                     })}
                   </svg>
-                  <div className="px-3 py-1.5 border-t border-white/[0.06] flex flex-wrap items-center justify-between gap-2 text-[10px] text-zinc-400">
+                  <div className="px-3 py-1.5 border-t border-white/[0.06] flex flex-wrap items-center justify-between gap-2 text-[10px] text-slate-400">
                     <div className="flex items-center gap-3">
                       <span className="inline-flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-trama-500" />Videos</span>
                       <span className="inline-flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-emerald-500" />Temas</span>
                       <span className="inline-flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-sky-400" />Entidades</span>
                       <span className="inline-flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-purple-400" />Fórmulas</span>
                     </div>
-                    <span className="truncate max-w-[230px] text-zinc-300 font-medium">
+                    <span className="truncate max-w-[230px] text-slate-300 font-medium">
                       {nodoHover
                         ? grafo.nodosVisuales.find((x) => x.id === nodoHover)?.etiqueta || ''
                         : 'Pasa el cursor por un nodo'}

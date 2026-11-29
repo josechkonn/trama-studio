@@ -319,10 +319,10 @@ export const YouTubePublisherCard: React.FC<{ project: VideoProject; darkMode: b
 
   const boxCls = darkMode
     ? 'bg-slate-950/70 border-slate-800 text-slate-200'
-    : 'bg-slate-50 border-slate-200 text-slate-800';
+    : 'bg-zinc-50 border-zinc-200 text-zinc-800';
   const inputCls = darkMode
     ? 'w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-xs text-slate-100 focus:border-red-400 outline-none'
-    : 'w-full px-3 py-2 rounded-lg bg-white border border-slate-300 text-xs text-slate-900 focus:border-red-500 outline-none';
+    : 'w-full px-3 py-2 rounded-lg bg-white border border-zinc-300 text-xs text-zinc-900 focus:border-red-500 outline-none';
 
   return (
     <div className={`rounded-2xl border p-4 space-y-3 ${boxCls}`}>

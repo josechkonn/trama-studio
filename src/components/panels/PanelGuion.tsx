@@ -101,7 +101,7 @@ export const PanelGuion: React.FC<PanelGuionProps> = ({
           <div className="flex items-center space-x-2 flex-shrink-0 flex-wrap gap-2">
             {/* Selector de Vista: Tarjetas vs Markdown */}
             <div className={`p-1 rounded-xl border flex items-center space-x-1 ${
-              darkMode ? 'bg-slate-900 border-slate-800' : 'bg-slate-100 border-slate-200'
+              darkMode ? 'bg-slate-900 border-slate-800' : 'bg-zinc-100 border-zinc-200'
             }`}>
               <button
                 onClick={() => setViewMode('cards')}
@@ -130,7 +130,7 @@ export const PanelGuion: React.FC<PanelGuionProps> = ({
                 <button
                   onClick={handleCopyMarkdown}
                   className={`p-2 rounded-xl border transition-all ${
-                    darkMode ? 'bg-slate-900 border-slate-700 text-slate-300 hover:text-white' : 'bg-white border-slate-300 text-slate-700'
+                    darkMode ? 'bg-slate-900 border-slate-700 text-slate-300 hover:text-white' : 'bg-white border-zinc-300 text-zinc-700'
                   }`}
                   title="Copiar guion al portapapeles"
                 >
@@ -139,7 +139,7 @@ export const PanelGuion: React.FC<PanelGuionProps> = ({
                 <button
                   onClick={handleDownloadMd}
                   className={`p-2 rounded-xl border transition-all ${
-                    darkMode ? 'bg-slate-900 border-slate-700 text-slate-300 hover:text-white' : 'bg-white border-slate-300 text-slate-700'
+                    darkMode ? 'bg-slate-900 border-slate-700 text-slate-300 hover:text-white' : 'bg-white border-zinc-300 text-zinc-700'
                   }`}
                   title="Descargar guion.md"
                 >
@@ -205,7 +205,7 @@ export const PanelGuion: React.FC<PanelGuionProps> = ({
 
         {!guion || !guion.escenas || guion.escenas.length === 0 ? (
           <div className={`p-10 rounded-3xl border text-center space-y-4 ${
-            darkMode ? 'bg-slate-900/40 border-slate-800' : 'bg-white border-slate-200'
+            darkMode ? 'bg-slate-900/40 border-slate-800' : 'bg-white border-zinc-200'
           }`}>
             <div className="w-12 h-12 rounded-2xl bg-amber-500/10 text-amber-400 mx-auto flex items-center justify-center">
               <FileText className="w-6 h-6" />
@@ -225,7 +225,7 @@ export const PanelGuion: React.FC<PanelGuionProps> = ({
         ) : viewMode === 'raw' ? (
           /* Vista Markdown Cruda */
           <div className={`p-6 rounded-2xl border font-mono text-xs leading-relaxed overflow-x-auto ${
-            darkMode ? 'bg-slate-950/80 border-slate-800 text-slate-300' : 'bg-slate-50 border-slate-200 text-slate-800'
+            darkMode ? 'bg-slate-950/80 border-slate-800 text-slate-300' : 'bg-zinc-50 border-zinc-200 text-zinc-800'
           }`}>
             <pre className="whitespace-pre-wrap">{guion.textoCompletoMd || JSON.stringify(guion.escenas, null, 2)}</pre>
           </div>
@@ -234,7 +234,7 @@ export const PanelGuion: React.FC<PanelGuionProps> = ({
           <div className="space-y-4">
             {/* Cuadro de Guion Completo / Lectura Continua con Botón Copiar */}
             <div className={`p-4 sm:p-5 rounded-2xl border transition-all ${
-              darkMode ? 'bg-slate-900/60 border-slate-800' : 'bg-white border-slate-200 shadow-sm'
+              darkMode ? 'bg-slate-900/60 border-slate-800' : 'bg-white border-zinc-200 shadow-sm'
             }`}>
               <div className="flex items-center justify-between pb-3 mb-3 border-b border-slate-800/60">
                 <div className="flex items-center space-x-2.5">
@@ -275,7 +275,7 @@ export const PanelGuion: React.FC<PanelGuionProps> = ({
             {/* Barra de Métricas del Guion */}
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
               <div className={`p-3.5 rounded-2xl border ${
-                darkMode ? 'bg-slate-900/50 border-slate-800' : 'bg-white border-slate-200'
+                darkMode ? 'bg-slate-900/50 border-slate-800' : 'bg-white border-zinc-200'
               }`}>
                 <span className="text-[11px] text-slate-400 block font-semibold">Duración Estimada</span>
                 <span className="text-base font-extrabold text-amber-400 font-mono">
@@ -283,7 +283,7 @@ export const PanelGuion: React.FC<PanelGuionProps> = ({
                 </span>
               </div>
               <div className={`p-3.5 rounded-2xl border ${
-                darkMode ? 'bg-slate-900/50 border-slate-800' : 'bg-white border-slate-200'
+                darkMode ? 'bg-slate-900/50 border-slate-800' : 'bg-white border-zinc-200'
               }`}>
                 <span className="text-[11px] text-slate-400 block font-semibold">Total Palabras</span>
                 <span className="text-base font-extrabold text-slate-200 font-mono">
@@ -291,7 +291,7 @@ export const PanelGuion: React.FC<PanelGuionProps> = ({
                 </span>
               </div>
               <div className={`p-3.5 rounded-2xl border ${
-                darkMode ? 'bg-slate-900/50 border-slate-800' : 'bg-white border-slate-200'
+                darkMode ? 'bg-slate-900/50 border-slate-800' : 'bg-white border-zinc-200'
               }`}>
                 <span className="text-[11px] text-slate-400 block font-semibold">Ritmo Fonético</span>
                 <span className="text-base font-extrabold text-emerald-400 font-mono">
@@ -299,7 +299,7 @@ export const PanelGuion: React.FC<PanelGuionProps> = ({
                 </span>
               </div>
               <div className={`p-3.5 rounded-2xl border ${
-                darkMode ? 'bg-slate-900/50 border-slate-800' : 'bg-white border-slate-200'
+                darkMode ? 'bg-slate-900/50 border-slate-800' : 'bg-white border-zinc-200'
               }`}>
                 <span className="text-[11px] text-slate-400 block font-semibold">Escenas Listadas</span>
                 <span className="text-base font-extrabold text-slate-200 font-mono">
@@ -311,7 +311,7 @@ export const PanelGuion: React.FC<PanelGuionProps> = ({
             {/* Storyboard monocromático completo y ejemplo de voz guía cuando el estilo es Video Propio */}
             {project.estilo === 'video-propio' && (
               <div className={`p-4 rounded-2xl border space-y-3 ${
-                darkMode ? 'bg-slate-900/60 border-slate-800' : 'bg-white border-slate-200'
+                darkMode ? 'bg-slate-900/60 border-slate-800' : 'bg-white border-zinc-200'
               }`}>
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-xs font-bold text-slate-200 uppercase tracking-wider flex items-center gap-2">
@@ -390,7 +390,7 @@ export const PanelGuion: React.FC<PanelGuionProps> = ({
                   className={`p-5 rounded-2xl border transition-all duration-150 ${
                     darkMode 
                       ? 'bg-slate-900/70 border-slate-800 hover:border-slate-700' 
-                      : 'bg-white border-slate-200 hover:border-slate-300'
+                      : 'bg-white border-zinc-200 hover:border-zinc-300'
                   }`}
                 >
                   <div className="flex flex-col md:flex-row md:items-center justify-between gap-2 pb-3 mb-3 border-b border-slate-800/60">

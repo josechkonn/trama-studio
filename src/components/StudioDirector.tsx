@@ -1571,7 +1571,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
     <div className={`w-full rounded-2xl border transition-all shadow-2xl p-3 flex flex-col space-y-2.5 ${
       darkMode 
         ? 'bg-dark-base border-slate-700 focus-within:border-amber-400 focus-within:ring-1 focus-within:ring-amber-400/40' 
-        : 'bg-white border-slate-300 focus-within:border-amber-400'
+        : 'bg-white border-zinc-300 focus-within:border-trama-400'
     }`}>
       {/* Estado de subida de video / error */}
       {uploadingMedia && (
@@ -2160,7 +2160,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                 setIsDraggingDivider(true);
               }}
               className={`w-1 cursor-col-resize select-none relative z-40 transition-colors flex-shrink-0 ${
-                isDraggingDivider ? 'bg-amber-500' : darkMode ? 'bg-slate-800/80 hover:bg-amber-500/60' : 'bg-slate-200 hover:bg-amber-500/60'
+                isDraggingDivider ? 'bg-amber-500' : darkMode ? 'bg-slate-800/80 hover:bg-amber-500/60' : 'bg-zinc-200 hover:bg-trama-500/60'
               }`}
               title="Arrastra para cambiar el ancho del chat"
             />
@@ -2211,7 +2211,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                       ? 'bg-slate-800 text-slate-100 font-normal border border-slate-700/60 shadow-sm'
                       : darkMode
                         ? 'bg-dark-base border border-slate-800/90 text-slate-200 shadow-sm'
-                        : 'bg-white border border-slate-200 text-slate-800 shadow-sm'
+                        : 'bg-white border border-zinc-200 text-zinc-800 shadow-sm'
                   }`}>
                     {/* Bloque Pensando estilo Sloth (Tu: ▸ Pensando + última línea en cursiva cuando está colapsado) */}
                     {msg.thinking && (() => {
@@ -2431,7 +2431,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                           />
                         )}
                         {msg.croquisImages && msg.croquisImages.length > 0 && (
-                          <div className="divide-y divide-slate-800/80 rounded-xl border border-slate-800/90 bg-zinc-950/70 overflow-hidden">
+                          <div className="divide-y divide-slate-800/80 rounded-xl border border-slate-800/90 bg-slate-950/70 overflow-hidden">
                             {msg.croquisImages.map((c) => {
                               const fullImg = c.croquisUrl ? (c.croquisUrl.startsWith('/') ? `http://localhost:4949${c.croquisUrl}` : c.croquisUrl) : '';
                               return (

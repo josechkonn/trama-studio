@@ -76,7 +76,7 @@ export const VoiceStudio: React.FC<VoiceStudioProps> = ({
                     ? 'bg-amber-500/10 border-amber-400 shadow-md ring-1 ring-amber-400/40'
                     : darkMode
                       ? 'bg-dark-card/60 border-dark-border hover:border-slate-600'
-                      : 'bg-white border-light-border hover:border-slate-300'
+                      : 'bg-white border-light-border hover:border-zinc-300'
                 }`}
               >
                 <div>
@@ -139,7 +139,7 @@ export const VoiceStudio: React.FC<VoiceStudioProps> = ({
               value={testText}
               onChange={(e) => setTestText(e.target.value)}
               className={`w-full px-3.5 py-2.5 rounded-xl text-xs outline-none border transition-all ${
-                darkMode ? 'bg-slate-950/60 border-slate-800 text-slate-200 focus:border-amber-400' : 'bg-slate-50 border-slate-300 text-slate-900 focus:border-amber-400'
+                darkMode ? 'bg-slate-950/60 border-slate-800 text-slate-200 focus:border-amber-400' : 'bg-zinc-50 border-zinc-300 text-zinc-900 focus:border-trama-400'
               }`}
             />
 

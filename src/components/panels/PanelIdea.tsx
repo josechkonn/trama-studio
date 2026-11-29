@@ -215,7 +215,7 @@ export const PanelIdea: React.FC<PanelIdeaProps> = ({
           const badge = etiquetaVeredicto[rec.veredicto] || { texto: rec.veredicto, clase: 'bg-amber-500/20 text-amber-300 border-amber-400/40' };
           return (
             <div className={`p-5 rounded-3xl border space-y-4 shadow-lg animate-fadeIn ${
-              darkMode ? 'bg-gradient-to-br from-amber-500/[0.07] via-slate-900/90 to-slate-950 border-amber-500/35' : 'bg-white border-amber-300'
+              darkMode ? 'bg-gradient-to-br from-amber-500/[0.07] via-slate-900/90 to-slate-950 border-amber-500/35' : 'bg-white border-trama-300'
             }`}>
               <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-800/80">
                 <div className="flex items-center gap-2">
@@ -305,7 +305,7 @@ export const PanelIdea: React.FC<PanelIdeaProps> = ({
           const tieneAudios = croquisEscenas.some((e) => Boolean(e.audioEjemploUrl));
           return (
             <div className={`p-5 rounded-3xl border space-y-4 shadow-lg animate-fadeIn ${
-              darkMode ? 'bg-slate-900/75 border-amber-500/30' : 'bg-white border-amber-300'
+              darkMode ? 'bg-slate-900/75 border-amber-500/30' : 'bg-white border-trama-300'
             }`}>
               <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-800/80">
                 <div className="flex items-center gap-2.5 min-w-0">
@@ -384,7 +384,7 @@ export const PanelIdea: React.FC<PanelIdeaProps> = ({
                     <div
                       key={esc.numero}
                       className={`p-3.5 rounded-2xl border space-y-2.5 ${
-                        darkMode ? 'bg-slate-950/70 border-slate-800' : 'bg-slate-50 border-slate-200'
+                        darkMode ? 'bg-slate-950/70 border-slate-800' : 'bg-zinc-50 border-zinc-200'
                       }`}
                     >
                       <div className="flex items-start gap-3">
@@ -466,7 +466,7 @@ export const PanelIdea: React.FC<PanelIdeaProps> = ({
         {/* Sin datos de idea ni recursos */}
         {!idea && !tieneRecursos && !project.creadorRecomendacion && !(project.estilo === 'video-propio' && project.videoPropio?.croquis?.length) ? (
           <div className={`p-10 rounded-3xl border text-center space-y-4 ${
-            darkMode ? 'bg-slate-900/40 border-slate-800' : 'bg-white border-slate-200'
+            darkMode ? 'bg-slate-900/40 border-slate-800' : 'bg-white border-zinc-200'
           }`}>
             <div className="w-12 h-12 rounded-2xl bg-amber-500/10 text-amber-400 mx-auto flex items-center justify-center">
               <Compass className="w-6 h-6 animate-spin" />
@@ -507,7 +507,7 @@ export const PanelIdea: React.FC<PanelIdeaProps> = ({
             {/* SECCIÓN 1: GALERÍA DE PRUEBAS VISUALES (CAPTURAS WEB RECORTADAS POR FRASE) */}
             {recursos?.capturas && recursos.capturas.length > 0 && (
               <div className={`p-5 rounded-2xl border space-y-4 ${
-                darkMode ? 'bg-slate-900/60 border-slate-800' : 'bg-white border-slate-200'
+                darkMode ? 'bg-slate-900/60 border-slate-800' : 'bg-white border-zinc-200'
               }`}>
                 <div className="flex items-center justify-between flex-wrap gap-2">
                   <div className="flex items-center space-x-2">
@@ -542,7 +542,7 @@ export const PanelIdea: React.FC<PanelIdeaProps> = ({
                     <div 
                       key={idx}
                       className={`group rounded-xl border overflow-hidden transition-all hover:border-amber-500/50 flex flex-col ${
-                        darkMode ? 'bg-slate-950/60 border-slate-800' : 'bg-slate-50 border-slate-200'
+                        darkMode ? 'bg-slate-950/60 border-slate-800' : 'bg-zinc-50 border-zinc-200'
                       }`}
                     >
                       {/* Vista previa de imagen */}
@@ -625,7 +625,7 @@ export const PanelIdea: React.FC<PanelIdeaProps> = ({
             {/* SECCIÓN 2: FUENTES PRIMARIAS & CITAS TEXTUALES VERIFICADAS */}
             {recursos?.fuentes && recursos.fuentes.length > 0 && (
               <div className={`p-5 rounded-2xl border space-y-4 ${
-                darkMode ? 'bg-slate-900/60 border-slate-800' : 'bg-white border-slate-200'
+                darkMode ? 'bg-slate-900/60 border-slate-800' : 'bg-white border-zinc-200'
               }`}>
                 <div className="flex items-center space-x-2">
                   <div className="w-6 h-6 rounded-lg bg-emerald-500/20 text-emerald-400 flex items-center justify-center">
@@ -644,7 +644,7 @@ export const PanelIdea: React.FC<PanelIdeaProps> = ({
                     <div 
                       key={idx}
                       className={`p-4 rounded-xl border space-y-3 ${
-                        darkMode ? 'bg-slate-950/60 border-slate-800/80' : 'bg-slate-50 border-slate-200'
+                        darkMode ? 'bg-slate-950/60 border-slate-800/80' : 'bg-zinc-50 border-zinc-200'
                       }`}
                     >
                       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-800/50 pb-2">
@@ -712,7 +712,7 @@ export const PanelIdea: React.FC<PanelIdeaProps> = ({
               {/* Logos de Marcas y Entidades */}
               {recursos?.logos && recursos.logos.length > 0 && (
                 <div className={`p-5 rounded-2xl border space-y-3 ${
-                  darkMode ? 'bg-slate-900/60 border-slate-800' : 'bg-white border-slate-200'
+                  darkMode ? 'bg-slate-900/60 border-slate-800' : 'bg-white border-zinc-200'
                 }`}>
                   <div className="flex items-center space-x-2">
                     <div className="w-6 h-6 rounded-lg bg-sky-500/20 text-sky-400 flex items-center justify-center">
@@ -729,7 +729,7 @@ export const PanelIdea: React.FC<PanelIdeaProps> = ({
                       <div 
                         key={lIdx} 
                         className={`p-3 rounded-xl border flex flex-col items-center justify-center text-center space-y-1.5 ${
-                          darkMode ? 'bg-slate-950/80 border-slate-800' : 'bg-slate-100 border-slate-200'
+                          darkMode ? 'bg-slate-950/80 border-slate-800' : 'bg-zinc-100 border-zinc-200'
                         }`}
                       >
                         <div className="w-12 h-12 flex items-center justify-center p-1 bg-slate-900/60 rounded-lg border border-slate-800">
@@ -758,7 +758,7 @@ export const PanelIdea: React.FC<PanelIdeaProps> = ({
               {/* Poses del Personaje / Stickers */}
               {recursos?.recortes && recursos.recortes.length > 0 && (
                 <div className={`p-5 rounded-2xl border space-y-3 ${
-                  darkMode ? 'bg-slate-900/60 border-slate-800' : 'bg-white border-slate-200'
+                  darkMode ? 'bg-slate-900/60 border-slate-800' : 'bg-white border-zinc-200'
                 }`}>
                   <div className="flex items-center space-x-2">
                     <div className="w-6 h-6 rounded-lg bg-indigo-500/20 text-indigo-400 flex items-center justify-center">
@@ -775,7 +775,7 @@ export const PanelIdea: React.FC<PanelIdeaProps> = ({
                       <div 
                         key={rIdx} 
                         className={`p-3 rounded-xl border flex flex-col items-center justify-center text-center space-y-1.5 ${
-                          darkMode ? 'bg-slate-950/80 border-slate-800' : 'bg-slate-100 border-slate-200'
+                          darkMode ? 'bg-slate-950/80 border-slate-800' : 'bg-zinc-100 border-zinc-200'
                         }`}
                       >
                         <div className="w-12 h-12 flex items-center justify-center p-1 bg-slate-900/60 rounded-lg border border-slate-800 relative overflow-hidden">
@@ -807,7 +807,7 @@ export const PanelIdea: React.FC<PanelIdeaProps> = ({
             {/* SECCIÓN 4: TABLA DE CIFRAS CLAVE AUDITADAS (CIFRAS.PY + VERIFICAR.PY) */}
             {((recursos?.cifras && recursos.cifras.length > 0) || (idea?.cifrasClave && idea.cifrasClave.length > 0)) && (
               <div className={`p-5 rounded-2xl border ${
-                darkMode ? 'bg-slate-900/60 border-slate-800' : 'bg-white border-slate-200'
+                darkMode ? 'bg-slate-900/60 border-slate-800' : 'bg-white border-zinc-200'
               }`}>
                 <div className="flex items-center justify-between mb-3">
                   <div className="flex items-center space-x-2 text-xs font-bold text-slate-400 uppercase tracking-wider">
@@ -822,7 +822,7 @@ export const PanelIdea: React.FC<PanelIdeaProps> = ({
                 <div className="overflow-x-auto">
                   <table className="w-full text-left text-xs">
                     <thead>
-                      <tr className={`border-b ${darkMode ? 'border-slate-800 text-slate-400' : 'border-slate-200 text-slate-600'}`}>
+                      <tr className={`border-b ${darkMode ? 'border-slate-800 text-slate-400' : 'border-zinc-200 text-zinc-600'}`}>
                         <th className="pb-2 font-bold uppercase tracking-wider">Afirmación / Dato</th>
                         <th className="pb-2 font-bold uppercase tracking-wider">Cifra / Valor</th>
                         <th className="pb-2 font-bold uppercase tracking-wider">Fuente Primaria</th>
