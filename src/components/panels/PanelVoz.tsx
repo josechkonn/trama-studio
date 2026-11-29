@@ -1032,7 +1032,7 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
                     onClick={() => handleChangeRate(r)}
                     className={`px-2.5 py-0.5 rounded-lg text-[11px] font-mono font-bold transition-colors ${
                       playbackRate === r
-                        ? 'bg-trama-500 text-[#F4F1EC]'
+                        ? 'bg-slate-700 text-slate-100'
                         : 'text-slate-400 hover:text-slate-200'
                     }`}
                   >
@@ -1707,7 +1707,7 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
                       }
                       className={`px-3 py-1 rounded-lg text-xs font-mono font-bold transition-colors ${
                         Math.abs(currentSpeed - opt.value) < 0.02
-                          ? 'bg-trama-500 text-[#F4F1EC]'
+                          ? 'bg-slate-700 text-slate-100'
                           : 'text-slate-400 hover:text-slate-200'
                       }`}
                     >

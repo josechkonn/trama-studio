@@ -96,14 +96,14 @@ export const PanelGuion: React.FC<PanelGuionProps> = ({
 
           <div className="flex items-center space-x-2 flex-shrink-0 flex-wrap gap-2">
             {/* Selector de Vista: Tarjetas vs Markdown */}
-            <div className={`p-1 rounded-xl border flex items-center space-x-1 ${
-              darkMode ? 'bg-slate-900 border-slate-800' : 'bg-zinc-100 border-zinc-200'
+            <div className={`p-0.5 rounded-control flex items-center gap-0.5 ${
+              darkMode ? 'bg-slate-900' : 'bg-zinc-100'
             }`}>
               <button
                 onClick={() => setViewMode('cards')}
-                className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all ${
+                className={`h-7 px-3 rounded-[5px] text-[13px] transition-colors ${
                   viewMode === 'cards'
-                    ? 'bg-trama-500 text-[#F4F1EC] shadow-sm'
+                    ? 'bg-slate-700 text-slate-100'
                     : 'text-slate-400 hover:text-slate-200'
                 }`}
               >
@@ -111,9 +111,9 @@ export const PanelGuion: React.FC<PanelGuionProps> = ({
               </button>
               <button
                 onClick={() => setViewMode('raw')}
-                className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all ${
+                className={`h-7 px-3 rounded-[5px] text-[13px] transition-colors ${
                   viewMode === 'raw'
-                    ? 'bg-trama-500 text-[#F4F1EC] shadow-sm'
+                    ? 'bg-slate-700 text-slate-100'
                     : 'text-slate-400 hover:text-slate-200'
                 }`}
               >
@@ -150,9 +150,9 @@ export const PanelGuion: React.FC<PanelGuionProps> = ({
                   onNavigateToChat();
                   setTimeout(() => window.dispatchEvent(new CustomEvent('trama_open_media_upload')), 150);
                 }}
-                className="px-4 py-1.5 rounded-xl text-xs font-bold bg-emerald-500 hover:bg-emerald-400 text-slate-950 flex items-center space-x-1.5 shadow-md shadow-emerald-500/20 active:scale-95 transition-all"
+                className="h-8 px-3.5 rounded-control text-[13px] font-medium bg-trama-500 hover:bg-trama-400 text-[#F4F1EC] flex items-center gap-1.5 transition-colors"
               >
-                <span>Subir grabación en Chat</span>
+                <span>Subir grabación</span>
                 <ArrowRight className="w-3.5 h-3.5" />
               </button>
             ) : (
@@ -248,15 +248,15 @@ export const PanelGuion: React.FC<PanelGuionProps> = ({
                 <button
                   type="button"
                   onClick={handleCopyContinuousScript}
-                  className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold flex items-center space-x-1.5 transition-all shadow-sm ${
+                  className={`h-8 px-3 rounded-control text-[13px] font-medium flex items-center gap-1.5 transition-colors border ${
                     copiedScript
-                      ? 'bg-emerald-500 text-slate-950 shadow-emerald-500/20'
-                      : 'bg-trama-500 hover:bg-trama-400 text-[#F4F1EC] shadow-amber-500/20 active:scale-95'
+                      ? 'border-slate-700 text-emerald-400'
+                      : 'border-slate-700 hover:border-slate-500 text-slate-200'
                   }`}
                   title="Copiar todo el guion continuo al portapapeles"
                 >
                   {copiedScript ? <Check className="w-3.5 h-3.5 stroke-[3]" /> : <Copy className="w-3.5 h-3.5" />}
-                  <span>{copiedScript ? '¡Copiado!' : 'Copiar Guion'}</span>
+                  <span>{copiedScript ? 'Copiado' : 'Copiar guion'}</span>
                 </button>
               </div>
 
@@ -321,14 +321,15 @@ export const PanelGuion: React.FC<PanelGuionProps> = ({
                       <button
                         type="button"
                         onClick={onToggleEjemploVoz}
-                        className={`px-2.5 py-1 rounded-xl text-[11px] font-bold border transition-all flex items-center gap-1.5 ${
+                        aria-pressed={Boolean(project.videoPropioEjemploVoz)}
+                        className={`h-8 px-2.5 rounded-control text-[12px] border transition-colors flex items-center gap-1.5 ${
                           project.videoPropioEjemploVoz
-                            ? 'bg-amber-500/20 text-amber-200'
-                            : 'bg-slate-800 border-slate-700 text-slate-400 hover:text-slate-200'
+                            ? 'bg-slate-800 border-slate-600 text-slate-100'
+                            : 'border-slate-700 text-slate-400 hover:text-slate-200'
                         }`}
                       >
                         <Volume2 className="w-3.5 h-3.5" />
-                        <span>Ejemplo voz: {project.videoPropioEjemploVoz ? 'ON' : 'OFF'}</span>
+                        <span>Ejemplo de voz</span>
                       </button>
                     )}
                     {onGenerarEjemploVoz && (
@@ -336,7 +337,7 @@ export const PanelGuion: React.FC<PanelGuionProps> = ({
                         type="button"
                         onClick={onGenerarEjemploVoz}
                         disabled={generandoEjemploVoz}
-                        className="px-3 py-1 rounded-xl text-[11px] font-bold bg-trama-500 hover:bg-trama-400 text-[#F4F1EC] flex items-center gap-1.5 transition-all disabled:opacity-50"
+                        className="h-8 px-2.5 rounded-control text-[12px] text-slate-300 hover:text-slate-100 hover:bg-slate-800 flex items-center gap-1.5 transition-colors disabled:opacity-50"
                       >
                         {generandoEjemploVoz ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
                         <span>{generandoEjemploVoz ? 'Generando voz…' : (project.videoPropio?.audioEjemploCompletoUrl ? 'Regenerar ejemplo de voz' : 'Generar ejemplo de voz por escena')}</span>

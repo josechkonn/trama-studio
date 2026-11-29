@@ -306,14 +306,14 @@ export const TallerEstilos: React.FC<{
         <div className="p-3 flex items-center gap-2 border-b border-slate-800">
           <Palette className="w-4 h-4 text-amber-400" />
           <h2 className="text-[13px] font-semibold">Sesiones de estilo</h2>
-          <button type="button" onClick={nueva} className="ml-auto p-1.5 rounded-md bg-trama-500 text-[#F4F1EC] hover:bg-amber-400" title="Nuevo diseño de estilo">
+          <button type="button" onClick={nueva} className="ml-auto p-1.5 rounded-md text-slate-400 hover:text-slate-100 hover:bg-slate-800" title="Nuevo diseño de estilo" aria-label="Nuevo diseño de estilo">
             <Plus className="w-3.5 h-3.5" />
           </button>
         </div>
         <div className="flex-1 overflow-y-auto p-2 space-y-1">
           {sesiones.length === 0 ? <p className="text-[12px] text-slate-500 p-2">Aquí quedan tus diseños de estilos.</p> : null}
           {sesiones.map((s) => (
-            <div key={s.id} className={`group flex items-center rounded-lg border ${sesion?.id === s.id ? 'bg-amber-500/10 ' : 'border-transparent hover:bg-slate-800/60'}`}>
+            <div key={s.id} className={`group flex items-center rounded-md ${sesion?.id === s.id ? 'bg-slate-800 text-slate-100' : 'text-slate-300 hover:bg-slate-800/60'}`}>
               <button type="button" onClick={() => abrir(s.id)} className="flex-1 min-w-0 text-left px-2.5 py-2">
                 <p className="text-[12px] font-semibold truncate">{s.nombreEstilo || s.titulo}</p>
                 <p className="text-[11px] text-slate-500 flex items-center gap-1">
@@ -392,7 +392,7 @@ export const TallerEstilos: React.FC<{
           {sesion?.mensajes.map((m) => (
             <div key={m.id} className={m.rol === 'usuario' ? 'flex justify-end' : ''}>
               {m.rol === 'usuario' ? (
-                <div className="max-w-xl rounded-2xl rounded-tr-sm bg-trama-500/20 px-4 py-2.5 text-[13px] text-slate-100 whitespace-pre-wrap">{m.texto}</div>
+                <div className="max-w-xl rounded-panel bg-slate-800 px-3.5 py-2 text-[13px] text-slate-100 whitespace-pre-wrap">{m.texto}</div>
               ) : (
                 <div className={`rounded-2xl border p-4 space-y-3 ${m.error ? 'bg-red-950/30 ' : 'bg-slate-900/70 border-slate-800'}`}>
                   <div className="flex items-center gap-2 text-[11px] font-bold text-slate-400">
@@ -402,13 +402,13 @@ export const TallerEstilos: React.FC<{
                   {m.council ? <CouncilVista council={m.council} /> : <FormattedChatMessage text={m.texto} darkMode />}
                   {m.error && m.reintento ? (
                     <button type="button" onClick={() => lanzar(m.reintento!.tipo, m.reintento!.texto, true)} disabled={ocupado}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-trama-500 text-[#F4F1EC] text-[12px] font-bold hover:bg-amber-400 disabled:opacity-40">
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-trama-500 text-[#F4F1EC] text-[12px] font-semibold hover:bg-amber-400 disabled:opacity-40">
                       <RotateCcw className="w-3.5 h-3.5" /> Reintentar
                     </button>
                   ) : null}
                   {m.sugerirCouncil && m.preguntaCouncil ? (
                     <button type="button" onClick={() => convocarCouncil(m.preguntaCouncil)} disabled={ocupado}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-500/15 text-amber-200 text-[12px] font-semibold hover:bg-amber-500/25 disabled:opacity-40">
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-slate-700 text-slate-200 text-[12px] font-medium hover:border-slate-500 disabled:opacity-40">
                       <Landmark className="w-3.5 h-3.5" /> Llevar al council: «{m.preguntaCouncil}»
                     </button>
                   ) : null}
@@ -441,12 +441,12 @@ export const TallerEstilos: React.FC<{
             />
             <div className="flex flex-col gap-1.5">
               <button type="button" onClick={() => enviar()} disabled={ocupado || !texto.trim()}
-                className="px-3.5 py-2 rounded-xl bg-trama-500 text-[#F4F1EC] font-bold text-[12px] hover:bg-amber-400 disabled:opacity-40 inline-flex items-center gap-1.5">
+                className="px-3.5 py-2 rounded-md bg-trama-500 text-[#F4F1EC] font-semibold text-[12px] hover:bg-amber-400 disabled:opacity-40 inline-flex items-center gap-1.5">
                 <Send className="w-3.5 h-3.5" /> Enviar
               </button>
               <button type="button" onClick={() => convocarCouncil()} disabled={ocupado || !texto.trim()}
                 title="Convocar al Council de 5 asesores para decidir sobre este estilo"
-                className="px-3 py-1.5 rounded-xl bg-amber-500/10 text-amber-200 font-semibold text-[11px] hover:bg-amber-500/20 disabled:opacity-40 inline-flex items-center gap-1.5">
+                className="px-3 py-1.5 rounded-md border border-slate-700 text-slate-300 font-medium text-[12px] hover:border-slate-500 disabled:opacity-40 inline-flex items-center gap-1.5">
                 <Landmark className="w-3.5 h-3.5" /> Council
               </button>
             </div>
@@ -461,7 +461,7 @@ export const TallerEstilos: React.FC<{
             ) : (
               <>
                 <button type="button" onClick={instalarReaVideo} disabled={reaVideoEstado.instalando} title="Instala rea-video (~420 MB) para analizar videos de referencia"
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded border-dashed hover:bg-amber-500/10 text-[12px] text-amber-200 disabled:opacity-60 transition-colors flex-shrink-0">
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded border-dashed hover:bg-slate-800 text-[12px] text-slate-300 disabled:opacity-60 transition-colors flex-shrink-0">
                   {reaVideoEstado.instalando ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Film className="w-3.5 h-3.5" />}
                   {reaVideoEstado.instalando ? 'Instalando rea-video…' : 'Activar análisis de video'}
                 </button>
@@ -478,11 +478,11 @@ export const TallerEstilos: React.FC<{
       <div className="w-[330px] flex-shrink-0 border-l border-slate-800 hidden lg:flex flex-col">
         <div className="flex border-b border-slate-800">
           <button type="button" onClick={() => setPanelTab('borrador')}
-            className={`flex-1 py-2.5 text-[12px] font-bold border-b-2 ${panelTab === 'borrador' ? 'border-amber-400 text-amber-300' : 'border-transparent text-slate-400 hover:text-slate-200'}`}>
-            Borrador y Verificación
+            className={`flex-1 py-2.5 text-[13px] border-b-2 ${panelTab === 'borrador' ? 'border-amber-400 text-slate-100 font-semibold' : 'border-transparent text-slate-500 hover:text-slate-300'}`}>
+            Borrador
           </button>
           <button type="button" onClick={() => setPanelTab('guardados')}
-            className={`flex-1 py-2.5 text-[12px] font-bold border-b-2 ${panelTab === 'guardados' ? 'border-amber-400 text-amber-300' : 'border-transparent text-slate-400 hover:text-slate-200'}`}>
+            className={`flex-1 py-2.5 text-[13px] border-b-2 ${panelTab === 'guardados' ? 'border-amber-400 text-slate-100 font-semibold' : 'border-transparent text-slate-500 hover:text-slate-300'}`}>
             Mis estilos ({estilos.length})
           </button>
         </div>
@@ -500,7 +500,7 @@ export const TallerEstilos: React.FC<{
                   <p className="text-[11px] text-slate-500 font-mono">id: {borrador.manifest.id}</p>
                   <div className="pt-1 flex items-center gap-1.5 text-[11px]">
                     {borrador.manifest.containsCode ? (
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-500/15 text-amber-300 ">
+                      <span className="inline-flex items-center gap-1 text-slate-400">
                         <FileCode2 className="w-3 h-3" /> Incluye código propio
                       </span>
                     ) : (
@@ -546,7 +546,7 @@ export const TallerEstilos: React.FC<{
                 ) : null}
 
                 <button type="button" onClick={publicarEstilo} disabled={guardando || !borrador.verificacion?.valido}
-                  className="w-full py-2 rounded-xl bg-trama-500 text-[#F4F1EC] font-bold text-[12px] hover:bg-amber-400 disabled:opacity-40 inline-flex items-center justify-center gap-1.5">
+                  className="w-full py-2 rounded-md bg-trama-500 text-[#F4F1EC] font-semibold text-[12px] hover:bg-amber-400 disabled:opacity-40 inline-flex items-center justify-center gap-1.5">
                   {guardando ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
                   Guardar en Mis estilos
                 </button>
@@ -596,7 +596,7 @@ export const TallerEstilos: React.FC<{
               <p className="text-[11px] text-slate-500">Archivos: {importModal.info.archivos.join(', ')}</p>
             </div>
             {importModal.info.containsCode ? (
-              <div className="rounded-xl bg-amber-500/10 p-3 space-y-2 text-[12px] text-amber-100">
+              <div className="rounded-lg bg-slate-900 p-3 space-y-2 text-[12px] text-slate-200">
                 <div className="flex items-center gap-2 font-bold text-amber-300">
                   <ShieldAlert className="w-4 h-4 flex-shrink-0" /> Este paquete incluye código o plantillas ejecutables
                 </div>
@@ -612,7 +612,7 @@ export const TallerEstilos: React.FC<{
               <button type="button" onClick={() => setImportModal(null)} className="px-3 py-1.5 rounded-lg border border-slate-700 text-[12px] text-slate-300">Cancelar</button>
               <button type="button" onClick={confirmarImportacion}
                 disabled={importModal.info.containsCode && !importModal.aceptarCodigo}
-                className="px-3.5 py-1.5 rounded-lg bg-trama-500 text-[#F4F1EC] font-bold text-[12px] hover:bg-amber-400 disabled:opacity-40">
+                className="px-3.5 py-1.5 rounded-md bg-trama-500 text-[#F4F1EC] font-semibold text-[12px] hover:bg-amber-400 disabled:opacity-40">
                 Importar estilo
               </button>
             </div>
