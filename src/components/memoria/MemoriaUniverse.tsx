@@ -168,7 +168,7 @@ const MarkdownObsidianPreview: React.FC<{
         return <strong key={k} className="font-semibold text-white">{tok.slice(2, -2)}</strong>;
       }
       if (tok.startsWith('`') && tok.endsWith('`')) {
-        return <code key={k} className="px-1.5 py-0.5 rounded bg-white/[0.08] text-sky-300 font-mono text-[11.5px]">{tok.slice(1, -1)}</code>;
+        return <code key={k} className="px-1.5 py-0.5 rounded bg-white/[0.08] text-sky-300 font-mono text-[12px]">{tok.slice(1, -1)}</code>;
       }
       return <React.Fragment key={k}>{tok}</React.Fragment>;
     });
@@ -180,7 +180,7 @@ const MarkdownObsidianPreview: React.FC<{
     <div className="space-y-4">
       {propsList.length > 0 && (
         <div className="rounded-xl bg-white/[0.03] border border-white/[0.08] p-3">
-          <div className="text-[10px] font-bold uppercase tracking-widest text-zinc-500 mb-2">Propiedades (YAML Frontmatter)</div>
+          <div className="text-[12px] text-zinc-500 mb-2">Propiedades</div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1 text-xs">
             {propsList.map(([k, v]) => (
               <div key={k} className="flex items-baseline gap-2 min-w-0">
@@ -192,23 +192,23 @@ const MarkdownObsidianPreview: React.FC<{
         </div>
       )}
 
-      <div className="space-y-2 text-[13.5px] leading-relaxed text-zinc-300">
+      <div className="space-y-2 text-[13px] leading-relaxed text-zinc-300">
         {lines.map((line, idx) => {
           const trim = line.trim();
           if (!trim) return <div key={idx} className="h-1.5" />;
           if (trim.startsWith('# ')) {
-            return <h1 key={idx} className="text-2xl font-bold text-white tracking-tight pt-1 pb-2 border-b border-white/10">{renderInline(trim.slice(2), `h1-${idx}`)}</h1>;
+            return <h1 key={idx} className="text-[18px] font-semibold text-white pt-1 pb-2 border-b border-white/10">{renderInline(trim.slice(2), `h1-${idx}`)}</h1>;
           }
           if (trim.startsWith('## ')) {
-            return <h2 key={idx} className="text-base font-bold text-amber-300 pt-3 flex items-center gap-2"><span className="w-1.5 h-1.5 rounded-full bg-amber-400" />{renderInline(trim.slice(3), `h2-${idx}`)}</h2>;
+            return <h2 key={idx} className="text-[14px] font-semibold text-white pt-3">{renderInline(trim.slice(3), `h2-${idx}`)}</h2>;
           }
           if (trim.startsWith('### ')) {
-            return <h3 key={idx} className="text-sm font-semibold text-sky-300 pt-2">{renderInline(trim.slice(4), `h3-${idx}`)}</h3>;
+            return <h3 key={idx} className="text-[13px] font-semibold text-zinc-200 pt-2">{renderInline(trim.slice(4), `h3-${idx}`)}</h3>;
           }
           if (trim.startsWith('- ') || trim.startsWith('* ')) {
             return (
               <div key={idx} className="flex items-start gap-2 pl-2">
-                <span className="text-amber-500/80 mt-1.5 text-[9px]">●</span>
+                <span className="text-amber-500/80 mt-1.5 text-[11px]">●</span>
                 <div className="flex-1 min-w-0">{renderInline(trim.slice(2), `li-${idx}`)}</div>
               </div>
             );
@@ -601,7 +601,7 @@ export const MemoriaUniverse: React.FC<MemoriaUniverseProps> = () => {
   };
 
   return (
-    <div className="flex-1 min-h-0 flex flex-col bg-[#05060a] text-slate-100 overflow-hidden">
+    <div className="dark flex-1 min-h-0 flex flex-col bg-[#05060a] text-slate-100 overflow-hidden">
       {/* Barra de la sección: misma anatomía que el Laboratorio (plegar sidebar · título · vistas · acciones) */}
       <header className="h-12 flex-shrink-0 px-3 border-b border-white/[0.08] bg-[#0b0d14] flex items-center justify-between gap-3 z-30 select-none">
         <div className="flex items-center gap-2.5 min-w-0">
@@ -625,7 +625,7 @@ export const MemoriaUniverse: React.FC<MemoriaUniverseProps> = () => {
                 )}
               </div>
               {vault && (
-                <div className="text-[10px] text-zinc-400 flex items-center gap-2 truncate">
+                <div className="text-[11px] text-zinc-400 flex items-center gap-2 truncate">
                   <span>{vault.totalNotas} notas</span>
                   <span>·</span>
                   <span>{vault.totalEnlaces} enlaces</span>
@@ -757,7 +757,7 @@ export const MemoriaUniverse: React.FC<MemoriaUniverseProps> = () => {
                           <Folder className="w-3.5 h-3.5 text-zinc-500 flex-shrink-0" />
                           <span className="truncate">{folder.nombre}</span>
                         </span>
-                        <span className="text-[10px] font-mono text-zinc-500">{folder.notas.length}</span>
+                        <span className="text-[11px] font-mono text-zinc-500">{folder.notas.length}</span>
                       </button>
 
                       {!isCollapsed && (
@@ -778,7 +778,7 @@ export const MemoriaUniverse: React.FC<MemoriaUniverseProps> = () => {
                                   <div className="text-[12px] font-medium truncate" title={nota.titulo}>
                                     {nota.titulo}
                                   </div>
-                                  <div className="text-[10px] text-zinc-500 flex items-center gap-1.5">
+                                  <div className="text-[11px] text-zinc-500 flex items-center gap-1.5">
                                     <span>{nota.grado} enlaces</span>
                                     <span>·</span>
                                     <span className="font-mono">{nota.tokens}t</span>
@@ -822,26 +822,14 @@ export const MemoriaUniverse: React.FC<MemoriaUniverseProps> = () => {
             </div>
 
             {/* Pie de sidebar: Ahorro de tokens + Nueva Nota .md */}
-            <div className="p-2.5 border-t border-white/[0.08] space-y-2 bg-[#07090f]">
-              {vault && (
-                <div className="px-2.5 py-2 rounded-lg bg-emerald-500/[0.07] border border-emerald-500/20 text-[10.5px] space-y-0.5">
-                  <div className="flex items-center justify-between text-emerald-300 font-semibold">
-                    <span className="inline-flex items-center gap-1"><Cpu className="w-3 h-3" /> Memoria .md compartida</span>
-                    <span>-{vault.ahorroTokensPct}% tok</span>
-                  </div>
-                  <div className="text-zinc-400">
-                    Bóveda: {vault.totalTokensBoveda.toLocaleString('es')} tok · Prompt: ~{vault.tokensPromedioPrompt} tok
-                  </div>
-                </div>
-              )}
-
+            <div className="p-2 border-t border-white/[0.08]">
               <button
                 type="button"
                 onClick={() => setNewNoteOpen(true)}
-                className="w-full h-8 rounded-lg bg-trama-500 hover:bg-trama-400 text-[#F4F1EC] text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors"
+                className="w-full h-8 px-2.5 rounded-md text-zinc-300 hover:text-white hover:bg-white/[0.06] text-[13px] inline-flex items-center gap-2 transition-colors"
               >
                 <Plus className="w-3.5 h-3.5" />
-                <span>Nueva nota .md</span>
+                <span>Nueva nota</span>
               </button>
             </div>
           </aside>
@@ -869,31 +857,26 @@ export const MemoriaUniverse: React.FC<MemoriaUniverseProps> = () => {
 
               {/* Selector de Sectores Galácticos arriba a la izquierda (sin backdrop-blur para 60 FPS fluidos) */}
               {regionesDisponibles.length > 0 && (
-                <div className="absolute top-3 left-3 z-20 flex flex-wrap items-center gap-1.5 max-w-[65%] pointer-events-auto">
+                <div className="absolute top-3 left-3 z-20 flex flex-wrap items-center p-0.5 rounded-md bg-[#090c14]/90 max-w-[65%] pointer-events-auto">
                   <button
                     type="button"
                     onClick={() => {
                       setActiveRegion(null);
                       bhControllerRef.current?.resetCamera();
                     }}
-                    className={`h-7 px-2.5 rounded-full border text-[11px] font-medium transition-colors inline-flex items-center gap-1 ${
-                      !activeRegion
-                        ? 'bg-amber-500/25 border-amber-400/50 text-amber-200'
-                        : 'bg-[#090c14]/90 border-white/12 text-zinc-300 hover:text-white hover:border-white/25'
+                    className={`h-7 px-2.5 rounded-[5px] text-[12px] transition-colors ${
+                      !activeRegion ? 'bg-white/[0.12] text-white' : 'text-zinc-400 hover:text-white'
                     }`}
                   >
-                    <Compass className="w-3 h-3" />
-                    <span>Toda la galaxia</span>
+                    Todo
                   </button>
                   {regionesDisponibles.map((reg) => (
                     <button
                       key={reg}
                       type="button"
                       onClick={() => bhControllerRef.current?.focusRegion(activeRegion === reg ? null : reg)}
-                      className={`h-7 px-2.5 rounded-full border text-[11px] font-medium transition-colors inline-flex items-center gap-1.5 ${
-                        activeRegion === reg
-                          ? 'bg-white/18 border-white/45 text-white'
-                          : 'bg-[#090c14]/90 border-white/12 text-zinc-300 hover:text-white hover:border-white/25'
+                      className={`h-7 px-2.5 rounded-[5px] text-[12px] transition-colors inline-flex items-center gap-1.5 ${
+                        activeRegion === reg ? 'bg-white/[0.12] text-white' : 'text-zinc-400 hover:text-white'
                       }`}
                     >
                       <span className={`w-1.5 h-1.5 rounded-full ${DOT_POR_CARPETA[reg] || 'bg-amber-400'}`} />
@@ -904,12 +887,12 @@ export const MemoriaUniverse: React.FC<MemoriaUniverseProps> = () => {
               )}
 
               {/* Controles de cámara y conexiones del Agujero Negro abajo a la izquierda */}
-              <div className="absolute bottom-3 left-3 z-20 flex items-center gap-1.5 pointer-events-auto">
+              <div className="absolute bottom-3 left-3 z-20 flex items-center p-0.5 rounded-md bg-[#090c14]/90 pointer-events-auto">
                 <button
                   type="button"
                   onClick={() => bhControllerRef.current?.zoomBy(1.25)}
                   title="Acercar"
-                  className="w-8 h-8 rounded-lg bg-[#090c14]/90 border border-white/14 text-zinc-300 hover:text-white inline-flex items-center justify-center"
+                  className="w-8 h-8 rounded-[5px] text-zinc-400 hover:text-white hover:bg-white/[0.08] inline-flex items-center justify-center"
                 >
                   <ZoomIn className="w-3.5 h-3.5" />
                 </button>
@@ -917,7 +900,7 @@ export const MemoriaUniverse: React.FC<MemoriaUniverseProps> = () => {
                   type="button"
                   onClick={() => bhControllerRef.current?.zoomBy(0.8)}
                   title="Alejar"
-                  className="w-8 h-8 rounded-lg bg-[#090c14]/90 border border-white/14 text-zinc-300 hover:text-white inline-flex items-center justify-center"
+                  className="w-8 h-8 rounded-[5px] text-zinc-400 hover:text-white hover:bg-white/[0.08] inline-flex items-center justify-center"
                 >
                   <ZoomOut className="w-3.5 h-3.5" />
                 </button>
@@ -929,7 +912,7 @@ export const MemoriaUniverse: React.FC<MemoriaUniverseProps> = () => {
                     bhControllerRef.current?.resetCamera();
                   }}
                   title="Restablecer órbita"
-                  className="w-8 h-8 rounded-lg bg-[#090c14]/90 border border-white/14 text-zinc-300 hover:text-white inline-flex items-center justify-center"
+                  className="w-8 h-8 rounded-[5px] text-zinc-400 hover:text-white hover:bg-white/[0.08] inline-flex items-center justify-center"
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
                 </button>
@@ -941,41 +924,31 @@ export const MemoriaUniverse: React.FC<MemoriaUniverseProps> = () => {
                     bhControllerRef.current?.setMotion(next);
                   }}
                   title={bhMotion ? 'Pausar órbita y acreción' : 'Reanudar órbita'}
-                  className="h-8 px-2.5 rounded-lg bg-[#090c14]/90 border border-white/14 text-zinc-300 hover:text-white text-[11px] inline-flex items-center gap-1.5"
+                  className="w-8 h-8 rounded-[5px] text-zinc-400 hover:text-white hover:bg-white/[0.08] inline-flex items-center justify-center"
                 >
                   {bhMotion ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
-                  <span>{bhMotion ? 'Órbita' : 'Pausado'}</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setLinkMode((m) => (m === 'vivid' ? 'max' : m === 'max' ? 'focus' : 'vivid'))}
                   title="Cambiar intensidad de conexiones del grafo"
-                  className={`h-8 px-2.5 rounded-lg border text-[11px] inline-flex items-center gap-1.5 transition-colors ${
-                    linkMode === 'max'
-                      ? 'bg-sky-500/20 border-sky-400/50 text-sky-200'
-                      : 'bg-[#090c14]/90 border-white/14 text-zinc-200 hover:text-white'
-                  }`}
+                  className="h-8 px-2.5 rounded-[5px] text-[12px] text-zinc-400 hover:text-white hover:bg-white/[0.08] inline-flex items-center gap-1.5 transition-colors"
                 >
-                  <GitBranch className="w-3.5 h-3.5 text-sky-400" />
+                  <GitBranch className="w-3.5 h-3.5" />
                   <span>Conexiones: {linkMode === 'max' ? 'Máximas' : linkMode === 'vivid' ? 'Nítidas' : 'Solo foco'}</span>
                 </button>
-                {bhFps !== null && (
-                  <span className="px-2 py-1 rounded-lg bg-[#090c14]/90 border border-white/[0.1] font-mono text-[10px] text-emerald-400">
-                    {bhFps} FPS
-                  </span>
-                )}
               </div>
 
               {/* Tarjeta inspectora flotante al hacer clic en una estrella del Agujero Negro */}
               {selectedBhNode && (
-                <div className="absolute top-3 right-3 z-20 w-80 max-h-[calc(100%-24px)] overflow-y-auto rounded-2xl bg-[#0c0f18]/95 border border-white/15 shadow-2xl p-4 space-y-3 pointer-events-auto">
+                <div className="absolute top-3 right-3 z-20 w-80 max-h-[calc(100%-24px)] overflow-y-auto rounded-xl bg-[#0c0f18]/95 border border-white/10 p-4 space-y-3 pointer-events-auto">
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
-                      <div className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-amber-300">
+                      <div className="inline-flex items-center gap-1.5 text-[12px] text-zinc-400">
                         <span className={`w-2 h-2 rounded-full ${DOT_POR_CARPETA[selectedBhNode.region] || 'bg-amber-400'}`} />
                         <span>{selectedBhNode.category}</span>
                       </div>
-                      <h3 className="text-sm font-bold text-white mt-0.5 leading-snug">{selectedBhNode.title}</h3>
+                      <h3 className="text-[14px] font-semibold text-white mt-0.5 leading-snug">{selectedBhNode.title}</h3>
                       <div className="text-[11px] text-zinc-400 font-mono truncate mt-0.5">{selectedBhNode.path}</div>
                     </div>
                     <button
@@ -988,20 +961,14 @@ export const MemoriaUniverse: React.FC<MemoriaUniverseProps> = () => {
                   </div>
 
                   {selectedBhIdea && (
-                    <div className="px-2.5 py-1.5 rounded-lg bg-amber-500/15 border border-amber-400/30 text-[11px] text-amber-200">
-                      Orbita seleccionada: <strong>{selectedBhIdea}</strong>
+                    <div className="text-[12px] text-zinc-300">
+                      Órbita seleccionada: <strong>{selectedBhIdea}</strong>
                     </div>
                   )}
 
-                  <div className="flex flex-wrap gap-1.5 text-[10.5px]">
-                    <span className="px-2 py-0.5 rounded-full bg-white/[0.07] text-zinc-200">{selectedBhNode.degree} conexiones</span>
-                    {selectedBhNode.tokens ? (
-                      <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 font-mono">{selectedBhNode.tokens} tokens</span>
-                    ) : null}
-                    {selectedBhNode.updated && (
-                      <span className="px-2 py-0.5 rounded-full bg-white/[0.06] text-zinc-400">{selectedBhNode.updated}</span>
-                    )}
-                  </div>
+                  <p className="text-[12px] text-zinc-500 tabular-nums">
+                    {selectedBhNode.degree} conexiones{selectedBhNode.tokens ? ` · ${selectedBhNode.tokens} tokens` : ''}{selectedBhNode.updated ? ` · ${selectedBhNode.updated}` : ''}
+                  </p>
 
                   {selectedBhNode.resumen && (
                     <p className="text-xs text-zinc-300 leading-relaxed">{selectedBhNode.resumen}</p>
@@ -1009,10 +976,10 @@ export const MemoriaUniverse: React.FC<MemoriaUniverseProps> = () => {
 
                   {selectedBhNode.ideas && selectedBhNode.ideas.length > 0 && (
                     <div className="space-y-1">
-                      <div className="text-[10px] font-bold uppercase tracking-wider text-zinc-500">Secciones en órbita (## / ###)</div>
-                      <div className="flex flex-wrap gap-1">
+                      <div className="text-[12px] text-zinc-500">Secciones</div>
+                      <div className="text-[12px] text-zinc-300 space-y-0.5">
                         {selectedBhNode.ideas.slice(0, 6).map((idea, idx) => (
-                          <span key={idx} className="text-[10.5px] px-2 py-0.5 rounded-md bg-sky-500/10 border border-sky-400/20 text-sky-200">
+                          <span key={idx} className="block truncate">
                             {idea}
                           </span>
                         ))}
@@ -1020,17 +987,16 @@ export const MemoriaUniverse: React.FC<MemoriaUniverseProps> = () => {
                     </div>
                   )}
 
-                  <div className="grid grid-cols-2 gap-2 pt-1">
+                  <div className="flex flex-wrap items-center gap-1.5 pt-1">
                     <button
                       type="button"
                       onClick={() => {
                         setSelectedPath(selectedBhNode.path);
                         setViewMode('local');
                       }}
-                      className="h-8 px-2.5 rounded-xl bg-trama-500 hover:bg-trama-400 text-[#F4F1EC] text-xs font-bold inline-flex items-center justify-center gap-1.5"
+                      className="h-8 px-3 rounded-md bg-trama-500 hover:bg-trama-400 text-[#F4F1EC] text-[13px] font-medium inline-flex items-center justify-center gap-1.5"
                     >
-                      <Network className="w-3.5 h-3.5" />
-                      <span>Grafo Local</span>
+                      <span>Grafo local</span>
                     </button>
                     <button
                       type="button"
@@ -1039,10 +1005,9 @@ export const MemoriaUniverse: React.FC<MemoriaUniverseProps> = () => {
                         setViewMode('markdown');
                         setMdTab('preview');
                       }}
-                      className="h-8 px-2.5 rounded-xl bg-white/[0.08] hover:bg-white/[0.14] border border-white/15 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5"
+                      className="h-8 px-3 rounded-md border border-white/15 hover:bg-white/[0.08] text-zinc-200 text-[13px] inline-flex items-center justify-center"
                     >
-                      <FileText className="w-3.5 h-3.5" />
-                      <span>Ver .md</span>
+                      <span>Documento</span>
                     </button>
                     <button
                       type="button"
@@ -1050,21 +1015,14 @@ export const MemoriaUniverse: React.FC<MemoriaUniverseProps> = () => {
                         setSelectedPath(selectedBhNode.path);
                         setViewMode('obsidian');
                       }}
-                      className="col-span-2 h-7 px-2.5 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] border border-white/10 text-zinc-200 hover:text-white text-[11px] font-medium inline-flex items-center justify-center gap-1.5"
+                      className="h-8 px-2.5 rounded-md text-zinc-400 hover:text-white hover:bg-white/[0.08] text-[13px] inline-flex items-center justify-center"
                     >
-                      <Share2 className="w-3 h-3 text-sky-400" />
-                      <span>Ver en Grafo Completo (Obsidian)</span>
+                      <span>En el grafo completo</span>
                     </button>
                   </div>
                 </div>
               )}
 
-              {/* Ayuda sutil abajo a la derecha cuando no hay estrella seleccionada (oculta en anchos pequeños para no chocar con controles) */}
-              {!selectedBhNode && (
-                <div className="hidden xl:block absolute bottom-3 right-3 z-20 px-3 py-1.5 rounded-xl bg-[#090c14]/88 border border-white/10 text-[11px] text-zinc-400 pointer-events-none">
-                  Arrastra para rotar · Rueda para zoom · Pasa el cursor sobre cualquier estrella para iluminar sus conexiones
-                </div>
-              )}
             </div>
           )}
 
@@ -1243,7 +1201,7 @@ export const MemoriaUniverse: React.FC<MemoriaUniverseProps> = () => {
                       value={draftContent}
                       onChange={(e) => setDraftContent(e.target.value)}
                       spellCheck={false}
-                      className="w-full h-full p-5 bg-[#07090e] text-zinc-100 font-mono text-[12.5px] leading-relaxed outline-none resize-none"
+                      className="w-full h-full p-5 bg-[#07090e] text-zinc-100 font-mono text-[13px] leading-relaxed outline-none resize-none"
                     />
                   )}
                 </div>
@@ -1252,7 +1210,7 @@ export const MemoriaUniverse: React.FC<MemoriaUniverseProps> = () => {
               {/* Panel derecho estilo Obsidian: Backlinks + Enlaces salientes + Idea Orbs */}
               <aside className="w-72 flex-shrink-0 border-l border-white/[0.08] bg-[#0d1018] overflow-y-auto p-3.5 space-y-4 hidden lg:block">
                 <div className="space-y-1.5">
-                  <div className="text-[10px] font-bold uppercase tracking-wider text-zinc-400 flex items-center justify-between">
+                  <div className="text-[12px] text-zinc-400 flex items-center justify-between">
                     <span className="inline-flex items-center gap-1"><ArrowDownLeft className="w-3 h-3 text-emerald-400" /> Backlinks (entrantes)</span>
                     <span className="font-mono">{noteDetail?.backlinks.length || 0}</span>
                   </div>
@@ -1266,9 +1224,9 @@ export const MemoriaUniverse: React.FC<MemoriaUniverseProps> = () => {
                           className="w-full text-left p-2 rounded-lg bg-white/[0.03] hover:bg-white/[0.07] border border-white/[0.06] space-y-1 transition-colors"
                         >
                           <div className="text-xs font-semibold text-zinc-100 truncate">{bl.titulo}</div>
-                          <div className="text-[10px] text-zinc-500 truncate">{bl.carpeta} · L{bl.linea}</div>
+                          <div className="text-[11px] text-zinc-500 truncate">{bl.carpeta} · L{bl.linea}</div>
                           {bl.contexto && (
-                            <div className="text-[10.5px] text-zinc-400 line-clamp-2 font-mono opacity-80">{bl.contexto}</div>
+                            <div className="text-[11px] text-zinc-400 line-clamp-2 font-mono opacity-80">{bl.contexto}</div>
                           )}
                         </button>
                       ))}
@@ -1279,7 +1237,7 @@ export const MemoriaUniverse: React.FC<MemoriaUniverseProps> = () => {
                 </div>
 
                 <div className="space-y-1.5 border-t border-white/[0.08] pt-3">
-                  <div className="text-[10px] font-bold uppercase tracking-wider text-zinc-400 flex items-center justify-between">
+                  <div className="text-[12px] text-zinc-400 flex items-center justify-between">
                     <span className="inline-flex items-center gap-1"><ArrowUpRight className="w-3 h-3 text-amber-400" /> Enlaces salientes</span>
                     <span className="font-mono">{noteDetail?.forelinks.length || 0}</span>
                   </div>
@@ -1303,7 +1261,7 @@ export const MemoriaUniverse: React.FC<MemoriaUniverseProps> = () => {
 
                 {noteDetail && noteDetail.ideas.length > 0 && (
                   <div className="space-y-1.5 border-t border-white/[0.08] pt-3">
-                    <div className="text-[10px] font-bold uppercase tracking-wider text-zinc-400">
+                    <div className="text-[12px] text-zinc-400">
                       Idea Orbs en el Agujero Negro ({noteDetail.ideas.length})
                     </div>
                     <div className="space-y-1">
@@ -1317,7 +1275,7 @@ export const MemoriaUniverse: React.FC<MemoriaUniverseProps> = () => {
                 )}
 
                 {noteDetail?.absPath && (
-                  <div className="border-t border-white/[0.08] pt-3 text-[10px] text-zinc-500 font-mono break-all">
+                  <div className="border-t border-white/[0.08] pt-3 text-[11px] text-zinc-500 font-mono break-all">
                     Archivo en disco: {noteDetail.absPath}
                   </div>
                 )}
