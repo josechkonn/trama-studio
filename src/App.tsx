@@ -37,6 +37,9 @@ export const App: React.FC = () => {
   const [piezasListas, setPiezasListas] = useState(false);
   const [storageError, setStorageError] = useState('');
   const [activeTab, setActiveTab] = useState<TabId>('director');
+  // El Laboratorio entra sin el menú principal para dar espacio; un botón del propio Laboratorio lo devuelve.
+  const [menuOculto, setMenuOculto] = useState(false);
+  useEffect(() => { setMenuOculto(activeTab === 'laboratorio'); }, [activeTab]);
   const [labInitialTab, setLabInitialTab] = useState<'evaluacion' | 'estilos'>('evaluacion');
   const [labInitialSessionId, setLabInitialSessionId] = useState<string | null>(null);
   const [isDirectorMonitorOpen, setIsDirectorMonitorOpen] = useState(false);
@@ -2028,7 +2031,7 @@ Puedes revisar el desglose en el panel central o elegir una opción rápida para
       {/* Cuerpo Principal: Navigation Rail + Vistas */}
       <div className="flex-1 flex overflow-hidden">
         {/* Navigation Rail con Proyectos, Galería y Modelos 3D */}
-        <NavigationRail
+        {!menuOculto && <NavigationRail
           darkMode={darkMode}
           activeTab={activeTab}
           setActiveTab={(tab) => {
@@ -2049,7 +2052,7 @@ Puedes revisar el desglose en el panel central o elegir una opción rápida para
           onNewProject={handleNewProject}
           onDeleteProject={handleDeleteProject}
           onOpenSettings={() => openSettingsAt(undefined)}
-        />
+        />}
 
         {/* Vista Dinámica Activa */}
         <main className="flex-1 flex flex-col overflow-hidden bg-transparent relative">
@@ -2112,6 +2115,8 @@ Puedes revisar el desglose en el panel central o elegir una opción rápida para
               selectedModel={selectedModel}
               initialTab={labInitialTab}
               initialSessionId={labInitialSessionId}
+              menuVisible={!menuOculto}
+              onToggleMenu={() => setMenuOculto((v) => !v)}
               onOpenMemoria={() => { syncMemoriaCount(); setActiveTab('memoria'); }}
             />
           )}

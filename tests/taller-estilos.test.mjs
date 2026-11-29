@@ -22,14 +22,14 @@ function conTmp(fn) {
   return Promise.resolve().then(() => fn(dir)).finally(() => rmSync(dir, { recursive: true, force: true }));
 }
 
-test('normalizarIntensidad solo acepta low, medium y high (default medium)', () => {
-  assert.equal(normalizarIntensidad('low'), 'low');
-  assert.equal(normalizarIntensidad('medium'), 'medium');
-  assert.equal(normalizarIntensidad('high'), 'high');
+test('normalizarIntensidad conserva los niveles que el modelo de la cuenta soporta (default medium)', () => {
+  for (const nivel of ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra']) assert.equal(normalizarIntensidad(nivel), nivel);
+  assert.equal(normalizarIntensidad(' XHigh '), 'xhigh');
   assert.equal(normalizarIntensidad('hard'), 'high');
   assert.equal(normalizarIntensidad('otra'), 'medium');
   assert.equal(normalizarIntensidad(undefined), 'medium');
 });
+
 
 test('CRUD de sesiones de taller de estilos bajo <workspace>/laboratorio/estilos-sesiones', async () => {
   await conTmp(async (ws) => {

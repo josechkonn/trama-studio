@@ -4,7 +4,8 @@ import {
   AlertTriangle, Save, FileCode2, Sparkles, RotateCcw, Film, ExternalLink
 } from 'lucide-react';
 import { FormattedChatMessage } from '../FormattedChatMessage';
-import { CouncilVista, SelectorIntensidad, SelectorModelo, pedir, type Intensidad } from './Laboratorio';
+import { CouncilVista, pedir } from './Laboratorio';
+import { MotorIA, type Intensidad } from './MotorIA';
 
 const SERVER = 'http://localhost:4949';
 const API_ESTILOS = `${SERVER}/api/laboratorio/estilos`;
@@ -330,27 +331,13 @@ export const TallerEstilos: React.FC<{
 
       {/* Chat del taller */}
       <div className="flex-1 min-w-0 flex flex-col">
-        <div className="flex flex-wrap items-center gap-2 px-3 py-2 border-b border-slate-800">
-          <SelectorModelo valor={modelo} onCambiar={onCambiarModelo} deshabilitado={ocupado} />
-          <SelectorIntensidad valor={intensidad} onCambiar={onCambiarIntensidad} deshabilitado={ocupado} />
-          <div className="ml-auto flex items-center gap-2">
-            <input ref={videoInputRef} type="file" accept="video/*,.mp4,.mov,.webm,.mkv" className="hidden" onChange={onSeleccionarVideoReferencia} />
-            {reaVideoEstado.listo ? (
-              <button type="button" onClick={() => videoInputRef.current?.click()} disabled={ocupado}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-slate-700 hover:border-amber-400/70 text-[11.5px] text-slate-200 disabled:opacity-40">
-                <Film className="w-3.5 h-3.5 text-amber-400" /> Analizar video (rea-video)
-              </button>
-            ) : (
-              <button type="button" onClick={instalarReaVideo} disabled={reaVideoEstado.instalando}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-amber-500/40 bg-amber-500/10 hover:bg-amber-500/20 text-[11.5px] text-amber-200 disabled:opacity-50">
-                {reaVideoEstado.instalando ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Film className="w-3.5 h-3.5" />}
-                {reaVideoEstado.instalando ? (reaVideoEstado.detalle || 'Instalando rea-video…') : 'Instalar rea-video (~420 MB)'}
-              </button>
-            )}
+        <div className="flex items-center gap-2 px-3 py-2.5 border-b border-slate-800">
+          <MotorIA modelo={modelo} intensidad={intensidad} onCambiarModelo={onCambiarModelo} onCambiarIntensidad={onCambiarIntensidad} deshabilitado={ocupado} />
+          <div className="ml-auto flex items-center gap-1.5">
             <input ref={fileInputRef} type="file" accept=".trama-style,.zip" className="hidden" onChange={onSeleccionarArchivo} />
-            <button type="button" onClick={() => fileInputRef.current?.click()}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-slate-700 hover:border-amber-400/70 text-[11.5px] text-slate-200">
-              <Upload className="w-3.5 h-3.5 text-amber-400" /> Importar .trama-style
+            <button type="button" onClick={() => fileInputRef.current?.click()} title="Importar un estilo .trama-style"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-700 hover:border-slate-500 hover:bg-slate-800/70 text-[12px] text-slate-200 transition-colors">
+              <Upload className="w-3.5 h-3.5 text-amber-400" /> <span className="hidden sm:inline">Importar</span>
             </button>
           </div>
         </div>
@@ -463,6 +450,26 @@ export const TallerEstilos: React.FC<{
                 <Landmark className="w-3.5 h-3.5" /> Council
               </button>
             </div>
+          </div>
+          <div className="flex items-center gap-2 min-w-0">
+            <input ref={videoInputRef} type="file" accept="video/*,.mp4,.mov,.webm,.mkv" className="hidden" onChange={onSeleccionarVideoReferencia} />
+            {reaVideoEstado.listo ? (
+              <button type="button" onClick={() => videoInputRef.current?.click()} disabled={ocupado} title="Analizar un video de referencia con rea-video"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border border-slate-700 hover:border-amber-400/70 hover:bg-slate-800/70 text-[11.5px] text-slate-300 disabled:opacity-40 transition-colors">
+                <Film className="w-3.5 h-3.5 text-amber-400" /> Analizar video de referencia
+              </button>
+            ) : (
+              <>
+                <button type="button" onClick={instalarReaVideo} disabled={reaVideoEstado.instalando} title="Instala rea-video (~420 MB) para analizar videos de referencia"
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border border-dashed border-amber-500/50 hover:bg-amber-500/10 text-[11.5px] text-amber-200 disabled:opacity-60 transition-colors flex-shrink-0">
+                  {reaVideoEstado.instalando ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Film className="w-3.5 h-3.5" />}
+                  {reaVideoEstado.instalando ? 'Instalando rea-video…' : 'Activar análisis de video'}
+                </button>
+                <span className="text-[10.5px] text-slate-500 truncate" title={reaVideoEstado.detalle}>
+                  {reaVideoEstado.instalando ? reaVideoEstado.detalle : '~420 MB · para usar un video como referencia'}
+                </span>
+              </>
+            )}
           </div>
         </div>
       </div>

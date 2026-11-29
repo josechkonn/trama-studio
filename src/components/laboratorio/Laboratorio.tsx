@@ -6,13 +6,12 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   FlaskConical, Plus, Send, Loader2, Trash2, Landmark, Mic, Image as ImageIcon, Film, Star, Paperclip, X,
   BookmarkCheck, ChevronDown, ChevronRight, Sparkles, Orbit, Undo2, FileText, Check, Cpu, RotateCcw, RefreshCw, BarChart3,
-  Palette, Gauge
+  Palette, PanelLeftOpen, PanelLeftClose
 } from 'lucide-react';
 import { FormattedChatMessage } from '../FormattedChatMessage';
 import { BarraYouTube } from '../YouTubePanel';
 import { FEATURE_FLAGS } from '../../featureFlags';
-import { useCodex, useAntigravity } from '../../hooks/useCodex';
-import { useClaudeCode } from '../../hooks/useClaudeCode';
+import { MotorIA, useModelosCuenta, type Intensidad } from './MotorIA';
 import { TallerEstilos } from './TallerEstilos';
 
 const SERVER = 'http://localhost:4949';
@@ -51,54 +50,11 @@ const AMBITOS: Record<string, string> = {
 const POSTURA: Record<string, string> = { a_favor: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30', en_contra: 'bg-red-500/15 text-red-300 border-red-500/30', matiza: 'bg-amber-500/15 text-amber-200 border-amber-500/30' };
 const ICONO: Record<string, React.ComponentType<{ className?: string }>> = { voz: Mic, imagen: ImageIcon, video: Film, council: Landmark };
 
-export type Intensidad = 'low' | 'medium' | 'high';
-
 export async function pedir<T = any>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, { ...init, headers: { 'Content-Type': 'application/json', ...(init?.headers || {}) } });
   const data = await res.json().catch(() => ({}));
   if (!res.ok || data.success === false) throw new Error(data.error || `Error ${res.status}`);
   return data;
-}
-
-export function SelectorIntensidad({ valor, onCambiar, deshabilitado }: { valor: Intensidad; onCambiar: (v: Intensidad) => void; deshabilitado?: boolean }) {
-  return (
-    <label className="flex items-center gap-1 text-[11px] text-slate-400" title="Intensidad de razonamiento de la IA">
-      <Gauge className="w-3.5 h-3.5 text-amber-400 flex-shrink-0" />
-      <select value={valor} disabled={deshabilitado} onChange={(e) => onCambiar(e.target.value as Intensidad)}
-        className="bg-slate-900 border border-slate-700 rounded-md text-[11.5px] text-slate-200 px-1.5 py-1 disabled:opacity-50">
-        <option value="low">Low · Rápido</option>
-        <option value="medium">Medium · Equilibrado</option>
-        <option value="high">High · Profundo</option>
-      </select>
-    </label>
-  );
-}
-
-/** Motor de IA del Laboratorio: independiente del Director y recordado entre sesiones. */
-export function SelectorModelo({ valor, onCambiar, deshabilitado }: { valor: string; onCambiar: (m: string) => void; deshabilitado?: boolean }) {
-  const { status: codex } = useCodex();
-  const { status: claude } = useClaudeCode();
-  const { status: agy } = useAntigravity();
-  const grupos = [
-    { titulo: 'Claude', modelos: claude?.models || [] },
-    { titulo: 'ChatGPT · Codex', modelos: codex?.models || [] },
-    { titulo: 'Antigravity', modelos: agy?.models || [] }
-  ].filter((g) => g.modelos.length);
-  const conocido = grupos.some((g) => g.modelos.some((m) => m.id === valor));
-  return (
-    <label className="flex items-center gap-1.5 text-[11px] text-slate-400" title="Motor de IA que responde en el Laboratorio y en el council">
-      <Cpu className="w-3.5 h-3.5 text-amber-400 flex-shrink-0" />
-      <select value={valor} disabled={deshabilitado} onChange={(e) => onCambiar(e.target.value)}
-        className="max-w-[210px] bg-slate-900 border border-slate-700 rounded-md text-[11.5px] text-slate-200 px-1.5 py-1 disabled:opacity-50">
-        {!conocido ? <option value={valor}>{valor.replace(/^(claude-code|codex):/, '')}</option> : null}
-        {grupos.map((g) => (
-          <optgroup key={g.titulo} label={g.titulo}>
-            {g.modelos.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
-          </optgroup>
-        ))}
-      </select>
-    </label>
-  );
 }
 
 interface EstadoTikTok {
@@ -286,7 +242,10 @@ export const Laboratorio: React.FC<{
   onOpenMemoria?: () => void;
   initialTab?: 'evaluacion' | 'estilos';
   initialSessionId?: string | null;
-}> = ({ selectedModel, onOpenMemoria, initialTab = 'evaluacion', initialSessionId = null }) => {
+  /** El menú principal está a la vista; el Laboratorio lo oculta al entrar para dar espacio. */
+  menuVisible?: boolean;
+  onToggleMenu?: () => void;
+}> = ({ selectedModel, onOpenMemoria, initialTab = 'evaluacion', initialSessionId = null, menuVisible = true, onToggleMenu }) => {
   const [labTab, setLabTab] = useState<'evaluacion' | 'estilos'>(initialTab);
   useEffect(() => { setLabTab(initialTab); }, [initialTab]);
   const [convs, setConvs] = useState<ResumenConv[]>([]);
@@ -300,8 +259,20 @@ export const Laboratorio: React.FC<{
   const [enviando, setEnviando] = useState(false);
   const [modelo, setModelo] = useState(() => { try { return localStorage.getItem('trama_lab_model') || selectedModel || ''; } catch { return selectedModel || ''; } });
   const cambiarModelo = (m: string) => { setModelo(m); try { localStorage.setItem('trama_lab_model', m); } catch {} };
-  const [intensidad, setIntensidad] = useState<Intensidad>(() => { try { const v = localStorage.getItem('trama_lab_effort'); return v === 'low' || v === 'high' ? v : 'medium'; } catch { return 'medium'; } });
+  const [intensidad, setIntensidad] = useState<Intensidad>(() => { try { return localStorage.getItem('trama_lab_effort') || ''; } catch { return ''; } });
   const cambiarIntensidad = (e: Intensidad) => { setIntensidad(e); try { localStorage.setItem('trama_lab_effort', e); } catch {} };
+  // Como en el chat: el modelo y su nivel salen de lo que la cuenta tiene hoy y de lo que soporta ese modelo.
+  const { todos: modelosCuenta } = useModelosCuenta();
+  useEffect(() => {
+    if (!modelosCuenta.length) return;
+    const actual = modelosCuenta.find((m) => m.id === modelo);
+    const elegido = actual || modelosCuenta.find((m) => m.isDefault) || modelosCuenta[0];
+    if (!actual) cambiarModelo(elegido.id);
+    if (!elegido.efforts.some((n) => n.id === intensidad)) {
+      const porDefecto = elegido.defaultEffort || (elegido.efforts.some((n) => n.id === 'medium') ? 'medium' : elegido.efforts[0]?.id) || '';
+      if (porDefecto !== intensidad) cambiarIntensidad(porDefecto);
+    }
+  }, [modelosCuenta, modelo, intensidad]);
   const [generando, setGenerando] = useState<Record<string, boolean>>({});
   const [error, setError] = useState('');
   const [transcript, setTranscript] = useState<string | null>(null);
@@ -418,6 +389,13 @@ export const Laboratorio: React.FC<{
   return (
     <div className="flex-1 flex flex-col min-h-0 bg-light-surface dark:bg-dark-base text-slate-200">
       <div className="flex items-center gap-1 px-4 border-b border-slate-800 bg-slate-950/40">
+        {onToggleMenu ? (
+          <button type="button" onClick={onToggleMenu} title={menuVisible ? 'Ocultar el menú principal' : 'Volver al menú principal'}
+            className="mr-2 inline-flex items-center gap-1.5 px-2 py-1 rounded-md border border-slate-700 hover:border-slate-500 hover:bg-slate-800/70 text-[11.5px] text-slate-300 transition-colors">
+            {menuVisible ? <PanelLeftClose className="w-3.5 h-3.5 text-amber-400" /> : <PanelLeftOpen className="w-3.5 h-3.5 text-amber-400" />}
+            {menuVisible ? 'Ocultar menú' : 'Menú'}
+          </button>
+        ) : null}
         <button type="button" onClick={() => setLabTab('evaluacion')}
           className={`inline-flex items-center gap-1.5 px-3 py-2 text-[12px] font-bold border-b-2 transition-colors ${labTab === 'evaluacion' ? 'border-amber-400 text-amber-300' : 'border-transparent text-slate-400 hover:text-slate-200'}`}>
           <FlaskConical className="w-3.5 h-3.5" /> Evaluación y Métricas
@@ -461,8 +439,7 @@ export const Laboratorio: React.FC<{
       {/* Chat */}
       <div className="flex-1 min-w-0 flex flex-col">
         <div className="flex flex-wrap items-center gap-2 px-3 py-2 border-b border-slate-800">
-          <SelectorModelo valor={modelo} onCambiar={cambiarModelo} deshabilitado={ocupado} />
-          <SelectorIntensidad valor={intensidad} onCambiar={cambiarIntensidad} deshabilitado={ocupado} />
+          <MotorIA modelo={modelo} intensidad={intensidad} onCambiarModelo={cambiarModelo} onCambiarIntensidad={cambiarIntensidad} deshabilitado={ocupado} />
           <div className="flex-1 min-w-0 flex flex-wrap items-center justify-center gap-x-4 gap-y-1">
             <BarraTikTok />
             {FEATURE_FLAGS.youtube && <BarraYouTube />}

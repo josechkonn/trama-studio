@@ -25,11 +25,14 @@ const escribirJson = (ruta, datos) => {
   renameSync(tmp, ruta);
 };
 
+// Los niveles de razonamiento que pueden ofrecer los modelos de la cuenta (Claude, Codex, Antigravity). El que elige el
+// usuario ya sale de lo que soporta su modelo; aquí solo se descarta lo desconocido y cada motor ajusta el resto.
+const NIVELES_INTENSIDAD = new Set(['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra']);
+
 export function normalizarIntensidad(effort) {
   const v = String(effort || '').trim().toLowerCase();
-  if (v === 'low') return 'low';
-  if (v === 'high' || v === 'hard') return 'high';
-  return 'medium';
+  if (v === 'hard') return 'high';
+  return NIVELES_INTENSIDAD.has(v) ? v : 'medium';
 }
 
 export function rutaSesionesEstilo(ws) {
