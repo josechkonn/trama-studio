@@ -263,7 +263,7 @@ const motorVoz = crearMotorVozAIStudio(APP_SUPPORT);
 app.get('/api/equipo', (req, res) => res.json({ success: true, perfil: perfilActual() }));
 
 async function asegurarInstaladorVoiceStudio(onProgreso = () => {}) {
-  const actual = await motorVoiceStudio.estado();
+  const actual = await motorVoiceStudio.estadoPublico({ refrescar: false });
   if (actual?.instalado) return actual;
   onProgreso({ fase: 'consultando', detalle: 'Buscando instalador oficial de VoiceStudio…' });
   const res = await fetch('https://api.github.com/repos/debpalash/VoiceStudio/releases/latest', {
@@ -303,7 +303,7 @@ async function asegurarInstaladorVoiceStudio(onProgreso = () => {}) {
   }
   onProgreso({ fase: 'abriendo', detalle: 'Abriendo instalador oficial de VoiceStudio…' });
   await abrir(destino);
-  return { ...(await motorVoiceStudio.estado()), descargadoEn: destino };
+  return { ...(await motorVoiceStudio.estadoPublico({ refrescar: true })), descargadoEn: destino };
 }
 
 // First-run pieces: each one is kept from the system when usable, otherwise downloaded into app data.
@@ -336,7 +336,7 @@ const PIEZAS = {
   },
   //   voiceStudio → Optional local voice cloning app (official installer opened with OS handler)
   voiceStudio: {
-    estado: async () => ({ ...(await motorVoiceStudio.estado()), disponible: true, pesoEstimadoMb: 650 }),
+    estado: async () => ({ ...(await motorVoiceStudio.estadoPublico({ refrescar: false })), disponible: true, pesoEstimadoMb: 650 }),
     asegurar: (onProgreso) => asegurarInstaladorVoiceStudio(onProgreso)
   }
 };
