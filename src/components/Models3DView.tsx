@@ -63,22 +63,15 @@ export const Models3DView: React.FC<Models3DViewProps> = ({
         {/* Cabecera Principal de Modelos 3D */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-800/80">
           <div>
-            <h2 className="text-2xl font-semibold tracking-tight flex items-center space-x-2.5 text-slate-100">
-              <Box className="w-6 h-6 text-amber-400" />
-              <span>Galería de Modelos 3D</span>
-              <span className="text-xs px-2.5 py-0.5 rounded bg-amber-500/20 text-amber-400 font-bold ">
-                {models.length} objetos
-              </span>
+            <h2 className="text-[18px] font-semibold text-slate-100 flex items-baseline gap-2">
+              Modelos 3D <span className="text-[13px] font-normal text-slate-500 tabular-nums">{models.length}</span>
             </h2>
-            <p className="text-xs text-slate-400 mt-1 font-medium">
-              Objetos procedurales Three.js, shaders Metal y mallas GLTF generadas para tus videos 3D
-            </p>
           </div>
 
           {/* Categorías: Botones simétricos en UNA SOLA LÍNEA */}
-          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-1">
+          <div role="tablist" className="inline-flex p-0.5 rounded-control bg-slate-900 overflow-x-auto no-scrollbar">
             {[
-              { id: 'all', label: `Todos (${models.length})` },
+              { id: 'all', label: 'Todos' },
               ...(FEATURE_FLAGS.tripoAi ? [{ id: 'Tripo AI 3D', label: 'Tripo 3D AI' }] : []),
               { id: 'Shaders Metal', label: 'Shaders' },
               { id: 'Nodos & Redes', label: 'Nodos' },
@@ -88,10 +81,12 @@ export const Models3DView: React.FC<Models3DViewProps> = ({
               <button
                 key={cat.id}
                 onClick={() => setActiveCategory(cat.id)}
-                className={`px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap leading-none border transition-all ${
+                role="tab"
+                aria-selected={activeCategory === cat.id}
+                className={`h-7 px-3 rounded-[5px] text-[13px] whitespace-nowrap transition-colors ${
                   activeCategory === cat.id
-                    ? 'bg-trama-500 text-[#F4F1EC] border-amber-400 shadow-md'
-                    : 'bg-dark-card border-slate-800 text-slate-300 hover:text-white hover:border-slate-700'
+                    ? 'bg-slate-700 text-slate-100 font-medium'
+                    : 'text-slate-400 hover:text-slate-100'
                 }`}
               >
                 {cat.label}
@@ -108,7 +103,7 @@ export const Models3DView: React.FC<Models3DViewProps> = ({
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Buscar modelo 3D por nombre o descripción..."
-            className="w-full pl-10 pr-4 py-2.5 rounded-xl text-xs bg-slate-900/80 border border-slate-800 text-slate-100 placeholder-slate-500 outline-none focus:border-amber-400 transition-all"
+            className="w-full pl-10 pr-4 py-2 rounded-control text-[13px] bg-slate-900/80 border border-slate-800 text-slate-100 placeholder-slate-500 outline-none focus:border-amber-400 transition-all"
           />
         </div>
 
@@ -141,10 +136,10 @@ export const Models3DView: React.FC<Models3DViewProps> = ({
               return (
                 <div
                   key={m.id}
-                  className={`rounded-2xl border overflow-hidden flex flex-col justify-between group transition-all duration-200 ${
-                    darkMode 
-                      ? 'bg-dark-base border-slate-800/80 hover:border-amber-400/60 hover:shadow-xl hover:shadow-amber-500/10' 
-                      : 'bg-white border-zinc-200 hover:border-trama-400 hover:shadow-lg'
+                  className={`rounded-card border overflow-hidden flex flex-col justify-between group transition-colors duration-150 ${
+                    darkMode
+                      ? 'bg-dark-base border-slate-800/80 hover:border-slate-600'
+                      : 'bg-white border-zinc-200 hover:border-zinc-300'
                   }`}
                 >
                   {/* Vista Previa 3D Interactiva en la Cabecera de la Card */}
@@ -154,27 +149,20 @@ export const Models3DView: React.FC<Models3DViewProps> = ({
                   >
                     <Model3DPreview model={m} />
 
-                    {/* Badge de Categoría y Formato */}
-                    <div className="absolute top-2.5 left-2.5 flex items-center space-x-1.5">
-                      <span className="text-[11px] font-bold px-2 py-0.5 rounded bg-slate-900/90 border border-slate-700/80 text-amber-400 font-mono shadow-md backdrop-blur-md">
-                        {m.formato}
-                      </span>
-                    </div>
-
                     {/* Botón de Inspección */}
                     <div className="absolute top-2.5 right-2.5 opacity-0 group-hover:opacity-100 transition-opacity">
-                      <div className="p-1.5 rounded-xl bg-slate-900/90 text-white border border-slate-700 shadow-md">
-                        <Maximize2 className="w-3.5 h-3.5 text-amber-400" />
+                      <div className="p-1.5 rounded-md bg-black/60 text-white">
+                        <Maximize2 className="w-3.5 h-3.5" />
                       </div>
                     </div>
 
-                    <div className={`absolute bottom-2 left-2.5 right-2.5 flex items-center justify-between text-[11px] font-mono backdrop-blur-sm px-2 py-0.5 rounded-clip border ${
+                    <div className={`absolute bottom-2 left-2.5 right-2.5 flex items-center justify-between gap-2 whitespace-nowrap text-[11px] font-mono px-2 py-0.5 rounded-clip border ${
                       darkMode
                         ? 'text-[#A1A1AA] bg-black/70 border-white/10'
                         : 'text-[#575760] bg-light-surface/95 border-light-border'
                     }`}>
-                      <span>{m.vertices ? `${m.vertices.toLocaleString()} vértices` : m.formato}</span>
-                      <span>{m.fecha}</span>
+                      <span className="truncate">{m.vertices ? `${m.vertices.toLocaleString()} vértices` : m.formato}</span>
+                      <span className="truncate flex-shrink-0">{m.fecha}</span>
                     </div>
                   </div>
 
@@ -183,21 +171,21 @@ export const Models3DView: React.FC<Models3DViewProps> = ({
                     <div>
                       <div className="flex items-center space-x-1.5 mb-1">
                         <span className="w-2 h-2 rounded-full" style={{ backgroundColor: m.colorPrimario }} />
-                        <span className="text-[11px] font-bold text-slate-400 ">{m.categoria}</span>
+                        <span className="text-[12px] text-slate-500">{m.categoria}</span>
                       </div>
-                      <h3 className="text-sm font-bold text-slate-100 group-hover:text-amber-400 transition-colors leading-snug line-clamp-1">
+                      <h3 className="text-[14px] font-semibold text-slate-100 leading-snug line-clamp-1">
                         {m.nombre}
                       </h3>
-                      <p className="text-xs text-slate-400 line-clamp-2 mt-1 leading-relaxed">
+                      <p className="text-[13px] text-slate-400 line-clamp-2 mt-1 leading-relaxed">
                         {m.descripcion}
                       </p>
                     </div>
 
                     {/* Acciones de la Card */}
-                    <div className="pt-2.5 border-t border-slate-800/80 flex items-center justify-between text-xs">
+                    <div className="flex items-center justify-between gap-2">
                       <button
                         onClick={() => handleCopyCode(m.id, m.codigoSnippet)}
-                        className="px-2.5 py-1 rounded-lg font-semibold bg-slate-800/80 hover:bg-slate-700 text-slate-300 text-[11px] border border-slate-700 flex items-center space-x-1 transition-all"
+                        className="h-8 px-2 rounded-control text-slate-400 hover:text-slate-100 hover:bg-slate-800 text-[13px] flex items-center gap-1.5 transition-colors"
                         title="Copiar código R3F"
                       >
                         {copiedCodeId === m.id ? (
@@ -216,9 +204,9 @@ export const Models3DView: React.FC<Models3DViewProps> = ({
                       {onUseModelInProject && (
                         <button
                           onClick={() => onUseModelInProject(m.nombre)}
-                          className="px-3 py-1 rounded-lg font-bold bg-trama-500 hover:bg-trama-400 text-[#F4F1EC] text-[11px] transition-all shadow-sm"
+                          className="h-8 px-3 rounded-control font-medium border border-slate-700 hover:border-slate-500 text-slate-100 text-[13px] transition-colors"
                         >
-                          Usar en Video
+                          Usar en video
                         </button>
                       )}
                     </div>
