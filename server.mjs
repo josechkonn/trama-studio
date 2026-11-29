@@ -381,7 +381,7 @@ app.post('/api/piezas/abrir-archivo', async (req, res) => {
       resolve(join(appDataDir(), 'piezas')),
       resolve(workspaceDir())
     ];
-    const dentro = permitidas.some((base) => ruta === base || ruta.startsWith(base + path.sep));
+    const dentro = permitidas.some((base) => ruta === base || ruta.startsWith(base + sep));
     if (!dentro || !existsSync(ruta)) {
       return res.status(403).json({ success: false, error: 'Ruta no permitida o inexistente.' });
     }

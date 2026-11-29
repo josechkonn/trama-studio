@@ -13,7 +13,8 @@ import {
   eliminarSesionEstilo,
   promptArquitectoEstilos,
   enmarcarPreguntaEstilo,
-  aplicarPropuestaEstilo
+  aplicarPropuestaEstilo,
+  crearSesionEstiloDesdeAnalisis
 } from '../resources/motor/laboratorio/taller-estilos.mjs';
 
 function conTmp(fn) {
@@ -119,4 +120,30 @@ test('aplicarPropuestaEstilo fusiona la propuesta, valida manifest y calcula ver
   assert.equal(actualizado.borrador.manifest.nombre, 'Estilo Neón Rápido');
   assert.equal(actualizado.borrador.manifest.etapas.length, 2);
   assert.equal(actualizado.borrador.verificacion.valido, true);
+});
+
+test('crearSesionEstiloDesdeAnalisis pre-carga referenciaVideo y promptArquitectoEstilos inyecta VIDEO.md', async () => {
+  await conTmp(async (ws) => {
+    const sesion = crearSesionEstiloDesdeAnalisis(ws, {
+      titulo: 'Estilo desde Referencia Tech',
+      videoPath: '/tmp/ref.mp4',
+      hash: 'abc123',
+      outDir: '/tmp/out/abc123',
+      reportHtmlPath: '/tmp/out/abc123/report.html',
+      videoMdResumen: '### Ritmo y cortes (video/rhythm.md)\n28 cortes/min.\n\n### Sonido\n128 BPM.'
+    });
+
+    assert.equal(sesion.referenciaVideo.hash, 'abc123');
+    assert.equal(sesion.referenciaVideo.reportHtmlPath, '/tmp/out/abc123/report.html');
+    assert.equal(leerSesionEstilo(ws, sesion.id).referenciaVideo.hash, 'abc123');
+
+    const prompt = promptArquitectoEstilos({
+      mensaje: 'Genera el estilo base',
+      borrador: sesion.borrador,
+      referenciaVideo: sesion.referenciaVideo
+    });
+    assert.match(prompt, /28 cortes\/min/);
+    assert.match(prompt, /128 BPM/);
+    assert.match(prompt, /descarta el contenido/i);
+  });
 });

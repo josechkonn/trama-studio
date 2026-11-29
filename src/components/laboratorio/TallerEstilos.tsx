@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Palette, Plus, Send, Loader2, Trash2, Landmark, Download, Upload, ShieldAlert, CheckCircle2,
-  AlertTriangle, Save, FileCode2, Sparkles, RotateCcw
+  AlertTriangle, Save, FileCode2, Sparkles, RotateCcw, Film, ExternalLink
 } from 'lucide-react';
 import { FormattedChatMessage } from '../FormattedChatMessage';
 import { CouncilVista, SelectorIntensidad, SelectorModelo, pedir, type Intensidad } from './Laboratorio';
@@ -31,9 +31,14 @@ interface MensajeEstilo {
   sugerirCouncil?: boolean; preguntaCouncil?: string; error?: boolean; reintento?: { tipo: 'mensaje' | 'council'; texto: string };
   council?: any;
 }
+interface ReferenciaVideo {
+  videoPath: string; hash: string; outDir: string; reportHtmlPath: string; videoMdResumen: string; creada: string;
+}
 interface SesionEstilo {
   id: string; titulo: string; creada: string; actualizada: string; mensajes: MensajeEstilo[];
-  borrador: BorradorEstilo; trabajo?: { tipo: string; fase: string; mensaje?: string; listos: string[] } | null;
+  borrador: BorradorEstilo;
+  referenciaVideo?: ReferenciaVideo;
+  trabajo?: { tipo: string; fase: string; mensaje?: string; listos: string[] } | null;
 }
 interface ResumenSesion { id: string; titulo: string; actualizada: string; mensajes: number; nombreEstilo?: string; motorBase?: string; trabajando?: boolean }
 interface InspeccionImport { manifest: ManifestEstilo; archivos: string[]; containsCode: boolean; verificacion: VerificacionEstilo }
@@ -49,7 +54,8 @@ export const TallerEstilos: React.FC<{
   onCambiarModelo: (m: string) => void;
   intensidad: Intensidad;
   onCambiarIntensidad: (e: Intensidad) => void;
-}> = ({ modelo, onCambiarModelo, intensidad, onCambiarIntensidad }) => {
+  initialSessionId?: string | null;
+}> = ({ modelo, onCambiarModelo, intensidad, onCambiarIntensidad, initialSessionId = null }) => {
   const [sesiones, setSesiones] = useState<ResumenSesion[]>([]);
   const [sesion, setSesion] = useState<SesionEstilo | null>(null);
   const [estilos, setEstilos] = useState<ManifestEstilo[]>([]);
@@ -59,8 +65,10 @@ export const TallerEstilos: React.FC<{
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState('');
   const [aviso, setAviso] = useState('');
+  const [reaVideoEstado, setReaVideoEstado] = useState<{ listo: boolean; instalando: boolean; detalle?: string }>({ listo: false, instalando: false });
   const [importModal, setImportModal] = useState<{ archivoBase64: string; nombreArchivo: string; info: InspeccionImport; aceptarCodigo: boolean } | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const videoInputRef = useRef<HTMLInputElement>(null);
   const finRef = useRef<HTMLDivElement>(null);
 
   const cargarListas = useCallback(async () => {
@@ -84,8 +92,73 @@ export const TallerEstilos: React.FC<{
   }, []);
 
   useEffect(() => {
-    cargarListas().then((lista) => { if (lista[0]) abrir(lista[0].id); });
-  }, [cargarListas, abrir]);
+    cargarListas().then((lista) => {
+      if (initialSessionId) abrir(initialSessionId);
+      else if (lista[0]) abrir(lista[0].id);
+    });
+  }, [cargarListas, abrir, initialSessionId]);
+
+  const consultarReaVideo = useCallback(async () => {
+    try {
+      const r = await pedir<{ estado: any; instalacion: any }>(`${SERVER}/api/piezas/reaVideo`);
+      setReaVideoEstado({
+        listo: Boolean(r.estado?.listo),
+        instalando: Boolean(r.instalacion?.activa),
+        detalle: r.instalacion?.progreso?.detalle || r.instalacion?.error || ''
+      });
+    } catch {}
+  }, []);
+
+  useEffect(() => {
+    consultarReaVideo();
+  }, [consultarReaVideo]);
+
+  useEffect(() => {
+    if (!reaVideoEstado.instalando) return;
+    const id = window.setInterval(consultarReaVideo, 1500);
+    return () => window.clearInterval(id);
+  }, [reaVideoEstado.instalando, consultarReaVideo]);
+
+  const instalarReaVideo = async () => {
+    setError('');
+    await fetch(`${SERVER}/api/piezas/reaVideo`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+    await consultarReaVideo();
+  };
+
+  const onSeleccionarVideoReferencia = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setError('');
+    setAviso('');
+    setEnviando(true);
+    try {
+      let sesionId = sesion?.id;
+      if (!sesionId) {
+        const { sesion: nuevaS } = await pedir<{ sesion: SesionEstilo }>(`${API_ESTILOS}/sesiones`, {
+          method: 'POST',
+          body: JSON.stringify({ titulo: `Ref: ${file.name.slice(0, 50)}` })
+        });
+        sesionId = nuevaS.id;
+        setSesion(nuevaS);
+        cargarListas();
+      }
+      const buf = await file.arrayBuffer();
+      const bytes = new Uint8Array(buf);
+      let bin = '';
+      for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+      const dataBase64 = btoa(bin);
+      const { sesion: s } = await pedir<{ sesion: SesionEstilo }>(`${API_ESTILOS}/sesiones/${sesionId}/referencia`, {
+        method: 'POST',
+        body: JSON.stringify({ filename: file.name, dataBase64 })
+      });
+      setSesion(s);
+    } catch (err: any) {
+      setError(err.message);
+    } finally {
+      setEnviando(false);
+    }
+  };
 
   const trabajo = sesion?.trabajo || null;
   useEffect(() => {
@@ -261,6 +334,19 @@ export const TallerEstilos: React.FC<{
           <SelectorModelo valor={modelo} onCambiar={onCambiarModelo} deshabilitado={ocupado} />
           <SelectorIntensidad valor={intensidad} onCambiar={onCambiarIntensidad} deshabilitado={ocupado} />
           <div className="ml-auto flex items-center gap-2">
+            <input ref={videoInputRef} type="file" accept="video/*,.mp4,.mov,.webm,.mkv" className="hidden" onChange={onSeleccionarVideoReferencia} />
+            {reaVideoEstado.listo ? (
+              <button type="button" onClick={() => videoInputRef.current?.click()} disabled={ocupado}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-slate-700 hover:border-amber-400/70 text-[11.5px] text-slate-200 disabled:opacity-40">
+                <Film className="w-3.5 h-3.5 text-amber-400" /> Analizar video (rea-video)
+              </button>
+            ) : (
+              <button type="button" onClick={instalarReaVideo} disabled={reaVideoEstado.instalando}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-amber-500/40 bg-amber-500/10 hover:bg-amber-500/20 text-[11.5px] text-amber-200 disabled:opacity-50">
+                {reaVideoEstado.instalando ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Film className="w-3.5 h-3.5" />}
+                {reaVideoEstado.instalando ? (reaVideoEstado.detalle || 'Instalando rea-video…') : 'Instalar rea-video (~420 MB)'}
+              </button>
+            )}
             <input ref={fileInputRef} type="file" accept=".trama-style,.zip" className="hidden" onChange={onSeleccionarArchivo} />
             <button type="button" onClick={() => fileInputRef.current?.click()}
               className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-slate-700 hover:border-amber-400/70 text-[11.5px] text-slate-200">
@@ -270,6 +356,34 @@ export const TallerEstilos: React.FC<{
         </div>
 
         <div className="flex-1 overflow-y-auto px-4 lg:px-6 py-5 space-y-4">
+          {sesion?.referenciaVideo ? (
+            <div className="rounded-xl border border-emerald-500/30 bg-emerald-950/20 px-4 py-3 flex flex-wrap items-center gap-3 text-[12px]">
+              <Film className="w-4 h-4 text-emerald-400 flex-shrink-0" />
+              <div className="min-w-0 flex-1">
+                <p className="font-bold text-emerald-200">Referencia VIDEO.md cargada ({sesion.referenciaVideo.hash})</p>
+                <p className="text-[11px] text-slate-400 truncate">El Arquitecto de Estilos abstraerá ritmo, cortes, empaque visual y sonido.</p>
+              </div>
+              {sesion.referenciaVideo.reportHtmlPath ? (
+                <a
+                  href={`${SERVER}/api/analisis-video/reporte?outDir=${encodeURIComponent(sesion.referenciaVideo.outDir)}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-slate-700 text-slate-200 hover:border-emerald-400 text-[11px]"
+                >
+                  <ExternalLink className="w-3 h-3" /> Ver report.html
+                </a>
+              ) : null}
+              <button
+                type="button"
+                disabled={ocupado}
+                onClick={() => enviar('Analiza el VIDEO.md de referencia y genera el borrador completo .trama-style abstrayendo su ritmo, formato visual, tipografía y sonido.')}
+                className="px-2.5 py-1 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-[11px] disabled:opacity-40"
+              >
+                Generar borrador desde referencia
+              </button>
+            </div>
+          ) : null}
+
           {!sesion?.mensajes.length && !ocupado ? (
             <div className="max-w-xl mx-auto pt-8 text-center space-y-4">
               <Palette className="w-10 h-10 text-amber-400 mx-auto" />

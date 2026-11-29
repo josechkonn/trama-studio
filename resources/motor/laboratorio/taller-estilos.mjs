@@ -113,6 +113,19 @@ export function crearSesionEstilo(ws, titulo = 'Nuevo estilo') {
   return guardarSesionEstilo(ws, sesion);
 }
 
+export function crearSesionEstiloDesdeAnalisis(ws, analisis = {}) {
+  const sesion = crearSesionEstilo(ws, analisis.titulo || 'Estilo desde referencia');
+  sesion.referenciaVideo = {
+    videoPath: String(analisis.videoPath || ''),
+    hash: String(analisis.hash || ''),
+    outDir: String(analisis.outDir || ''),
+    reportHtmlPath: String(analisis.reportHtmlPath || ''),
+    videoMdResumen: String(analisis.videoMdResumen || '').slice(0, 24_000),
+    creada: new Date().toISOString()
+  };
+  return guardarSesionEstilo(ws, sesion);
+}
+
 export function leerSesionEstilo(ws, id) {
   if (!idSeguro(id)) return null;
   return leerJson(join(rutaSesionesEstilo(ws), `${id}.json`), null);
@@ -133,9 +146,12 @@ export function eliminarSesionEstilo(ws, id) {
   return true;
 }
 
-export function promptArquitectoEstilos({ mensaje, borrador, historial = '', intensidad = 'medium' }) {
+export function promptArquitectoEstilos({ mensaje, borrador, historial = '', intensidad = 'medium', referenciaVideo = null }) {
   const manifestActual = borrador?.manifest || {};
   const skillActual = borrador?.skillMd || '';
+  const bloqueReferencia = referenciaVideo?.videoMdResumen
+    ? `\n## Análisis técnico del video de referencia (VIDEO.md)\nAbstrae la FORMA (ritmo de cortes, empaque visual, subtítulos, paleta, audio/BPM, tipo de producción) y descarta el contenido o tema específico del video original:\n${referenciaVideo.videoMdResumen}\n`
+    : '';
   return `Eres Arquitecto de Estilos Audiovisuales en TRAMA Studio (nivel de profundidad seleccionado: ${intensidad}).
 Tu trabajo es diseñar junto al creador un estilo audiovisual completo, portable (.trama-style) y verificable por el verificador nativo de TRAMA.
 
@@ -151,7 +167,7 @@ ${JSON.stringify(manifestActual, null, 2)}
 
 ### SKILL.md actual
 ${skillActual}
-
+${bloqueReferencia}
 ${historial ? `## Conversación previa\n${historial}\n` : ''}
 ## Mensaje del creador
 ${mensaje}

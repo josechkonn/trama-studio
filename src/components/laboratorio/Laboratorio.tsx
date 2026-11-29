@@ -281,7 +281,12 @@ export function CouncilVista({ council }: { council: NonNullable<Mensaje['counci
   );
 }
 
-export const Laboratorio: React.FC<{ selectedModel?: string; onOpenMemoria?: () => void; initialTab?: 'evaluacion' | 'estilos' }> = ({ selectedModel, onOpenMemoria, initialTab = 'evaluacion' }) => {
+export const Laboratorio: React.FC<{
+  selectedModel?: string;
+  onOpenMemoria?: () => void;
+  initialTab?: 'evaluacion' | 'estilos';
+  initialSessionId?: string | null;
+}> = ({ selectedModel, onOpenMemoria, initialTab = 'evaluacion', initialSessionId = null }) => {
   const [labTab, setLabTab] = useState<'evaluacion' | 'estilos'>(initialTab);
   useEffect(() => { setLabTab(initialTab); }, [initialTab]);
   const [convs, setConvs] = useState<ResumenConv[]>([]);
@@ -423,7 +428,13 @@ export const Laboratorio: React.FC<{ selectedModel?: string; onOpenMemoria?: () 
         </button>
       </div>
       {labTab === 'estilos' ? (
-        <TallerEstilos modelo={modelo} onCambiarModelo={cambiarModelo} intensidad={intensidad} onCambiarIntensidad={cambiarIntensidad} />
+        <TallerEstilos
+          modelo={modelo}
+          onCambiarModelo={cambiarModelo}
+          intensidad={intensidad}
+          onCambiarIntensidad={cambiarIntensidad}
+          initialSessionId={initialSessionId}
+        />
       ) : (
     <div className="flex-1 flex min-h-0 relative bg-light-surface dark:bg-dark-base text-slate-200">
       {/* Conversaciones */}

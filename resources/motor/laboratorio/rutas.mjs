@@ -1,7 +1,13 @@
 // Rutas HTTP del Laboratorio (/api/laboratorio/*). El servidor le pasa sus motores (IA, voz, imágenes) para no
 // duplicar nada: aquí solo se arma el contexto, se habla con la IA, se corre el council y se guardan demos y decisiones.
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { basename, join, resolve, sep } from 'node:path';
+import { appDataDir } from '../plataforma.mjs';
+import {
+  analizarVideoReferencia,
+  leerPaqueteVideoMd,
+  sintetizarContextoEstiloDesdeVideoMd
+} from '../rea-video.mjs';
 import { analizarCuentaPropia } from '../creador/algoritmo.mjs';
 import { leerConfigCreador, leerCuentaPropia } from '../creador/config.mjs';
 import { analizarCuentaYouTube, cruzarTikTokYYouTube, leerCuentaYouTube } from '../creador/youtube.mjs';
@@ -17,8 +23,9 @@ import {
   inspeccionarEstiloZip, leerEstiloUsuario, listarEstilosUsuario
 } from '../estilos-paquete.mjs';
 import {
-  aplicarPropuestaEstilo, crearSesionEstilo, eliminarSesionEstilo, enmarcarPreguntaEstilo,
-  guardarSesionEstilo, leerSesionEstilo, listarSesionesEstilo, normalizarIntensidad, promptArquitectoEstilos
+  aplicarPropuestaEstilo, crearSesionEstilo, crearSesionEstiloDesdeAnalisis, eliminarSesionEstilo,
+  enmarcarPreguntaEstilo, guardarSesionEstilo, leerSesionEstilo, listarSesionesEstilo,
+  normalizarIntensidad, promptArquitectoEstilos
 } from './taller-estilos.mjs';
 
 const normal = (s = '') => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
@@ -515,7 +522,13 @@ export function registrarLaboratorio(app, deps) {
       mensaje: `Diseñando estilo (${effort}) con ${nombreModelo(model)}…`,
       modelo: model, reintento: { tipo: 'mensaje', texto: mensaje }
     }, async () => {
-      const prompt = promptArquitectoEstilos({ mensaje, borrador: sesion.borrador, historial, intensidad: effort });
+      const prompt = promptArquitectoEstilos({
+        mensaje,
+        borrador: sesion.borrador,
+        historial,
+        intensidad: effort,
+        referenciaVideo: sesion.referenciaVideo || null
+      });
       let json = null;
       let crudo = '';
       for (let intento = 0; intento < 2 && !json?.respuesta; intento++) {
@@ -596,6 +609,113 @@ export function registrarLaboratorio(app, deps) {
     });
     return { estilo: guardado.manifest, verificacion: guardado.verificacion, estilos: await listarEstilosUsuario(ws) };
   }));
+
+  const resolverVideoEntrada = (ws, body = {}) => {
+    if (body.videoPath && existsSync(String(body.videoPath))) {
+      return String(body.videoPath);
+    }
+    const b64 = String(body.dataBase64 || '').replace(/^data:[^;]+;base64,/, '').trim();
+    if (!b64) throw Object.assign(new Error('Envía un archivo de video o una ruta válida.'), { status: 400 });
+    const dir = join(ws, 'laboratorio', 'referencias');
+    mkdirSync(dir, { recursive: true });
+    const nombre = basename(String(body.filename || 'referencia.mp4')).replace(/[^a-zA-Z0-9._-]/g, '_');
+    const destino = join(dir, `${Date.now()}_${nombre}`);
+    writeFileSync(destino, Buffer.from(b64, 'base64'));
+    return destino;
+  };
+
+  app.post('/api/laboratorio/estilos/sesiones/:id/referencia', (req, res) => responder(res, async () => {
+    const ws = raiz(req);
+    const sesion = leerSesionEstilo(ws, req.params.id);
+    if (!sesion) throw Object.assign(new Error('Esa sesión de estilo ya no existe.'), { status: 404 });
+    ocupada(sesion.id);
+    const videoPath = resolverVideoEntrada(ws, req.body);
+
+    lanzarEstilo(ws, sesion.id, {
+      tipo: 'referencia',
+      fase: 'analizando',
+      mensaje: 'Analizando video de referencia con rea-video (VIDEO.md)…'
+    }, async () => {
+      const analisis = await analizarVideoReferencia({
+        videoPath,
+        cacheRoot: join(ws, 'analisis-video')
+      });
+      const resumen = sintetizarContextoEstiloDesdeVideoMd(analisis.paquete);
+      const actual = leerSesionEstilo(ws, sesion.id);
+      if (actual) {
+        actual.referenciaVideo = {
+          videoPath: analisis.videoPath,
+          hash: analisis.hash,
+          outDir: analisis.outDir,
+          reportHtmlPath: analisis.reportHtmlPath,
+          videoMdResumen: resumen.slice(0, 24_000),
+          creada: new Date().toISOString()
+        };
+        guardarSesionEstilo(ws, actual);
+      }
+      anotarEstilo(ws, sesion.id, {
+        id: nuevoId('m'),
+        rol: 'ia',
+        fecha: new Date().toISOString(),
+        texto: `Análisis **rea-video** completado (${analisis.desdeCache ? 'caché SHA-256' : 'nuevo'}). Ya tengo el \`VIDEO.md\` con el ritmo, empaque visual, sonido y estructura. Pídeme *"Genera un borrador desde esta referencia"* o dime qué quieres ajustar.`
+      });
+    });
+
+    return { sesion: conTrabajo(leerSesionEstilo(ws, sesion.id)) };
+  }));
+
+  app.post('/api/laboratorio/estilos/desde-analisis', (req, res) => responder(res, () => {
+    const ws = raiz(req);
+    const outDir = resolve(String(req.body?.outDir || ''));
+    const permitidas = [resolve(ws), resolve(join(appDataDir(), 'piezas', 'cache-rea-video'))];
+    const dentro = permitidas.some((b) => outDir === b || outDir.startsWith(b + sep));
+    if (!dentro || !existsSync(join(outDir, 'VIDEO.md'))) {
+      throw Object.assign(new Error('No se encontró un análisis VIDEO.md válido en esa ruta.'), { status: 404 });
+    }
+    const paquete = leerPaqueteVideoMd(outDir);
+    const sesion = crearSesionEstiloDesdeAnalisis(ws, {
+      titulo: String(req.body?.titulo || 'Estilo desde referencia').slice(0, 80),
+      videoPath: String(req.body?.videoPath || ''),
+      hash: basename(outDir),
+      outDir,
+      reportHtmlPath: paquete.reportHtmlPath,
+      videoMdResumen: sintetizarContextoEstiloDesdeVideoMd(paquete)
+    });
+    return { sesion: conTrabajo(sesion) };
+  }));
+
+  app.post('/api/analisis-video/analizar', (req, res) => responder(res, async () => {
+    const ws = raiz(req);
+    const videoPath = resolverVideoEntrada(ws, req.body);
+    const analisis = await analizarVideoReferencia({
+      videoPath,
+      cacheRoot: join(ws, 'analisis-video')
+    });
+    const resumen = sintetizarContextoEstiloDesdeVideoMd(analisis.paquete);
+    return {
+      hash: analisis.hash,
+      outDir: analisis.outDir,
+      videoPath: analisis.videoPath,
+      reportHtmlPath: analisis.reportHtmlPath,
+      tieneReporteHtml: analisis.paquete.tieneReporteHtml,
+      desdeCache: analisis.desdeCache,
+      resumen,
+      videoMdTexto: analisis.paquete.capas.card
+    };
+  }));
+
+  app.get('/api/analisis-video/reporte', (req, res) => {
+    const ws = raiz(req);
+    const dir = resolve(String(req.query?.outDir || ''));
+    const permitidas = [resolve(ws), resolve(join(appDataDir(), 'piezas', 'cache-rea-video'))];
+    const dentro = permitidas.some((b) => dir === b || dir.startsWith(b + sep));
+    const reportPath = join(dir, 'report.html');
+    if (!dentro || !existsSync(reportPath)) {
+      return res.status(404).send('Reporte no encontrado.');
+    }
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.send(readFileSync(reportPath, 'utf8'));
+  });
 
   // ───── paquetes portables .trama-style en espacio de usuario ─────
   app.get('/api/estilos-usuario', (req, res) => responder(res, async () => ({
