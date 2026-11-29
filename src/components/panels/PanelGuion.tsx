@@ -203,7 +203,7 @@ export const PanelGuion: React.FC<PanelGuionProps> = ({
           <div className={`p-10 rounded-3xl border text-center space-y-4 ${
             darkMode ? 'bg-slate-900/40 border-slate-800' : 'bg-white border-zinc-200'
           }`}>
-            <div className="w-12 h-12 rounded-2xl bg-amber-500/10 text-amber-400 mx-auto flex items-center justify-center">
+            <div className="w-12 h-12 rounded-2xl text-amber-400 mx-auto flex items-center justify-center">
               <FileText className="w-6 h-6" />
             </div>
             <h3 className="text-base font-bold text-slate-200">Aún no hay un guion generado</h3>
@@ -234,7 +234,7 @@ export const PanelGuion: React.FC<PanelGuionProps> = ({
             }`}>
               <div className="flex items-center justify-between pb-3 mb-3 border-b border-slate-800/60">
                 <div className="flex items-center space-x-2.5">
-                  <div className="w-8 h-8 rounded-xl bg-amber-500/15 text-amber-400 flex items-center justify-center flex-shrink-0">
+                  <div className="w-8 h-8 rounded-xl text-amber-400 flex items-center justify-center flex-shrink-0">
                     <FileText className="w-4 h-4" />
                   </div>
                   <div>
@@ -392,7 +392,7 @@ export const PanelGuion: React.FC<PanelGuionProps> = ({
                 >
                   <div className="flex flex-col md:flex-row md:items-center justify-between gap-2 pb-3 mb-3 border-b border-slate-800/60">
                     <div className="flex items-center space-x-3">
-                      <div className="w-7 h-7 rounded-lg bg-amber-500/20 text-amber-400 font-semibold text-xs flex items-center justify-center">
+                      <div className="w-7 h-7 rounded-lg text-amber-400 font-semibold text-xs flex items-center justify-center">
                         {escena.numero}
                       </div>
                       <h4 className="text-sm font-bold text-slate-200">
@@ -407,7 +407,7 @@ export const PanelGuion: React.FC<PanelGuionProps> = ({
                       </span>
 
                       {escena.elemento3D && (
-                        <span className="text-xs font-mono font-semibold px-2 py-0.5 rounded-md bg-amber-500/10 text-amber-300 flex items-center space-x-1">
+                        <span className="text-xs font-mono font-semibold px-2 py-0.5 rounded-md text-amber-300 flex items-center space-x-1">
                           <Box className="w-3 h-3 text-amber-400" />
                           <span>3D: {escena.elemento3D}</span>
                         </span>
@@ -470,7 +470,7 @@ export const PanelGuion: React.FC<PanelGuionProps> = ({
                               duracionSeg={durEj}
                             />
                           ) : (
-                            <div className="text-[11px] text-amber-300/90 font-medium px-2.5 py-1 rounded-lg bg-amber-500/10 ">
+                            <div className="text-[11px] text-amber-300/90 font-medium px-2.5 py-1 rounded-lg ">
                               Emoción / intensidad: {emocion}
                             </div>
                           );

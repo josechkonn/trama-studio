@@ -138,17 +138,17 @@ export const VoiceSelectorPopover: React.FC<VoiceSelectorPopoverProps> = ({
 
   const providerBadge = useMemo(() => {
     if (activeMode === 'voicestudio') {
-      return { label: 'VoiceStudio', cls: 'bg-emerald-500/20 text-emerald-300', activeCls: 'bg-slate-950 text-emerald-400' };
+      return { label: 'VoiceStudio', cls: 'text-emerald-300', activeCls: 'bg-slate-950 text-emerald-400' };
     }
     if (activeMode === 'elevenlabs') {
       const mod = project.elevenLabsModel || elevenEstado?.modeloPorDefecto || 'eleven_v4';
       const shortMod = mod.includes('v4_turbo') ? 'v4T' : mod.includes('v4') ? 'v4' : mod.includes('v3') ? 'v3' : 'EL';
-      return { label: `Eleven ${shortMod}`, cls: 'bg-amber-500/20 text-amber-300', activeCls: 'bg-slate-950 text-amber-400' };
+      return { label: `Eleven ${shortMod}`, cls: 'text-amber-300', activeCls: 'bg-slate-950 text-amber-400' };
     }
     if (activeMode === 'custom-upload') {
       return { label: 'Archivo', cls: 'bg-slate-700/80 text-slate-300', activeCls: 'bg-slate-950 text-slate-200' };
     }
-    return { label: 'AI Studio', cls: 'bg-sky-500/20 text-sky-300', activeCls: 'bg-slate-950 text-sky-300' };
+    return { label: 'AI Studio', cls: 'text-sky-300', activeCls: 'bg-slate-950 text-sky-300' };
   }, [activeMode, project.elevenLabsModel, elevenEstado?.modeloPorDefecto]);
 
   const q = query.trim().toLowerCase();
@@ -280,7 +280,7 @@ export const VoiceSelectorPopover: React.FC<VoiceSelectorPopoverProps> = ({
                   <span className="text-[11px] font-bold text-emerald-300">VoiceStudio</span>
                   {voiceStudioEstado?.respaldoAutomaticoElevenLabs && (
                     <span
-                      className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-emerald-500/15 text-[11px] font-bold text-emerald-300"
+                      className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[11px] font-bold text-emerald-300"
                       title="Si ElevenLabs falla o se queda sin tokens, TRAMA usa VoiceStudio automáticamente"
                     >
                       <ShieldCheck className="w-2.5 h-2.5" /> Respaldo auto
@@ -302,7 +302,7 @@ export const VoiceSelectorPopover: React.FC<VoiceSelectorPopoverProps> = ({
                         key={v.id}
                         className={`rounded-xl border transition-all ${
                           isSelected
-                            ? 'bg-emerald-500/15 '
+                            ? ''
                             : 'bg-light-elevated dark:bg-dark-elevated border-slate-800 hover:bg-light-elevated dark:hover:bg-dark-elevated hover:border-slate-600'
                         }`}
                       >
@@ -326,7 +326,7 @@ export const VoiceSelectorPopover: React.FC<VoiceSelectorPopoverProps> = ({
                                 {v.nombre}
                               </span>
                               {v.esClonada && (
-                                <span className="px-1.5 py-0.2 rounded text-[11px] font-bold bg-emerald-500/20 text-emerald-300 ">
+                                <span className="px-1.5 py-0.2 rounded text-[11px] font-bold text-emerald-300 ">
                                   ★ Clonada
                                 </span>
                               )}
@@ -388,7 +388,7 @@ export const VoiceSelectorPopover: React.FC<VoiceSelectorPopoverProps> = ({
                       type="button"
                       disabled={startingVs}
                       onClick={handleStartVoiceStudio}
-                      className="px-2 py-1 rounded-lg bg-emerald-500/20 text-emerald-300 hover:bg-emerald-500/30 text-[11px] font-bold flex items-center gap-1 flex-shrink-0"
+                      className="px-2 py-1 rounded-lg text-emerald-300 hover:bg-emerald-500/30 text-[11px] font-bold flex items-center gap-1 flex-shrink-0"
                     >
                       {startingVs ? <Loader2 className="w-3 h-3 animate-spin" /> : <Power className="w-3 h-3" />}
                       <span>{startingVs ? 'Iniciando…' : 'Iniciar'}</span>
@@ -432,7 +432,7 @@ export const VoiceSelectorPopover: React.FC<VoiceSelectorPopoverProps> = ({
                         key={v.voiceId}
                         className={`rounded-xl border transition-all ${
                           isSelected
-                            ? 'bg-amber-500/15 '
+                            ? ''
                             : 'bg-light-elevated dark:bg-dark-elevated border-slate-800 hover:bg-light-elevated dark:hover:bg-dark-elevated hover:border-slate-600'
                         }`}
                       >
@@ -456,7 +456,7 @@ export const VoiceSelectorPopover: React.FC<VoiceSelectorPopoverProps> = ({
                                 {v.nombre}
                               </span>
                               {v.esPersonalizada && (
-                                <span className="px-1.5 py-0.2 rounded text-[11px] font-bold bg-amber-500/20 text-amber-300 ">
+                                <span className="px-1.5 py-0.2 rounded text-[11px] font-bold text-amber-300 ">
                                   ★ Tuya
                                 </span>
                               )}
@@ -567,7 +567,7 @@ export const VoiceSelectorPopover: React.FC<VoiceSelectorPopoverProps> = ({
                     }}
                     className={`w-full rounded-xl border px-2.5 py-1.5 text-left flex items-center justify-between transition-all ${
                       isSelected
-                        ? 'bg-sky-500/15 '
+                        ? ''
                         : 'bg-light-elevated dark:bg-dark-elevated border-slate-800 hover:bg-light-elevated dark:hover:bg-dark-elevated hover:border-slate-600'
                     }`}
                   >

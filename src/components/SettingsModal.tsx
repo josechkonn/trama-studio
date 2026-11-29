@@ -137,7 +137,7 @@ const palette = (darkMode: boolean) => darkMode
       faint: 'text-[#63636E]',
       input: 'bg-dark-base border-dark-border text-[#F4F1EC] placeholder:text-[#63636E] focus:border-trama-400',
       ghost: 'bg-dark-elevated hover:border-dark-border-strong border border-dark-border text-[#F4F1EC]',
-      navOn: 'bg-trama-500/15 text-[#F4F1EC] ',
+      navOn: 'bg-dark-elevated text-[#F4F1EC] ',
       navOff: 'text-[#A1A1AA] hover:text-[#F4F1EC] hover:bg-dark-elevated/70 border border-transparent',
       track: 'bg-white/10'
     }
@@ -151,7 +151,7 @@ const palette = (darkMode: boolean) => darkMode
       faint: 'text-[#8A8A94]',
       input: 'bg-light-card border-light-border text-[#141417] placeholder:text-[#8A8A94] focus:border-trama-600',
       ghost: 'bg-light-elevated hover:border-light-border-strong border border-light-border text-[#141417]',
-      navOn: 'bg-trama-600/10 text-[#141417] ',
+      navOn: 'bg-light-elevated text-[#141417] ',
       navOff: 'text-[#575760] hover:text-[#141417] hover:bg-light-elevated border border-transparent',
       track: 'bg-black/10'
     };
@@ -927,7 +927,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 {/* Carpeta actual */}
                 <div className={`rounded-xl border p-4 ${t.card}`}>
                   <div className="flex items-start gap-3">
-                    <div className="w-10 h-10 rounded-lg bg-trama-500/15 text-trama-400 flex items-center justify-center flex-shrink-0">
+                    <div className="w-10 h-10 rounded-lg bg-slate-800 text-slate-300 flex items-center justify-center flex-shrink-0">
                       <HardDrive className="w-5 h-5" />
                     </div>
                     <div className="flex-1 min-w-0">
@@ -1122,7 +1122,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             <div className="flex-1 min-w-0">
                               <div className="flex items-center gap-2 flex-wrap">
                                 <span className="text-[13px] font-medium truncate">{c.nombre || c.email || 'Cuenta Google'}</span>
-                                {esActiva && <span className="text-[11px] px-1.5 py-0.5 rounded bg-trama-500/15 text-trama-400 font-medium">En uso</span>}
+                                {esActiva && <span className="text-[11px] text-trama-400 font-medium">En uso</span>}
                               </div>
                               <div className={`text-xs truncate ${t.muted}`}>
                                 {c.email ? `${c.email} · ` : ''}
@@ -1211,7 +1211,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             <span className="text-[13px] font-semibold">ElevenLabs</span>
                             <Status t={t} ok>Conectada</Status>
                             {elevenStatus.suscripcion?.tier && (
-                              <span className="text-[11px] px-1.5 py-0.5 rounded bg-trama-500/15 text-trama-400 font-semibold whitespace-nowrap">
+                              <span className="text-[11px] text-trama-400 font-semibold whitespace-nowrap">
                                 Plan {elevenStatus.suscripcion.tier}
                               </span>
                             )}
@@ -1870,7 +1870,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center gap-2 flex-wrap">
                           <span className="text-[13px] font-medium truncate">{c.nombre}</span>
-                          {c.activa && <span className="text-[11px] px-1.5 py-0.5 rounded bg-trama-500/15 text-trama-400 font-medium">En uso</span>}
+                          {c.activa && <span className="text-[11px] text-trama-400 font-medium">En uso</span>}
                         </div>
                         <div className={`text-xs truncate tabular-nums ${t.muted}`}>
                           {c.estado === 'agotada'

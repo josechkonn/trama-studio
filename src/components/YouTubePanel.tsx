@@ -488,7 +488,7 @@ export const YouTubePublisherCard: React.FC<{ project: VideoProject; darkMode: b
           ) : null}
 
           {resultado ? (
-            <div className="p-3 rounded-xl bg-emerald-500/10 space-y-2 text-xs">
+            <div className="p-3 rounded-xl space-y-2 text-xs">
               <div className="flex items-center gap-2 font-bold text-emerald-300">
                 <CheckCircle2 className="w-4 h-4" />
                 <span>
@@ -612,7 +612,7 @@ export const YouTubeSettings: React.FC<{
       </p>
 
       {aviso ? (
-        <div className={`rounded-xl border px-3 py-2 text-[12px] ${aviso.ok ? 'bg-emerald-500/10 text-emerald-300' : 'bg-red-500/10 text-red-300'}`}>
+        <div className={`rounded-xl border px-3 py-2 text-[12px] ${aviso.ok ? 'text-emerald-300' : 'bg-red-500/10 text-red-300'}`}>
           {aviso.texto}
         </div>
       ) : null}
@@ -623,7 +623,7 @@ export const YouTubeSettings: React.FC<{
         </div>
       ) : null}
       {yt?.sync.aviso ? (
-        <div className="rounded-xl px-3 py-2 text-[12px] bg-amber-500/10 text-amber-200">
+        <div className="rounded-xl px-3 py-2 text-[12px] text-amber-200">
           {yt.sync.aviso}
         </div>
       ) : null}
@@ -722,7 +722,7 @@ export const YouTubeSettings: React.FC<{
               El mismo Client ID y Client Secret sirven para <strong>Data API v3</strong> y <strong>Analytics API</strong> (incluso si Google Cloud está en otra cuenta).
             </span>
             {yt?.tieneCredenciales ? (
-              <span className="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 text-[11px] font-medium flex-shrink-0">
+              <span className="px-2 py-0.5 rounded text-emerald-300 text-[11px] font-medium flex-shrink-0">
                 Guardadas ({yt.clientIdMask})
               </span>
             ) : null}
