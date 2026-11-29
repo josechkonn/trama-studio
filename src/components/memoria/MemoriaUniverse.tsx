@@ -3,7 +3,6 @@ import {
   Orbit,
   Network,
   FileText,
-  ArrowLeft,
   PanelLeftClose,
   PanelLeftOpen,
   RefreshCw,
@@ -112,7 +111,6 @@ type ViewMode = 'blackhole' | 'obsidian' | 'local' | 'markdown';
 
 interface MemoriaUniverseProps {
   darkMode?: boolean;
-  onClose?: () => void;
 }
 
 const DOT_POR_CARPETA: Record<string, string> = {
@@ -222,9 +220,7 @@ const MarkdownObsidianPreview: React.FC<{
   );
 };
 
-export const MemoriaUniverse: React.FC<MemoriaUniverseProps> = ({
-  onClose
-}) => {
+export const MemoriaUniverse: React.FC<MemoriaUniverseProps> = () => {
   const [vault, setVault] = useState<VaultData | null>(null);
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
@@ -278,17 +274,6 @@ export const MemoriaUniverse: React.FC<MemoriaUniverseProps> = ({
   const [bhMotion, setBhMotion] = useState(true);
   const [bhFps, setBhFps] = useState<number | null>(null);
   const [webglOk, setWebglOk] = useState(true);
-
-  // Tecla Escape vuelve al Studio (salvo que esté abierto el modal de nueva nota)
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !newNoteOpen && onClose) {
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [newNoteOpen, onClose]);
 
   const cargarVault = useCallback(async (sincronizar = false) => {
     if (sincronizar) setSyncing(true);
@@ -616,10 +601,10 @@ export const MemoriaUniverse: React.FC<MemoriaUniverseProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-[100] w-screen h-screen flex flex-col bg-[#05060a] text-slate-100 overflow-hidden">
-      {/* BARRA SUPERIOR DEL MÓDULO (h-14 + pl-[84px] para dejar libres los botones de semáforo nativos de macOS) */}
-      <header className="h-14 flex-shrink-0 pl-[84px] pr-4 border-b border-white/[0.08] bg-[#0b0d14] flex items-center justify-between gap-3 z-30 app-drag select-none">
-        <div className="flex items-center gap-2.5 min-w-0 no-drag">
+    <div className="flex-1 min-h-0 flex flex-col bg-[#05060a] text-slate-100 overflow-hidden">
+      {/* Barra de la sección: misma anatomía que el Laboratorio (plegar sidebar · título · vistas · acciones) */}
+      <header className="h-12 flex-shrink-0 px-3 border-b border-white/[0.08] bg-[#0b0d14] flex items-center justify-between gap-3 z-30 select-none">
+        <div className="flex items-center gap-2.5 min-w-0">
           <button
             type="button"
             onClick={() => setSidebarOpen((v) => !v)}
@@ -630,12 +615,9 @@ export const MemoriaUniverse: React.FC<MemoriaUniverseProps> = ({
           </button>
 
           <div className="flex items-center gap-2 min-w-0">
-            <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-amber-500/30 to-purple-600/30 border border-amber-400/40 flex items-center justify-center flex-shrink-0">
-              <Orbit className="w-4 h-4 text-amber-300" />
-            </div>
             <div className="min-w-0">
-              <div className="text-xs font-bold text-white truncate flex items-center gap-2">
-                <span>Bóveda de Memoria · Agujero Negro</span>
+              <div className="text-[14px] font-semibold text-white truncate flex items-center gap-2">
+                <span>Bóveda de memoria</span>
                 {selectedPath && viewMode !== 'blackhole' && (
                   <span className="text-[11px] font-normal text-zinc-400 truncate hidden lg:inline">
                     / {selectedPath}
@@ -644,13 +626,9 @@ export const MemoriaUniverse: React.FC<MemoriaUniverseProps> = ({
               </div>
               {vault && (
                 <div className="text-[10px] text-zinc-400 flex items-center gap-2 truncate">
-                  <span>{vault.totalNotas} notas .md</span>
+                  <span>{vault.totalNotas} notas</span>
                   <span>·</span>
                   <span>{vault.totalEnlaces} enlaces</span>
-                  <span>·</span>
-                  <span className="text-emerald-400 font-medium">
-                    Ahorro ~{vault.ahorroTokensPct}% tokens (~{vault.tokensPromedioPrompt} tok/video)
-                  </span>
                 </div>
               )}
             </div>
@@ -658,62 +636,57 @@ export const MemoriaUniverse: React.FC<MemoriaUniverseProps> = ({
         </div>
 
         {/* Selector de vistas: Agujero Negro 3D · Grafo Completo (Obsidian) · Grafo Local · Documento .md */}
-        <div className="flex items-center gap-1 p-1 rounded-xl bg-white/[0.04] border border-white/[0.08] no-drag flex-shrink-0">
+        <div className="flex items-center p-0.5 rounded-md bg-white/[0.05] flex-shrink-0">
           <button
             type="button"
             onClick={() => setViewMode('blackhole')}
-            className={`h-7 px-2.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-all ${
+            className={`h-7 px-3 rounded-[5px] text-[13px] inline-flex items-center gap-1.5 whitespace-nowrap transition-colors ${
               viewMode === 'blackhole'
-                ? 'bg-trama-500 text-[#F4F1EC] shadow-sm'
+                ? 'bg-white/[0.12] text-white'
                 : 'text-zinc-300 hover:text-white hover:bg-white/[0.06]'
             }`}
           >
-            <Orbit className="w-3.5 h-3.5" />
             <span>Agujero Negro</span>
           </button>
           <button
             type="button"
             onClick={() => setViewMode('obsidian')}
-            className={`h-7 px-2.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-all ${
+            className={`h-7 px-3 rounded-[5px] text-[13px] inline-flex items-center gap-1.5 whitespace-nowrap transition-colors ${
               viewMode === 'obsidian'
-                ? 'bg-trama-500 text-[#F4F1EC] shadow-sm'
+                ? 'bg-white/[0.12] text-white'
                 : 'text-zinc-300 hover:text-white hover:bg-white/[0.06]'
             }`}
             title="Ver toda la bóveda completa con la estética interactiva de Obsidian"
           >
-            <Share2 className="w-3.5 h-3.5" />
-            <span>Grafo Completo</span>
+            <span>Grafo completo</span>
           </button>
           <button
             type="button"
             onClick={() => abrirConNotaPorDefecto('local')}
-            className={`h-7 px-2.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-all ${
+            className={`h-7 px-3 rounded-[5px] text-[13px] inline-flex items-center gap-1.5 whitespace-nowrap transition-colors ${
               viewMode === 'local'
-                ? 'bg-trama-500 text-[#F4F1EC] shadow-sm'
+                ? 'bg-white/[0.12] text-white'
                 : 'text-zinc-300 hover:text-white hover:bg-white/[0.06]'
             }`}
             title={selectedPath ? 'Ver grafo local de este bloque (estilo Obsidian)' : 'Abrir grafo local de _INDICE.md'}
           >
-            <Network className="w-3.5 h-3.5" />
-            <span>Grafo Local</span>
+            <span>Grafo local</span>
           </button>
           <button
             type="button"
             onClick={() => abrirConNotaPorDefecto('markdown')}
-            className={`h-7 px-2.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-all ${
+            className={`h-7 px-3 rounded-[5px] text-[13px] inline-flex items-center gap-1.5 whitespace-nowrap transition-colors ${
               viewMode === 'markdown'
-                ? 'bg-trama-500 text-[#F4F1EC] shadow-sm'
+                ? 'bg-white/[0.12] text-white'
                 : 'text-zinc-300 hover:text-white hover:bg-white/[0.06]'
             }`}
             title={selectedPath ? 'Ver o editar el archivo .md real' : 'Abrir _INDICE.md'}
           >
-            <FileText className="w-3.5 h-3.5" />
-            <span>Documento .md</span>
+            <span>Documento</span>
           </button>
         </div>
 
-        {/* Acciones derechas: Sincronizar + Volver al Studio */}
-        <div className="flex items-center gap-1.5 flex-shrink-0 no-drag">
+        <div className="flex items-center gap-1.5 flex-shrink-0">
           <button
             type="button"
             disabled={syncing}
@@ -725,17 +698,6 @@ export const MemoriaUniverse: React.FC<MemoriaUniverseProps> = ({
             <span className="hidden md:inline">{syncing ? 'Sincronizando…' : 'Sincronizar'}</span>
           </button>
 
-          {onClose && (
-            <button
-              type="button"
-              onClick={onClose}
-              className="h-8 px-3 rounded-lg border border-amber-400/45 bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors"
-              title="Volver a TRAMA Studio (Esc)"
-            >
-              <ArrowLeft className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Volver al Studio</span>
-            </button>
-          )}
         </div>
       </header>
 
@@ -745,51 +707,7 @@ export const MemoriaUniverse: React.FC<MemoriaUniverseProps> = ({
         {sidebarOpen && (
           <aside className="w-72 flex-shrink-0 border-r border-white/[0.08] bg-[#090b11] flex flex-col min-h-0 select-none">
             {/* Accesos directos a vistas globales (Agujero Negro 3D + Grafo Completo Obsidian) + Buscador */}
-            <div className="p-3 space-y-2 border-b border-white/[0.07]">
-              <div className="grid grid-cols-2 gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setViewMode('blackhole');
-                    setSelectedBhNode(null);
-                    bhControllerRef.current?.resetCamera();
-                  }}
-                  className={`px-2.5 py-2 rounded-xl border text-left transition-all ${
-                    viewMode === 'blackhole'
-                      ? 'bg-gradient-to-br from-amber-500/20 via-orange-500/15 to-purple-500/20 border-amber-400/50 text-amber-200 shadow-lg shadow-amber-500/10'
-                      : 'bg-white/[0.03] hover:bg-white/[0.06] border-white/[0.08] text-zinc-200'
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-1">
-                    <Orbit className="w-3.5 h-3.5 text-amber-400 flex-shrink-0" />
-                    <span className="text-[9.5px] font-mono px-1 rounded bg-black/40 text-amber-300 border border-amber-400/25">
-                      {vault?.totalNotas ?? 0}
-                    </span>
-                  </div>
-                  <div className="text-[11px] font-bold truncate mt-1">Agujero Negro</div>
-                  <div className="text-[9.5px] text-zinc-400 truncate">Galaxia 3D</div>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setViewMode('obsidian')}
-                  className={`px-2.5 py-2 rounded-xl border text-left transition-all ${
-                    viewMode === 'obsidian'
-                      ? 'bg-gradient-to-br from-sky-500/20 via-purple-500/15 to-amber-500/20 border-amber-400/50 text-amber-200 shadow-lg shadow-amber-500/10'
-                      : 'bg-white/[0.03] hover:bg-white/[0.06] border-white/[0.08] text-zinc-200'
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-1">
-                    <Share2 className="w-3.5 h-3.5 text-sky-400 flex-shrink-0" />
-                    <span className="text-[9.5px] font-mono px-1 rounded bg-black/40 text-sky-300 border border-sky-400/25">
-                      2D
-                    </span>
-                  </div>
-                  <div className="text-[11px] font-bold truncate mt-1">Grafo Completo</div>
-                  <div className="text-[9.5px] text-zinc-400 truncate">Estilo Obsidian</div>
-                </button>
-              </div>
-
+            <div className="p-3 border-b border-white/[0.07]">
               {/* Buscador instantáneo de bloques .md */}
               <div className="relative">
                 <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-2.5 top-1/2 -translate-y-1/2" />

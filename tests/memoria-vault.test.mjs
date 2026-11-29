@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import {
   construirContextoMemoriaCompacto,
   construirMapaBoveda,
+  contarNotasBoveda,
   crearNotaMarkdown,
   eliminarNotaMarkdown,
   guardarNotaMarkdown,
@@ -276,6 +277,19 @@ test('construirContextoMemoriaCompacto comparte conocimiento multi-estilo con es
     assert.ok(ctx.texto.includes('motion-flujo'));
     assert.ok(ctx.tokens <= 430, `El contexto compacto excedió presupuesto: ${ctx.tokens} tokens`);
     assert.ok(ctx.notasUsadas >= 2);
+  } finally {
+    rmSync(base, { recursive: true, force: true });
+  }
+});
+
+test('contarNotasBoveda cuenta las notas .md sin construir el mapa (0 si la bóveda no existe)', () => {
+  const { base, ws, appSupport } = crearEntornoPrueba();
+  try {
+    assert.equal(contarNotasBoveda({ workspaceRoot: ws }), 0);
+    sincronizarBovedaMarkdown({ workspaceRoot: ws, appSupportDir: appSupport });
+    const mapa = construirMapaBoveda({ workspaceRoot: ws });
+    assert.ok(mapa.totalNotas > 0);
+    assert.equal(contarNotasBoveda({ workspaceRoot: ws }), mapa.totalNotas);
   } finally {
     rmSync(base, { recursive: true, force: true });
   }

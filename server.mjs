@@ -48,6 +48,7 @@ import {
 import {
   construirContextoMemoriaCompacto,
   construirMapaBoveda,
+  contarNotasBoveda,
   crearNotaMarkdown,
   eliminarNotaMarkdown,
   guardarNotaMarkdown,
@@ -754,6 +755,16 @@ app.delete('/api/creador/grafo/nodo/:id', (req, res) => {
 });
 
 // ───── Bóveda Universal de Memoria en Markdown (.md) + Grafo Obsidian + Agujero Negro 3D ─────
+// Solo el total de notas, para el contador del menú (sin enviar el mapa de 1-2 MB).
+app.get('/api/memoria/total', (req, res) => {
+  try {
+    const ws = String(req.query.workspace || '') || workspaceConfig.rootPath || getDefaultWorkspace();
+    res.json({ success: true, totalNotas: contarNotasBoveda({ workspaceRoot: ws }) });
+  } catch (e) {
+    res.status(500).json({ success: false, error: e.message });
+  }
+});
+
 app.get('/api/memoria/vault', (req, res) => {
   try {
     const ws = String(req.query.workspace || '') || workspaceConfig.rootPath || getDefaultWorkspace();
