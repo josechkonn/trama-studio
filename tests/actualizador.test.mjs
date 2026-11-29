@@ -9,7 +9,7 @@ function falso(extra = {}) {
   au.llamadas = [];
   au.checkForUpdates = async () => { au.llamadas.push('check'); };
   au.downloadUpdate = async () => { au.llamadas.push('download'); };
-  au.quitAndInstall = () => { au.llamadas.push('install'); };
+  au.quitAndInstall = (silencioso, reabrir) => { au.llamadas.push(silencioso && reabrir ? 'install' : 'install-con-asistente'); };
   const estados = [];
   const abiertos = [];
   const act = crearActualizador({ autoUpdater: au, enviar: e => estados.push(e), abrirExterno: u => abiertos.push(u), plataforma: 'win32', empaquetado: true, appImage: false, ...extra });

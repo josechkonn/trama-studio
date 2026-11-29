@@ -44,6 +44,7 @@ export function crearActualizador({ autoUpdater, enviar, abrirExterno, plataform
       try { await autoUpdater.downloadUpdate(); }
       catch (e) { enviar({ fase: 'error', mensaje: String(e?.message || e) }); }
     },
-    instalar() { autoUpdater.quitAndInstall(false, true); }
+    // Silencioso (sin el asistente) y reabre la app al terminar.
+    instalar() { autoUpdater.quitAndInstall(true, true); }
   };
 }
