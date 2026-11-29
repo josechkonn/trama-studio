@@ -36,6 +36,7 @@ export const App: React.FC = () => {
   const [piezasListas, setPiezasListas] = useState(false);
   const [storageError, setStorageError] = useState('');
   const [activeTab, setActiveTab] = useState<TabId>('director');
+  const [labInitialTab, setLabInitialTab] = useState<'evaluacion' | 'estilos'>('evaluacion');
   const [isDirectorMonitorOpen, setIsDirectorMonitorOpen] = useState(false);
   const [generatingProjectIds, setGeneratingProjectIds] = useState<Record<string, boolean>>({});
   const [liveToolsByProject, setLiveToolsByProject] = useState<Record<string, ToolCall[]>>({});
@@ -2082,6 +2083,7 @@ Puedes revisar el desglose en el panel central o elegir una opción rápida para
               }}
               onOpenCreadorSettings={() => openSettingsAt('creador')}
               onOpenVozSettings={() => openSettingsAt('voz')}
+              onOpenTallerEstilos={() => { setLabInitialTab('estilos'); setActiveTab('laboratorio'); }}
             />
           )}
 
@@ -2105,6 +2107,7 @@ Puedes revisar el desglose en el panel central o elegir una opción rápida para
           {activeTab === 'laboratorio' && (
             <Laboratorio
               selectedModel={selectedModel}
+              initialTab={labInitialTab}
               onOpenMemoria={() => { syncMemoriaCount(); setActiveTab('memoria'); }}
             />
           )}

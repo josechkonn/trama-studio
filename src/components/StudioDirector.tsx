@@ -29,6 +29,7 @@ import {
   Film,
   Mic,
   Upload,
+  Download,
   Play,
   Sliders,
   Check,
@@ -430,6 +431,7 @@ interface StudioDirectorProps {
   onNavigateTo3D?: () => void;
   onOpenCreadorSettings?: () => void;
   onOpenVozSettings?: () => void;
+  onOpenTallerEstilos?: () => void;
 }
 
 export const StudioDirector: React.FC<StudioDirectorProps> = ({
@@ -450,7 +452,8 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
   onAdd3DModel,
   onNavigateTo3D,
   onOpenCreadorSettings,
-  onOpenVozSettings
+  onOpenVozSettings,
+  onOpenTallerEstilos
 }) => {
   const [copilotOpen, setCopilotOpen] = useState(false);
   const [inputText, setInputText] = useState('');
@@ -790,9 +793,56 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
   // Estilos visuales propios del usuario (creados con la IA y guardados en el espacio de trabajo).
   const [estilosPropios, setEstilosPropios] = useState<EstiloPropio[]>([]);
   const [creadorEstilo, setCreadorEstilo] = useState<{ estilo: EstiloPropio | null } | null>(null);
+  const [estilosUsuario, setEstilosUsuario] = useState<Array<{ id: string; nombre: string; descripcion: string; motorBase: string; containsCode?: boolean }>>([]);
+  const [importError, setImportError] = useState('');
+  const importStyleRef = useRef<HTMLInputElement>(null);
   useEffect(() => {
     fetch('http://localhost:4949/api/estilos-propios').then((r) => r.json()).then((d) => { if (d.success) setEstilosPropios(d.estilos || []); }).catch(() => {});
+    fetch('http://localhost:4949/api/estilos-usuario').then((r) => r.json()).then((d) => { if (d.success) setEstilosUsuario(d.estilos || []); }).catch(() => {});
   }, []);
+  const motorBaseAEstilo = (motorBase: string): VideoStyleId => {
+    const mapa: Record<string, VideoStyleId> = {
+      flujo: 'motion-flujo', 'cartoon-3d': 'cartoon-3d', explicativo: 'explicativo-3d',
+      documental: 'documental-ev1', 'el-diff': 'el-diff', 'reel-collage': 'reel-collage',
+      'tutorial-web': 'tutorial-web', 'video-propio': 'video-propio', personalizado: 'libre'
+    };
+    return mapa[motorBase] || 'motion-flujo';
+  };
+  const usarEstiloUsuario = (e: { id: string; motorBase: string }) => setProject((prev) => {
+    const estiloId = motorBaseAEstilo(e.motorBase);
+    const actual = prev.duracionObjetivo || prev.duracionSegundos;
+    const duracion = estiloId === 'motion-flujo' && actual > 180 ? 45 : actual;
+    return { ...prev, estilo: estiloId, estiloPropioId: e.id, duracionObjetivo: duracion, duracionSegundos: duracion, palabras: Math.round(duracion * palabrasPorSegundo(estiloId)) };
+  });
+  const importarPaqueteEstilo = async (ev: React.ChangeEvent<HTMLInputElement>) => {
+    const file = ev.target.files?.[0];
+    ev.target.value = '';
+    if (!file) return;
+    setImportError('');
+    try {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      let bin = '';
+      for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+      const archivoBase64 = btoa(bin);
+      const insp = await fetch('http://localhost:4949/api/estilos-usuario/inspeccionar', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ archivoBase64 })
+      }).then((r) => r.json());
+      if (!insp.success) throw new Error(insp.error || 'Paquete inválido');
+      let aceptarCodigo = false;
+      if (insp.containsCode) {
+        aceptarCodigo = window.confirm(`El estilo «${insp.manifest.nombre}» contiene código o plantillas ejecutables.\n\n¿Confías en su origen y deseas importarlo?`);
+        if (!aceptarCodigo) return;
+      }
+      const imp = await fetch('http://localhost:4949/api/estilos-usuario/importar', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ archivoBase64, aceptarCodigo, sobrescribir: true })
+      }).then((r) => r.json());
+      if (!imp.success) throw new Error(imp.error || 'No se pudo importar');
+      setEstilosUsuario(imp.estilos || []);
+    } catch (err: any) {
+      setImportError(err.message || 'Error al importar estilo');
+    }
+  };
   const actualizarEstiloPropio = (e: EstiloPropio) => setEstilosPropios((lista) => [e, ...lista.filter((x) => x.id !== e.id)]);
   const usarEstiloPropio = (e: EstiloPropio) => setProject((prev) => {
     const actual = prev.duracionObjetivo || prev.duracionSegundos;
@@ -2555,6 +2605,81 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                   </div>
                 );
               })}
+              {estilosUsuario.map((eu) => {
+                const isSelected = project.estiloPropioId === eu.id;
+                return (
+                  <div key={eu.id} role="button" tabIndex={0} title={eu.descripcion} aria-pressed={isSelected}
+                    onClick={() => usarEstiloUsuario(eu)} onKeyDown={(ev) => { if (ev.key === 'Enter') usarEstiloUsuario(eu); }}
+                    className={`group relative flex items-start gap-3 p-3.5 rounded-panel text-left border cursor-pointer transition-colors duration-150 ${
+                      isSelected
+                        ? darkMode ? 'bg-trama-500/15 border-trama-500/70' : 'bg-trama-600/10 border-trama-600/60'
+                        : darkMode ? 'bg-dark-card border-dark-border-subtle hover:border-dark-border-strong hover:bg-dark-elevated' : 'bg-light-card border-light-border hover:border-light-border-strong hover:bg-light-surface'
+                    }`}>
+                    <div className={`flex-shrink-0 p-2 rounded-control border ${darkMode ? 'bg-dark-elevated text-amber-400 border-dark-border' : 'bg-light-elevated text-trama-600 border-light-border'}`}>
+                      <Palette className="w-4 h-4" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2">
+                        <h4 className={`text-[13px] font-semibold leading-tight truncate ${darkMode ? 'text-[#F4F1EC]' : 'text-[#141417]'}`}>{eu.nombre}</h4>
+                        {isSelected && <Check className={`w-3.5 h-3.5 flex-shrink-0 ml-auto ${darkMode ? 'text-trama-400' : 'text-trama-600'}`} />}
+                      </div>
+                      <span className={`block text-[10px] font-semibold uppercase tracking-[0.06em] mt-0.5 truncate ${darkMode ? 'text-amber-400' : 'text-trama-600'}`}>
+                        Paquete · {eu.motorBase}
+                      </span>
+                      <p className={`text-[11px] leading-snug mt-1.5 line-clamp-2 ${darkMode ? 'text-[#A1A1AA]' : 'text-[#575760]'}`}>{eu.descripcion}</p>
+                    </div>
+                    <button type="button" onClick={(ev) => { ev.stopPropagation(); window.open(`http://localhost:4949/api/estilos-usuario/${encodeURIComponent(eu.id)}/exportar`, '_blank'); }}
+                      title="Exportar .trama-style"
+                      className={`absolute bottom-2 right-2 inline-flex items-center gap-1 text-[10px] font-semibold opacity-0 group-hover:opacity-100 transition-opacity ${darkMode ? 'text-[#A1A1AA] hover:text-amber-300' : 'text-[#575760] hover:text-trama-600'}`}>
+                      <Download className="w-3 h-3" /> Exportar
+                    </button>
+                  </div>
+                );
+              })}
+              {onOpenTallerEstilos ? (
+                <button type="button" onClick={onOpenTallerEstilos}
+                  title="Abre el Taller de Creación de Estilos en el Laboratorio (con selector de modelo, intensidad y Council)."
+                  className={`group relative flex items-start gap-3 p-3.5 rounded-panel text-left border border-dashed transition-colors duration-150 ${
+                    darkMode
+                      ? 'border-amber-500/45 hover:border-amber-400 hover:bg-amber-500/10 bg-dark-card/40'
+                      : 'border-trama-600/45 hover:border-trama-600 hover:bg-trama-600/5 bg-light-surface/60'
+                  }`}>
+                  <div className={`flex-shrink-0 p-2 rounded-control border transition-colors ${
+                    darkMode
+                      ? 'bg-dark-elevated text-amber-400 border-dark-border group-hover:border-amber-400/60'
+                      : 'bg-light-elevated text-trama-600 border-light-border group-hover:border-trama-600/60'
+                  }`}>
+                    <Sparkles className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <h4 className={`text-[13px] font-semibold leading-tight flex items-center gap-1.5 ${darkMode ? 'text-[#F4F1EC]' : 'text-[#141417]'}`}>
+                      <span>Nuevo estilo en Laboratorio</span>
+                      <Plus className={`w-3.5 h-3.5 flex-shrink-0 ${darkMode ? 'text-amber-400' : 'text-trama-600'}`} />
+                    </h4>
+                    <p className={`text-[11px] leading-snug mt-1 ${darkMode ? 'text-[#A1A1AA]' : 'text-[#575760]'}`}>
+                      Diseña un estilo completo con IA, Council y verificación nativa.
+                    </p>
+                  </div>
+                </button>
+              ) : null}
+              <input ref={importStyleRef} type="file" accept=".trama-style,.zip" className="hidden" onChange={importarPaqueteEstilo} />
+              <button type="button" onClick={() => importStyleRef.current?.click()}
+                title="Importa un archivo .trama-style compartido por otro creador."
+                className={`group relative flex items-start gap-3 p-3.5 rounded-panel text-left border border-dashed transition-colors duration-150 ${
+                  darkMode
+                    ? 'border-slate-700 hover:border-amber-400/70 hover:bg-slate-800/50 bg-dark-card/30'
+                    : 'border-light-border hover:border-trama-600/60 hover:bg-light-surface bg-light-surface/50'
+                }`}>
+                <div className={`flex-shrink-0 p-2 rounded-control border ${darkMode ? 'bg-dark-elevated text-amber-400 border-dark-border' : 'bg-light-elevated text-trama-600 border-light-border'}`}>
+                  <Upload className="w-4 h-4" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <h4 className={`text-[13px] font-semibold leading-tight ${darkMode ? 'text-[#F4F1EC]' : 'text-[#141417]'}`}>Importar .trama-style</h4>
+                  <p className={`text-[11px] leading-snug mt-1 ${darkMode ? 'text-[#A1A1AA]' : 'text-[#575760]'}`}>
+                    {importError ? <span className="text-red-400">{importError}</span> : 'Carga en un clic un estilo exportado.'}
+                  </p>
+                </div>
+              </button>
               <button type="button" onClick={() => setCreadorEstilo({ estilo: null })}
                 title="Cuéntale a la IA cómo quieres tus videos y crea tu propio estilo visual; se guarda y lo puedes seguir afinando o eliminar."
                 className={`group relative flex items-start gap-3 p-3.5 rounded-panel text-left border border-dashed transition-colors duration-150 ${
