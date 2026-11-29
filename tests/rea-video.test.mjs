@@ -30,7 +30,7 @@ test('rutas aisladas de rea-video en appDataDir sin tocar site-packages comparti
   assert.equal(pythonVenvReaVideo(venv, 'darwin'), join(venv, 'bin', 'python'));
   assert.equal(pythonVenvReaVideo(venv, 'win32'), join(venv, 'Scripts', 'python.exe'));
   assert.equal(PESO_ESTIMADO_MB, 420);
-  assert.match(REPO_REA_VIDEO, /JuneYaooo\/rea-video\.git$/);
+  assert.match(REPO_REA_VIDEO, /JuneYaooo\/rea-video\/archive\/refs\/heads\/main\.zip$/);
 });
 
 test('estadoReaVideo reporta faltante cuando no existe ejecutable y listo cuando existe', async () => {

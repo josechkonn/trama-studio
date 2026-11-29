@@ -11,7 +11,7 @@ import { asegurarPython, pythonStandalone } from './python-piezas.mjs';
 
 const execFileAsync = promisify(execFile);
 
-export const REPO_REA_VIDEO = 'git+https://github.com/JuneYaooo/rea-video.git';
+export const REPO_REA_VIDEO = 'https://github.com/JuneYaooo/rea-video/archive/refs/heads/main.zip';
 export const PESO_ESTIMADO_MB = 420;
 
 export function carpetaVenvReaVideo(baseDir = appDataDir()) {
