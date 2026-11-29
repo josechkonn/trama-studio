@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Check, ChevronDown, Cpu, Gauge } from 'lucide-react';
+import { Check, ChevronDown, Cpu } from 'lucide-react';
 import { useCodex, useAntigravity, effortLabel, type CodexModel } from '../../hooks/useCodex';
 import { useClaudeCode } from '../../hooks/useClaudeCode';
 
@@ -69,15 +69,13 @@ export const MotorIA: React.FC<Props> = ({ modelo, intensidad, onCambiarModelo, 
         aria-expanded={abierto}
         title="Motor de IA y nivel de razonamiento"
         className={`group inline-flex items-center gap-2 pl-2.5 pr-2 py-1.5 rounded-lg border text-[12px] transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${
-          abierto ? 'border-amber-400/70 bg-slate-800' : 'border-slate-700 bg-slate-900 hover:border-slate-500 hover:bg-slate-800/70'
+          abierto ? 'border-slate-500 bg-slate-800' : 'border-slate-700 bg-slate-900 hover:border-slate-500 hover:bg-slate-800/70'
         }`}
       >
-        <Cpu className="w-3.5 h-3.5 text-amber-400 flex-shrink-0" />
+        <Cpu className="w-3.5 h-3.5 text-slate-400 flex-shrink-0" />
         <span className="font-semibold text-slate-100 max-w-[180px] truncate">{nombre}</span>
         {niveles.length ? (
-          <span className="inline-flex items-center gap-1 rounded-md bg-amber-500/15 text-amber-300 px-1.5 py-0.5 text-[10.5px] font-semibold">
-            <Gauge className="w-3 h-3" />{effortLabel(intensidad) || 'Auto'}
-          </span>
+          <span className="text-slate-400">{effortLabel(intensidad) || 'Auto'}</span>
         ) : null}
         <ChevronDown className={`w-3.5 h-3.5 text-slate-500 transition-transform ${abierto ? 'rotate-180' : ''}`} />
       </button>
@@ -99,9 +97,9 @@ export const MotorIA: React.FC<Props> = ({ modelo, intensidad, onCambiarModelo, 
                     className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-left hover:bg-slate-800/70 transition-colors"
                   >
                     <ChevronDown className={`w-3.5 h-3.5 text-slate-500 transition-transform ${desplegado ? '' : '-rotate-90'}`} />
-                    <span className="flex-1 text-[10.5px] font-bold uppercase tracking-wider text-slate-400">{g.titulo}</span>
-                    {!desplegado && contieneActivo ? <span className="w-1.5 h-1.5 rounded-full bg-amber-400" title="Modelo activo" /> : null}
-                    <span className="text-[10px] font-semibold text-slate-500 tabular-nums">{g.modelos.length}</span>
+                    <span className="flex-1 text-[12px] font-medium text-slate-400">{g.titulo}</span>
+                    {!desplegado && contieneActivo ? <span className="w-1.5 h-1.5 rounded-full bg-slate-300" title="Modelo activo" /> : null}
+                    <span className="text-[11px] font-semibold text-slate-500 tabular-nums">{g.modelos.length}</span>
                   </button>
                   {desplegado ? g.modelos.map((m) => {
                     const activo = m.id === modelo;
@@ -112,10 +110,10 @@ export const MotorIA: React.FC<Props> = ({ modelo, intensidad, onCambiarModelo, 
                         role="option"
                         aria-selected={activo}
                         onClick={() => elegirModelo(m)}
-                        className={`w-full flex items-start gap-2 pl-7 pr-2.5 py-2 rounded-lg text-left transition-colors ${activo ? 'bg-amber-500/10' : 'hover:bg-slate-800'}`}
+                        className={`w-full flex items-start gap-2 pl-7 pr-2.5 py-2 rounded-lg text-left transition-colors ${activo ? 'bg-slate-800' : 'hover:bg-slate-800'}`}
                       >
                         <span className="min-w-0 flex-1">
-                          <span className={`block text-[12.5px] leading-tight truncate ${activo ? 'font-semibold text-amber-100' : 'text-slate-200'}`}>{m.name}</span>
+                          <span className={`block text-[13px] leading-tight truncate ${activo ? 'font-semibold text-slate-100' : 'text-slate-200'}`}>{m.name}</span>
                         </span>
                         <span className="mt-0.5 w-4 flex-shrink-0">{activo ? <Check className="w-4 h-4 text-amber-400" /> : null}</span>
                       </button>
@@ -127,8 +125,8 @@ export const MotorIA: React.FC<Props> = ({ modelo, intensidad, onCambiarModelo, 
           </div>
 
           <div className="border-t border-slate-700/80 bg-slate-950/50 px-3 py-2.5">
-            <p className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-2">
-              <Gauge className="w-3 h-3" /> Razonamiento
+            <p className="text-[12px] text-slate-500 mb-2">
+              Razonamiento
             </p>
             {niveles.length ? (
               <>
@@ -154,7 +152,7 @@ export const MotorIA: React.FC<Props> = ({ modelo, intensidad, onCambiarModelo, 
                 </div>
               </>
             ) : (
-              <p className="text-[10.5px] leading-snug text-slate-500">Este modelo no ofrece niveles de razonamiento: usa el suyo por defecto.</p>
+              <p className="text-[11px] leading-snug text-slate-500">Este modelo no ofrece niveles de razonamiento: usa el suyo por defecto.</p>
             )}
           </div>
         </div>
