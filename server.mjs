@@ -840,11 +840,13 @@ app.post('/api/antigravity/vincular-ide', async (req, res) => {
 
 app.post('/api/antigravity/iniciar-oauth', async (req, res) => {
   try {
-    const { authUrl, port } = await gestorCuentas.iniciarLoginOAuth();
-    try {
-      abrir(String(authUrl)).catch(() => {});
-    } catch {}
-    res.json({ success: true, authUrl, port });
+    const { authUrl, port, modo } = await gestorCuentas.iniciarLoginOAuth();
+    if (authUrl) {
+      try {
+        abrir(String(authUrl)).catch(() => {});
+      } catch {}
+    }
+    res.json({ success: true, authUrl: authUrl || null, port: port || null, modo: modo || 'oauth' });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
