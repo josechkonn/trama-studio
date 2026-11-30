@@ -159,3 +159,28 @@ test('extraerRuntime rejects entries that climb out of the target and packages m
     await assert.rejects(extraerRuntime({ archivo: join(base, 'corto.gz'), destino: join(base, 'y'), esperados: 2 }), /incompleto/)
   } finally { rmSync(base, { recursive: true, force: true }) }
 })
+
+test('while a new runtime is not ready yet (offline after an update) the previous one keeps working', async () => {
+  const base = tmp('previo')
+  const antes = process.env.TRAMA_VIDEO_RUNTIME
+  try {
+    const datos = join(base, 'datos')
+    const viejo = join(datos, 'aaaaaaaaaaaaaaaa')
+    mkdirSync(join(viejo, 'node_modules', 'remotion'), { recursive: true })
+    writeFileSync(join(viejo, '.trama-runtime.json'), '{}')
+    mkdirSync(join(datos, 'bbbbbbbbbbbbbbbb.parcial'), { recursive: true })
+    const recursos = join(base, 'resources')
+    mkdirSync(recursos)
+    writeFileSync(join(recursos, 'video-runtime.json'), JSON.stringify({ hash: 'c'.repeat(64), archivo: 'x.trpk.gz', archivos: 1, bytes: 1, sha256: 'z' }))
+    delete process.env.TRAMA_VIDEO_RUNTIME
+    const rt = crearRuntimeVideo({ resourcesPath: recursos, baseDir: datos, version: '9.9.9', descargar: async () => { throw new Error('sin conexión') } })
+    assert.equal(process.env.TRAMA_VIDEO_RUNTIME, viejo)
+    assert.equal((await rt.estado()).listo, false)
+    await assert.rejects(rt.asegurar(), /sin conexión/)
+    assert.ok(existsSync(viejo), 'the previous runtime is only removed after the new one is ready')
+    assert.equal(process.env.TRAMA_VIDEO_RUNTIME, viejo)
+  } finally {
+    if (antes === undefined) delete process.env.TRAMA_VIDEO_RUNTIME; else process.env.TRAMA_VIDEO_RUNTIME = antes
+    rmSync(base, { recursive: true, force: true })
+  }
+})

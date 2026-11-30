@@ -106,8 +106,13 @@ export function crearActualizador({
     if (info?.version) version = info.version;
     enviar({ fase: 'lista', version: info?.version || version });
   });
-  autoUpdater.on('error', () => {
-    // El manejo de errores y respaldo con GitHub Releases vive en buscar()/descargar().
+  autoUpdater.on('error', err => {
+    // El manejo de errores y respaldo con GitHub Releases vive en buscar()/descargar(). Si falla al abrir el
+    // instalador, el aviso vuelve a «lista» con el motivo y cerrar la app puede intentarlo de nuevo.
+    if (instalacionLanzada && descargada) {
+      instalacionLanzada = false;
+      enviar({ fase: 'lista', version, error: `No se pudo abrir el instalador: ${String(err?.message || err)}` });
+    }
   });
 
   async function comprobarPorGithub(deUsuario) {

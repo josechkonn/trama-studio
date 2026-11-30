@@ -3,7 +3,7 @@ import React, { useEffect, useState } from 'react';
 type Estado =
   | { fase: 'disponible'; version: string; notas?: string; manual: boolean; urlDescarga?: string; etiquetaPlataforma?: string }
   | { fase: 'descargando'; version: string; porcentaje: number }
-  | { fase: 'lista'; version: string }
+  | { fase: 'lista'; version: string; error?: string }
   | { fase: 'instalando'; version: string }
   | { fase: 'al-dia'; version: string }
   | { fase: 'error'; mensaje: string };
@@ -102,6 +102,7 @@ export const AvisoActualizacion: React.FC = () => {
       </>)}
       {estado.fase === 'lista' && (<>
         <div className="text-[13px] font-semibold">Versión {estado.version} lista</div>
+        {estado.error && <p role="alert" className="mt-1 text-[12px] text-trama-400">{estado.error}</p>}
         <p className="mt-1 text-[12px] text-[#575760] dark:text-[#A1A1AA]">
           TRAMA Studio se cierra, el instalador muestra su barra de progreso y la app se vuelve a abrir sola. Tus proyectos no se tocan.
         </p>

@@ -181,6 +181,21 @@ export function crearRuntimeVideo({
   const avisar = (p) => { progreso = p; for (const o of oyentes) { try { o(p) } catch {} } }
 
   if (estaListo()) process.env.TRAMA_VIDEO_RUNTIME = dirFinal
+  else if (dirFinal) {
+    // After an update the new runtime may still be unpacking or waiting for a connection: the previous one keeps
+    // rendering meanwhile (it is removed only once the new one is ready).
+    const previo = runtimesListos().find((d) => d !== dirFinal)
+    if (previo) process.env.TRAMA_VIDEO_RUNTIME = previo
+  }
+
+  function runtimesListos() {
+    try {
+      return readdirSync(baseDir)
+        .filter((n) => /^[0-9a-f]{16}$/.test(n) && existsSync(join(baseDir, n, LISTO)))
+        .map((n) => join(baseDir, n))
+        .sort((a, b) => lstatSync(join(b, LISTO)).mtimeMs - lstatSync(join(a, LISTO)).mtimeMs)
+    } catch { return [] }
+  }
 
   function limpiarViejos() {
     for (const nombre of readdirSync(baseDir)) {

@@ -162,3 +162,13 @@ test('respaldo con GitHub Releases avisa y abre el instalador directo si electro
   await act.descargar();
   assert.deepEqual(abiertos, [mockRelease.assets[0].browser_download_url]);
 });
+
+test('si el instalador no llega a abrirse, el aviso vuelve a «lista» con el error en vez de quedarse en «instalando»', () => {
+  const { au, act, estados } = falso();
+  au.emit('update-downloaded', { version: '1.2.0' });
+  act.instalar();
+  au.emit('error', new Error('spawn EACCES'));
+  assert.deepEqual(estados.at(-1), { fase: 'lista', version: '1.2.0', error: 'No se pudo abrir el instalador: spawn EACCES' });
+  act.alCerrar();
+  assert.deepEqual(au.llamadas, ['quitAndInstall(false, true)', 'install(false, false)'], 'closing the app can try again');
+});

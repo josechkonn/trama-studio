@@ -3654,6 +3654,8 @@ app.post('/api/render',async(req,res)=>{
 app.get('/api/onda', async (req, res) => {
   const rawPath = String(req.query.path || '');
   if (!rawPath) return res.status(400).json({ error: 'Falta parámetro path' });
+  // The voice can live outside the workspace (your own recording), so the guard is the kind of file: audio or video only.
+  if (!/\.(wav|mp3|m4a|aac|ogg|opus|flac|aiff?|webm|mp4|mov|m4v|mkv)$/i.test(rawPath)) return res.status(400).json({ error: 'Solo archivos de audio o video.' });
   const fullPath = rutaActual(rutaEnTrabajo(rawPath, workspaceConfig.rootPath));
   if (!existsSync(fullPath)) {
     // Generar onda sintética realista si aún no existe el archivo físico
