@@ -18,7 +18,7 @@ const appData = () => join(os.homedir(), 'Library', 'Application Support');
 
 /** Un Python con onnx_asr (Parakeet) y, si hay, torch para el alineador. El más reciente de los entornos conocidos. */
 export function findTranscriptionPython() {
-  const roots = ['TRAMA Studio', 'youtube', 'Sloth'].map(name => join(appData(), name, 'piezas', 'python'));
+  const roots = ['TRAMA Studio', 'youtube'].map(name => join(appData(), name, 'piezas', 'python'));
   const found = [];
   for (const root of roots) {
     if (!existsSync(root)) continue;
@@ -32,7 +32,7 @@ export function findTranscriptionPython() {
 
 /** La carpeta de modelos que ya tiene Parakeet descargado. */
 export function findModelsDir() {
-  for (const name of ['TRAMA Studio', 'youtube', 'Sloth']) {
+  for (const name of ['TRAMA Studio', 'youtube']) {
     const dir = join(appData(), name, 'modelos');
     if (existsSync(dir) && readdirSync(dir).some(entry => entry.startsWith('parakeet'))) return dir;
   }

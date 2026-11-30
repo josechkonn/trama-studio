@@ -1,8 +1,8 @@
 """
-El Python de Sloth y sus procesos (yt-dlp, WhisperX), para los scripts de Python de cualquier estilo.
+El Python de TRAMA y sus procesos (yt-dlp, WhisperX), para los scripts de Python de cualquier estilo.
 
     import sys; sys.path.insert(0, "<base>/scripts")
-    from sloth import sloth, proceso, wav16k, MODELOS
+    from trama import trama, proceso, wav16k, MODELOS
 
 Siempre con -E -s -B -X utf8, las mismas banderas de la app: sin -B, Python reescribe sus .pyc, la app cree que el
 entorno se dañó y vuelve a bajar 4 GB. Ya pasó dos veces.
@@ -38,7 +38,7 @@ PROCESOS = Path(
 BANDERAS = ["-E", "-s", "-B", "-X", "utf8"]
 
 
-def python_sloth() -> Path:
+def python_trama() -> Path:
     exe = "python/python.exe" if sys.platform == "win32" else "python/bin/python3"
     for folder in ("TRAMA Studio", "youtube"):
         raiz = APPDATA / folder / "piezas" / "python"
@@ -52,8 +52,8 @@ def python_sloth() -> Path:
     return Path(sys.executable)
 
 
-def sloth(*args: str, **kw) -> subprocess.CompletedProcess:
-    return subprocess.run([str(python_sloth()), *BANDERAS, *args], **kw)
+def trama(*args: str, **kw) -> subprocess.CompletedProcess:
+    return subprocess.run([str(python_trama()), *BANDERAS, *args], **kw)
 
 
 def _tomar(f) -> bool:
@@ -81,11 +81,11 @@ class _Fila:
     """
     Quién sigue en un turno: el de menor `prioridad` y, entre iguales, el que llegó antes. Sin ella ganaba el primero en
     mirar, y una voz que llegó a las 14:55 pasó por delante de otra de las 14:49 (ADR 0011). Cada uno que espera es un
-    archivo en %TEMP%/sloth-<nombre>.fila con su candado puesto: si su proceso muere, el siguiente lo ve suelto y lo quita.
+    archivo en %TEMP%/trama-<nombre>.fila con su candado puesto: si su proceso muere, el siguiente lo ve suelto y lo quita.
     """
 
     def __init__(self, nombre: str, prioridad: int):
-        carpeta = Path(tempfile.gettempdir()) / f"sloth-{nombre}.fila"
+        carpeta = Path(tempfile.gettempdir()) / f"trama-{nombre}.fila"
         carpeta.mkdir(exist_ok=True)
         self.ruta = carpeta / f"{prioridad}-{time.time_ns()}-{os.getpid()}"
         self.f = open(self.ruta, "a+b")
@@ -115,10 +115,10 @@ class _Fila:
 def turno(nombre: str, espera: str, prioridad: int | None = None):
     """
     Uno a la vez en toda la máquina: los procesos de un lote, que empiezan juntos, pasan de uno en uno. El candado es
-    del sistema (%TEMP%/sloth-<nombre>.lock): si el proceso muere, se suelta solo. Con `prioridad`, se pasa en orden (`_Fila`).
+    del sistema (%TEMP%/trama-<nombre>.lock): si el proceso muere, se suelta solo. Con `prioridad`, se pasa en orden (`_Fila`).
     """
     fila = _Fila(nombre, prioridad) if prioridad is not None else None
-    with open(Path(tempfile.gettempdir()) / f"sloth-{nombre}.lock", "a+b") as f:
+    with open(Path(tempfile.gettempdir()) / f"trama-{nombre}.lock", "a+b") as f:
         avisado = False
         try:
             while not ((fila is None or fila.me_toca()) and _tomar(f)):
@@ -207,7 +207,7 @@ def _correr(nombre: str, entrada: str, voz: float) -> tuple[int, str, str]:
 
     if voz:
         _anunciar(voz, cargado=False)
-    p = subprocess.Popen([str(python_sloth()), *BANDERAS, nombre], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+    p = subprocess.Popen([str(python_trama()), *BANDERAS, nombre], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                          stderr=subprocess.PIPE, text=True, encoding="utf8", cwd=PROCESOS)
     errores: list[str] = []
     avisar = _avance(voz)
@@ -232,18 +232,18 @@ def _correr(nombre: str, entrada: str, voz: float) -> tuple[int, str, str]:
 
 def _aparte(script: Path, registro: Path | None = None) -> subprocess.Popen | None:
     """
-    Arranca `script` con el Python de Sloth, suelto de quien lo lanza (sigue vivo cuando este script acaba), con su
+    Arranca `script` con el Python de TRAMA, suelto de quien lo lanza (sigue vivo cuando este script acaba), con su
     salida en `registro` si se da. None si no se pudo.
     """
     salida = open(registro, "w", encoding="utf-8") if registro else subprocess.DEVNULL
     aparte = dict(close_fds=True, stdin=subprocess.DEVNULL, stdout=salida, stderr=salida)
     try:
         if sys.platform != "win32":
-            return subprocess.Popen([str(python_sloth()), *BANDERAS, str(script)], start_new_session=True, **aparte)
+            return subprocess.Popen([str(python_trama()), *BANDERAS, str(script)], start_new_session=True, **aparte)
         base = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW
         for flags in (base | subprocess.CREATE_BREAKAWAY_FROM_JOB, base):
             try:
-                return subprocess.Popen([str(python_sloth()), *BANDERAS, str(script)], creationflags=flags, **aparte)
+                return subprocess.Popen([str(python_trama()), *BANDERAS, str(script)], creationflags=flags, **aparte)
             except OSError:
                 continue
         return None
@@ -253,8 +253,8 @@ def _aparte(script: Path, registro: Path | None = None) -> subprocess.Popen | No
 
 
 VOZ_VIVA = Path(__file__).resolve().parent / "voz_viva.py"
-PUERTO_VOZ = Path(tempfile.gettempdir()) / "sloth-voz.json"
-REGISTRO_VOZ = Path(tempfile.gettempdir()) / "sloth-voz.log"
+PUERTO_VOZ = Path(tempfile.gettempdir()) / "trama-voz.json"
+REGISTRO_VOZ = Path(tempfile.gettempdir()) / "trama-voz.log"
 # Los procesos que atiende voz_viva.py.
 VOZ_PROCESOS = ("transcribir.py", "transcribir-ajeno.py")
 # Lo más que se espera a que cargue: con la máquina muy ocupada, una carga tardó 10 min.
@@ -263,13 +263,13 @@ VOZ_ARRANQUE = 15 * 60
 
 def _whisper_en_gpu() -> bool:
     """
-    Si aquí transcribe Whisper en una NVIDIA: el Python de Sloth es el de CUDA (`-cu128-`, como `motorDe` de
+    Si aquí transcribe Whisper en una NVIDIA: el Python de TRAMA es el de CUDA (`-cu128-`, como `motorDe` de
     server/requisitos.ts). Sin ella, Parakeet carga en 4 s y no hace falta tenerlo cargado.
     """
-    if os.environ.get("SLOTH_MOTOR"):
+    if os.environ.get("TRAMA_MOTOR"):
         return False
     try:
-        carpeta = python_sloth().relative_to(APPDATA / "youtube" / "piezas" / "python").parts[0]
+        carpeta = python_trama().relative_to(APPDATA / "youtube" / "piezas" / "python").parts[0]
     except (SystemExit, ValueError):
         return False
     return re.search(r"-cu\d+", carpeta) is not None
@@ -340,7 +340,7 @@ def _con_voz_viva(nombre: str, archivos: list[str], opciones: dict, voz: float) 
 
 def calentar_voz() -> None:
     """
-    Deja Whisper cargado antes de que haga falta, con el turno de la GPU: lo lanza Sloth cuando un video empieza a
+    Deja Whisper cargado antes de que haga falta, con el turno de la GPU: lo lanza TRAMA cuando un video empieza a
     trabajar (`server/voz-viva.ts`). Sin NVIDIA no hace nada: Parakeet carga en 4 s.
     """
     if _whisper_en_gpu():
@@ -351,7 +351,7 @@ def calentar_voz() -> None:
 
 def proceso(nombre: str, archivos: list[str], opciones: dict) -> dict:
     """
-    Corre un proceso de Sloth (python/procesos/<nombre>.py): JSON por stdin, JSON en la última línea de stdout. Con una
+    Corre un proceso de TRAMA (python/procesos/<nombre>.py): JSON por stdin, JSON en la última línea de stdout. Con una
     NVIDIA, las transcripciones van a Whisper ya cargado (voz_viva.py): cargarlo en cada una tardaba de 36 s a 10 min.
     """
     entrada = json.dumps({"files": archivos, "options": opciones})
@@ -372,7 +372,7 @@ def proceso(nombre: str, archivos: list[str], opciones: dict) -> dict:
 
 
 VECTORES_VIVO = Path(__file__).resolve().parent / "vectores_vivo.py"
-PUERTO_VECTORES = Path(tempfile.gettempdir()) / "sloth-vectores.json"
+PUERTO_VECTORES = Path(tempfile.gettempdir()) / "trama-vectores.json"
 
 
 def _pedir_vectores(pedido: dict) -> dict | None:
@@ -403,9 +403,9 @@ def calentar_vectores() -> None:
 def vectorizar(archivo: str, opciones: dict) -> dict:
     """Como `proceso("vectores.py", [archivo], opciones)`, con el modelo ya cargado si se puede: el primer pedido lo
     arranca y lo espera (hasta 90 s); si no responde, el proceso de siempre."""
-    # El Python de Sloth sin torch (Mac con Intel) no tiene vectores: que quien llama compare por palabras sin esperar.
-    if "-onnx-" in str(python_sloth()):
-        raise SystemExit("este equipo no tiene el modelo de vectores (su Python de Sloth no lleva torch)")
+    # El Python de TRAMA sin torch (Mac con Intel) no tiene vectores: que quien llama compare por palabras sin esperar.
+    if "-onnx-" in str(python_trama()):
+        raise SystemExit("este equipo no tiene el modelo de vectores (su Python de TRAMA no lleva torch)")
     pedido = {"files": [archivo], "options": opciones}
     r = _pedir_vectores(pedido)
     if r is None:

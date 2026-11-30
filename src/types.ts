@@ -188,7 +188,7 @@ export interface TurnEndMeta {
   caida?: boolean;
 }
 
-export type SlothAgentEvent =
+export type TramaAgentEvent =
   | { t: 'user'; text: string; at: number; images?: string[] }
   | { t: 'turn_start'; at: number }
   | { t: 'arranque'; fase: 'ancestro' | 'proceso' | 'listo'; segs?: number }

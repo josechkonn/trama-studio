@@ -265,7 +265,7 @@ export async function runClaudeCodeSession({ cwd, model, effort, userPrompt, ima
           const out = usage.reduce((sum, entry) => sum + entry.outputTokens, 0);
           tokens = { in: input, out, total: input + out };
           const window = Math.max(...usage.map(entry => entry.contextWindow || 0));
-          if (window > 0 && lastContext) onEvent({ type: 'sloth_event', event: { t: 'context', used: lastContext, max: window } });
+          if (window > 0 && lastContext) onEvent({ type: 'trama_event', event: { t: 'context', used: lastContext, max: window } });
         }
         input.end();
       }

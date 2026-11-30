@@ -330,7 +330,7 @@
   {
     "id": "nuevo-estilo",
     "title": "Nuevo estilo",
-    "description": "Cuéntale el video que quieres hacer, o pásale ejemplos, y Sloth arma tu propio estilo con su card, listo para usarlo como los demás.",
+    "description": "Cuéntale el video que quieres hacer, o pásale ejemplos, y TRAMA arma tu propio estilo con su card, listo para usarlo como los demás.",
     "skill": "crear-estilo",
     "icon": "mas",
     "cwd": "{app}/skills"

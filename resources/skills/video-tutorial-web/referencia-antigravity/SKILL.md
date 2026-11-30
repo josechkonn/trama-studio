@@ -17,7 +17,7 @@ description: >-
 
 Esta skill transforma a Antigravity en un **Director y Productor Audiovisual de Software Web**, capaz de generar videos explicativos institucionales, tutoriales o documentales de alta fidelidad técnica (1080p, 16:9, ritmo profesional y balance sonoro).
 
-El estándar de esta skill se fundamenta en las lecciones críticas aprendidas en producción real y técnicas avanzadas de Sloth: **duración mínima de 8 minutos o más (sin límite superior), pre-normalización fonética de cifras para evitar desincronización, masterización broadcast con True Peak a 192 kHz, estricta sincronía entre la locución y los clics en pantalla, interfaz limpia sin tarjetas invasivas, auditoría multimodal mediante hojas de contacto y exportación a DaVinci Resolve**.
+El estándar de esta skill se fundamenta en las lecciones críticas aprendidas en producción real y técnicas avanzadas de TRAMA: **duración mínima de 8 minutos o más (sin límite superior), pre-normalización fonética de cifras para evitar desincronización, masterización broadcast con True Peak a 192 kHz, estricta sincronía entre la locución y los clics en pantalla, interfaz limpia sin tarjetas invasivas, auditoría multimodal mediante hojas de contacto y exportación a DaVinci Resolve**.
 
 ---
 

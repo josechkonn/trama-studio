@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 TRAMA Studio - Cliente Python del Motor Real de Google AI Studio (/api/voz)
-Replica exactamente el flujo de `voz.py` de Sloth: delega la síntesis al motor
+Replica exactamente el flujo de `voz.py` de TRAMA: delega la síntesis al motor
 `/api/voz/generar` + `/api/voz/trabajos/:id` de TRAMA Studio (automatización real de
 https://aistudio.google.com/generate-speech?hl=en con la cuenta de Google del usuario
 vía Playwright CDP, o API oficial Gemini 3.8 TTS si hay API Key).

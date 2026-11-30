@@ -14,7 +14,7 @@ const AQUI = dirname(fileURLToPath(import.meta.url));
 const chromePath = [
   join(AQUI, "chrome.mjs"),
   join(AQUI, "..", "resources", "skills", "video-base", "scripts", "chrome.mjs"),
-  join(process.env.SLOTH_SKILLS || join(homedir(), ".claude", "skills"), "video-base", "scripts", "chrome.mjs")
+  join(process.env.TRAMA_SKILLS || join(homedir(), ".claude", "skills"), "video-base", "scripts", "chrome.mjs")
 ].find(existsSync) || join(AQUI, "chrome.mjs");
 
 export const { abrirChrome } = await import(pathToFileURL(chromePath).href);

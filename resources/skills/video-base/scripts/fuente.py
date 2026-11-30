@@ -1,5 +1,5 @@
 """
-Baja un video (YouTube, X, Instagram) y lo transcribe con WhisperX, con el Python de Sloth.
+Baja un video (YouTube, X, Instagram) y lo transcribe con WhisperX, con el Python de TRAMA.
 
     python -B fuente.py <url> <carpeta>          p. ej. fuentes/tema  o  fuentes/estilo
 
@@ -22,10 +22,10 @@ import shutil
 import sys
 from pathlib import Path
 
-from sloth import MODELOS, PROCESOS, proceso, sloth, turno_youtube, wav16k
+from trama import MODELOS, PROCESOS, proceso, trama, turno_youtube, wav16k
 
 YOUTUBE = re.compile(r"(?:youtube\.com/(?:watch\?(?:.*&)?v=|shorts/|live/|embed/)|youtu\.be/)([\w-]{11})")
-# Donde dejan sus fuentes los vídeos: los de las cards de Sloth (`<app>/trabajo/<card>/<vídeo>`, la app de PROCESOS).
+# Donde dejan sus fuentes los vídeos: los de las cards de TRAMA (`<app>/trabajo/<card>/<vídeo>`, la app de PROCESOS).
 PROYECTOS = [(PROCESOS.parents[1] / "trabajo").as_posix() + "/*/*/fuentes"]
 # Lo que no sirve para sacar clips ni cuadros: el formato 18 (640x360) que da el cliente mweb.
 MINIMO = 720
@@ -64,15 +64,15 @@ def enlazar(origen: Path, carpeta: Path, archivos: tuple[str, ...]) -> None:
 
 
 def bajar(url: str, carpeta: Path) -> None:
-    # yt-dlp como módulo: el .exe de uv del Python de Sloth no arranca.
+    # yt-dlp como módulo: el .exe de uv del Python de TRAMA no arranca.
     with turno_youtube():
-        r = sloth("-m", "yt_dlp", "-f", "bv*[height<=1080][ext=mp4]+ba[ext=m4a]/b[ext=mp4]/b", "--merge-output-format",
+        r = trama("-m", "yt_dlp", "-f", "bv*[height<=1080][ext=mp4]+ba[ext=m4a]/b[ext=mp4]/b", "--merge-output-format",
                   "mp4", "-o", "video.mp4", "--write-info-json", "--no-progress", url, cwd=carpeta)
         for cliente in REINTENTOS:
             if r.returncode == 0:
                 return
             print(f"\n-- reintento con el cliente {cliente} de YouTube --")
-            r = sloth("-m", "yt_dlp", "--extractor-args", f"youtube:player_client={cliente}", "-f", "bv*[height<=1080]+ba/b",
+            r = trama("-m", "yt_dlp", "--extractor-args", f"youtube:player_client={cliente}", "-f", "bv*[height<=1080]+ba/b",
                       "--merge-output-format", "mp4", "-o", "video.mp4", "--write-info-json", "--no-progress", url, cwd=carpeta)
     if r.returncode:
         sys.exit("yt-dlp no pudo bajar el video (arriba dice por qué).")

@@ -198,7 +198,7 @@ const produccion = registrarProduccion(app, {
 });
 app.use(express.urlencoded({ limit: '100mb', extended: true }));
 
-// Motor Real de Google AI Studio TTS (arquitectura idéntica a Sloth `server/voz/index.ts`)
+// Motor Real de Google AI Studio TTS (arquitectura idéntica a TRAMA `server/voz/index.ts`)
 const motorVoz = crearMotorVozAIStudio(APP_SUPPORT);
 
 // Epidemic Sound: la clave se guarda en App Support (600) y solo la recibe el MCP local sonido-trama.
@@ -883,7 +883,7 @@ async function measureAudioDuration(filePath) {
   });
 }
 
-// Endpoint SSE /api/voice/synthesize-stream: Sintetiza la locución real en Google AI Studio (método idéntico a Sloth vía CDP + cifras.py)
+// Endpoint SSE /api/voice/synthesize-stream: Sintetiza la locución real en Google AI Studio (método idéntico a TRAMA vía CDP + cifras.py)
 app.post('/api/voice/synthesize-stream', async (req, res) => {
   res.setHeader('Content-Type', 'text/event-stream');
   res.setHeader('Cache-Control', 'no-cache');
@@ -895,7 +895,7 @@ app.post('/api/voice/synthesize-stream', async (req, res) => {
       res.write(`data: ${JSON.stringify(data)}\n\n`);
     }
   };
-  const emitSloth = (event) => sendEvent({ type: 'sloth_event', event });
+  const emitTrama = (event) => sendEvent({ type: 'trama_event', event });
   const delay = (ms) => new Promise((r) => setTimeout(r, ms));
   const startedAt = Date.now();
 
@@ -940,9 +940,9 @@ app.post('/api/voice/synthesize-stream', async (req, res) => {
       .replace(/[^a-z0-9]/g, '_')
       .slice(0, 30) || 'proyecto';
 
-    emitSloth({ t: 'turn_start', at: startedAt });
+    emitTrama({ t: 'turn_start', at: startedAt });
 
-    // Regla idéntica a Sloth (VOZ.md): Si no hay sesión de Google AI Studio activa, NO falsificar audio con TTS local
+    // Regla idéntica a TRAMA (VOZ.md): Si no hay sesión de Google AI Studio activa, NO falsificar audio con TTS local
     if (!motorVoz.estaConectado()) {
       sendEvent({
         type: 'needs_google_auth',
@@ -953,7 +953,7 @@ app.post('/api/voice/synthesize-stream', async (req, res) => {
         ],
         chatText:
           `🔐 **Conecta tu cuenta de Google para generar con Google AI Studio real (${voiceName})**\n\n` +
-          `Igual que en Sloth, TRAMA Studio genera la locución **directamente en tu cuenta de Google AI Studio** (\`aistudio.google.com/generate-speech\`) gratis y sin voces locales sintéticas.\n\n` +
+          `Igual que en TRAMA, TRAMA Studio genera la locución **directamente en tu cuenta de Google AI Studio** (\`aistudio.google.com/generate-speech\`) gratis y sin voces locales sintéticas.\n\n` +
           `1. En el panel **Voz** a la izquierda haz clic en **«Conectar cuenta de Google»** (se abrirá Chrome para iniciar sesión una sola vez).\n` +
           `2. En cuanto inicies sesión, la ventana se cerrará sola y podrás generar con **${voiceName}** (o cualquiera de las +2.000 voces reales de AI Studio con control de estilo y velocidad), o subir tu propio audio grabado.`
       });
@@ -1180,7 +1180,7 @@ app.post('/api/voice/synthesize-stream', async (req, res) => {
     activeProject = project;
 
     const durationMs = Date.now() - startedAt;
-    emitSloth({
+    emitTrama({
       t: 'turn_end',
       at: Date.now(),
       ok: true,
@@ -2017,7 +2017,7 @@ app.post('/api/render',async(req,res)=>{
 // MOTOR TRAMA ACP JSON-RPC 2.0 + STREAMING NORMALIZADO
 // ========================================================
 
-// Endpoint /api/onda: picos de forma de onda (50 picos/segundo normalizados 0..1 como en Sloth server/onda.ts)
+// Endpoint /api/onda: picos de forma de onda (50 picos/segundo normalizados 0..1 como en TRAMA server/onda.ts)
 app.get('/api/onda', async (req, res) => {
   const rawPath = String(req.query.path || '');
   if (!rawPath) return res.status(400).json({ error: 'Falta parámetro path' });
@@ -2070,7 +2070,7 @@ app.get('/api/onda', async (req, res) => {
   }
 });
 
-// Endpoint /api/etapas: evalúa los globs de etapas al estilo Sloth cards.json
+// Endpoint /api/etapas: evalúa los globs de etapas al estilo TRAMA cards.json
 app.get('/api/etapas', async (req, res) => {
   const customRoot = req.query.workspace ? String(req.query.workspace) : workspaceConfig.rootPath;
   try {
@@ -2630,18 +2630,18 @@ app.post('/api/ai/steer', async (req, res) => {
   run.steeredMessages.push(String(text).trim());
   if (run.sendEvent) {
     run.sendEvent({
-      type: 'sloth_event',
+      type: 'trama_event',
       event: { t: 'user', text: String(text).trim(), at: Date.now() }
     });
     run.sendEvent({
-      type: 'sloth_event',
+      type: 'trama_event',
       event: { t: 'info', text: `Mensaje enviado en mitad del turno: "${String(text).trim().slice(0, 80)}"` }
     });
   }
   return res.json({ success: true, mode: 'steered' });
 });
 
-// Endpoint /api/ai/stop: Interrumpe el turno activo inmediatamente (botón ■ Detener de Sloth)
+// Endpoint /api/ai/stop: Interrumpe el turno activo inmediatamente (botón ■ Detener de TRAMA)
 app.post('/api/ai/stop', async (req, res) => {
   const targetId = req.body?.projectId || req.body?.id || 'default';
   const runsToStop = [];
@@ -2675,7 +2675,7 @@ app.post('/api/ai/stop', async (req, res) => {
     } catch {}
     if (run.sendEvent) {
       run.sendEvent({
-        type: 'sloth_event',
+        type: 'trama_event',
         event: {
           t: 'turn_end',
           at: Date.now(),
@@ -3031,7 +3031,7 @@ ESPECIFICACIONES TÉCNICAS Y CINEMATOGRÁFICAS:
 ${characterDesc}
 ${tripoPipelineRule}
 
-REGLAS DE INVESTIGACIÓN Y GUION (Estándar GUION.md de Sloth):
+REGLAS DE INVESTIGACIÓN Y GUION (Estándar GUION.md de TRAMA):
 1. **Gancho implacable (Primeros 3 segundos)**: Arranca directo con el dato que sorprende y un giro inmediato relacionado al tema. NADA de saludos vacíos ("hola a todos"), ni rodeos ("en este video vamos a ver").
 2. **No anuncies lo que vas a decir: dilo directo**: NADA de etiquetas verbales ("El problema:...", "Dato curioso:...", "Ahora la parte buena:..."). Son relleno. Dilo directo.
 3. **Cifras reales de fuentes primarias**: Investiga datos duros, contratos, fechas y cantidades exactas verificadas en fuentes primarias del tema investigado. NUNCA inventes números genéricos.
@@ -3040,7 +3040,7 @@ REGLAS DE INVESTIGACIÓN Y GUION (Estándar GUION.md de Sloth):
 ${reglaCierrePrompt}
 7. **Subtítulos cinéticos con marcado de oro**: En las frases de locución y subtítulos, envuelve las palabras de mayor impacto dramático entre asteriscos (*oro*) para que el motor de video las ilumine en dorado.
 
-REGLAS DEL MUNDO 3D Y PUESTA EN ESCENA (Estándar MUNDO.md de Sloth):
+REGLAS DEL MUNDO 3D Y PUESTA EN ESCENA (Estándar MUNDO.md de TRAMA):
 1. **Un solo mundo 3D tangible, NADA de fondos abstractos ni torus-knots genéricos**: El escenario debe ser el entorno físico real del tema (ej: centro de datos con racks de servidores y cables con pulsos de luz, planta industrial de energía con torres de enfriamiento y vapor volumétrico, sala de control con pantallas táctiles, microchip con pistas superconductoras en relieve).
 2. **Cámara que se mueve de verdad**: Recorre el mundo continuo sin cortes. Un plano cada 3 a 4 segundos. En los giros de la historia, movimientos rápidos de barrido, planos cenitales o acercamientos macro.
 3. **Protagonista 3D que evoluciona**: Un objeto central 3D tangible propio del tema que cambia de estado (se ilumina, se calienta, se abre, emite partículas o se fragmenta en cubos).
@@ -3103,7 +3103,7 @@ ${personajeMarca ? `   - El canal tiene personaje: ${personajeMarca}. Usa run_co
     - Usa write_file para guardar guiones/subtitulos.txt con una frase por renglón y marcado *oro* en las palabras de impacto.
     - Usa run_command con: ls -la public/recortes/ y ls -la public/logos/ para confirmar que todos los activos visuales están listos.
 
-FASE 2: MONTAJE, RECURSOS VISUALES Y RENDERIZADO 3D (Bucle Activo de Producción Sloth):
+FASE 2: MONTAJE, RECURSOS VISUALES Y RENDERIZADO 3D (Bucle Activo de Producción TRAMA):
 Cuando el usuario aprueba la voz y avanza a la producción, el pipeline ejecuta con reporte visible y herramientas:
 - Recorte y normalización de poses del personaje con Pillow / PIL a 960x960 con borde irregular blanco (scripts/sticker.py).
 - Descarga y normalización de marcas vectoriales oficiales a 256px en public/logos/ (scripts/logos.py).
@@ -3184,7 +3184,7 @@ Presenta tu mensaje de respuesta con un resumen conciso en español, seguido del
 Termina tu respuesta con las opciones en el bloque <opciones>...</opciones>.`;
 }
 
-// Emite borradores en vivo (onDraft de Sloth) por fragmentos para que la UI muestre la escritura en tiempo real con cursor parpadeante (.etapa-cursor)
+// Emite borradores en vivo (onDraft de TRAMA) por fragmentos para que la UI muestre la escritura en tiempo real con cursor parpadeante (.etapa-cursor)
 async function streamDraftToClient(sendEvent, draftId, relPath, fullText, delayFn) {
   const totalLen = fullText.length;
   const steps = 5;
@@ -3304,7 +3304,7 @@ async function generarGuionConGeminiApiDirecta({ prompt, images = [], apiKey, se
   };
 }
 
-// ENDPOINT STREAMING SSE: Protocolo completo de eventos Sloth (turn_start, arranque, thinking, tool, tool_update, subagent, draft, context, opciones, turn_end)
+// ENDPOINT STREAMING SSE: Protocolo completo de eventos TRAMA (turn_start, arranque, thinking, tool, tool_update, subagent, draft, context, opciones, turn_end)
 /**
  * El personaje del guion solo se conserva si lo define la marca del workspace (marca.json del usuario)
  * o si el usuario lo nombró en su petición. Evita que la IA rescate mascotas de otros canales o de proyectos
@@ -3649,7 +3649,7 @@ ${(data.idea.cifrasClave || []).map(c => `- **${c.dato}**: ${c.valor} (${c.fuent
     await fs.writeFile(join(fuentesDir, 'investigacion_resumen.md'), ideaContent, 'utf-8');
     if(!existsSync(join(fuentesDir,'investigacion.md')))await fs.writeFile(join(fuentesDir,'investigacion.md'),ideaContent,'utf-8');
 
-    // Registrar fuentes/huella.json para comprobación de huellas y unicidad (Estándar Sloth Sección 5.1)
+    // Registrar fuentes/huella.json para comprobación de huellas y unicidad (Estándar TRAMA Sección 5.1)
     const huellaPath = join(fuentesDir, 'huella.json');
     const estiloDetectado = data.guion?.estilo || data.idea?.enfoque || 'explicativo-3d';
     const huellaData = {
@@ -3689,7 +3689,6 @@ ${(data.idea.cifrasClave || []).map(c => `- **${c.dato}**: ${c.valor} (${c.fuent
     // FASE 1.5: AUTOMATIZACIÓN DETERMINISTA LOCAL EN EL BACKEND (Cero turnos de LLM, 100% de Calidad)
     const pythonCandidates = [
       TRAMA_PYTHON_BIN,
-      join(os.homedir(), 'Library', 'Application Support', 'Sloth', 'python', 'venv', 'bin', 'python3'),
       'python3'
     ];
     const pythonBin = pythonCandidates.find(p => p && existsSync(p)) || 'python3';

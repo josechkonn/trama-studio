@@ -1,6 +1,6 @@
 /**
  * TRAMA Studio — Navegador Integrado Oculto para Google AI Studio TTS
- * (Arquitectura idéntica a `electron/navegador.ts` + `electron/relevo.ts` de Sloth)
+ * (Arquitectura idéntica a `electron/navegador.ts` + `electron/relevo.ts` de TRAMA)
  *
  * Ejecuta `aistudio.google.com/generate-speech` en un `WebContentsView` oculto real de Electron
  * (`partition: "persist:voz"`, sin `--headless=new` ni marca `HeadlessChrome`) para evitar el

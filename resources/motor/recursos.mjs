@@ -436,7 +436,6 @@ export async function resolveCharacterAssets(publicDir, characterQuery = null, c
       process.resourcesPath ? join(process.resourcesPath, 'app.asar.unpacked', 'resources', 'skills') : null,
       '/Volumes/Externo/Proyectos/trama-studio/resources/skills',
       join(os.homedir(), 'Library', 'Application Support', 'TRAMA Studio', 'resources', 'skills'),
-      join(os.homedir(), 'Library', 'Application Support', 'Sloth', 'skills'),
       resolve(dirname(fileURLToPath(import.meta.url)).replace(/\.asar(?:\/.*)?$/, ''), '..', 'skills')
     ].filter(Boolean);
     const skills = skillsCandidates.find(s => existsSync(s) && !s.includes('.asar/')) || skillsCandidates[0];
@@ -444,8 +443,7 @@ export async function resolveCharacterAssets(publicDir, characterQuery = null, c
     const stickerCandidates = [
       process.resourcesPath ? join(process.resourcesPath, 'app.asar.unpacked', 'scripts', 'sticker.py') : null,
       '/Volumes/Externo/Proyectos/trama-studio/scripts/sticker.py',
-      join(skills, 'video-explicativo', 'plantilla', 'scripts', 'sticker.py'),
-      join(os.homedir(), 'Library', 'Application Support', 'Sloth', 'skills', 'video-explicativo', 'plantilla', 'scripts', 'sticker.py')
+      join(skills, 'video-explicativo', 'plantilla', 'scripts', 'sticker.py')
     ].filter(Boolean);
     const sticker = stickerCandidates.find(s => existsSync(s) && !s.includes('.asar/')) || stickerCandidates[0];
     const python = process.env.TRAMA_PYTHON_BIN || (existsSync(join(os.homedir(),'.venv','bin','python3')) ? join(os.homedir(),'.venv','bin','python3') : 'python3');
@@ -558,7 +556,7 @@ export async function resolveCharacterAssets(publicDir, characterQuery = null, c
         if (!['auto', 'reuse', 'sticker'].includes(mode)) throw new Error(`Modo de pose inválido: ${mode}`);
         const ready = mode === 'reuse' || (mode === 'auto' && /(?:_sticker|_cutout)\.(?:png|webp)$/i.test(info.file));
         if (ready) await fs.copyFile(info.fullPath,temp);
-        else await exec(python,['-B',sticker,info.fullPath,temp,'--lado','840'],{env:{...process.env,SLOTH_SKILLS:skills},maxBuffer:4*1024*1024});
+        else await exec(python,['-B',sticker,info.fullPath,temp,'--lado','840'],{env:{...process.env,TRAMA_SKILLS:skills},maxBuffer:4*1024*1024});
         await exec(python,['-B','-c',
           'from PIL import Image, ImageOps; import sys; p=sys.argv[1]; im=Image.open(p).convert("RGBA"); im=ImageOps.contain(im,(940,940)); out=Image.new("RGBA",(960,960)); out.alpha_composite(im,((960-im.width)//2,960-im.height)); out.save(p)',temp]);
         await fs.rename(temp,destFile);

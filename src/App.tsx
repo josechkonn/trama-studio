@@ -362,7 +362,7 @@ export const App: React.FC = () => {
             } else if (ev.type === 'thinking_delta' && ev.delta) {
               accumulatedThinking += ev.delta;
               setLiveThinkingFor(targetProjectId, accumulatedThinking);
-            } else if (ev.type === 'sloth_event' && ev.event) {
+            } else if (ev.type === 'trama_event' && ev.event) {
               const se = ev.event;
               if (se.t === 'context') {
                 updateProjectById(targetProjectId, (prev) => ({
@@ -760,7 +760,7 @@ export const App: React.FC = () => {
                   [ev.draft.path]: ev.draft
                 }
               }));
-            } else if (ev.type === 'sloth_event' && ev.event) {
+            } else if (ev.type === 'trama_event' && ev.event) {
               const se = ev.event;
               if (se.t === 'context') {
                 finalContext = { used: se.used, max: se.max };
@@ -915,7 +915,7 @@ Puedes revisar el desglose en el panel central o elegir una opción rápida para
       setLiveToolsFor(targetProjectId, []);
       setLiveThinkingFor(targetProjectId, '');
 
-      // Detección de Intención de Renderizado Continuo (Estándar Sloth Sección 8.1):
+      // Detección de Intención de Renderizado Continuo (Estándar TRAMA Sección 8.1):
       // Si el prompt pide generar o renderizar el video completo, auto-encadenar voz y montaje 3D sin pausar
       const isContinuousPipeline = /genera(?:r)? (?:el )?video|cr[eé]alo completo|render[ií]zalo|haz (?:el )?video|produc(?:ir|ci[oó]n) (?:el )?video/i.test(text);
       if (isContinuousPipeline) {
@@ -981,7 +981,7 @@ Puedes revisar el desglose en el panel central o elegir una opción rápida para
     }
   };
 
-  // Stop: Detener respuesta en curso inmediatamente (botón ■ de Sloth)
+  // Stop: Detener respuesta en curso inmediatamente (botón ■ de TRAMA)
   const handleStopGeneration = async () => {
     const targetProjectId = activeProject.id;
     stoppedByUserRef.current = true;

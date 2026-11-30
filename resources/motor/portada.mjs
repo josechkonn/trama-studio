@@ -14,7 +14,7 @@ import { join, resolve } from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { ffmpeg, opciones, probar, uso } from './ffmpeg.mjs'
 
-const MARCA = 'sloth-portada'
+const MARCA = 'trama-portada'
 // Los presets de x264, del más usado al menos: el que da las mismas cabeceras que el vídeo es el suyo.
 const PRESETS = ['medium', 'slow', 'slower', 'fast', 'veryslow', 'faster', 'veryfast', 'superfast', 'ultrafast']
 
@@ -143,7 +143,7 @@ try {
     renameSync(tmp, video)
   } catch (err) {
     if (!['EPERM', 'EBUSY', 'EACCES'].includes(err.code)) throw err
-    // Sloth tiene el vídeo abierto (lo sirve al panel): Windows no deja reemplazarlo, pero sí apartarlo y borrarlo.
+    // TRAMA tiene el vídeo abierto (lo sirve al panel): Windows no deja reemplazarlo, pero sí apartarlo y borrarlo.
     const viejo = `${tmp}.viejo`
     renameSync(video, viejo)
     renameSync(tmp, video)

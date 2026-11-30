@@ -223,7 +223,7 @@ sigue en el beat siguiente cuando este lleva `sigue`.
   de la derecha: pon `tam` 90 (en vertical se ajusta solo). `titular(img=...)` es para una persona recortada: un logo
   ahí se sale de la pantalla.
 - `{"tipo": "meme", "img": "img/distraido.jpg", "etiquetas": [{"texto", "x", "y", "rot", "rojo", "tarde"}]}`: memes de
-  `public/img` con etiquetas en fracciones de la imagen. Valen los que el usuario puso ahí (Sloth no trae ninguno); si
+  `public/img` con etiquetas en fracciones de la imagen. Valen los que el usuario puso ahí (TRAMA no trae ninguno); si
   no está el que pide la frase, se busca como el resto del material.
 - `{"tipo": "logo", "fecha": "6 OCT, 2026"}` y `{"tipo": "logo", "final": True}` para la entrada y la despedida, y
   `{"tipo": "logo", "invitacion": True}` para la invitación. El logo, su lema y los rótulos salen de `src/marca.json`.

@@ -7,9 +7,9 @@ Medido con la misma voz de 147 s en un Core 5 210H, solo con el procesador: Whis
 inicio de cada palabra quedó a 64 ms (mediana) del de WhisperX alineado: si hay torch, `transcribir.py` lo afina con el
 alineador de siempre.
 
-`engine()` elige el motor: Whisper si el torch del Python de Sloth es el de CUDA (se instaló así porque había una NVIDIA
+`engine()` elige el motor: Whisper si el torch del Python de TRAMA es el de CUDA (se instaló así porque había una NVIDIA
 que lo aguanta, `aguantaCuda` de server/requisitos.ts); si no, Parakeet si está puesto, y Whisper en el procesador si
-aún no se bajó. `SLOTH_MOTOR` lo fuerza, para probar.
+aún no se bajó. `TRAMA_MOTOR` lo fuerza, para probar.
 
 La voz va en trozos de hasta 30 s cortados en silencios: la memoria de Parakeet crece con el cuadrado de lo largo, y de
 uno en uno se puede decir cuánto lleva.
@@ -49,7 +49,7 @@ def cuda_build() -> bool:
 
 def engine(folder: Path) -> str:
     """`whisper`, `parakeet` (con el alineador) o `parakeet-solo` (sin torch, que no alinea)."""
-    forced = os.environ.get("SLOTH_MOTOR")
+    forced = os.environ.get("TRAMA_MOTOR")
     if forced:
         return forced
     if cuda_build() or not find_spec("onnx_asr") or not models.PARAKEET.installed(folder):

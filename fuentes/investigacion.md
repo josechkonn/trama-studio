@@ -24,5 +24,5 @@ La industria de la inteligencia artificial ha ingresado en un punto de inflexió
 | Suspensión de salida a Bolsa (OpenAI) | Trece de septiembre de dos mil veintiséis | El País / Reportes de mercado | [SECUNDARIA] |
 | Despliegue de agentes autónomos Gemini | Diecinueve de mayo de dos mil veintiséis | Blog Oficial Google I/O | [PRIMARIA] |
 | Duración del video | Treinta segundos exactos | Planificación técnica Focal Studio | [CÁLCULO] |
-| Ritmo de locución | Doscientas veinticuatro palabras por minuto | Estándar Sloth / Focal Studio | [CÁLCULO] |
+| Ritmo de locución | Doscientas veinticuatro palabras por minuto | Estándar TRAMA / Focal Studio | [CÁLCULO] |
 | Palabras totales objetivo | Ciento doce palabras | Guion maestro optimizado | [CÁLCULO] |

@@ -12,7 +12,7 @@
 
 ## 🌟 What is TRAMA Studio?
 
-**TRAMA Studio** is a professional desktop environment built for directors, creators, and AI engineers. Inspired by deep forensic reverse-engineering of modern autonomous video agents (including *Sloth* and *HyperFrames*), TRAMA provides an integrated workspace where an AI director orchestrates the entire audiovisual pipeline:
+**TRAMA Studio** is a professional desktop environment built for directors, creators, and AI engineers. Inspired by deep forensic reverse-engineering of modern autonomous video agents (including *TRAMA* and *HyperFrames*), TRAMA provides an integrated workspace where an AI director orchestrates the entire audiovisual pipeline:
 
 1. **Extended Thinking & Director Chat**: Real-time reasoning loop showing chain-of-thought, anti-cliché script validation, and multi-tool orchestration.
 2. **Three-Core Engine Integration**:
