@@ -31,6 +31,21 @@ export function humanizarRutas(texto: string): string {
 
 const RE_AVANCE = /^\s*»\s?/;
 
+/** Convierte una línea de avance en texto plano limpio de una sola línea sin enlaces ni markdown. */
+export function limpiarTextoAvance(texto: string): string {
+  if (!texto) return '';
+  return humanizarRutas(texto)
+    .replace(/\[([^\]\n]+)\]\([^)\n]+\)/g, '$1')
+    .replace(/\*\*([^*\n]+)\*\*/g, '$1')
+    .replace(/__([^_\n]+)__/g, '$1')
+    .replace(/\*([^*\n]+)\*/g, '$1')
+    .replace(/_([^_\n]+)_/g, '$1')
+    .replace(/`([^`\n]+)`/g, '$1')
+    .replace(/^(?:[#]+\s+|[-•]\s+)+/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 /** Extrae líneas de avance completas del buffer; devuelve también la cola incompleta. */
 export function extraerAvances(buffer: string): { avances: string[]; resto: string } {
   const i = buffer.lastIndexOf('\n');
@@ -39,7 +54,7 @@ export function extraerAvances(buffer: string): { avances: string[]; resto: stri
     .slice(0, i)
     .split('\n')
     .filter((l) => RE_AVANCE.test(l))
-    .map((l) => humanizarRutas(l.replace(RE_AVANCE, '').trim()))
+    .map((l) => limpiarTextoAvance(l.replace(RE_AVANCE, '').trim()))
     .filter(Boolean);
   return { avances, resto: buffer.slice(i + 1) };
 }
@@ -72,24 +87,4 @@ export function partirHerramientasParaAvance<T extends ToolBatchItem>(tools: T[]
     else cerradas.push(tool);
   }
   return { cerradas, activas };
-}
-
-/** Indica si ya se acumularon suficientes pasos completados para cerrar un bloque automático en el chat. */
-export function debeCerrarLoteAutomatico<T extends ToolBatchItem>(tools: T[], limite = 6): boolean {
-  let completadas = 0;
-  for (const tool of tools || []) {
-    if (tool.status !== 'running') completadas++;
-    if (completadas >= limite) return true;
-  }
-  return false;
-}
-
-/** Genera un resumen corto en español para un bloque cerrado de herramientas sin exponer rutas absolutas. */
-export function resumenLoteHerramientas<T extends ToolBatchItem>(tools: T[]): string {
-  const lista = tools || [];
-  const n = lista.length;
-  const ultima = lista[lista.length - 1];
-  const objetivo = ultima?.target ? humanizarRutas(String(ultima.target)).trim() : '';
-  const cola = objetivo ? ` (${objetivo.slice(0, 48)})` : '';
-  return `Completé ${n} ${n === 1 ? 'paso' : 'pasos'} de trabajo${cola}. Sigo con el siguiente bloque.`;
 }

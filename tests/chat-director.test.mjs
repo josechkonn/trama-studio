@@ -4,9 +4,7 @@ import {
   humanizarRutas,
   extraerAvances,
   quitarAvances,
-  partirHerramientasParaAvance,
-  debeCerrarLoteAutomatico,
-  resumenLoteHerramientas
+  partirHerramientasParaAvance
 } from '../src/chatDirector.ts';
 
 test('humanizarRutas: ruta Windows con backslash', () => {
@@ -66,22 +64,14 @@ test('partirHerramientasParaAvance: separa completadas de activas sin perder en 
   assert.deepEqual(res.activas.map((t) => t.id), ['3']);
 });
 
-test('debeCerrarLoteAutomatico: dispara solo al alcanzar el límite de completadas', () => {
-  const cinco = Array.from({ length: 5 }, (_, i) => ({ id: String(i), name: 'Read', status: 'completed' }));
-  const conRunning = [...cinco, { id: 'r', name: 'Bash', status: 'running' }];
-  const seis = [...cinco, { id: '6', name: 'Write', status: 'completed' }];
-  assert.equal(debeCerrarLoteAutomatico(cinco, 6), false);
-  assert.equal(debeCerrarLoteAutomatico(conRunning, 6), false);
-  assert.equal(debeCerrarLoteAutomatico(seis, 6), true);
-});
-
-test('resumenLoteHerramientas: resume bloque en español sin rutas absolutas', () => {
-  const lote = [
-    { id: '1', name: 'WebSearch', status: 'completed', target: 'fuentes' },
-    { id: '2', name: 'Read', status: 'completed', target: '/Users/jose/proyecto/datos.json' }
-  ];
-  const txt = resumenLoteHerramientas(lote);
-  assert.match(txt, /2 pasos/);
-  assert.doesNotMatch(txt, /\/Users\/jose/);
-  assert.match(txt, /datos\.json/);
+test('extraerAvances: limpia enlaces, negritas, cursivas, código y prefijos markdown', () => {
+  const r = extraerAvances(
+    '» Revisé [ver fuente](https://example.com) y definí **Gancho** y *ritmo* en `4 escenas`\n' +
+    '» # - Voz lista para montar\n'
+  );
+  assert.deepEqual(r.avances, [
+    'Revisé ver fuente y definí Gancho y ritmo en 4 escenas',
+    'Voz lista para montar'
+  ]);
+  assert.equal(r.resto, '');
 });

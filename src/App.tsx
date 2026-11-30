@@ -3,9 +3,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import {
   extraerAvances,
   quitarAvances,
-  partirHerramientasParaAvance,
-  debeCerrarLoteAutomatico,
-  resumenLoteHerramientas
+  partirHerramientasParaAvance
 } from './chatDirector';
 import { loadProjects, saveProjects } from './projectStorage';
 import { TitleBar } from './components/TitleBar';
@@ -670,24 +668,6 @@ export const App: React.FC = () => {
               };
             }
           } else if (ev.type === 'tool_start') {
-            if (debeCerrarLoteAutomatico(accumulatedTools, 6)) {
-              const { cerradas, activas } = partirHerramientasParaAvance(accumulatedTools);
-              accumulatedTools = activas;
-              if (cerradas.length > 0) {
-                const autoMsg: ChatMessage = {
-                  id: `msg_avance_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-                  sender: 'agent',
-                  timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
-                  tools: cerradas,
-                  text: resumenLoteHerramientas(cerradas),
-                  avance: true
-                };
-                updateProjectById(targetProjectId, (prev) => ({
-                  ...prev,
-                  messages: [...(prev.messages || []), autoMsg]
-                }));
-              }
-            }
             const newTool: ToolCall = {
               id: ev.tool.id,
               name: ev.tool.name,
@@ -1310,24 +1290,6 @@ export const App: React.FC = () => {
               wasStopped = true;
               break;
             } else if (ev.type === 'tool_start') {
-              if (debeCerrarLoteAutomatico(accumulatedTools, 6)) {
-                const { cerradas, activas } = partirHerramientasParaAvance(accumulatedTools);
-                accumulatedTools = activas;
-                if (cerradas.length > 0) {
-                  const autoMsg: ChatMessage = {
-                    id: `msg_avance_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-                    sender: 'agent',
-                    timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
-                    tools: cerradas,
-                    text: resumenLoteHerramientas(cerradas),
-                    avance: true
-                  };
-                  updateProjectById(targetProjectId, (prev) => ({
-                    ...prev,
-                    messages: [...(prev.messages || []), autoMsg]
-                  }));
-                }
-              }
               const newTool: ToolCall = {
                 id: ev.tool.id,
                 name: ev.tool.name,
