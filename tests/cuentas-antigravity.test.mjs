@@ -4,7 +4,14 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { GestorCuentasAntigravity } from '../resources/motor/cuentas-antigravity.mjs';
-import { buscarCliAntigravity, lanzarAgyAcp } from '../resources/motor/acp-engine.mjs';
+import {
+  ANTIGRAVITY_ACP_RELEASES,
+  asegurarAgyAcp,
+  buscarCliAntigravity,
+  lanzarAgyAcp,
+  nombreBinarioAcp,
+  nombreHarnessAcp
+} from '../resources/motor/acp-engine.mjs';
 
 function crearFakeAcpScript(dir) {
   const script = path.join(dir, 'fake-acp.mjs');
@@ -93,6 +100,7 @@ test('iniciarLoginOAuth da mensaje claro sin mencionar falta de Client ID si no 
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'trama-agy-nocred-'));
   try {
     const gestor = new GestorCuentasAntigravity(path.join(tmp, 'app'), {
+      asegurarAcp: async () => { throw new Error('Sin conexión simulada'); },
       lanzarAcp: () => { throw new Error('Servidor Antigravity ACP no encontrado'); },
       resolverCredenciales: () => ({ clientId: null, clientSecret: null })
     });
@@ -233,6 +241,80 @@ test('lanzarAgyAcp encuentra agy_acp_server.par en fallbackAppSupport aunque bas
     assert.equal(res.command, parPath);
     assert.deepEqual(res.args, []);
     assert.equal(res.env.GEMINI_HOME, path.join(tempBase, 'data', 'antigravity'));
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('nombreBinarioAcp y nombreHarnessAcp usan .exe en Windows y .par en Unix', () => {
+  assert.equal(nombreBinarioAcp('win32'), 'agy_acp_server.exe');
+  assert.equal(nombreHarnessAcp('win32'), 'localharness_external.exe');
+  assert.equal(nombreBinarioAcp('darwin'), 'agy_acp_server.par');
+  assert.equal(nombreHarnessAcp('darwin'), 'localharness_external');
+  assert.equal(nombreBinarioAcp('linux'), 'agy_acp_server.par');
+  assert.ok(ANTIGRAVITY_ACP_RELEASES['win32-arm64']?.url);
+  assert.ok(ANTIGRAVITY_ACP_RELEASES['win32-x64']?.url);
+  assert.ok(ANTIGRAVITY_ACP_RELEASES['darwin-arm64']?.url);
+});
+
+test('asegurarAgyAcp valida SHA-256 y rechaza descargas corruptas', async () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'trama-agy-dl-'));
+  try {
+    await assert.rejects(
+      () => asegurarAgyAcp({
+        baseAppSupport: tmp,
+        platform: 'win32',
+        arch: 'arm64',
+        fetchImpl: async () => new Response(Buffer.from('corrupt-zip'), { status: 200 })
+      }),
+      /SHA-256|publica Google/i
+    );
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('iniciarLoginOAuth descarga ACP automáticamente con asegurarAcp si aún no estaba instalado', async () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'trama-agy-autodl-'));
+  try {
+    const fakeScript = crearFakeAcpScript(tmp);
+    let instalado = false;
+    let descargas = 0;
+
+    const gestor = new GestorCuentasAntigravity(path.join(tmp, 'app'), {
+      asegurarAcp: async () => {
+        descargas += 1;
+        instalado = true;
+        return fakeScript;
+      },
+      lanzarAcp: (baseDir) => {
+        if (!instalado) throw new Error('No se encontró el CLI de Antigravity');
+        return {
+          command: process.execPath,
+          args: [fakeScript],
+          env: {
+            ...process.env,
+            GEMINI_HOME: path.join(baseDir, 'data', 'antigravity'),
+            AGY_ACP_FORCE_FILE_STORAGE: '1'
+          }
+        };
+      },
+      resolverCredenciales: () => ({ clientId: null, clientSecret: null }),
+      obtenerUserInfo: async () => ({
+        email: 'win@ejemplo.com',
+        name: 'Usuario Windows',
+        picture: null
+      })
+    });
+
+    const res = await gestor.iniciarLoginOAuth();
+    assert.equal(descargas, 1);
+    assert.equal(res.modo, 'acp-nativo');
+    assert.match(res.authUrl || '', /^https:\/\/accounts\.google\.com\//);
+    if (res.completado) await res.completado;
+
+    const data = gestor.cargarCuentasData();
+    assert.equal(data.activa, 'win@ejemplo.com');
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

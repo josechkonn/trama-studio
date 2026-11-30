@@ -1,12 +1,145 @@
-import { spawn, spawnSync } from 'node:child_process';
-import { readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync, statSync, rmSync } from 'node:fs';
+import { spawn, spawnSync, execFile } from 'node:child_process';
+import { readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync, statSync, rmSync, chmodSync } from 'node:fs';
 import { appDataDir, carpetasHerramientas, nombreEjecutable } from './plataforma.mjs';
 import { rm } from 'node:fs/promises';
 import { tmpdir, homedir } from 'node:os';
 import { dirname, join, extname, resolve } from 'node:path';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, createHash } from 'node:crypto';
+import { promisify } from 'node:util';
 import { DIRECCION_IA } from './direccion-ia.mjs';
 import { fileURLToPath } from 'node:url';
+
+const execFileAsync = promisify(execFile);
+
+export const ANTIGRAVITY_ACP_VERSION = '1.4.1';
+
+export const ANTIGRAVITY_ACP_RELEASES = {
+  'darwin-arm64': { url: 'macos/agy-acp-server-1.4.1-darwin-arm64.zip', sha256: 'f9bdd68291ae78c38d2141e63bc86b84e6cc7b9f60f71652c68435a7943deb17' },
+  'darwin-x64': { url: 'macos/agy-acp-server-1.4.1-darwin-x86_64.zip', sha256: '27e31f096874704f14167b07ef9e84cc77134615ee41d024f7b1c957add85307' },
+  'linux-x64': { url: 'linux/agy-acp-server-1.4.1-linux-x86_64.zip', sha256: '2e37012ceb2a5c7fc7309b6e6596234fb637ee3c62a5199f65d4cbe777871384' },
+  'linux-arm64': { url: 'linux/agy-acp-server-1.4.1-linux-arm64.zip', sha256: '609336a1c97545487e3ddd55dbd153dc0f40f4e6534486cc1c5f4c0ebb85c2da' },
+  'win32-x64': { url: 'windows/agy-acp-server-1.4.1-windows-x86_64.zip', sha256: '5f5b7d0328df17c128b2be338d4567b0d24e56ace8196e88794fec37d1372554' },
+  'win32-arm64': { url: 'windows/agy-acp-server-1.4.1-windows-arm64.zip', sha256: '24c52bbc12aae20f55eb53d373669412d95a9c44fd59be4ea4e355918b91fbf7' }
+};
+
+export function nombreBinarioAcp(platform = process.platform) {
+  return platform === 'win32' ? 'agy_acp_server.exe' : 'agy_acp_server.par';
+}
+
+export function nombreHarnessAcp(platform = process.platform) {
+  return platform === 'win32' ? 'localharness_external.exe' : 'localharness_external';
+}
+
+const descargasAcpActivas = new Map();
+
+/**
+ * Descarga e instala el servidor oficial Antigravity ACP desde dl.google.com
+ * en `<baseAppSupport>/piezas/agentes/antigravity/1.4.1/` si todavía no existe.
+ */
+export async function asegurarAgyAcp({
+  baseAppSupport = appDataDir(),
+  platform = process.platform,
+  arch = process.arch,
+  fetchImpl = fetch,
+  onProgreso = () => {}
+} = {}) {
+  const dir = join(baseAppSupport, 'piezas', 'agentes', 'antigravity', ANTIGRAVITY_ACP_VERSION);
+  const exePath = join(dir, nombreBinarioAcp(platform));
+  if (existsSync(exePath)) return exePath;
+
+  const key = `${dir}|${platform}-${arch}`;
+  if (descargasAcpActivas.has(key)) return descargasAcpActivas.get(key);
+
+  const tarea = (async () => {
+    const plat = `${platform}-${arch}`;
+    const meta = ANTIGRAVITY_ACP_RELEASES[plat];
+    if (!meta) {
+      throw new Error(`Antigravity ACP no tiene binario oficial para esta plataforma (${plat}).`);
+    }
+
+    mkdirSync(dir, { recursive: true });
+    onProgreso({ fase: 'descargando', porcentaje: 0, mensaje: 'Descargando Antigravity ACP oficial de Google…' });
+
+    const url = `https://dl.google.com/agy-extensions/releases/${meta.url}`;
+    const res = await fetchImpl(url);
+    if (!res.ok) {
+      throw new Error(`Google respondió ${res.status} al descargar Antigravity ACP.`);
+    }
+
+    const total = Number(res.headers?.get?.('content-length') || 0);
+    const hash = createHash('sha256');
+    const chunks = [];
+    let descargados = 0;
+
+    if (res.body && typeof res.body.getReader === 'function') {
+      const reader = res.body.getReader();
+      let ultimoPct = -1;
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        const buf = Buffer.from(value);
+        chunks.push(buf);
+        hash.update(buf);
+        descargados += buf.length;
+        if (total > 0) {
+          const pct = Math.min(99, Math.round((descargados / total) * 100));
+          if (pct !== ultimoPct) {
+            ultimoPct = pct;
+            onProgreso({ fase: 'descargando', porcentaje: pct, bytes: descargados, total, mensaje: `Descargando Antigravity ACP… ${pct}%` });
+          }
+        }
+      }
+    } else {
+      const buf = Buffer.from(await res.arrayBuffer());
+      chunks.push(buf);
+      hash.update(buf);
+      descargados = buf.length;
+    }
+
+    const digest = hash.digest('hex');
+    if (digest !== meta.sha256) {
+      throw new Error('El archivo descargado de Antigravity no coincide con el SHA-256 que publica Google. Vuelve a intentarlo.');
+    }
+
+    onProgreso({ fase: 'extrayendo', porcentaje: 100, mensaje: 'Instalando Antigravity ACP…' });
+    const zipPath = join(dir, 'antigravity-acp.zip');
+    writeFileSync(zipPath, Buffer.concat(chunks));
+    try {
+      if (platform === 'win32') {
+        const tarWin = join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe');
+        await execFileAsync(tarWin, ['-xf', zipPath, '-C', dir], { windowsHide: true });
+      } else if (platform === 'linux') {
+        await execFileAsync('unzip', ['-o', '-q', zipPath, '-d', dir]);
+      } else {
+        await execFileAsync('tar', ['-xf', zipPath, '-C', dir]);
+      }
+    } finally {
+      try { rmSync(zipPath, { force: true }); } catch {}
+    }
+
+    if (platform !== 'win32') {
+      for (const f of readdirSync(dir)) {
+        try { chmodSync(join(dir, f), 0o755); } catch {}
+      }
+    }
+
+    if (!existsSync(exePath)) {
+      throw new Error(`Se extrajo Antigravity ACP pero no apareció ${nombreBinarioAcp(platform)}.`);
+    }
+
+    onProgreso({ fase: 'listo', porcentaje: 100, mensaje: 'Antigravity ACP listo.' });
+    return exePath;
+  })();
+
+  descargasAcpActivas.set(key, tarea);
+  try {
+    return await tarea;
+  } finally {
+    descargasAcpActivas.delete(key);
+  }
+}
+
+const ENV_ACP_EXCLUIR = /^(GEMINI_API_KEY|GOOGLE_API_KEY|GOOGLE_APPLICATION_CREDENTIALS|GOOGLE_CLOUD_.*|GOOGLE_GENAI_USE_VERTEXAI|GCLOUD_PROJECT|CLOUDSDK_CORE_PROJECT|AGY_ACP_.*|GEMINI_HOME|ANTIGRAVITY_HARNESS_PATH|ELECTRON_RUN_AS_NODE)$/i;
 
 /** MCP `archivos-pc`: la IA busca y trae al proyecto archivos del computador del usuario (personajes, logos, fotos). */
 function mcpArchivosPc(cwd) {
@@ -308,12 +441,14 @@ export function buscarCliAntigravity({ dirs, platform = process.platform } = {})
   let searchDirs = dirs;
   if (!searchDirs) {
     const pathDirs = String(process.env.PATH || '').split(platform === 'win32' ? ';' : ':').filter(Boolean);
+    const geminiBin = join(homedir(), '.gemini', 'bin');
     const winDirs = platform === 'win32'
       ? [
+          geminiBin,
           join(process.env.APPDATA || join(homedir(), 'AppData', 'Roaming'), 'npm'),
           join(process.env.LOCALAPPDATA || join(homedir(), 'AppData', 'Local'), 'Microsoft', 'WinGet', 'Links')
         ]
-      : [];
+      : [geminiBin];
     searchDirs = [...new Set([...carpetasHerramientas(), ...winDirs, ...pathDirs])];
   }
   for (const dir of searchDirs) {
@@ -329,16 +464,18 @@ export function buscarCliAntigravity({ dirs, platform = process.platform } = {})
  * Lanza el servidor ACP de Antigravity garantizando autenticación OAuth personal
  */
 export function lanzarAgyAcp(baseAppSupport = appDataDir(), binary = process.env.TRAMA_ACP_BIN, fallbackAppSupport = appDataDir()) {
+  const binName = nombreBinarioAcp();
+  const harnessName = nombreHarnessAcp();
   const exeCandidates = [...new Set([
     ...(binary ? [binary] : []),
-    join(baseAppSupport, 'piezas', 'agentes', 'antigravity', '1.4.1', 'agy_acp_server.par'),
+    join(baseAppSupport, 'piezas', 'agentes', 'antigravity', ANTIGRAVITY_ACP_VERSION, binName),
     ...(fallbackAppSupport && fallbackAppSupport !== baseAppSupport
-      ? [join(fallbackAppSupport, 'piezas', 'agentes', 'antigravity', '1.4.1', 'agy_acp_server.par')]
+      ? [join(fallbackAppSupport, 'piezas', 'agentes', 'antigravity', ANTIGRAVITY_ACP_VERSION, binName)]
       : []),
-    ...(process.resourcesPath ? [join(process.resourcesPath, 'agy_acp_server.par')] : [])
+    ...(process.resourcesPath ? [join(process.resourcesPath, binName)] : [])
   ])];
 
-  let exe = binary || exeCandidates.find(p => existsSync(p));
+  let exe = (binary && existsSync(binary) ? binary : null) || exeCandidates.find(p => existsSync(p));
   let args = [];
   if (!exe) {
     const cli = buscarCliAntigravity();
@@ -348,7 +485,7 @@ export function lanzarAgyAcp(baseAppSupport = appDataDir(), binary = process.env
     }
   }
   if (!exe) {
-    throw new Error('No se encontró el CLI de Antigravity (agy) en este equipo. Instala Antigravity CLI (agy) o configura credenciales OAuth en Opciones avanzadas.');
+    throw new Error('No se encontró el servidor Antigravity ACP en este equipo.');
   }
 
   const datosAgy = join(baseAppSupport, 'data', 'antigravity');
@@ -385,21 +522,26 @@ export function lanzarAgyAcp(baseAppSupport = appDataDir(), binary = process.env
   }
 
   const harnessCandidates = [...new Set([
-    join(dirname(exe), 'localharness_external'),
-    join(baseAppSupport, 'piezas', 'agentes', 'antigravity', '1.4.1', 'localharness_external'),
+    join(dirname(exe), harnessName),
+    join(baseAppSupport, 'piezas', 'agentes', 'antigravity', ANTIGRAVITY_ACP_VERSION, harnessName),
     ...(fallbackAppSupport && fallbackAppSupport !== baseAppSupport
-      ? [join(fallbackAppSupport, 'piezas', 'agentes', 'antigravity', '1.4.1', 'localharness_external')]
+      ? [join(fallbackAppSupport, 'piezas', 'agentes', 'antigravity', ANTIGRAVITY_ACP_VERSION, harnessName)]
       : [])
   ])];
-  const harness = harnessCandidates.find(p => existsSync(p)) || 'localharness_external';
+  const harness = harnessCandidates.find(p => existsSync(p)) || harnessName;
 
+  const envBase = Object.fromEntries(Object.entries(process.env).filter(([k]) => !ENV_ACP_EXCLUIR.test(k)));
   const env = {
-    ...process.env,
+    ...envBase,
     GEMINI_HOME: datosAgy,
     AGY_ACP_FORCE_FILE_STORAGE: '1',
     PYTHONUNBUFFERED: '1',
     ANTIGRAVITY_HARNESS_PATH: harness
   };
+
+  if (process.platform === 'linux' && args.length === 0) {
+    args = ['--uid='];
+  }
 
   return { command: exe, args, env };
 }

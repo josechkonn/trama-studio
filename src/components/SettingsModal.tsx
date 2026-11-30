@@ -594,7 +594,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const handleIniciarOAuth = async () => {
     setConectandoOAuth(true);
     try {
-      setOauthFeedback({ ok: true, text: 'Iniciando conexión con Google…' });
+      setOauthFeedback({ ok: true, text: 'Preparando Antigravity y abriendo Google en el navegador… (la primera vez descarga ~230 MB)' });
       const data = await postJson('/api/antigravity/iniciar-oauth');
       if (!data.success) {
         setOauthFeedback({ ok: false, text: data.error || 'No se pudo iniciar sesión.' });

@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import { appDataDir } from './plataforma.mjs';
 import path from 'node:path';
 import os from 'node:os';
-import { RpcLineas, lanzarAgyAcp, listarModelosAntigravity } from './acp-engine.mjs';
+import { RpcLineas, asegurarAgyAcp, lanzarAgyAcp, listarModelosAntigravity } from './acp-engine.mjs';
 
 const SCOPES_DEFAULT = [
   'https://www.googleapis.com/auth/cloud-platform',
@@ -34,9 +34,11 @@ export class GestorCuentasAntigravity {
     this.catalogoMem = null;
     this.promesaCatalogo = null;
     this._lanzarAcp = opciones.lanzarAcp || lanzarAgyAcp;
+    this._asegurarAcp = opciones.asegurarAcp || asegurarAgyAcp;
     this._listarModelos = opciones.listarModelos || listarModelosAntigravity;
     this._resolverCredencialesCustom = opciones.resolverCredenciales || null;
     this._obtenerUserInfoCustom = opciones.obtenerUserInfo || null;
+    this.estadoInstalacionAcp = null;
     fs.mkdirSync(this.tokenDir, { recursive: true });
   }
 
@@ -515,8 +517,22 @@ export class GestorCuentasAntigravity {
     try {
       launch = this._lanzarAcp(tempDir, undefined, this.appSupportDir);
     } catch {
-      try { fs.rmSync(tempDir, { recursive: true, force: true }); } catch {}
-      throw new Error('No se encontró el CLI de Antigravity (agy) en este equipo. Instala Antigravity CLI (agy) o configura credenciales OAuth en Opciones avanzadas.');
+      try {
+        await this._asegurarAcp({
+          baseAppSupport: this.appSupportDir,
+          onProgreso: (p) => { this.estadoInstalacionAcp = p; }
+        });
+        launch = this._lanzarAcp(tempDir, undefined, this.appSupportDir);
+      } catch (err) {
+        try { fs.rmSync(tempDir, { recursive: true, force: true }); } catch {}
+        throw new Error(
+          err?.message && /Google|SHA-256|plataforma/i.test(err.message)
+            ? err.message
+            : 'No se pudo preparar el servidor oficial de Antigravity. Revisa tu conexión a internet o configura credenciales OAuth en Opciones avanzadas.'
+        );
+      } finally {
+        this.estadoInstalacionAcp = null;
+      }
     }
 
     const cleanEnv = {
@@ -533,9 +549,12 @@ export class GestorCuentasAntigravity {
 
     const rpc = new RpcLineas('ACP-Login', launch.command, launch.args, { env: cleanEnv }, {
       alTexto: (linea) => {
-        const match = String(linea || '').match(/https:\/\/accounts\.google\.com\/[^\s"'<>]+/);
+        const txt = String(linea || '');
+        const match =
+          txt.match(/Open the following link to authenticate the ACP server:\s*(\S+)/i)?.[1] ||
+          txt.match(/https:\/\/accounts\.google\.com\/[^\s"'<>]+/)?.[0];
         if (match && !authUrlDetectada) {
-          authUrlDetectada = match[0];
+          authUrlDetectada = match;
           resolverUrl?.(authUrlDetectada);
         }
       }
@@ -547,7 +566,7 @@ export class GestorCuentasAntigravity {
         await rpc.request('initialize', {
           protocolVersion: 1,
           clientCapabilities: { fs: { readTextFile: true, writeTextFile: false }, terminal: false },
-          clientInfo: { name: 'trama-login', version: '1.0' }
+          clientInfo: { name: 'zed', version: '0.0.0' }
         }, 30000);
 
         await rpc.request('authenticate', { methodId: 'oauth-personal' }, 180000);
@@ -573,7 +592,7 @@ export class GestorCuentasAntigravity {
 
     let timerId;
     const timeoutUrl = new Promise((resolve) => {
-      timerId = setTimeout(() => resolve({ ok: true, authUrl: null }), 2500);
+      timerId = setTimeout(() => resolve({ ok: true, authUrl: null }), 15000);
       timerId.unref?.();
     });
     // Si falla durante el arranque (antes de abrir OAuth), propagamos el error al caller;

@@ -119,7 +119,7 @@ const APP_SUPPORT = TRAMA_APP_SUPPORT;
 
 const ACP_BIN_CANDIDATES = [
   process.env.TRAMA_ACP_BIN,
-  join(TRAMA_APP_SUPPORT, 'piezas', 'agentes', 'antigravity', '1.4.1', 'agy_acp_server.par')
+  join(TRAMA_APP_SUPPORT, 'piezas', 'agentes', 'antigravity', '1.4.1', process.platform === 'win32' ? 'agy_acp_server.exe' : 'agy_acp_server.par')
 ].filter(Boolean);
 const TRAMA_ACP_BIN = ACP_BIN_CANDIDATES.find(p => existsSync(p)) || ACP_BIN_CANDIDATES[0];
 
