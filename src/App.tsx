@@ -1001,7 +1001,8 @@ export const App: React.FC = () => {
       hasExistingGuion &&
       hasExistingVoz &&
       isVideoPrepared &&
-      /exportar video|exportar el video|iniciar exportaci[oó]n|renderizar video/i.test(cleanText)
+      /exportar video|exportar el video|iniciar exportaci[oó]n|renderizar video/i.test(cleanText) &&
+      !/\b(?:a[ñn]ad\w*|agreg\w*|suma\w*|sumar|pon|ponle|mete\w*|incluy\w*|quit\w*|saca\w*|elimin\w*|cambi\w*|modific\w*|ajust\w*|reajust\w*|rehaz\w*|rehac\w*|mueve\w*|corrig\w*|arregl\w*|mejora\w*|integr\w*|coloca\w*)\b/i.test(cleanText)
     ) {
       updateProjectById(targetProjectId, (prev) => ({
         ...prev,
@@ -1052,7 +1053,7 @@ export const App: React.FC = () => {
     // Detectar si el usuario pide explícitamente modificar el GUION vs conversar / pedir acciones de otra etapa
     const pideEditarVideo = /\b(?:cambia\w*|modifica\w*|ajusta\w*|rehace\w*|rehacer|arregla\w*|mejora\w*|corrige\w*|actualiza\w*|edita\w*|ponle|quita\w*)\b[\s\S]{0,45}\b(?:el\s+video|del\s+video|al\s+video|la\s+animaci[oó]n|las\s+animaciones|el\s+montaje|el\s+render|la\s+composici[oó]n|los\s+efectos\s+visuales|el\s+fondo\s+del\s+video|la\s+c[aá]mara\s+del\s+video)\b/i.test(cleanText);
     const pideCambiarVoz = /\b(?:cambia\w*|modifica\w*|ajusta\w*|repite\w*|regenera\w*|pon|usa\w*)\b[\s\S]{0,40}\b(?:la\s+voz|otra\s+voz|el\s+tono\s+de\s+(?:la\s+)?voz|la\s+velocidad\s+de\s+(?:la\s+)?voz|locutor|narrador)\b/i.test(cleanText);
-    const pideCopyOPregunta = /\b(?:descripci[oó]n|descripciones|tiktok|reels?|shorts?|youtube|instagram|linkedin|twitter|x\.com|redes sociales|post|carrusel|copys?|caption|hashtags?|etiquetas|tags|t[ií]tulos? para|miniatura|thumbnail|resumen|explica|expl[ií]came|qu[eé] opinas|qu[eé] te parece|c[oó]mo subo|c[oó]mo publico|dame ideas de|me podr[ií]as dar|puedes darme|ay[uú]dame con|por\s*favor)\b/i.test(cleanText)
+    const pideCopyOPregunta = /\b(?:descripci[oó]n|descripciones|tiktok|reels?|shorts?|youtube|instagram|linkedin|twitter|x\.com|redes sociales|post|carrusel|copys?|caption|hashtags?|etiquetas|tags|t[ií]tulos? para|miniatura|thumbnail|resumen|explica|expl[ií]came|qu[eé] opinas|qu[eé] te parece|c[oó]mo subo|c[oó]mo publico|dame ideas de|me podr[ií]as dar|puedes darme|ay[uú]dame con)\b/i.test(cleanText)
       || /^[¿?]|(?:\?\s*$)/i.test(cleanText);
     const pideModificarGuion = !pideCopyOPregunta && !pideEditarVideo && !pideCambiarVoz && (
       /\b(?:rehacer|rehace|reescrib\w*|modifica\w*|cambia\w*|ajusta\w*|ampl[ií]a\w*|acorta\w*|agrega\w*|a[ñn]ade\w*|quita\w*|elimina\w*|corrige\w*|mejora\w*|edita\w*|actualiza\w*)\b[\s\S]{0,50}\b(?:el\s+guion|del\s+guion|en\s+el\s+guion|la\s+escena|las\s+escenas|el\s+gancho|el\s+hook|el\s+texto|lo\s+que\s+dice|la\s+frase|el\s+cierre|la\s+introducci[oó]n|la\s+premisa|la\s+partitura|la\s+paleta|el\s+ritmo|la\s+duraci[oó]n|el\s+personaje|la\s+historia|la\s+direcci[oó]n\s+visual|las\s+cifras|los\s+datos|desde\s+cero)\b/i.test(cleanText)
@@ -1157,6 +1158,7 @@ export const App: React.FC = () => {
           elevenLabsModel: activeProject.elevenLabsModel,
           voiceStudioVoiceId: activeProject.voiceStudioVoiceId,
           hasExistingGuion,
+          historial: (activeProject.messages || []).slice(-8).map((m) => ({ sender: m.sender, text: String(m.text || '').slice(0, 500) })),
           chatOnly: (isLibreStyle || isVideoPropioStyle) ? isChatOnlyFollowUp : (isChatOnlyFollowUp && pideCopyOPregunta),
           modoCreador: Boolean(activeProject.modoCreador),
           creadorAprobado,
@@ -1820,6 +1822,7 @@ Puedes revisar el desglose en el panel central o elegir una opción rápida para
           regenerate: Boolean(opts?.regenerate),
           reauthorVisuals: Boolean(opts?.regenerate),
           steeredNotes: opts?.visualNote ? [opts.visualNote] : undefined,
+          historial: opts?.visualNote ? project.messages.filter(m => m.sender === 'user').slice(-6).map(m => String(m.text || '').slice(0, 500)) : undefined,
           character: project.guionData?.character || (project as any).character,
           characterQuery: (project as any).character?.name || project.guionData?.character?.name || undefined,
           ...(() => {

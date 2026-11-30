@@ -52,7 +52,7 @@ async function atomic(path, value) {
  finally {await fs.rm(temp,{force:true});}
 }
 async function digestFile(path) {const sum=createHash('sha256');for await(const chunk of createReadStream(path))sum.update(chunk);return sum.digest('hex');}
-export function registrarProduccion(app,{workspaceRoot,runtimeRoot,motorDir,generateVisuals,transcribe,obtenerGeminiApiKey=()=>null}) {
+export function registrarProduccion(app,{workspaceRoot,runtimeRoot,motorDir,generateVisuals,editarPartitura=null,transcribe,obtenerGeminiApiKey=()=>null}) {
  const locks = new Set(); let rendering = null;
  const rootFor = workspace => resolve(workspace || workspaceRoot());
  const dirFor = (id,workspace) => {
@@ -161,7 +161,10 @@ export function registrarProduccion(app,{workspaceRoot,runtimeRoot,motorDir,gene
  const flujo=crearFlujo({dirFor,motorDir:resolvedMotorDir,runtime:resolveValidRuntime,transcribe:(path,options)=>(transcribe||crearTranscriptor({procesosDir}))(path,options)});
  // Cartoon 3D (skill claude-animated-shorts): historia anclada a la voz, three.js en Remotion, sonido sintetizado (cartoon/montaje.mjs).
  const cartoon=crearCartoon({dirFor,motorDir:resolvedMotorDir,runtime:resolveValidRuntime,transcribe:(path,options)=>(transcribe||crearTranscriptor({procesosDir}))(path,options)});
- async function prepare(body = {}, {onEvent=()=>{},signal} = {}) {if(body.style==='tutorial-web')return tutorialWeb.prepare(body,{onEvent,signal});if(body.style==='motion-flujo')return flujo.prepare(body,{onEvent,signal});if(body.style==='cartoon-3d')return cartoon.prepare(body,{onEvent,signal});const dir=dirFor(body.projectId,body.workspace||body.customWorkspacePath);
+ async function prepare(body = {}, {onEvent=()=>{},signal} = {}) {if(body.style==='tutorial-web')return tutorialWeb.prepare(body,{onEvent,signal});if(body.style==='motion-flujo'){
+  // A visual change asked in the chat is applied to the score first; flujo.prepare alone rebuilds the same video.
+  if(body.regenerate&&Array.isArray(body.steeredNotes)&&body.steeredNotes.length&&editarPartitura)await editarPartitura({body,onEvent,signal});
+  return flujo.prepare(body,{onEvent,signal});}if(body.style==='cartoon-3d')return cartoon.prepare(body,{onEvent,signal});const dir=dirFor(body.projectId,body.workspace||body.customWorkspacePath);
   return locked(dir,async()=>{
    if(signal?.aborted)throw new Error('Preparación cancelada.');
    if(typeof body.audioPath!=='string'||!isAbsolute(body.audioPath))throw failure('Se requiere la ruta absoluta de la locución aprobada.');

@@ -14,7 +14,7 @@ import { searchRealNews } from './resources/motor/investigador.mjs';
 import { escucharAudio, leerAudioAdjunto } from './resources/motor/oido.mjs';
 import { APIS as APIS_RECURSOS, guardarApis, probarApi, resumenApis } from './resources/motor/apis-recursos.mjs';
 import { buildTutorialWebPrompt, mcpNavegador } from './resources/motor/tutorial-web/prompt.mjs';
-import { buildFlujoPrompt, identidadesRecientes } from './resources/motor/flujo/prompt.mjs';
+import { buildFlujoPrompt, buildEdicionFlujoPrompt, identidadesRecientes } from './resources/motor/flujo/prompt.mjs';
 import { aprender, eliminarEstilo, guardarEstilo, leerEstilo, listarEstilos, promptDisenoEstilo, validarEstilo } from './resources/motor/estilos-propios.mjs';
 import { buildCartoonPrompt } from './resources/motor/cartoon/prompt.mjs';
 import {
@@ -255,6 +255,21 @@ const produccion = registrarProduccion(app, {
   runtimeRoot: () => resolveVideoRuntime(),
   motorDir: TRAMA_MOTOR_DIR,
   obtenerGeminiApiKey: () => obtenerGeminiApiKey(),
+  // Flujo: a visual change asked in the chat on a delivered video is written into guiones/flujo.json by the AI.
+  editarPartitura: async ({ body, onEvent, signal }) => {
+    if (!body.researchPath || !existsSync(join(body.researchPath, 'guiones', 'flujo.json'))) throw Object.assign(new Error('No encuentro la partitura (guiones/flujo.json) para aplicar el cambio.'), { status: 400 });
+    const { baseModel, validEffort } = resolveAgyModel(body.model, body.effort);
+    onEvent({ type: 'thinking_delta', delta: `Aplicando tu cambio sobre la partitura: ${body.steeredNotes.join(' · ')}\n` });
+    const prompt = buildEdicionFlujoPrompt({
+      instrucciones: TRAMA_INSTRUCCIONES,
+      skillPath: resolveTramaSkillForStyle('motion-flujo').skillPath,
+      format: body.format || 'vertical',
+      notas: body.steeredNotes,
+      historial: Array.isArray(body.historial) ? body.historial.slice(-8).map((t) => String(t).slice(0, 500)) : [],
+      characterInfo: body.characterQuery || body.characterPath ? { name: body.characterQuery, sourcePath: body.characterPath || body.characterCarpeta } : null
+    });
+    await ejecutarAcp({ ...body, model: baseModel, effort: validEffort, text: prompt, images: [], signal, customWorkspacePath: body.researchPath, promptTimeoutMs: 30 * 60 * 1000 }, onEvent);
+  },
   generateVisuals: async args => {
     // Construcción, rondas y reparación del plan van en una sola conversación, que además sobrevive a cortes:
     // un reintento la retoma (session/load) y, si el turno quedó a medias, solo se le pide continuar.
@@ -5012,7 +5027,7 @@ function clasificarIntencionDirector(topic = '', state = {}) {
   }
 
   // 1. Consultas conversacionales, preguntas, copy para redes (TikTok, YouTube, Reels, Shorts, títulos, hashtags, dudas, opiniones)
-  const pideCopyOPregunta = /\b(?:descripci[oó]n|descripciones|tiktok|reels?|shorts?|youtube|instagram|linkedin|twitter|x\.com|redes sociales|post|carrusel|copys?|caption|hashtags?|etiquetas|tags|t[ií]tulos? para|miniatura|thumbnail|resumen|explica|expl[ií]came|qu[eé] opinas|qu[eé] te parece|c[oó]mo subo|c[oó]mo publico|dame ideas de|me podr[ií]as dar|puedes darme|ay[uú]dame con|por\s*favor)\b/i.test(t)
+  const pideCopyOPregunta = /\b(?:descripci[oó]n|descripciones|tiktok|reels?|shorts?|youtube|instagram|linkedin|twitter|x\.com|redes sociales|post|carrusel|copys?|caption|hashtags?|etiquetas|tags|t[ií]tulos? para|miniatura|thumbnail|resumen|explica|expl[ií]came|qu[eé] opinas|qu[eé] te parece|c[oó]mo subo|c[oó]mo publico|dame ideas de|me podr[ií]as dar|puedes darme|ay[uú]dame con)\b/i.test(t)
     || /^[¿?]|(?:\?\s*$)/i.test(t);
 
   // 2. Intenciones explícitas sobre VOZ (Etapa 3)
@@ -5025,12 +5040,18 @@ function clasificarIntencionDirector(topic = '', state = {}) {
 
   // 3. Intenciones explícitas sobre VIDEO / MONTAJE / RENDER (Etapa 4)
   const esMontajeExplicito = /aprobar voz|pasar al montaje|montaje de video|montaje de escenas|continuar a video|armar el video|construir el video/i.test(t);
-  const pideExportarVideo = /\b(?:exportar|exporta|iniciar\s+exportaci[oó]n|renderizar|renderiza|descargar|descarga)\b[\s\S]{0,30}\b(?:el\s+)?(?:video|mp4|render)\b/i.test(t);
-  const pideEditarVideo = !esMontajeExplicito && !pideExportarVideo && (
+  // Once the video exists, any imperative change that is not about the script or the voice is a change to the video
+  // («añadelo en cada escena», «rehaz el video con Bity», «Reajustar y exportar el video con las guías»): it is applied, not discussed.
+  const pideCambioVideoHecho = hasVideo && hasVoz && !pideCopyOPregunta && !pideSubirVoz && !pideGenerarOCambiarVoz
+    && /\b(?:a[ñn]ad\w*|agreg\w*|suma\w*|sumar|pon|ponle|ponlo|poner|mete\w*|incluy\w*|incluir|quit\w*|saca\w*|elimin\w*|cambi\w*|modific\w*|ajust\w*|reajust\w*|rehaz\w*|rehac\w*|mueve\w*|mover|corrig\w*|arregl\w*|mejora\w*|integr\w*|coloca\w*|colocar)\b/i.test(t)
+    && !/\b(?:gui[oó]n|locuci[oó]n|lo\s+que\s+dice|la\s+voz|narrador|locutor)\b/i.test(t);
+  const pideExportarVideo = !pideCambioVideoHecho && /\b(?:exportar|exporta|iniciar\s+exportaci[oó]n|renderizar|renderiza|descargar|descarga)\b[\s\S]{0,30}\b(?:el\s+)?(?:video|mp4|render)\b/i.test(t);
+  const pideEditarVideo = !esMontajeExplicito && (pideCambioVideoHecho || !pideExportarVideo && (
     /\b(?:cambia\w*|modifica\w*|ajusta\w*|rehace\w*|rehacer|arregla\w*|mejora\w*|corrige\w*|actualiza\w*|edita\w*|ponle|quita\w*)\b[\s\S]{0,45}\b(?:el\s+video|del\s+video|al\s+video|la\s+animaci[oó]n|las\s+animaciones|el\s+montaje|el\s+render|la\s+composici[oó]n|los\s+efectos\s+visuales|el\s+fondo\s+del\s+video|la\s+c[aá]mara\s+del\s+video)\b/i.test(t)
     || /\b(?:en\s+el\s+video\s+(?:cambia|modifica|ajusta|pon|quita)|el\s+video\s+se\s+ve\s+mal|no\s+me\s+gusta\s+c[oó]mo\s+(?:qued[oó]|se\s+ve)\s+el\s+video)\b/i.test(t)
     || (etapaActual === 'video' && hasVoz && /\b(?:cambia\w*|modifica\w*|ajusta\w*|rehace\w*)\b[\s\S]{0,35}\b(?:el\s+fondo|la\s+c[aá]mara|la\s+animaci[oó]n|el\s+movimiento)\b/i.test(t))
-  );
+
+  ));
 
   // 4. Intenciones explícitas de NAVEGACIÓN / RETROCEDER DE ETAPA ("volver al guion", "retroceder a la voz", "ir a video", "ir a entrega")
   const navMatch = !esMontajeExplicito && !pideEditarVideo && !pideGenerarOCambiarVoz
@@ -5234,7 +5255,7 @@ function clasificarIntencionDirector(topic = '', state = {}) {
     intent: 'chat',
     allowed: true,
     etapaActual,
-    strictReadOnly: Boolean(pideCopyOPregunta || hasVideo)
+    strictReadOnly: Boolean(pideCopyOPregunta)
   };
 }
 
@@ -5293,7 +5314,7 @@ function parseAccionDirector(text = '') {
   return { limpio, directorAction };
 }
 
-function buildFollowUpChatPrompt({ topic, style, format, projectContext = {}, state = {}, cwd, workspace = '', memoriaContexto = '', strictReadOnly = false }) {
+function buildFollowUpChatPrompt({ topic, style, format, projectContext = {}, state = {}, cwd, workspace = '', memoriaContexto = '', strictReadOnly = false, historial = [] }) {
   const titulo = projectContext.titulo || projectContext.guionData?.titulo || projectContext.ideaData?.tema || 'Proyecto actual';
   const premisa = projectContext.ideaData?.premisa || '';
   const hook = projectContext.ideaData?.hook || '';
@@ -5313,6 +5334,9 @@ function buildFollowUpChatPrompt({ topic, style, format, projectContext = {}, st
   const hasVoz = Boolean(state.hasVoz ?? projectContext.hasVoz ?? projectContext.vozGenerada);
   const hasVideo = Boolean(state.hasVideo ?? projectContext.hasVideo ?? projectContext.videoGenerado);
   const etapaActual = state.etapaActual || projectContext.etapaActual || (hasVideo ? 'entrega' : hasVoz ? 'voz' : 'guion');
+  const historialTexto = Array.isArray(historial) && historial.length
+    ? `CONVERSACIÓN RECIENTE (del más antiguo al más nuevo):\n${historial.map((m) => `- ${m.sender === 'user' ? 'Usuario' : 'Director'}: ${String(m.text || '').slice(0, 500)}`).join('\n')}\n\n`
+    : '';
   const etiquetasEtapa = {
     idea: 'Etapa 1 · Idea',
     guion: 'Etapa 2 · Guion (voz y video aún pendientes)',
@@ -5325,7 +5349,8 @@ function buildFollowUpChatPrompt({ topic, style, format, projectContext = {}, st
 - Si el usuario está pidiendo realizar una acción del flujo de producción, respeta estrictamente la secuencia de etapas:
   1. Si el proyecto está en **Etapa 2 (Guion)** (\`hasVoz: false\`) y el usuario pide cambiar, montar o renderizar el **video**, NO ejecutes ninguna acción; explícale en español que primero debe generar o subir la **Voz (Etapa 3)** antes de pasar al **Video (Etapa 4)**.
   2. Si el usuario pide cambiar o sintetizar la **voz** y ya hay guion (\`hasGuion: true\`), responde brevemente y añade al final \`<accion_director>{"type":"synthesize_voice","forceRegen":true}</accion_director>\`.
-  3. Si el usuario pide cambiar o volver a montar el **video** y YA hay voz (\`hasVoz: true\`), responde brevemente y añade al final \`<accion_director>{"type":"prepare_video","regenerate":true}</accion_director>\`.`;
+  3. Si el usuario pide cambiar o volver a montar el **video** y YA hay voz (\`hasVoz: true\`), responde brevemente y añade al final \`<accion_director>{"type":"prepare_video","regenerate":true,"visualNote":"<el cambio completo en una o dos frases, juntando lo que pidió en la conversación reciente>"}</accion_director>\`.
+- Si el usuario pide un cambio (o responde a una pregunta tuya sobre un cambio), NO le pidas que elija entre opciones ni le hagas más preguntas: decide tú lo que no dijo con criterio de director y lanza la acción en este mismo turno.`;
 
   return `<focal>
 ${TRAMA_INSTRUCCIONES}
@@ -5348,7 +5373,7 @@ CONTEXTO DEL PROYECTO ACTUAL:
 - Estilo: ${style || 'motion-flujo'} (${format === 'horizontal' ? '16:9 Horizontal' : '9:16 Vertical'})
 - Carpeta del proyecto: ${cwd}${workspace ? `\n- Workspace TRAMA: ${workspace}` : ''}
 ${premisa ? `- Premisa: ${premisa}\n` : ''}${hook ? `- Hook (primeros 3s): "${hook}"\n` : ''}${locucionCompleta ? `- Guion / Locución del video:\n${locucionCompleta}\n` : ''}${memoriaContexto ? `\n${memoriaContexto}\n` : ''}
-MENSAJE DEL USUARIO:
+${historialTexto}MENSAJE DEL USUARIO:
 "${topic}"
 
 Responde directamente al usuario en Markdown (y si tiene sentido ofrecer siguientes pasos acordes a la etapa "${etapaActual}", incluye al final un bloque <opciones>...</opciones> con 2 a 4 sugerencias útiles que no reinicien el proyecto):`;
@@ -6571,7 +6596,8 @@ async function generarConAcp(req,res,stream) {
         cwd,
         workspace,
         memoriaContexto,
-        strictReadOnly: Boolean(routeDecision.strictReadOnly)
+        strictReadOnly: Boolean(routeDecision.strictReadOnly),
+        historial: Array.isArray(body.historial) ? body.historial.slice(-8) : []
       });
       let output = null;
       let usedDirectGemini = false;

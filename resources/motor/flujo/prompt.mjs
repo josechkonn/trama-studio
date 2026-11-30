@@ -221,3 +221,39 @@ Termina tu respuesta con un resumen breve en español (la identidad propia y su 
 \`\`\`
 Termina tu respuesta con las opciones en el bloque <opciones>...</opciones>.`
 }
+
+/**
+ * Edit of an already delivered Flujo video: the user asked for a visual change in the chat. The voice is approved and
+ * fixed, so the AI only rewrites what is seen (guiones/flujo.json and its canvases) and leaves every "locucion" intact.
+ */
+export function buildEdicionFlujoPrompt({ instrucciones, skillPath, format, notas = [], historial = [], characterInfo = null }) {
+  const vertical = format !== 'horizontal'
+  const skillDir = skillPath.replace(/\/SKILL\.md$/, '')
+  const motor = ruta('./')
+  const fmt = vertical ? 'vertical' : 'horizontal'
+  const personaje = characterInfo?.name || characterInfo?.sourcePath
+    ? `- Personaje pedido: ${characterInfo.name || ''}${characterInfo.sourcePath ? ` (sus imágenes: «${characterInfo.sourcePath}»)` : ''}.`
+    : '- Si el cambio nombra un personaje (p. ej. la mascota del canal), búscalo en las notas de memoria del espacio de trabajo y en las carpetas que el usuario haya usado antes; cópialo a recursos/usuario/.'
+  return `<focal>
+${instrucciones}
+</focal>
+
+EDICIÓN DE UN VIDEO FLUJO YA ENTREGADO. El usuario pidió un cambio en el video y hay que APLICARLO, no preguntar.
+No le pidas que elija entre opciones ni le devuelvas preguntas: decide tú con criterio de director lo que no dijo.
+
+CAMBIO PEDIDO (prioridad máxima):
+${notas.map((n) => `- ${n}`).join('\n')}
+${historial.length ? `\nCONVERSACIÓN RECIENTE (contexto del pedido, del más antiguo al más nuevo):\n${historial.map((h) => `- ${h}`).join('\n')}\n` : ''}
+REGLAS
+- La voz ya está grabada y aprobada: NO cambies ninguna "locucion" de guiones/flujo.json (mismas palabras, mismo orden) ni guiones/guion.md.
+- Cambia solo lo que se ve: elementos, lienzos (flujo/componentes/*.tsx), recursos y transiciones que el pedido toca. Conserva el resto.
+${personaje} Para animarlo lee ${skillDir}/PERSONAJES.md. Nada pasa por encima de un texto mientras se lee.
+- Carpeta de investigación: la actual. Skill: ${skillPath}. Partitura: ${skillDir}/PARTITURA.md.
+
+PASOS
+1. Lee guiones/flujo.json y lo que el pedido toca.
+2. Aplica el cambio en guiones/flujo.json (y en los lienzos si hace falta).
+3. AUDITA: node ${motor}comprobar-partitura.mjs guiones/flujo.json --formato ${fmt}  — corrige hasta que no quede ningún ✘.
+4. ENSAYA una vez: node ${motor}probar.mjs guiones/flujo.json ensayo --formato ${fmt}  — abre ensayo/render-*/revision/escenas.png y confirma que el cambio se ve.
+5. Responde en dos o tres líneas qué cambiaste.`
+}
