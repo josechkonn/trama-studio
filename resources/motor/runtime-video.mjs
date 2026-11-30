@@ -183,7 +183,7 @@ export function crearRuntimeVideo({
   if (estaListo()) process.env.TRAMA_VIDEO_RUNTIME = dirFinal
   else if (dirFinal) {
     // After an update the new runtime may still be unpacking or waiting for a connection: the previous one keeps
-    // rendering meanwhile (it is removed only once the new one is ready).
+    // rendering meanwhile and remains available to existing projects and active renders.
     const previo = runtimesListos().find((d) => d !== dirFinal)
     if (previo) process.env.TRAMA_VIDEO_RUNTIME = previo
   }
@@ -200,7 +200,8 @@ export function crearRuntimeVideo({
   function limpiarViejos() {
     for (const nombre of readdirSync(baseDir)) {
       if (nombre === manifiesto.hash.slice(0, 16)) continue
-      if (!/^[0-9a-f]{16}(\.parcial)?$/.test(nombre) && !/\.trpk\.gz(\.part)?$/.test(nombre)) continue
+      // Keep extracted runtimes: existing projects and active renders may still reference their dependencies.
+      if (!/^[0-9a-f]{16}\.parcial$/.test(nombre) && !/\.trpk\.gz(\.part)?$/.test(nombre)) continue
       const ruta = join(baseDir, nombre)
       try { if (!lstatSync(ruta).isSymbolicLink()) rmSync(ruta, { recursive: true, force: true }) } catch {}
     }

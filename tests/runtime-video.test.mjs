@@ -72,7 +72,7 @@ test('extraerRuntime rejects a truncated package', async () => {
   } finally { rmSync(base, { recursive: true, force: true }) }
 })
 
-test('crearRuntimeVideo extracts the bundled package once, points TRAMA_VIDEO_RUNTIME at it and removes old versions', async () => {
+test('crearRuntimeVideo extracts once and preserves previous runtimes for project links and active renders', async () => {
   const base = tmp('prep')
   const antes = process.env.TRAMA_VIDEO_RUNTIME
   try {
@@ -80,21 +80,31 @@ test('crearRuntimeVideo extracts the bundled package once, points TRAMA_VIDEO_RU
     const recursos = join(base, 'resources')
     const m = await empaquetarRuntime({ origen: join(base, 'rt'), destinoDir: recursos })
     const datos = join(base, 'datos')
-    mkdirSync(join(datos, '0123456789abcdef'), { recursive: true })
-    writeFileSync(join(datos, '0123456789abcdef', 'viejo'), 'x')
+    const previo = join(datos, '0123456789abcdef')
+    runtimeDePrueba(previo)
+    writeFileSync(join(previo, '.trama-runtime.json'), '{}')
+    const proyecto = join(base, 'project')
+    mkdirSync(proyecto)
+    symlinkSync(join(previo, 'node_modules'), join(proyecto, 'node_modules'), process.platform === 'win32' ? 'junction' : 'dir')
+    const dependenciaActiva = join(previo, 'node_modules', 'remotion', 'dist', 'index.js')
+    mkdirSync(join(datos, 'fedcba9876543210.parcial'))
 
     const rt = crearRuntimeVideo({ resourcesPath: recursos, baseDir: datos, descargar: async () => { throw new Error('no debe descargar') } })
+    assert.equal(process.env.TRAMA_VIDEO_RUNTIME, previo)
     assert.deepEqual(await rt.estado(), { necesario: true, listo: false, dir: null, bytes: m.bytes })
     const [a, b] = await Promise.all([rt.asegurar(), rt.asegurar()])
     assert.equal(a, b, 'one extraction shared by concurrent callers')
     assert.equal(a, join(datos, m.hash.slice(0, 16)))
     assert.equal(process.env.TRAMA_VIDEO_RUNTIME, a)
     assert.ok(existsSync(join(a, 'node_modules', 'remotion', 'package.json')))
-    assert.equal(existsSync(join(datos, '0123456789abcdef')), false, 'old runtime removed')
-    assert.deepEqual(readdirSync(datos).sort(), [m.hash.slice(0, 16)])
+    assert.equal(readFileSync(join(proyecto, 'node_modules', 'remotion', 'dist', 'index.js'), 'utf8'), 'module.exports = 1\n')
+    assert.equal(readFileSync(dependenciaActiva, 'utf8'), 'module.exports = 1\n', 'an active render can still read its original runtime')
+    assert.deepEqual(readdirSync(datos).sort(), ['0123456789abcdef', m.hash.slice(0, 16)].sort())
 
     const otra = crearRuntimeVideo({ resourcesPath: recursos, baseDir: datos, descargar: async () => { throw new Error('no') } })
     assert.equal((await otra.estado()).listo, true, 'a later start finds it ready without extracting again')
+    await otra.asegurar()
+    assert.ok(existsSync(dependenciaActiva), 'later starts also preserve previous runtimes')
   } finally {
     if (antes === undefined) delete process.env.TRAMA_VIDEO_RUNTIME; else process.env.TRAMA_VIDEO_RUNTIME = antes
     rmSync(base, { recursive: true, force: true })
@@ -177,7 +187,7 @@ test('while a new runtime is not ready yet (offline after an update) the previou
     assert.equal(process.env.TRAMA_VIDEO_RUNTIME, viejo)
     assert.equal((await rt.estado()).listo, false)
     await assert.rejects(rt.asegurar(), /sin conexión/)
-    assert.ok(existsSync(viejo), 'the previous runtime is only removed after the new one is ready')
+    assert.ok(existsSync(viejo), 'the previous runtime remains available')
     assert.equal(process.env.TRAMA_VIDEO_RUNTIME, viejo)
   } finally {
     if (antes === undefined) delete process.env.TRAMA_VIDEO_RUNTIME; else process.env.TRAMA_VIDEO_RUNTIME = antes
