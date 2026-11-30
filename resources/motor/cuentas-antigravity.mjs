@@ -303,6 +303,7 @@ export class GestorCuentasAntigravity {
       activa: data.activa,
       models: cat.models || [],
       tier: cat.tier || null,
+      instalacionAcp: this.estadoInstalacionAcp,
       configOAuth: {
         clientId: clientId || '',
         tieneClientSecret: Boolean(clientSecret)
@@ -517,6 +518,13 @@ export class GestorCuentasAntigravity {
     try {
       launch = this._lanzarAcp(tempDir, undefined, this.appSupportDir);
     } catch {
+      this.estadoInstalacionAcp = {
+        fase: 'preparando',
+        porcentaje: 0,
+        bytes: 0,
+        total: 0,
+        mensaje: 'Preparando servidor oficial de Antigravity…'
+      };
       try {
         await this._asegurarAcp({
           baseAppSupport: this.appSupportDir,

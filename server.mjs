@@ -921,6 +921,10 @@ app.post('/api/antigravity/vincular-ide', async (req, res) => {
   }
 });
 
+app.get('/api/antigravity/estado-instalacion', (_req, res) => {
+  res.json({ success: true, estado: gestorCuentas.estadoInstalacionAcp || null });
+});
+
 app.post('/api/antigravity/iniciar-oauth', async (req, res) => {
   try {
     const { authUrl, port, modo } = await gestorCuentas.iniciarLoginOAuth();

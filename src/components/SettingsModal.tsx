@@ -514,6 +514,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [guardandoConfigOAuth, setGuardandoConfigOAuth] = useState(false);
   const [oauthFeedback, setOauthFeedback] = useState<{ ok: boolean; text: string } | null>(null);
   const [conectandoOAuth, setConectandoOAuth] = useState(false);
+  const [acpInstalacion, setAcpInstalacion] = useState<{
+    fase: 'preparando' | 'descargando' | 'extrayendo' | 'listo';
+    porcentaje: number;
+    bytes?: number;
+    total?: number;
+    mensaje?: string;
+  } | null>(null);
   const agyRef = useRef({ cuentas: agyCuentas, activa: agyCuentaActiva });
   agyRef.current = { cuentas: agyCuentas, activa: agyCuentaActiva };
 
@@ -535,6 +542,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           setConfigOAuth(data.configOAuth);
           setCustomClientId(data.configOAuth.clientId || '');
         }
+        setAcpInstalacion(data.instalacionAcp || null);
       }
     } catch (e) {
       console.warn('Error cargando cuentas de Antigravity:', e);
@@ -593,9 +601,25 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   const handleIniciarOAuth = async () => {
     setConectandoOAuth(true);
+    setOauthFeedback(null);
+    let progresoTimer: number | null = null;
+    const consultarProgreso = async () => {
+      try {
+        const res = await fetch(`${API}/api/antigravity/estado-instalacion`);
+        const d = await res.json();
+        if (d.success) setAcpInstalacion(d.estado || null);
+      } catch {}
+    };
     try {
-      setOauthFeedback({ ok: true, text: 'Preparando Antigravity y abriendo Google en el navegador… (la primera vez descarga ~230 MB)' });
+      setOauthFeedback({ ok: true, text: 'Preparando conexión con Google…' });
+      progresoTimer = window.setInterval(consultarProgreso, 400);
+      void consultarProgreso();
       const data = await postJson('/api/antigravity/iniciar-oauth');
+      if (progresoTimer !== null) {
+        window.clearInterval(progresoTimer);
+        progresoTimer = null;
+      }
+      setAcpInstalacion(null);
       if (!data.success) {
         setOauthFeedback({ ok: false, text: data.error || 'No se pudo iniciar sesión.' });
         return;
@@ -612,6 +636,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             window.clearInterval(poll);
             setAgyCuentas(d.cuentas);
             setAgyCuentaActiva(d.activa);
+            if (Array.isArray(d.models)) setAgyModels(d.models);
+            if (d.tier !== undefined) setAgyTier(d.tier);
             window.dispatchEvent(new Event('trama-antigravity-updated'));
             flash('Cuenta de Google conectada.', true);
           }
@@ -621,6 +647,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     } catch (e: any) {
       setOauthFeedback({ ok: false, text: e.message || 'No se pudo iniciar sesión.' });
     } finally {
+      if (progresoTimer !== null) window.clearInterval(progresoTimer);
+      setAcpInstalacion(null);
       setConectandoOAuth(false);
     }
   };
@@ -1075,7 +1103,55 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   )}
                 </div>
 
-                {oauthFeedback && (
+                {acpInstalacion && (
+                  <div
+                    role="status"
+                    aria-live="polite"
+                    className={`rounded-xl px-4 py-3 space-y-2 border ${t.card}`}
+                  >
+                    <div className="flex items-center justify-between gap-3">
+                      <span className="text-[13px] font-medium truncate">
+                        {acpInstalacion.fase === 'extrayendo'
+                          ? 'Instalando servidor de Antigravity…'
+                          : acpInstalacion.fase === 'descargando'
+                            ? 'Descargando servidor oficial de Antigravity…'
+                            : 'Preparando servidor de Antigravity…'}
+                      </span>
+                      <span className={`font-mono text-[12px] tabular-nums flex-shrink-0 ${t.muted}`}>
+                        {acpInstalacion.total && acpInstalacion.total > 0
+                          ? `${Math.round((acpInstalacion.bytes || 0) / 1048576)} / ${Math.round(acpInstalacion.total / 1048576)} MB · ${acpInstalacion.porcentaje}%`
+                          : acpInstalacion.fase === 'extrayendo'
+                            ? '100%'
+                            : `${acpInstalacion.porcentaje}%`}
+                      </span>
+                    </div>
+                    <div
+                      role="progressbar"
+                      aria-label="Descarga del servidor de Antigravity"
+                      aria-valuemin={0}
+                      aria-valuemax={100}
+                      aria-valuenow={acpInstalacion.porcentaje}
+                      className={`h-1.5 w-full rounded-full overflow-hidden ${t.track}`}
+                    >
+                      <div
+                        className={`h-full rounded-full bg-trama-500 transition-[width] duration-200 ease-out ${
+                          acpInstalacion.fase === 'preparando' || acpInstalacion.fase === 'extrayendo' ? 'animate-pulse' : ''
+                        }`}
+                        style={{
+                          width: `${
+                            acpInstalacion.fase === 'preparando'
+                              ? 12
+                              : acpInstalacion.fase === 'extrayendo'
+                                ? 100
+                                : Math.max(4, Math.min(100, acpInstalacion.porcentaje))
+                          }%`
+                        }}
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {oauthFeedback && !acpInstalacion && (
                   <div
                     role={oauthFeedback.ok ? 'status' : 'alert'}
                     className={`rounded-lg px-3 py-2 text-[13px] flex items-start gap-2 ${
@@ -1148,19 +1224,21 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   )}
                 </Group>
 
-                <Group t={t} title={agyTier?.name ? `Modelo · ${agyTier.name}` : 'Modelo'}>
-                  {(agyModels.length ? agyModels.map(m => ({
-                    id: m.id,
-                    name: m.name,
-                    description: ANTIGRAVITY_MODELS.find(f => f.id === m.id)?.description || (m.efforts?.length ? `Razonamiento: ${m.efforts.map(e => effortLabel(e.id)).join(' · ')}` : m.description)
-                  })) : ANTIGRAVITY_MODELS).map(m => (
-                    <label key={m.id} className={`flex items-center gap-3 px-4 py-2.5 cursor-pointer ${darkMode ? 'hover:bg-white/[0.03]' : 'hover:bg-black/[0.02]'}`}>
-                      <input type="radio" name="agyModel" className="accent-trama-500" checked={selectedModel === m.id} onChange={() => setSelectedModel(m.id)} />
-                      <span className="text-[13px] font-medium w-44 flex-shrink-0 truncate">{m.name}</span>
-                      <span className={`text-xs truncate ${t.muted}`}>{m.description}</span>
-                    </label>
-                  ))}
-                </Group>
+                {agyCuentas.length > 0 && (
+                  <Group t={t} title={agyTier?.name ? `Modelo · ${agyTier.name}` : 'Modelo'}>
+                    {(agyModels.length ? agyModels.map(m => ({
+                      id: m.id,
+                      name: m.name,
+                      description: ANTIGRAVITY_MODELS.find(f => f.id === m.id)?.description || (m.efforts?.length ? `Razonamiento: ${m.efforts.map(e => effortLabel(e.id)).join(' · ')}` : m.description)
+                    })) : ANTIGRAVITY_MODELS).map(m => (
+                      <label key={m.id} className={`flex items-center gap-3 px-4 py-2.5 cursor-pointer ${darkMode ? 'hover:bg-white/[0.03]' : 'hover:bg-black/[0.02]'}`}>
+                        <input type="radio" name="agyModel" className="accent-trama-500" checked={selectedModel === m.id} onChange={() => setSelectedModel(m.id)} />
+                        <span className="text-[13px] font-medium w-44 flex-shrink-0 truncate">{m.name}</span>
+                        <span className={`text-xs truncate ${t.muted}`}>{m.description}</span>
+                      </label>
+                    ))}
+                  </Group>
+                )}
 
                 {/* Opciones avanzadas colapsables */}
                 <div className="pt-1">
