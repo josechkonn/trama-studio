@@ -29,3 +29,18 @@ export async function findTiledFrames(videoPath,{ffmpeg='ffmpeg',fps=10,width=10
  if(code!==0)throw new Error(`No se pudo auditar el video: ${stderr.slice(-500)}`);
  return hits;
 }
+
+/** Mapea los segundos con mosaico GPU a los índices únicos y ordenados de los segmentos afectados. */
+export function segmentosConMosaico(tiledFrames = [], segmentos = [], fps = 30) {
+ if (!tiledFrames?.length || !segmentos?.length) return [];
+ const indices = new Set();
+ const tol = 2;
+ for (const hit of tiledFrames) {
+  const frame = Math.round(Number(hit?.second || 0) * fps);
+  for (let i = 0; i < segmentos.length; i++) {
+   const seg = segmentos[i];
+   if (frame >= seg.start - tol && frame <= seg.end + tol) indices.add(i);
+  }
+ }
+ return Array.from(indices).sort((a, b) => a - b);
+}

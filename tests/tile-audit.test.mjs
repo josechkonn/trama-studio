@@ -4,7 +4,7 @@ import {mkdtemp,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {spawnSync} from 'node:child_process';
-import {findTiledFrames} from '../resources/motor/tile-audit.mjs';
+import {findTiledFrames, segmentosConMosaico} from '../resources/motor/tile-audit.mjs';
 
 test('detects repeated capture bands and accepts a clean frame',async()=>{
  const dir=await mkdtemp(join(tmpdir(),'focal-tile-'));
@@ -21,4 +21,23 @@ test('detects repeated capture bands and accepts a clean frame',async()=>{
   assert.ok((await findTiledFrames(make('tiled.mp4',true))).length>0);
   assert.equal((await findTiledFrames(make('clean.mp4',false))).length,0);
  }finally{await rm(dir,{recursive:true,force:true});}
+});
+
+test('segmentosConMosaico: mapea segundos a índices de segmento únicos y ordenados con tolerancia de borde', () => {
+  const segmentos = [
+    { start: 0, end: 299 },
+    { start: 300, end: 599 },
+    { start: 600, end: 899 }
+  ];
+  assert.deepEqual(segmentosConMosaico([], segmentos, 30), []);
+  // 14.3 s * 30 = frame 429 -> segmento 1; múltiples hits en el mismo segmento se deduplican
+  assert.deepEqual(
+    segmentosConMosaico([{ second: 14.3 }, { second: 14.5 }, { second: 22.0 }], segmentos, 30),
+    [1, 2]
+  );
+  // Tolerancia de borde (±2 frames): frame 299.5 -> 300 puede tocar 0 y 1 si está justo en la frontera
+  assert.deepEqual(
+    segmentosConMosaico([{ second: 10.0 }], segmentos, 30),
+    [0, 1]
+  );
 });

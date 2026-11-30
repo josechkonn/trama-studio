@@ -1,5 +1,5 @@
 import {createCameraPlan,auditCameraPlan,auditRenderedMotion} from './cinematografia.mjs';
-import {findTiledFrames} from './tile-audit.mjs';
+import {findTiledFrames, segmentosConMosaico} from './tile-audit.mjs';
 import {collectProductionInputs, fingerprintInputs} from './production-inputs.mjs';
 import fs from 'node:fs/promises';
 import {existsSync, createReadStream} from 'node:fs';
@@ -572,8 +572,41 @@ export function registrarProduccion(app,{workspaceRoot,runtimeRoot,motorDir,gene
    await fs.writeFile(list,parts.map(p=>`file '${p.replaceAll("'", "'\\''")}'`).join('\n'));
    const silent=join(temp,'silent.mp4');
    await run('ffmpeg',['-nostdin','-v','error','-y','-f','concat','-safe','0','-i',list,'-c','copy',silent]);
-   const tiledFrames = await findTiledFrames(silent);
-   if (tiledFrames.length) throw new Error(`El render contiene fotogramas duplicados en mosaico cerca de ${tiledFrames[0].second.toFixed(1)} s. Se detuvo antes de publicar el video.`);
+   let tiledFrames = await findTiledFrames(silent);
+   if (tiledFrames.length) {
+    const glPasses = chromiumOptions.gl === 'swiftshader' ? ['swiftshader'] : ['swiftshader', chromiumOptions.gl];
+    for (let pass = 0; pass < glPasses.length && tiledFrames.length; pass++) {
+     if (job.cancelled) throw new Error('Render cancelado.');
+     const afectados = segmentosConMosaico(tiledFrames, segmentos, manifest.fps);
+     if (!afectados.length) break;
+     const glRec = glPasses[pass];
+     const fixToolId = `t_tile_fix_${pass + 1}`;
+     send({type:'tool_start',tool:{id:fixToolId,name:'Remotion',target:`Auto-reparación de ${afectados.length} bloque${afectados.length>1?'s':''} con mosaico GPU (${glRec})`,status:'running',input:{bloques:afectados,segundo:tiledFrames[0].second,gl:glRec}}});
+     for (const idx of afectados) await fs.rm(parts[idx], { force: true }).catch(() => {});
+     const recBrowser = await openBrowser('chrome', { browserExecutable, chromiumOptions: { gl: glRec }, logLevel: 'error' });
+     try {
+      for (const idx of afectados) {
+       if (job.cancelled) throw new Error('Render cancelado.');
+       const { start, end } = segmentos[idx];
+       const part = join(partesDir, `.part-fix-${idx}-${randomUUID()}.mp4`);
+       await renderMedia({serveUrl,composition,browserExecutable,codec:'h264',crf:16,
+        pixelFormat:'yuv420p',colorSpace:'bt709',x264Preset:'medium',muted:true,
+        outputLocation:part,concurrency:1,chromiumOptions:{gl:glRec},cancelSignal,puppeteerInstance:recBrowser,timeoutInMilliseconds:120000,frameRange:[start,end]
+       });
+       await fs.rename(part, parts[idx]);
+      }
+     } finally {
+      await recBrowser.close({ silent: true }).catch(() => {});
+     }
+     await run('ffmpeg',['-nostdin','-v','error','-y','-f','concat','-safe','0','-i',list,'-c','copy',silent]);
+     tiledFrames = await findTiledFrames(silent);
+     send({type:'tool_complete',toolId:fixToolId,output:tiledFrames.length ? `Persiste mosaico tras reintento ${pass + 1} (${glRec}).` : `Bloques reparados automáticamente con ${glRec} (${afectados.length} bloque${afectados.length>1?'s':''} limpio${afectados.length>1?'s':''}).`});
+    }
+   }
+   if (tiledFrames.length) {
+    for (const idx of segmentosConMosaico(tiledFrames, segmentos, manifest.fps)) await fs.rm(parts[idx], { force: true }).catch(() => {});
+    throw new Error(`El render contiene fotogramas duplicados en mosaico cerca de ${tiledFrames[0].second.toFixed(1)} s incluso tras auto-reparar. Se detuvo antes de publicar el video.`);
+   }
    // Encode the full audio once: AAC padding must not accumulate at chunk boundaries.
    const {renderMedia:renderAudio}=require('@remotion/renderer');
    const audioMix=join(temp,'mix.wav');
