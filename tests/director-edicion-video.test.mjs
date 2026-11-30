@@ -1,0 +1,90 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { registrarProduccion } from '../resources/motor/produccion.mjs';
+import { buildEdicionFlujoPrompt } from '../resources/motor/flujo/prompt.mjs';
+
+// A delivered motion-flujo project: script, voice and final video already exist.
+const entregado = {
+  hasIdea: true, hasGuion: true, hasVoz: true, hasVideo: true, videoPreparado: true,
+  etapaActual: 'entrega', style: 'motion-flujo', checkpointFlow: true, selectedVoice: 'Bity'
+};
+
+test('a change request on a delivered video edits the video instead of chatting', async () => {
+  const { clasificarIntencionDirector } = await import('../server.mjs');
+  for (const pedido of [
+    'Ok pero te falto añadir a bity, por ende añadelo en cada escena porfavor',
+    'ok, pero hazlo rehaz el video con bity',
+    'Sumar a Bity como apoyo visual',
+    'Reajustar y exportar el video con las guías'
+  ]) {
+    const r = clasificarIntencionDirector(pedido, entregado);
+    assert.equal(r.intent, 'editar_video', pedido);
+    assert.equal(r.directorAction?.type, 'prepare_video', pedido);
+    assert.equal(r.directorAction?.regenerate, true, pedido);
+    assert.equal(r.directorAction?.visualNote, pedido, pedido);
+  }
+});
+
+test('existing routes on a delivered video keep their behavior', async () => {
+  const { clasificarIntencionDirector } = await import('../server.mjs');
+  assert.equal(clasificarIntencionDirector('Dame la descripción para TikTok', entregado).intent, 'chat');
+  assert.equal(clasificarIntencionDirector('¿qué opinas del gancho?', entregado).intent, 'chat');
+  assert.equal(clasificarIntencionDirector('exportar el video', entregado).intent, 'exportar_video');
+  assert.equal(clasificarIntencionDirector('cambia la voz a Puck', entregado).intent, 'generar_voz');
+  assert.equal(clasificarIntencionDirector('Cambia el hook de la escena 1 del guion', entregado).intent, 'editar_guion');
+  assert.equal(clasificarIntencionDirector('volver a la voz', entregado).intent, 'ir_a_etapa');
+});
+
+test('a plain follow-up on a delivered video lets the AI act, a question stays read-only', async () => {
+  const { clasificarIntencionDirector } = await import('../server.mjs');
+  assert.equal(clasificarIntencionDirector('Solo en momentos clave', entregado).strictReadOnly, false);
+  assert.equal(clasificarIntencionDirector('Dame hashtags para TikTok', entregado).strictReadOnly, true);
+});
+
+test('the follow-up chat prompt on a delivered video can re-edit it and carries the recent conversation', async () => {
+  const { buildFollowUpChatPrompt } = await import('../server.mjs');
+  const prompt = buildFollowUpChatPrompt({
+    topic: 'En las esquinas como guía en cada atajo',
+    style: 'motion-flujo',
+    format: 'vertical',
+    projectContext: { titulo: '3 atajos' },
+    state: entregado,
+    cwd: '/tmp/x',
+    historial: [
+      { sender: 'user', text: 'añade a Bity en cada escena' },
+      { sender: 'agent', text: '¿Cómo prefieres que aparezca?' }
+    ]
+  });
+  assert.match(prompt, /"type":"prepare_video","regenerate":true,"visualNote"/);
+  assert.match(prompt, /NO le pidas que elija/);
+  assert.match(prompt, /añade a Bity en cada escena/);
+  assert.match(prompt, /¿Cómo prefieres que aparezca\?/);
+});
+
+test('re-preparing a motion-flujo video with a visual note edits the score first', async () => {
+  const llamadas = [];
+  const api = registrarProduccion({ get() {}, post() {}, put() {} }, {
+    workspaceRoot: () => '/tmp/trama-edicion-inexistente',
+    runtimeRoot: () => '/tmp',
+    transcribe: async () => [],
+    editarPartitura: async (args) => { llamadas.push(args.body.steeredNotes); }
+  });
+  const base = { projectId: 'p1', style: 'motion-flujo', audioPath: '/no/existe.wav' };
+  await assert.rejects(() => api.prepare({ ...base, regenerate: true, steeredNotes: ['añade a Bity'] }), /locución/);
+  assert.deepEqual(llamadas, [['añade a Bity']]);
+  // Without a note (plain re-render) the score is not touched.
+  await assert.rejects(() => api.prepare({ ...base, regenerate: true }), /locución/);
+  assert.equal(llamadas.length, 1);
+});
+
+test('the flujo edit prompt keeps the voice and applies only the requested change', () => {
+  const prompt = buildEdicionFlujoPrompt({
+    instrucciones: 'X', skillPath: '/s/video-flujo/SKILL.md', format: 'vertical',
+    notas: ['añade a Bity en cada escena'], historial: ['Solo en momentos clave']
+  });
+  assert.match(prompt, /añade a Bity en cada escena/);
+  assert.match(prompt, /Solo en momentos clave/);
+  assert.match(prompt, /"locucion"/);
+  assert.match(prompt, /comprobar-partitura\.mjs guiones\/flujo\.json --formato vertical/);
+  assert.match(prompt, /PERSONAJES\.md/);
+});
