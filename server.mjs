@@ -91,7 +91,7 @@ import { crearMotorTripoWeb } from './tripo-web-engine.mjs';
 import { catalogoParaIA } from './resources/motor/fondos-catalogo.mjs';
 import { leerGuionDeDisco } from './resources/motor/guion-en-disco.mjs';
 import { auditarGuion, REGLAS_COHERENCIA_GUION_COMPACTAS } from './resources/motor/verificar-guion.mjs';
-import { cambiarRaiz, leerPreferencias, guardarPreferencias, volumenDe, espacio, validarDestino, moverContenido, reescribirRutas, rutaVigente, ARCHIVO_PROYECTOS } from './resources/motor/almacenamiento.mjs';
+import { cambiarRaiz, leerPreferencias, guardarPreferencias, volumenDe, espacio, validarDestino, moverContenido, reescribirRutas, rutaVigente, rutaEnTrabajo, estaDentroDe, ARCHIVO_PROYECTOS } from './resources/motor/almacenamiento.mjs';
 import { prepararPerfil, perfilActual, reiniciarPerfil } from './resources/motor/hardware.mjs';
 import { asegurarFfmpeg, asegurarNavegadorRender, descargar as descargarArchivo, estadoFfmpeg, estadoNavegadorRender } from './resources/motor/piezas.mjs';
 import { crearCacheEstados } from './resources/motor/cache-estados.mjs';
@@ -1377,11 +1377,8 @@ app.get('/api/workspace/file', async (req, res) => {
     return res.status(400).json({ error: 'Falta parámetro path' });
   }
 
-  let targetFile = rawPath;
-  if (!targetFile.startsWith('/')) {
-    targetFile = join(workspaceConfig.rootPath, rawPath);
-  }
-  targetFile = rutaActual(resolve(targetFile));
+  // Absolute paths stay as they are (C:\… on Windows); relative ones hang from the workspace.
+  let targetFile = rutaActual(rutaEnTrabajo(rawPath, workspaceConfig.rootPath));
 
   if (!existsSync(targetFile)) {
     return res.status(404).send('Archivo no encontrado');
@@ -1389,7 +1386,7 @@ app.get('/api/workspace/file', async (req, res) => {
   // Solo se sirven archivos dentro de la carpeta de trabajo (realpath: sin escapes por symlink ni "..").
   let raiz = null;
   try { raiz = realpathSync(workspaceConfig.rootPath); targetFile = realpathSync(targetFile); } catch {}
-  if (!raiz || (targetFile !== raiz && !targetFile.startsWith(raiz + sep))) {
+  if (!raiz || !estaDentroDe(raiz, targetFile)) {
     return res.status(403).send('Ruta fuera de la carpeta de trabajo');
   }
 
@@ -3657,7 +3654,7 @@ app.post('/api/render',async(req,res)=>{
 app.get('/api/onda', async (req, res) => {
   const rawPath = String(req.query.path || '');
   if (!rawPath) return res.status(400).json({ error: 'Falta parámetro path' });
-  const fullPath = rutaActual(rawPath.startsWith('/') ? rawPath : join(workspaceConfig.rootPath, rawPath));
+  const fullPath = rutaActual(rutaEnTrabajo(rawPath, workspaceConfig.rootPath));
   if (!existsSync(fullPath)) {
     // Generar onda sintética realista si aún no existe el archivo físico
     const synthetic = Array.from({ length: 180 }, (_, i) => {
@@ -3894,7 +3891,7 @@ app.get('/api/workspace/recursos-investigacion', async (req, res) => {
         const parsed = JSON.parse(await fs.readFile(capturasJsonPath, 'utf8'));
         if (Array.isArray(parsed)) {
           for (const c of parsed) {
-            const pngPath = c.png ? (c.png.startsWith('/') ? c.png : join(projectDir, c.png)) : null;
+            const pngPath = c.png ? rutaEnTrabajo(c.png, projectDir) : null;
             let dom = '';
             try { dom = new URL(c.url).hostname.replace(/^www\./, ''); } catch (_) {}
             listaCapturas.push({
