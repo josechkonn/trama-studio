@@ -1,8 +1,8 @@
 // First-run setup: turns GET /api/piezas into the items the setup screen shows.
 // Pure functions (no React, no fetch) so they can be tested with node:test.
 
-export type EstadoPieza = 'listo' | 'falta' | 'instalando' | 'error';
-export type IdPieza = 'ffmpeg' | 'navegador' | 'python' | 'transcripcion' | 'reaVideo' | 'voiceStudio';
+export type EstadoPieza = 'listo' | 'falta' | 'instalando' | 'error' | 'comprobando';
+export type IdPieza = 'motorVideo' | 'ffmpeg' | 'navegador' | 'python' | 'transcripcion' | 'reaVideo' | 'voiceStudio';
 
 export interface ItemPieza {
   id: IdPieza;
@@ -18,13 +18,15 @@ export interface ItemPieza {
 
 interface Instalacion {
   activa?: boolean;
-  progreso?: { bajados?: number; total?: number; pieza?: number; piezas?: number; fase?: string; grupo?: string; detalle?: string } | null;
+  progreso?: { bajados?: number; total?: number; pieza?: number; piezas?: number; fase?: string; grupo?: string; detalle?: string; porcentaje?: number } | null;
   error?: string | null;
 }
 
 interface RespuestaPieza {
   estado?: any;
   instalacion?: Instalacion;
+  /** The server has not finished its first check of this piece yet. */
+  comprobando?: boolean;
 }
 
 export type RespuestaPiezas = Partial<Record<IdPieza, RespuestaPieza>>;
@@ -41,6 +43,14 @@ const ORDEN: {
   lista: (estado: any) => boolean;
   noDisponible?: (estado: any) => boolean;
 }[] = [
+  {
+    id: 'motorVideo',
+    titulo: 'Motor de animación',
+    descripcion: 'Remotion y three.js para componer cada escena. Se prepara solo al instalar o actualizar.',
+    opcional: false,
+    pesoEstimadoMb: 95,
+    lista: (e) => Boolean(e?.listo)
+  },
   { id: 'ffmpeg', titulo: 'Motor de video', descripcion: 'FFmpeg completo para editar, mezclar y exportar.', opcional: false, pesoEstimadoMb: 120, lista: (e) => Boolean(e?.completo) },
   { id: 'navegador', titulo: 'Navegador de render', descripcion: 'Chrome para dibujar cada cuadro del video.', opcional: false, pesoEstimadoMb: 160, lista: (e) => e?.necesitaDescarga === false },
   { id: 'python', titulo: 'Análisis de audio e imagen', descripcion: 'Python con los paquetes básicos de sonido y revisión.', opcional: false, pesoEstimadoMb: 180, lista: (e) => Boolean(e?.grupos?.nucleo?.instalado) },
@@ -86,13 +96,20 @@ function detalleProgreso(progreso: Instalacion['progreso']): { porcentaje: numbe
       detalle: `${formatoBytes(progreso.bajados)} de ${formatoBytes(progreso.total)}${progreso.piezas && progreso.piezas > 1 ? ` · parte ${progreso.pieza} de ${progreso.piezas}` : ''}`
     };
   }
+  if (progreso?.fase === 'extrayendo' && typeof progreso.porcentaje === 'number') {
+    return { porcentaje: progreso.porcentaje, detalle: `Descomprimiendo… ${progreso.porcentaje}%` };
+  }
   if (progreso?.detalle) return { porcentaje: null, detalle: progreso.detalle };
   if (progreso?.fase === 'pip') return { porcentaje: null, detalle: 'Instalando paquetes…' };
   return { porcentaje: null, detalle: 'Preparando…' };
 }
 
+/** The video runtime only exists in the packaged app; in development (or with an older server) it is not listed. */
+const aplica = (id: IdPieza, respuesta: RespuestaPiezas | null | undefined) =>
+  id !== 'motorVideo' || Boolean(respuesta?.motorVideo && respuesta.motorVideo.estado?.necesario !== false);
+
 export function resumirPiezas(respuesta: RespuestaPiezas | null | undefined): ItemPieza[] {
-  return ORDEN.map(({ id, titulo, descripcion, opcional, pesoEstimadoMb, seleccionadoPorDefecto, lista, noDisponible }) => {
+  return ORDEN.filter(({ id }) => aplica(id, respuesta)).map(({ id, titulo, descripcion, opcional, pesoEstimadoMb, seleccionadoPorDefecto, lista, noDisponible }) => {
     const pieza = respuesta?.[id];
     const inst = pieza?.instalacion;
     const peso = typeof pieza?.estado?.pesoEstimadoMb === 'number' ? pieza.estado.pesoEstimadoMb : pesoEstimadoMb;
@@ -106,6 +123,7 @@ export function resumirPiezas(respuesta: RespuestaPiezas | null | undefined): It
       porcentaje: null as number | null
     };
     if (inst?.activa) return { ...base, estado: 'instalando' as const, ...detalleProgreso(inst.progreso) };
+    if (pieza?.comprobando) return { ...base, estado: 'comprobando' as const, detalle: 'Comprobando…' };
     if (noDisponible?.(pieza?.estado)) return { ...base, estado: 'listo' as const, detalle: 'No disponible en este equipo' };
     if (lista(pieza?.estado)) return { ...base, estado: 'listo' as const, detalle: 'Listo' };
     if (inst?.error) return { ...base, estado: 'error' as const, detalle: `No se pudo instalar: ${inst.error}` };

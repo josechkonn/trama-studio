@@ -81,6 +81,12 @@ jobs:
         if: runner.os == 'macOS'
         run: sudo launchctl limit maxfiles 65536 200000
 
+      # The video runtime (~21k files) ships as one package: published with the release and unpacked by the app
+      # into app data only when it changes, so installs and updates write a handful of files instead of 22,000.
+      # Builds that are not published (pull requests) carry the package inside, so they can be tested offline in a VM.
+      - name: Pack the video runtime
+        run: node scripts/empaquetar-video-runtime.mjs ${{ github.ref != 'refs/heads/main' && '--embebido' || '' }}
+
       - name: Package
         shell: bash
         run: |
@@ -97,6 +103,7 @@ jobs:
             release/*.deb
             release/*.blockmap
             release/latest*.yml
+            release/video-runtime-*.trpk.gz
           if-no-files-found: error
           retention-days: 14
 
@@ -142,7 +149,8 @@ jobs:
             Installers for macOS (Apple Silicon and Intel), Windows and Linux.
 
             The first time it opens, TRAMA Studio downloads what this computer is missing
-            (full FFmpeg, its Python, and Chrome for rendering if none is installed).
+            (its video runtime, full FFmpeg, its Python, and Chrome for rendering if none is installed).
+            The `video-runtime-*.trpk.gz` files are those runtimes: the app fetches the one for its system by itself.
 
             **First open (unsigned builds):**
             - macOS: right-click the app → Open → Open. Only needed once.

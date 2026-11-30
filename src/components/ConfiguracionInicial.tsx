@@ -59,7 +59,7 @@ export const ConfiguracionInicial: React.FC<Props> = ({ darkMode, onTerminar }) 
     let vivo = true;
     let enCurso = false;
     const consultar = async () => {
-      // /api/piezas can take ~2 s: never stack requests.
+      // The server answers from its cache; never stack requests anyway.
       if (enCurso) return;
       enCurso = true;
       try {
@@ -212,7 +212,7 @@ export const ConfiguracionInicial: React.FC<Props> = ({ darkMode, onTerminar }) 
         <div className="flex items-start" style={{ gap: 10 }}>
           {item.estado === 'listo' ? (
             <Check size={16} className="mt-[2px] shrink-0" color={TRAMA_THEME.semantic.success} aria-hidden="true" />
-          ) : item.estado === 'instalando' ? (
+          ) : item.estado === 'instalando' || item.estado === 'comprobando' ? (
             <Loader2 size={16} className="mt-[2px] shrink-0 animate-spin" color={t.accentHover} aria-hidden="true" />
           ) : item.estado === 'error' ? (
             <AlertCircle size={16} className="mt-[2px] shrink-0" color={TRAMA_THEME.semantic.warning} aria-hidden="true" />
@@ -241,7 +241,7 @@ export const ConfiguracionInicial: React.FC<Props> = ({ darkMode, onTerminar }) 
                   style={{ height: '100%', width: `${item.porcentaje ?? 100}%`, background: t.accent, transition: 'width 200ms linear' }} />
               </div>
             )}
-            {(item.estado === 'instalando' || item.estado === 'error' || item.estado === 'listo') && (
+            {(item.estado === 'instalando' || item.estado === 'error' || item.estado === 'listo' || item.estado === 'comprobando') && (
               <div className="flex items-center justify-between" style={{ marginTop: 6, gap: 8 }}>
                 <span role={item.estado === 'error' ? 'alert' : undefined}
                   style={{ fontSize: 11.5, color: item.estado === 'error' ? TRAMA_THEME.semantic.warning : t.inkSecondary }}>

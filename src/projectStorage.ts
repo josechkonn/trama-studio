@@ -1,4 +1,5 @@
 import type { VideoProject } from './types';
+import { crearGuardadoSerializado } from './guardadoSerializado';
 const KEY = 'trama_projects_v1';
 let database: Promise<IDBDatabase> | undefined;
 function open() {
@@ -33,7 +34,7 @@ async function loadLocal(): Promise<VideoProject[] | null> {
     request.onerror = () => reject(request.error);
   });
 }
-export async function saveProjects(projects: VideoProject[]) {
+async function guardarAhora(projects: VideoProject[]) {
   // IndexedDB retains attachments without localStorage's small string quota.
   const db = await open();
   await new Promise<void>((resolve, reject) => {
@@ -51,3 +52,6 @@ export async function saveProjects(projects: VideoProject[]) {
       messages:p.messages.map(m => ({...m,attachments:m.attachments?.filter(a => !a.startsWith('data:'))}))}))));
   } catch { /* The complete project was already persisted in IndexedDB. */ }
 }
+
+// One save at a time; while one runs, the next changes collapse into a single save of the newest state.
+export const saveProjects = crearGuardadoSerializado(guardarAhora);

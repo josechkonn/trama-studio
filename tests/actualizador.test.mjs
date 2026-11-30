@@ -15,7 +15,8 @@ function falso(extra = {}) {
   au.llamadas = [];
   au.checkForUpdates = async () => { au.llamadas.push('check'); };
   au.downloadUpdate = async () => { au.llamadas.push('download'); };
-  au.quitAndInstall = (silencioso, reabrir) => { au.llamadas.push(silencioso && reabrir ? 'install' : 'install-con-asistente'); };
+  au.quitAndInstall = (silencioso, reabrir) => { au.llamadas.push(`quitAndInstall(${silencioso}, ${reabrir})`); };
+  au.install = (silencioso, reabrir) => { au.llamadas.push(`install(${silencioso}, ${reabrir})`); return true; };
   const estados = [];
   const abiertos = [];
   const act = crearActualizador({ autoUpdater: au, enviar: e => estados.push(e), abrirExterno: u => abiertos.push(u), plataforma: 'win32', empaquetado: true, appImage: false, ...extra });
@@ -32,7 +33,6 @@ test('requiereDescargaManual: mac y linux sin AppImage no se autoinstalan; win y
 test('no descarga sola: el usuario decide con el botón', () => {
   const { au } = falso();
   assert.equal(au.autoDownload, false);
-  assert.equal(au.autoInstallOnAppQuit, true);
 });
 
 test('avisa cuando hay versión nueva y la descarga solo al pedirlo', async () => {
@@ -53,7 +53,37 @@ test('avisa cuando hay versión nueva y la descarga solo al pedirlo', async () =
   au.emit('update-downloaded', { version: '1.2.0' });
   assert.equal(estados.at(-1).fase, 'lista');
   act.instalar();
-  assert.deepEqual(au.llamadas, ['download', 'install']);
+  assert.deepEqual(estados.at(-1), { fase: 'instalando', version: '1.2.0' });
+  assert.deepEqual(au.llamadas, ['download', 'quitAndInstall(false, true)'], 'Windows shows the installer progress and reopens the app');
+});
+
+test('en Windows nunca instala en silencio al cerrar: abre el instalador con su barra de progreso', async () => {
+  const { au, act } = falso();
+  assert.equal(au.autoInstallOnAppQuit, false);
+  act.alCerrar();
+  assert.deepEqual(au.llamadas, [], 'nothing to install yet');
+  au.emit('update-downloaded', { version: '1.2.0' });
+  act.alCerrar();
+  act.alCerrar();
+  assert.deepEqual(au.llamadas, ['install(false, false)']);
+});
+
+test('tras «Reiniciar y actualizar» cerrar la app no lanza un segundo instalador', () => {
+  const { au, act } = falso();
+  au.emit('update-downloaded', { version: '1.2.0' });
+  act.instalar();
+  act.alCerrar();
+  assert.deepEqual(au.llamadas, ['quitAndInstall(false, true)']);
+});
+
+test('en Linux (AppImage) mantiene la instalación al cerrar de electron-updater', () => {
+  const { au, act } = falso({ plataforma: 'linux', appImage: true });
+  assert.equal(au.autoInstallOnAppQuit, true);
+  au.emit('update-downloaded', { version: '1.2.0' });
+  act.alCerrar();
+  assert.deepEqual(au.llamadas, []);
+  act.instalar();
+  assert.deepEqual(au.llamadas, ['quitAndInstall(true, true)']);
 });
 
 test('en mac descargar abre la página de releases en vez de instalar', async () => {
@@ -131,4 +161,14 @@ test('respaldo con GitHub Releases avisa y abre el instalador directo si electro
 
   await act.descargar();
   assert.deepEqual(abiertos, [mockRelease.assets[0].browser_download_url]);
+});
+
+test('si el instalador no llega a abrirse, el aviso vuelve a «lista» con el error en vez de quedarse en «instalando»', () => {
+  const { au, act, estados } = falso();
+  au.emit('update-downloaded', { version: '1.2.0' });
+  act.instalar();
+  au.emit('error', new Error('spawn EACCES'));
+  assert.deepEqual(estados.at(-1), { fase: 'lista', version: '1.2.0', error: 'No se pudo abrir el instalador: spawn EACCES' });
+  act.alCerrar();
+  assert.deepEqual(au.llamadas, ['quitAndInstall(false, true)', 'install(false, false)'], 'closing the app can try again');
 });

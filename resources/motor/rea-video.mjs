@@ -3,7 +3,7 @@
 // Evita conflictos con opencv-python-headless==5.0.0.93 del entorno compartido.
 import { createHash } from 'node:crypto';
 import { execFile } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { appDataDir, prepararPath } from './plataforma.mjs';
@@ -53,6 +53,9 @@ function envAislado(baseDir, extraEnv = {}) {
   };
 }
 
+// rea-video --help loads torch (seconds): remember which installed binary (path + mtime) already answered.
+const binariosVerificados = new Map();
+
 export async function estadoReaVideo({
   baseDir = appDataDir(),
   platform = process.platform,
@@ -65,10 +68,16 @@ export async function estadoReaVideo({
   let error = null;
 
   if (instalado) {
+    let huella = '';
+    try { huella = String(statSync(binPath).mtimeMs); } catch {}
     try {
-      await ejecutar(binPath, ['--help'], { timeout: 15_000, env: envAislado(baseDir) });
+      if (!huella || binariosVerificados.get(binPath) !== huella) {
+        await ejecutar(binPath, ['--help'], { timeout: 15_000, env: envAislado(baseDir) });
+        if (huella) binariosVerificados.set(binPath, huella);
+      }
       listo = true;
     } catch (err) {
+      binariosVerificados.delete(binPath);
       error = err?.message || 'No se pudo ejecutar rea-video.';
     }
   }

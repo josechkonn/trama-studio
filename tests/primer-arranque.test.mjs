@@ -121,3 +121,25 @@ test('wizard storage keys are stable', () => {
   assert.equal(CLAVE_CONFIG_INICIAL, 'trama_config_inicial_v1')
   assert.equal(CLAVE_DEPENDENCIAS_OMITIDAS, 'trama_dependencias_omitidas')
 })
+
+test('a piece still being checked shows as comprobando and is never auto-installed', () => {
+  const items = resumirPiezas({ ffmpeg: { estado: null, comprobando: true, instalacion: { activa: false, progreso: null, error: null, resultado: null } } })
+  const ffmpeg = items.find((i) => i.id === 'ffmpeg')
+  assert.equal(ffmpeg.estado, 'comprobando')
+  assert.equal(ffmpeg.detalle, 'Comprobando…')
+  assert.equal(siguienteElegido(items.filter((i) => i.id === 'ffmpeg'), { ffmpeg: true }), null)
+  assert.equal(necesitaPreparar(items.filter((i) => i.id === 'ffmpeg')), true)
+})
+
+test('the video runtime piece shows download then unpack progress', () => {
+  const inst = (progreso) => ({ motorVideo: { estado: { necesario: true, listo: false }, instalacion: { activa: true, progreso, error: null, resultado: null } } })
+  const bajando = resumirPiezas(inst({ fase: 'descargando', bajados: 52428800, total: 104857600 })).find((i) => i.id === 'motorVideo')
+  assert.equal(bajando.porcentaje, 50)
+  const extrayendo = resumirPiezas(inst({ fase: 'extrayendo', porcentaje: 37 })).find((i) => i.id === 'motorVideo')
+  assert.equal(extrayendo.porcentaje, 37)
+  assert.equal(extrayendo.detalle, 'Descomprimiendo… 37%')
+  const listo = resumirPiezas({ motorVideo: { estado: { necesario: true, listo: true } } }).find((i) => i.id === 'motorVideo')
+  assert.equal(listo.estado, 'listo')
+  assert.equal(resumirPiezas({ motorVideo: { estado: { necesario: false, listo: true } } }).some((i) => i.id === 'motorVideo'), false, 'not listed in development')
+  assert.equal(resumirPiezas({}).some((i) => i.id === 'motorVideo'), false, 'not listed by an older server')
+})

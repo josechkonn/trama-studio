@@ -22,7 +22,9 @@ def resolver_ffmpeg():
         if os.path.isfile(candidato) and os.access(candidato, os.X_OK):
             return candidato
 
+    runtime = os.environ.get('TRAMA_VIDEO_RUNTIME', '')
     posibles_remotion = [
+        *([os.path.join(runtime, 'node_modules', '@remotion', f'compositor-{c}', 'ffmpeg') for c in ('darwin-arm64', 'darwin-x64', 'linux-x64-gnu', 'linux-arm64-gnu')] if runtime else []),
         os.path.expanduser('~/Library/Application Support/TRAMA Studio/video-runtime/node_modules/@remotion/compositor-darwin-arm64/ffmpeg'),
         os.path.expanduser('~/Library/Application Support/TRAMA Studio/video-runtime/node_modules/@remotion/compositor-darwin-x64/ffmpeg'),
     ]

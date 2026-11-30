@@ -4,6 +4,7 @@ import { createRequire } from 'node:module';
 import { join, delimiter, extname } from 'node:path';
 import { promisify } from 'node:util';
 import { query } from '@anthropic-ai/claude-agent-sdk';
+import { crearCacheEstados } from './cache-estados.mjs';
 
 const execFileAsync = promisify(execFile);
 const require = createRequire(import.meta.url);
@@ -88,10 +89,13 @@ export function registerClaudeCodeRoutes(app) {
   };
   const loginState = () => login ? { authUrl: login.authUrl } : null;
 
-  app.get('/api/claude-code/status', route(async () => {
+  // Reading the account spawns the CLI twice (auth status + a control session): seconds. The last answer is served
+  // at once and re-read in the background; login changes drop it. Live limits and login state are always current.
+  const estado = crearCacheEstados({ cuenta: () => leerCuenta() }, { ttlMs: 60000 });
+  const leerCuenta = async () => {
     const binary = requireBinary();
     const auth = await readAuthStatus(binary);
-    if (!auth.loggedIn) return { account: null, models: [], usage: null, live: [], login: loginState(), loginError };
+    if (!auth.loggedIn) return { account: null, models: [], usage: null };
     return withControlSession(binary, async session => {
       const [account, models, usage] = await Promise.all([
         session.accountInfo(),
@@ -108,11 +112,14 @@ export function registerClaudeCodeRoutes(app) {
         },
         models: models.map(toClaudeModel),
         usage: plan ? { available: !!plan.rate_limits_available, ...normalizeUsage(plan.rate_limits) } : null,
-        usageError: usage.error || null,
-        live: [...liveLimits.values()],
-        login: loginState(), loginError
+        usageError: usage.error || null
       };
     });
+  };
+  app.get('/api/claude-code/status', route(async req => {
+    if (req.query?.refresh === '1') estado.invalidar('cuenta');
+    const cuenta = await estado.leer('cuenta');
+    return { ...cuenta, live: cuenta.account ? [...liveLimits.values()] : [], login: loginState(), loginError };
   }));
 
   app.post('/api/claude-code/login', route(async () => {
@@ -136,6 +143,7 @@ export function registerClaudeCodeRoutes(app) {
     }).catch(error => { if (login === current) stopLogin(); throw error; });
     current.authUrl = authUrl;
     child.on('exit', code => {
+      estado.invalidar('cuenta');
       if (login !== current) return;
       login = null;
       if (code !== 0) loginError = output.split('\n').filter(Boolean).pop() || 'No se completó el inicio de sesión.';

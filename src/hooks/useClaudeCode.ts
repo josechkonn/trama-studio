@@ -23,10 +23,11 @@ export function useClaudeCode(enabled = true) {
   // Si ya llegó alguna respuesta (con éxito o con error): antes de eso, el panel muestra el skeleton.
   const [listo, setListo] = useState(() => ultimo !== null);
   const [loading, setLoading] = useState(false);
-  const refresh = useCallback(async () => {
+  // The server answers from its cache; an explicit refresh (button, login finished) asks it to read the account again.
+  const refresh = useCallback(async (forzar: unknown = false) => {
     setLoading(true);
     try {
-      const response = await fetch('http://localhost:4949/api/claude-code/status');
+      const response = await fetch(`http://localhost:4949/api/claude-code/status${forzar === true ? '?refresh=1' : ''}`);
       const data = await response.json();
       if (!response.ok || !data.success) throw new Error(data.error || 'No se pudo conectar con Claude Code.');
       ultimo = data; setStatus(data); setError(''); return data as ClaudeCodeStatus;
@@ -36,7 +37,7 @@ export function useClaudeCode(enabled = true) {
   useEffect(() => {
     if (!enabled) return;
     void refresh();
-    const listener = () => { void refresh(); };
+    const listener = () => { void refresh(true); };
     window.addEventListener(CLAUDE_CODE_EVENT, listener);
     return () => window.removeEventListener(CLAUDE_CODE_EVENT, listener);
   }, [enabled, refresh]);

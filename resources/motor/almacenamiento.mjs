@@ -4,7 +4,7 @@
 import fs from 'node:fs/promises';
 import { existsSync, readFileSync, writeFileSync, mkdirSync, statfsSync } from 'node:fs';
 import os from 'node:os';
-import { join, dirname, resolve, relative, extname, isAbsolute, sep } from 'node:path';
+import path, { join, dirname, resolve, relative, extname, isAbsolute, sep } from 'node:path';
 import { archivoPreferenciasAlmacenamiento } from './plataforma.mjs';
 
 export const ARCHIVO_PREFERENCIAS = archivoPreferenciasAlmacenamiento();
@@ -149,6 +149,21 @@ export async function moverContenido(origen, destino, avisar = () => {}) {
 }
 
 /** Si una ruta guardada apuntaba a una carpeta anterior y ya no existe, la busca en la actual. */
+/** A file the UI asks for: absolute paths stay as they are (C:\… on Windows too), relative ones hang from the workspace. */
+export function rutaEnTrabajo(ruta, raiz, platform = process.platform) {
+  const p = platform === 'win32' ? path.win32 : path.posix;
+  return p.isAbsolute(ruta) ? p.resolve(ruta) : p.resolve(raiz, ruta);
+}
+
+/** Is `ruta` the folder `raiz` or inside it? On Windows paths are case-insensitive and use either slash. */
+export function estaDentroDe(raiz, ruta, platform = process.platform) {
+  const p = platform === 'win32' ? path.win32 : path.posix;
+  const norm = (x) => (platform === 'win32' ? p.resolve(x).toLowerCase() : p.resolve(x));
+  const r = norm(raiz);
+  const t = norm(ruta);
+  return t === r || t.startsWith(r.endsWith(p.sep) ? r : r + p.sep);
+}
+
 export function rutaVigente(ruta, actual, anteriores = []) {
   if (!ruta || existsSync(ruta)) return ruta;
   for (const viejo of anteriores) {

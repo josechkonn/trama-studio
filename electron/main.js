@@ -86,6 +86,11 @@ function createWindow() {
     mainWindow?.show();
   });
 
+  // Never leave the studio page: a dropped file or a stray link would replace the whole interface.
+  mainWindow.webContents.on('will-navigate', (e, url) => {
+    if (!/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?\//.test(url)) e.preventDefault();
+  });
+
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     if (url.startsWith('https:') || url.startsWith('http:')) {
       shell.openExternal(url);
@@ -176,6 +181,8 @@ const actualizador = crearActualizador({
 ipcMain.handle('update-check', () => actualizador.buscar(true));
 ipcMain.handle('update-download', () => actualizador.descargar());
 ipcMain.handle('update-install', () => actualizador.instalar());
+// Update downloaded and the user closed the app: on Windows the installer opens with its progress bar.
+app.on('quit', (_e, exitCode) => { if (exitCode === 0) actualizador.alCerrar(); });
 ipcMain.on('app-version', event => { event.returnValue = app.getVersion(); });
 
 app.on('second-instance', () => {

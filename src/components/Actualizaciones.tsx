@@ -3,7 +3,8 @@ import React, { useEffect, useState } from 'react';
 type Estado =
   | { fase: 'disponible'; version: string; notas?: string; manual: boolean; urlDescarga?: string; etiquetaPlataforma?: string }
   | { fase: 'descargando'; version: string; porcentaje: number }
-  | { fase: 'lista'; version: string }
+  | { fase: 'lista'; version: string; error?: string }
+  | { fase: 'instalando'; version: string }
   | { fase: 'al-dia'; version: string }
   | { fase: 'error'; mensaje: string };
 
@@ -101,11 +102,21 @@ export const AvisoActualizacion: React.FC = () => {
       </>)}
       {estado.fase === 'lista' && (<>
         <div className="text-[13px] font-semibold">Versión {estado.version} lista</div>
-        <p className="mt-1 text-[12px] text-[#575760] dark:text-[#A1A1AA]">Se reinicia TRAMA Studio para aplicarla. Tus proyectos no se tocan.</p>
+        {estado.error && <p role="alert" className="mt-1 text-[12px] text-trama-400">{estado.error}</p>}
+        <p className="mt-1 text-[12px] text-[#575760] dark:text-[#A1A1AA]">
+          TRAMA Studio se cierra, el instalador muestra su barra de progreso y la app se vuelve a abrir sola. Tus proyectos no se tocan.
+        </p>
         <div className="mt-3 flex gap-2 justify-end">
           <button type="button" onClick={descartar} className={btnSec}>Al cerrar</button>
           <button type="button" onClick={instalar} className={btn}>Reiniciar y actualizar</button>
         </div>
+      </>)}
+      {estado.fase === 'instalando' && (<>
+        <div className="flex items-center gap-2 text-[13px] font-semibold">
+          <span className="h-3 w-3 rounded-full border-2 border-trama-500 border-t-transparent animate-spin" aria-hidden="true" />
+          Abriendo el instalador de v{estado.version}…
+        </div>
+        <p className="mt-1 text-[12px] text-[#575760] dark:text-[#A1A1AA]">Sigue su barra de progreso; al terminar, TRAMA Studio se abre de nuevo.</p>
       </>)}
     </div>
   );

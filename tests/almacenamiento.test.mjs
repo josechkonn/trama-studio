@@ -42,3 +42,20 @@ test('moverContenido no sobrescribe y reescribe rutas', async () => {
   assert.equal(rutaVigente(join(a, 'video-projects'), b, [a]), join(b, 'video-projects'));
   assert.ok((await readdir(b)).includes('video-projects'));
 });
+
+test('rutaEnTrabajo: Windows absolute paths (C:\\…) are kept, not glued to the workspace (videos and images showed as missing)', async () => {
+  const { rutaEnTrabajo, estaDentroDe } = await import('../resources/motor/almacenamiento.mjs')
+  const root = 'C:\\Users\\ana\\Documents\\TRAMA Studio'
+  const video = 'C:\\Users\\ana\\Documents\\TRAMA Studio\\video-projects\\abc\\out\\video.mp4'
+  assert.equal(rutaEnTrabajo(video, root, 'win32'), video)
+  assert.equal(rutaEnTrabajo('C:/Users/ana/Documents/TRAMA Studio/x/hoja.png', root, 'win32'), 'C:\\Users\\ana\\Documents\\TRAMA Studio\\x\\hoja.png')
+  assert.equal(rutaEnTrabajo('video-projects\\abc\\portada.png', root, 'win32'), `${root}\\video-projects\\abc\\portada.png`)
+  assert.equal(rutaEnTrabajo('/Users/ana/TRAMA/v.mp4', '/Users/ana/TRAMA', 'darwin'), '/Users/ana/TRAMA/v.mp4')
+  assert.equal(rutaEnTrabajo('a/b.png', '/Users/ana/TRAMA', 'darwin'), '/Users/ana/TRAMA/a/b.png')
+
+  assert.equal(estaDentroDe('c:\\users\\ana\\documents\\trama studio', video, 'win32'), true, 'drive letter and case do not matter on Windows')
+  assert.equal(estaDentroDe(root, 'C:\\Users\\ana\\Documents\\TRAMA Studio otra\\x.mp4', 'win32'), false)
+  assert.equal(estaDentroDe('C:\\', 'C:\\x\\y.mp4', 'win32'), true)
+  assert.equal(estaDentroDe('/Users/ana/TRAMA', '/Users/ana/trama/x.mp4', 'darwin'), false)
+  assert.equal(estaDentroDe('/Users/ana/TRAMA', '/Users/ana/TRAMA/x.mp4', 'darwin'), true)
+})

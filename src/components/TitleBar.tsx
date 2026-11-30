@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Sun, Moon, Sparkles, Check, Clock } from 'lucide-react';
 import { StageFase } from '../types';
 
@@ -13,7 +13,7 @@ interface TitleBarProps {
   onOpenSettings: () => void;
   onNewProject: () => void;
   totalWorkMs: number;
-  activeWork?: { label: string; elapsedMs: number };
+  activeWork?: { label: string; startedAt: number };
 }
 
 export const TitleBar: React.FC<TitleBarProps> = ({ 
@@ -29,6 +29,14 @@ export const TitleBar: React.FC<TitleBarProps> = ({
   totalWorkMs,
   activeWork
 }) => {
+  // The running clock lives here: only the title bar re-renders every second, not the whole studio.
+  const [ahora, setAhora] = useState(() => Date.now());
+  useEffect(() => {
+    if (!activeWork) return;
+    setAhora(Date.now());
+    const id = window.setInterval(() => setAhora(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, [activeWork?.startedAt]);
   // Las 5 etapas humanas de producción: Idea -> Guion -> Voz -> Video -> Entrega
   const sequenceStages: { id: StageFase; label: string }[] = [
     { id: 'idea', label: 'Idea' },
@@ -121,7 +129,7 @@ export const TitleBar: React.FC<TitleBarProps> = ({
           title={activeWork ? `${activeWork.label} · tiempo acumulado del proyecto` : 'Tiempo acumulado de trabajos de este proyecto'}
         >
           {activeWork ? <span className="w-1.5 h-1.5 rounded-full bg-trama-400 animate-pulse" /> : <Clock className="w-3.5 h-3.5" />}
-          {formatWorkTime(totalWorkMs + (activeWork?.elapsedMs || 0))}
+          {formatWorkTime(totalWorkMs + (activeWork ? Math.max(0, ahora - activeWork.startedAt) : 0))}
         </div>
 
         {/* Selector Modo Día / Noche */}

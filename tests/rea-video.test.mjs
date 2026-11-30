@@ -163,3 +163,25 @@ test('analizarVideoReferencia usa caché por SHA-256 si ya existe VIDEO.md y lee
     rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test('estadoReaVideo runs rea-video --help once per installed binary, not on every check', async () => {
+  const tmp = mkdtempSync(join(os.tmpdir(), 'trama-reavideo-memo-'));
+  try {
+    const bin = binarioReaVideo(carpetaVenvReaVideo(tmp), 'darwin');
+    mkdirSync(join(bin, '..'), { recursive: true });
+    writeFileSync(bin, '#!/bin/sh\necho ok\n', 'utf8');
+    let llamadas = 0;
+    const ejecutar = async () => { llamadas++; return { stdout: 'usage', stderr: '' }; };
+    assert.equal((await estadoReaVideo({ baseDir: tmp, platform: 'darwin', ejecutar })).listo, true);
+    assert.equal((await estadoReaVideo({ baseDir: tmp, platform: 'darwin', ejecutar })).listo, true);
+    assert.equal(llamadas, 1);
+
+    writeFileSync(bin, '#!/bin/sh\necho reinstalado\n', 'utf8');
+    const { utimesSync } = await import('node:fs');
+    utimesSync(bin, new Date(), new Date(Date.now() + 5000));
+    await estadoReaVideo({ baseDir: tmp, platform: 'darwin', ejecutar });
+    assert.equal(llamadas, 2, 'a reinstalled binary is checked again');
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});

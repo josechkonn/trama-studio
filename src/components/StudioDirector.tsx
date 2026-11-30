@@ -1198,9 +1198,15 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
     if (!files || files.length === 0) return;
+    await adjuntarArchivos(Array.from(files));
+    if (fileInputRef.current) fileInputRef.current.value = '';
+  };
 
+  // Same path for the attach button and for files dragged onto the Director: videos and long audios are uploaded,
+  // images and short audios go inline, anything else is attached as a document.
+  const adjuntarArchivos = async (files: File[]) => {
     setUploadMediaError(null);
-    for (const file of Array.from(files)) {
+    for (const file of files) {
       const esVideo = file.type.startsWith('video/') || /\.(mp4|mov|m4v|mkv|avi)$/i.test(file.name);
       const esAudio = !esVideo && (file.type.startsWith('audio/') || /\.(mp3|wav|m4a|aac|ogg|opus|flac|aiff?|webm|amr)$/i.test(file.name));
       const subirAudioPorStream = esAudio && (project.estilo === 'video-propio' || file.size > 4 * 1024 * 1024);
@@ -1257,8 +1263,35 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
         }));
       }
     }
+  };
 
-    if (fileInputRef.current) fileInputRef.current.value = '';
+  // Drag and drop anywhere on the Director: a counter keeps the overlay steady while crossing child elements.
+  const [arrastrandoArchivos, setArrastrandoArchivos] = useState(false);
+  const profundidadArrastre = useRef(0);
+  const traeArchivos = (e: React.DragEvent) => Array.from(e.dataTransfer?.types || []).includes('Files');
+  const alEntrarArrastre = (e: React.DragEvent) => {
+    if (!traeArchivos(e)) return;
+    e.preventDefault();
+    profundidadArrastre.current += 1;
+    setArrastrandoArchivos(true);
+  };
+  const alArrastrarEncima = (e: React.DragEvent) => {
+    if (!traeArchivos(e)) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'copy';
+  };
+  const alSalirArrastre = (e: React.DragEvent) => {
+    if (!traeArchivos(e)) return;
+    profundidadArrastre.current = Math.max(0, profundidadArrastre.current - 1);
+    if (profundidadArrastre.current === 0) setArrastrandoArchivos(false);
+  };
+  const alSoltarArchivos = (e: React.DragEvent) => {
+    if (!traeArchivos(e)) return;
+    e.preventDefault();
+    profundidadArrastre.current = 0;
+    setArrastrandoArchivos(false);
+    const archivos = Array.from(e.dataTransfer.files || []);
+    if (archivos.length) void adjuntarArchivos(archivos);
   };
 
   const removeImage = (index: number) => {
@@ -2016,7 +2049,25 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
   );
 
   return (
-    <div className="flex-1 flex flex-col h-full overflow-hidden select-none relative bg-transparent">
+    <div
+      className="flex-1 flex flex-col h-full overflow-hidden select-none relative bg-transparent"
+      onDragEnter={alEntrarArrastre}
+      onDragOver={alArrastrarEncima}
+      onDragLeave={alSalirArrastre}
+      onDrop={alSoltarArchivos}
+    >
+      {arrastrandoArchivos && (
+        <div
+          aria-live="polite"
+          className={`pointer-events-none absolute inset-2 z-[150] flex flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed ${
+            darkMode ? 'border-trama-400/80 bg-black/70 text-[#F4F1EC]' : 'border-trama-500/80 bg-white/80 text-[#141417]'
+          }`}
+        >
+          <Paperclip className="w-6 h-6 text-trama-400" />
+          <span className="text-[15px] font-semibold">Suelta para adjuntar al chat</span>
+          <span className={`text-[12px] ${darkMode ? 'text-[#A1A1AA]' : 'text-[#575760]'}`}>Videos, imágenes, audios o documentos</span>
+        </div>
+      )}
       {hasMessages ? (
         /* ======================================================== */
         /* LAYOUT DOS COLUMNAS: ESPACIO PRINCIPAL (IZQ) + CHAT (DER)*/
