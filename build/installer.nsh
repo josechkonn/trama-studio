@@ -19,3 +19,43 @@
     ${EndIf}
   ${EndIf}
 !macroend
+
+; Updates launched from the app (--updated) must be quick and visible: keep the install mode of the existing
+; installation instead of asking "who should this be installed for" again.
+!macro customInstallMode
+  ${if} ${isUpdated}
+    ${if} $hasPerUserInstallation == "1"
+      StrCpy $isForceCurrentInstall "1"
+    ${elseif} $hasPerMachineInstallation == "1"
+      StrCpy $isForceMachineInstall "1"
+    ${endif}
+  ${endif}
+!macroend
+
+; Finish page. On an update started with "Reiniciar y actualizar" (--updated --force-run) the page is skipped and
+; TRAMA Studio reopens by itself, so the only screen the user sees is the progress bar. A first install, or an
+; update applied on close, keeps the usual finish page with its "Run TRAMA Studio" checkbox.
+!macro customFinishPage
+  Function tramaAbrirApp
+    ${if} ${isUpdated}
+      StrCpy $1 "--updated"
+    ${else}
+      StrCpy $1 ""
+    ${endif}
+    ${StdUtils.ExecShellAsUser} $0 "$launchLink" "open" "$1"
+  FunctionEnd
+
+  Function tramaFinPre
+    ${if} ${isUpdated}
+    ${andIf} ${isForceRun}
+      HideWindow
+      Call tramaAbrirApp
+      Abort
+    ${endif}
+  FunctionEnd
+
+  !define MUI_PAGE_CUSTOMFUNCTION_PRE tramaFinPre
+  !define MUI_FINISHPAGE_RUN
+  !define MUI_FINISHPAGE_RUN_FUNCTION "tramaAbrirApp"
+  !insertmacro MUI_PAGE_FINISH
+!macroend

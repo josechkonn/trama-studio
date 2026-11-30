@@ -73,9 +73,14 @@ export function crearActualizador({
   let urlDescarga = URL_RELEASES;
   let ultimaBusquedaManual = false;
   let eventoRecibido = false;
+  let descargada = false;
+  let instalacionLanzada = false;
+  // On Windows electron-updater installs on quit with a silent NSIS run (/S): nothing on screen for minutes while
+  // Defender scans every file. TRAMA launches the installer itself instead, with its progress bar (alCerrar).
+  const instalarVisible = plataforma === 'win32';
 
   autoUpdater.autoDownload = false;
-  autoUpdater.autoInstallOnAppQuit = true;
+  autoUpdater.autoInstallOnAppQuit = !instalarVisible;
 
   autoUpdater.on('update-available', info => {
     eventoRecibido = true;
@@ -96,7 +101,11 @@ export function crearActualizador({
     if (ultimaBusquedaManual) enviar({ fase: 'al-dia', version: info?.version || versionActual });
   });
   autoUpdater.on('download-progress', p => enviar({ fase: 'descargando', version, porcentaje: Math.round(p.percent) }));
-  autoUpdater.on('update-downloaded', info => enviar({ fase: 'lista', version: info?.version || version }));
+  autoUpdater.on('update-downloaded', info => {
+    descargada = true;
+    if (info?.version) version = info.version;
+    enviar({ fase: 'lista', version: info?.version || version });
+  });
   autoUpdater.on('error', () => {
     // El manejo de errores y respaldo con GitHub Releases vive en buscar()/descargar().
   });
@@ -185,7 +194,18 @@ export function crearActualizador({
     abrirDescarga() {
       abrirExterno(urlDescarga || URL_RELEASES);
     },
-    // Silencioso (sin el asistente) y reabre la app al terminar.
-    instalar() { autoUpdater.quitAndInstall(true, true); }
+    // Windows: the installer window shows its progress bar (update pages are skipped) and reopens the app at the
+    // end (build/installer.nsh). Elsewhere the update is applied silently and the app reopens.
+    instalar() {
+      instalacionLanzada = true;
+      enviar({ fase: 'instalando', version });
+      autoUpdater.quitAndInstall(!instalarVisible, true);
+    },
+    // Closing the app with an update ready ("Al cerrar"): on Windows, a visible install that does not reopen the app.
+    alCerrar() {
+      if (!instalarVisible || !descargada || instalacionLanzada) return;
+      instalacionLanzada = true;
+      autoUpdater.install(false, false);
+    }
   };
 }
