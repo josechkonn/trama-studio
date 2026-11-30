@@ -76,7 +76,7 @@ import { generarEjemplosVozCroquis } from './resources/motor/video-propio/ejempl
 import { crearTranscriptor } from './resources/motor/medicion.mjs';
 import { registrarLaboratorio } from './resources/motor/laboratorio/rutas.mjs';
 import cors from 'cors';
-import { existsSync, createReadStream, createWriteStream, statSync, readFileSync, readdirSync, writeFileSync, realpathSync } from 'node:fs';
+import { existsSync, createReadStream, createWriteStream, statSync, readFileSync, readdirSync, writeFileSync, realpathSync, mkdirSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import { pipeline } from 'node:stream/promises';
 import { exec, execFile, spawn } from 'node:child_process';
@@ -93,7 +93,9 @@ import { leerGuionDeDisco } from './resources/motor/guion-en-disco.mjs';
 import { auditarGuion, REGLAS_COHERENCIA_GUION_COMPACTAS } from './resources/motor/verificar-guion.mjs';
 import { cambiarRaiz, leerPreferencias, guardarPreferencias, volumenDe, espacio, validarDestino, moverContenido, reescribirRutas, rutaVigente, ARCHIVO_PROYECTOS } from './resources/motor/almacenamiento.mjs';
 import { prepararPerfil, perfilActual, reiniciarPerfil } from './resources/motor/hardware.mjs';
-import { asegurarFfmpeg, asegurarNavegadorRender, estadoFfmpeg, estadoNavegadorRender } from './resources/motor/piezas.mjs';
+import { asegurarFfmpeg, asegurarNavegadorRender, descargar as descargarArchivo, estadoFfmpeg, estadoNavegadorRender } from './resources/motor/piezas.mjs';
+import { crearCacheEstados } from './resources/motor/cache-estados.mjs';
+import { crearRuntimeVideo } from './resources/motor/runtime-video.mjs';
 import { asegurarPython, asegurarTranscripcion, estadoPython, estadoTranscripcion } from './resources/motor/python-piezas.mjs';
 import { asegurarReaVideo, estadoReaVideo } from './resources/motor/rea-video.mjs';
 import { abrir, appDataDir, workspaceDir, prepararPath, exportarBinarios, resolverPython, pythonDeVenv } from './resources/motor/plataforma.mjs';
@@ -115,6 +117,9 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 
 const TRAMA_APP_SUPPORT = appDataDir();
+const VERSION_APP = (() => { try { return JSON.parse(readFileSync(join(__dirname, 'package.json'), 'utf8')).version || ''; } catch { return ''; } })();
+// Packaged app only: the video runtime ships as one package (fast installs and updates) unpacked into app data.
+const runtimeVideo = crearRuntimeVideo({ version: VERSION_APP, descargar: descargarArchivo });
 const APP_SUPPORT = TRAMA_APP_SUPPORT;
 
 const ACP_BIN_CANDIDATES = [
@@ -147,6 +152,8 @@ function resolveExternalPath(...segments) {
 
 function resolveVideoRuntime() {
   const candidates = [
+    // Packaged app: the runtime unpacked from its single package (runtime-video.mjs) into app data.
+    ...(process.env.TRAMA_VIDEO_RUNTIME ? [process.env.TRAMA_VIDEO_RUNTIME] : []),
     ...(process.resourcesPath ? [join(process.resourcesPath, 'video-runtime'), join(process.resourcesPath, 'resources', 'video-runtime')] : []),
     join(TRAMA_APP_SUPPORT, 'video-runtime'),
     join(TRAMA_APP_SUPPORT, 'resources', 'video-runtime'),
@@ -314,6 +321,11 @@ async function asegurarInstaladorVoiceStudio(onProgreso = () => {}) {
 //   ffmpeg    → <appData>/bin (complete build with every filter the app uses)
 //   navegador → <appData>/piezas/remotion (Remotion's headless Chrome, only if no Chromium browser is installed)
 const PIEZAS = {
+  //   motorVideo → Remotion + three.js, shipped as one package and unpacked into <appData>/runtime-video
+  motorVideo: {
+    estado: () => runtimeVideo.estado(),
+    asegurar: (onProgreso) => runtimeVideo.asegurar(onProgreso)
+  },
   ffmpeg: {
     estado: () => estadoFfmpeg(),
     asegurar: (onProgreso) => asegurarFfmpeg({ onProgreso }),
@@ -345,11 +357,24 @@ const PIEZAS = {
   }
 };
 const instalaciones = Object.fromEntries(Object.keys(PIEZAS).map((k) => [k, { activa: false, progreso: null, error: null, resultado: null }]));
+// Each check spawns ffmpeg/Python/rea-video and can take seconds: the last known state answers at once and is
+// re-checked in the background, all pieces in parallel. Warmed at boot so the Dependencies step opens instantly.
+const ARCHIVO_ESTADO_PIEZAS = join(appDataDir(), 'data', 'estado-piezas.json');
+const estadosPiezas = crearCacheEstados(Object.fromEntries(Object.entries(PIEZAS).map(([k, p]) => [k, () => p.estado()])), {
+  ttlMs: 30000,
+  persistir: {
+    leer: () => JSON.parse(readFileSync(ARCHIVO_ESTADO_PIEZAS, 'utf8')),
+    guardar: (datos) => { mkdirSync(dirname(ARCHIVO_ESTADO_PIEZAS), { recursive: true }); void fs.writeFile(ARCHIVO_ESTADO_PIEZAS, JSON.stringify(datos)).catch(() => {}); }
+  }
+});
+if (process.env.TRAMA_NO_LISTEN !== '1') setTimeout(() => { void estadosPiezas.precalentar(); }, 1500);
 
 app.get('/api/piezas', async (req, res) => {
   try {
-    const estados = {};
-    for (const [nombre, pieza] of Object.entries(PIEZAS)) estados[nombre] = { estado: await pieza.estado(), instalacion: instalaciones[nombre] };
+    const todos = await estadosPiezas.leerTodos({ esperaMaxMs: 300 });
+    const estados = Object.fromEntries(Object.keys(PIEZAS).map((nombre) => [nombre, todos[nombre] === undefined
+      ? { estado: null, comprobando: true, instalacion: instalaciones[nombre] }
+      : { estado: todos[nombre], instalacion: instalaciones[nombre] }]));
     res.json({ success: true, piezas: estados });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
@@ -359,25 +384,32 @@ app.get('/api/piezas/:pieza', async (req, res) => {
   const pieza = PIEZAS[req.params.pieza];
   if (!pieza) return res.status(404).json({ success: false, error: `Pieza desconocida: ${req.params.pieza}` });
   try {
-    res.json({ success: true, estado: await pieza.estado(), instalacion: instalaciones[req.params.pieza] });
+    res.json({ success: true, estado: await estadosPiezas.leer(req.params.pieza), instalacion: instalaciones[req.params.pieza] });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
 });
-app.post('/api/piezas/:pieza', (req, res) => {
-  const nombre = req.params.pieza;
+function iniciarInstalacionPieza(nombre, cuerpo) {
   const pieza = PIEZAS[nombre];
-  if (!pieza) return res.status(404).json({ success: false, error: `Pieza desconocida: ${nombre}` });
   const inst = instalaciones[nombre];
   if (!inst.activa) {
     Object.assign(inst, { activa: true, progreso: null, error: null, resultado: null });
-    pieza.asegurar((p) => { inst.progreso = p; }, req.body)
+    pieza.asegurar((p) => { inst.progreso = p; }, cuerpo)
       .then(async (resultado) => { inst.resultado = resultado; await pieza.despues?.(); })
       .catch((err) => { inst.error = err.message; })
-      .finally(() => { inst.activa = false; });
+      .finally(() => { estadosPiezas.invalidar(nombre); inst.activa = false; });
   }
-  res.status(202).json({ success: true, instalacion: inst });
+  return inst;
+}
+app.post('/api/piezas/:pieza', (req, res) => {
+  const nombre = req.params.pieza;
+  if (!PIEZAS[nombre]) return res.status(404).json({ success: false, error: `Pieza desconocida: ${nombre}` });
+  res.status(202).json({ success: true, instalacion: iniciarInstalacionPieza(nombre, req.body) });
 });
+// After an install or update whose video runtime changed, unpack it right away (progress shows in the start screen).
+if (process.env.TRAMA_NO_LISTEN !== '1' && runtimeVideo.necesario) {
+  void runtimeVideo.estado().then((e) => { if (!e.listo) iniciarInstalacionPieza('motorVideo'); });
+}
 app.post('/api/piezas/abrir-archivo', async (req, res) => {
   try {
     const ruta = resolve(String(req.body?.path || ''));

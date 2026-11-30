@@ -1,0 +1,141 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, statSync, symlinkSync, rmSync, readdirSync } from 'node:fs'
+import { join } from 'node:path'
+import os from 'node:os'
+import { createHash } from 'node:crypto'
+import { empaquetarRuntime, extraerRuntime, crearRuntimeVideo } from '../resources/motor/runtime-video.mjs'
+
+function tmp(nombre) { return mkdtempSync(join(os.tmpdir(), `trama-rt-${nombre}-`)) }
+
+function runtimeDePrueba(dir) {
+  const nm = join(dir, 'node_modules')
+  mkdirSync(join(nm, 'remotion', 'dist'), { recursive: true })
+  mkdirSync(join(nm, '@remotion', 'renderer'), { recursive: true })
+  mkdirSync(join(nm, '.bin'), { recursive: true })
+  mkdirSync(join(nm, '.cache', 'webpack'), { recursive: true })
+  writeFileSync(join(dir, 'package.json'), '{"name":"rt"}')
+  writeFileSync(join(nm, 'remotion', 'package.json'), '{"name":"remotion"}')
+  writeFileSync(join(nm, 'remotion', 'dist', 'index.js'), 'module.exports = 1\n')
+  writeFileSync(join(nm, 'remotion', 'dist', 'index.js.map'), '{}')
+  writeFileSync(join(nm, 'remotion', 'README.md'), '# readme')
+  writeFileSync(join(nm, 'remotion', 'LICENSE'), 'MIT')
+  writeFileSync(join(nm, '@remotion', 'renderer', 'ffmpeg'), Buffer.alloc(300000, 7), { mode: 0o755 })
+  writeFileSync(join(nm, '.cache', 'webpack', '0.pack'), 'cache')
+  try { symlinkSync('../remotion/dist/index.js', join(nm, '.bin', 'remotion')) } catch {}
+}
+
+test('empaquetarRuntime writes one compressed file with a content hash, skipping caches, maps, docs and links', async () => {
+  const base = tmp('pack')
+  try {
+    runtimeDePrueba(join(base, 'rt'))
+    const m = await empaquetarRuntime({ origen: join(base, 'rt'), destinoDir: join(base, 'out'), plataforma: 'win32', arch: 'x64' })
+    assert.match(m.hash, /^[0-9a-f]{64}$/)
+    assert.equal(m.archivo, `video-runtime-win32-x64-${m.hash.slice(0, 16)}.trpk.gz`)
+    assert.equal(m.archivos, 5, 'package.json, remotion/package.json, index.js, LICENSE, ffmpeg')
+    const gz = readFileSync(join(base, 'out', m.archivo))
+    assert.equal(m.bytes, gz.length)
+    assert.equal(m.sha256, createHash('sha256').update(gz).digest('hex'))
+    assert.deepEqual(JSON.parse(readFileSync(join(base, 'out', 'video-runtime.json'), 'utf8')), m)
+
+    const otra = await empaquetarRuntime({ origen: join(base, 'rt'), destinoDir: join(base, 'out2'), plataforma: 'win32', arch: 'x64' })
+    assert.equal(otra.hash, m.hash, 'same content, same hash (so an unchanged runtime is not extracted again)')
+  } finally { rmSync(base, { recursive: true, force: true }) }
+})
+
+test('extraerRuntime restores every file with its bytes and executable bit, reporting progress', async () => {
+  const base = tmp('extract')
+  try {
+    runtimeDePrueba(join(base, 'rt'))
+    const m = await empaquetarRuntime({ origen: join(base, 'rt'), destinoDir: join(base, 'out') })
+    const progreso = []
+    await extraerRuntime({ archivo: join(base, 'out', m.archivo), destino: join(base, 'x'), onProgreso: (p) => progreso.push(p.porcentaje) })
+    const x = join(base, 'x')
+    assert.equal(readFileSync(join(x, 'node_modules', 'remotion', 'dist', 'index.js'), 'utf8'), 'module.exports = 1\n')
+    assert.deepEqual(readFileSync(join(x, 'node_modules', '@remotion', 'renderer', 'ffmpeg')), Buffer.alloc(300000, 7))
+    if (process.platform !== 'win32') assert.ok(statSync(join(x, 'node_modules', '@remotion', 'renderer', 'ffmpeg')).mode & 0o100)
+    assert.equal(existsSync(join(x, 'node_modules', '.cache')), false)
+    assert.equal(existsSync(join(x, 'node_modules', 'remotion', 'dist', 'index.js.map')), false)
+    assert.equal(progreso.at(-1), 100)
+    assert.ok(progreso.every((p, i) => i === 0 || p >= progreso[i - 1]), 'progress only goes up')
+  } finally { rmSync(base, { recursive: true, force: true }) }
+})
+
+test('extraerRuntime rejects a truncated package', async () => {
+  const base = tmp('trunc')
+  try {
+    runtimeDePrueba(join(base, 'rt'))
+    const m = await empaquetarRuntime({ origen: join(base, 'rt'), destinoDir: join(base, 'out') })
+    const gz = readFileSync(join(base, 'out', m.archivo))
+    writeFileSync(join(base, 'roto.gz'), gz.subarray(0, Math.floor(gz.length / 2)))
+    await assert.rejects(extraerRuntime({ archivo: join(base, 'roto.gz'), destino: join(base, 'x') }))
+  } finally { rmSync(base, { recursive: true, force: true }) }
+})
+
+test('crearRuntimeVideo extracts the bundled package once, points TRAMA_VIDEO_RUNTIME at it and removes old versions', async () => {
+  const base = tmp('prep')
+  const antes = process.env.TRAMA_VIDEO_RUNTIME
+  try {
+    runtimeDePrueba(join(base, 'rt'))
+    const recursos = join(base, 'resources')
+    const m = await empaquetarRuntime({ origen: join(base, 'rt'), destinoDir: recursos })
+    const datos = join(base, 'datos')
+    mkdirSync(join(datos, '0123456789abcdef'), { recursive: true })
+    writeFileSync(join(datos, '0123456789abcdef', 'viejo'), 'x')
+
+    const rt = crearRuntimeVideo({ resourcesPath: recursos, baseDir: datos, descargar: async () => { throw new Error('no debe descargar') } })
+    assert.deepEqual(await rt.estado(), { necesario: true, listo: false, dir: null, bytes: m.bytes })
+    const [a, b] = await Promise.all([rt.asegurar(), rt.asegurar()])
+    assert.equal(a, b, 'one extraction shared by concurrent callers')
+    assert.equal(a, join(datos, m.hash.slice(0, 16)))
+    assert.equal(process.env.TRAMA_VIDEO_RUNTIME, a)
+    assert.ok(existsSync(join(a, 'node_modules', 'remotion', 'package.json')))
+    assert.equal(existsSync(join(datos, '0123456789abcdef')), false, 'old runtime removed')
+    assert.deepEqual(readdirSync(datos).sort(), [m.hash.slice(0, 16)])
+
+    const otra = crearRuntimeVideo({ resourcesPath: recursos, baseDir: datos, descargar: async () => { throw new Error('no') } })
+    assert.equal((await otra.estado()).listo, true, 'a later start finds it ready without extracting again')
+  } finally {
+    if (antes === undefined) delete process.env.TRAMA_VIDEO_RUNTIME; else process.env.TRAMA_VIDEO_RUNTIME = antes
+    rmSync(base, { recursive: true, force: true })
+  }
+})
+
+test('crearRuntimeVideo downloads the package of this release when it is not bundled, verifying sha256', async () => {
+  const base = tmp('dl')
+  const antes = process.env.TRAMA_VIDEO_RUNTIME
+  try {
+    runtimeDePrueba(join(base, 'rt'))
+    const publicado = join(base, 'publicado')
+    const m = await empaquetarRuntime({ origen: join(base, 'rt'), destinoDir: publicado })
+    const recursos = join(base, 'resources')
+    mkdirSync(recursos)
+    writeFileSync(join(recursos, 'video-runtime.json'), JSON.stringify(m))
+    const pedidas = []
+    const descargar = async (url, destino, { sha256, onProgreso }) => {
+      pedidas.push({ url, sha256 })
+      onProgreso({ bajados: m.bytes, total: m.bytes })
+      writeFileSync(destino, readFileSync(join(publicado, m.archivo)))
+      return destino
+    }
+    const fases = []
+    const rt = crearRuntimeVideo({ resourcesPath: recursos, baseDir: join(base, 'datos'), version: '1.3.0', descargar })
+    const dir = await rt.asegurar((p) => fases.push(p.fase))
+    assert.deepEqual(pedidas, [{ url: `https://github.com/josechkonn/trama-studio/releases/download/v1.3.0/${m.archivo}`, sha256: m.sha256 }])
+    assert.ok(fases.includes('descargando') && fases.includes('extrayendo'))
+    assert.ok(existsSync(join(dir, 'node_modules', 'remotion', 'package.json')))
+    assert.equal(existsSync(join(base, 'datos', m.archivo)), false, 'downloaded package deleted after extraction')
+  } finally {
+    if (antes === undefined) delete process.env.TRAMA_VIDEO_RUNTIME; else process.env.TRAMA_VIDEO_RUNTIME = antes
+    rmSync(base, { recursive: true, force: true })
+  }
+})
+
+test('crearRuntimeVideo does nothing in development (no manifest next to the app)', async () => {
+  const base = tmp('dev')
+  try {
+    const rt = crearRuntimeVideo({ resourcesPath: join(base, 'nada'), baseDir: join(base, 'datos') })
+    assert.deepEqual(await rt.estado(), { necesario: false, listo: true, dir: null, bytes: 0 })
+    assert.equal(await rt.asegurar(), null)
+  } finally { rmSync(base, { recursive: true, force: true }) }
+})

@@ -9,11 +9,11 @@
     "build": "tsc && vite build",
     "preview": "vite preview",
     "server": "node server.mjs",
-    "package:mac": "npm run build && CSC_IDENTITY_AUTO_DISCOVERY=false electron-builder --mac dir",
+    "package:mac": "npm run build && node scripts/empaquetar-video-runtime.mjs --embebido && CSC_IDENTITY_AUTO_DISCOVERY=false electron-builder --mac dir",
     "video:setup": "npm install --prefix resources/video-runtime --no-audit --no-fund",
-    "package:mac:dmg": "npm run build && electron-builder --mac dmg --publish never",
-    "package:win": "node scripts/preparar-vc-redist.mjs && npm run build && electron-builder --win nsis --publish never",
-    "package:linux": "npm run build && electron-builder --linux AppImage deb --publish never"
+    "package:mac:dmg": "npm run build && node scripts/empaquetar-video-runtime.mjs && electron-builder --mac dmg --publish never",
+    "package:win": "node scripts/preparar-vc-redist.mjs && npm run build && node scripts/empaquetar-video-runtime.mjs --arch x64 && electron-builder --win nsis --publish never",
+    "package:linux": "npm run build && node scripts/empaquetar-video-runtime.mjs && electron-builder --linux AppImage deb --publish never"
   },
   "build": {
     "appId": "com.trama.studio",
@@ -54,19 +54,11 @@
     },
     "extraResources": [
       {
-        "from": "resources/video-runtime",
-        "to": "video-runtime",
+        "from": "build/runtime",
+        "to": ".",
         "filter": [
-          "**/*"
-        ]
-      },
-      {
-        "from": "resources/video-runtime/node_modules",
-        "to": "video-runtime/node_modules",
-        "filter": [
-          "**/*",
-          "!.cache/**",
-          "!.remotion/**"
+          "video-runtime.json",
+          "*.trpk.gz"
         ]
       }
     ],
@@ -81,6 +73,7 @@
       "icon": "build/icon.png"
     },
     "nsis": {
+      "differentialPackage": "store-asar",
       "oneClick": false,
       "perMachine": false,
       "allowToChangeInstallationDirectory": true,

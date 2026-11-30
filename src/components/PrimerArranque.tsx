@@ -65,7 +65,7 @@ export const PrimerArranqueVista: React.FC<VistaProps> = ({
           ) : (
             <span aria-hidden="true" className="mt-[2px] shrink-0">
               {item.estado === 'listo' && <Check size={16} color={TRAMA_THEME.semantic.success} />}
-              {item.estado === 'instalando' && <Loader2 size={16} className="animate-spin" color={t.accentHover} />}
+              {(item.estado === 'instalando' || item.estado === 'comprobando') && <Loader2 size={16} className="animate-spin" color={t.accentHover} />}
               {item.estado === 'error' && <AlertCircle size={16} color={TRAMA_THEME.semantic.warning} />}
               {item.estado === 'falta' && <Download size={16} color={t.inkMuted} />}
             </span>
@@ -259,7 +259,9 @@ export const PrimerArranque: React.FC<ContenedorProps> = ({ darkMode, onListo })
   // Essentials ready and no optional install requested: the effect above calls terminar(),
   // so keep the blank canvas instead of flashing the install view for one paint.
   const esencialesListos = !items.some((i) => !i.opcional && i.estado !== 'listo');
-  if (!respuesta || (esencialesListos && !instalarOpcionales)) {
+  // First check of a piece still running (only on the very first start; later ones answer from the last known state).
+  const comprobando = items.some((i) => !i.opcional && i.estado === 'comprobando');
+  if (!respuesta || comprobando || (esencialesListos && !instalarOpcionales)) {
     const t = darkMode ? TRAMA_THEME.dark : TRAMA_THEME.light;
     return <div className="h-screen w-screen" style={{ background: t.canvas }} />;
   }
