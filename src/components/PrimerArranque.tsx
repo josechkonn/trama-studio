@@ -256,7 +256,10 @@ export const PrimerArranque: React.FC<ContenedorProps> = ({ darkMode, onListo })
     if (siguiente && !pedidos.current.has(siguiente)) instalar(siguiente);
   }, [items, respuesta, instalarOpcionales]);
 
-  if (!respuesta) {
+  // Essentials ready and no optional install requested: the effect above calls terminar(),
+  // so keep the blank canvas instead of flashing the install view for one paint.
+  const esencialesListos = !items.some((i) => !i.opcional && i.estado !== 'listo');
+  if (!respuesta || (esencialesListos && !instalarOpcionales)) {
     const t = darkMode ? TRAMA_THEME.dark : TRAMA_THEME.light;
     return <div className="h-screen w-screen" style={{ background: t.canvas }} />;
   }

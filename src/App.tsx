@@ -11,11 +11,53 @@ const MemoriaUniverse = React.lazy(() => import('./components/memoria/MemoriaUni
 import { Laboratorio } from './components/laboratorio/Laboratorio';
 import { SettingsModal, type SettingsSection } from './components/SettingsModal';
 import { PrimerArranque } from './components/PrimerArranque';
-import { VideoProject, ChatMessage, Stage, RenderedVideo, GalleryImage, Model3DItem, ToolCall, WorkTimeEntry, CreadorRecomendacion } from './types';
+import { VideoProject, ChatMessage, Stage, RenderedVideo, GalleryImage, Model3DItem, ToolCall, WorkTimeEntry, CreadorRecomendacion, ProjectScene, ProjectGuion } from './types';
 
 
 /** Voces de Google AI Studio (clásicas y del panel extendido). */
 const VOCES_AI_STUDIO = new Set(['achird','kore','orus','zephyr','puck','charon','fenrir','aoede','sulafat','sadaltager','sadachbia','vindemiatrix','leda','callirrhoe','autonoe','enceladus','iapetus','umbriel','algieba','despina','erinome','algenib','rasalgethi','laomedeia','achernar','alnilam','schedar','gacrux','pulcherrima','zubenelgenubi','fola','bodi','lumi','sola','koda','nika','tavi','kira','ludo','mako','brio','jori','rami','enzo','riko','sami','gero','neno','olin','daro','hali','arlo','cleo','finn','enya','jett','knox','cruz','elio','tova']);
+
+// Builds a ProjectGuion from the plain-text script saved by the autonomous "libre" style.
+const formatoMinSeg = (seg: number): string => {
+  const t = Math.max(0, Math.round(seg));
+  return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`;
+};
+
+const construirGuionLibre = (texto: string, titulo: string, duracion: number): ProjectGuion | null => {
+  const limpio = (texto || '').trim();
+  if (!limpio) return null;
+  let partes = limpio.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
+  if (partes.length === 1) {
+    partes = (limpio.match(/[^.!?¡¿]+[.!?]+["')\]]*|[^.!?]+$/g) || [limpio]).map((p) => p.trim()).filter(Boolean);
+  }
+  const conteos = partes.map((p) => p.split(/\s+/).filter(Boolean).length);
+  const palabrasTotales = conteos.reduce((a, b) => a + b, 0) || 1;
+  const total = duracion > 0 ? duracion : 0;
+  let acumulado = 0;
+  const escenas: ProjectScene[] = partes.map((p, i) => {
+    const dur = total * (conteos[i] / palabrasTotales);
+    const inicio = acumulado;
+    acumulado += dur;
+    return {
+      numero: i + 1,
+      nombre: `Escena ${i + 1}`,
+      tiempoInicio: formatoMinSeg(inicio),
+      tiempoFin: formatoMinSeg(acumulado),
+      duracionSegundos: Math.round(dur * 10) / 10,
+      locucion: p,
+      direccionVisual: '',
+      palabras: conteos[i]
+    };
+  });
+  return {
+    titulo,
+    duracionEstimada: Math.round(total),
+    palabrasTotales,
+    ppm: total > 0 ? Math.round(palabrasTotales / (total / 60)) : 0,
+    escenas,
+    textoCompletoMd: limpio
+  };
+};
 
 export const App: React.FC = () => {
   const [darkMode, setDarkMode] = useState(() => {
@@ -1281,8 +1323,24 @@ export const App: React.FC = () => {
             const API = 'http://localhost:4949';
             const videoUrl = new URL(entregaAutonoma.videoUrl, API).toString();
             const hojaUrl = entregaAutonoma.hojaUrl ? new URL(entregaAutonoma.hojaUrl, API).toString() : undefined;
+            // Libre style only: surface idea/script so the Idea and Guion panels are not empty.
+            const libreIdea = finalLibreVideo && !finalVideoPropioEntrega ? {
+              tema: entregaAutonoma.titulo || prev.ideaData?.tema || '',
+              premisa: entregaAutonoma.resumen || prev.ideaData?.premisa || '',
+              hook: prev.ideaData?.hook || '',
+              enfoque: entregaAutonoma.motorUsado || prev.ideaData?.enfoque || '',
+              audiencia: prev.ideaData?.audiencia || '',
+              puntosClave: entregaAutonoma.decisionesCreativas?.length
+                ? entregaAutonoma.decisionesCreativas
+                : (prev.ideaData?.puntosClave || [])
+            } : undefined;
+            const libreGuion = finalLibreVideo && !finalVideoPropioEntrega
+              ? construirGuionLibre(entregaAutonoma.guionTexto || '', entregaAutonoma.titulo || prev.titulo, Number(entregaAutonoma.duration) || 0)
+              : null;
             return {
               ...prev,
+              ...(libreIdea ? { ideaData: libreIdea } : {}),
+              ...(libreGuion ? { guionData: libreGuion } : {}),
               titulo: entregaAutonoma.titulo || prev.titulo,
               researchPath: finalResearchPath || prev.researchPath,
               videoUrl,

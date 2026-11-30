@@ -2117,6 +2117,24 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
               )}
               {activeSection === 'video' && (
                 <div className="flex-1 flex flex-col h-full overflow-hidden">
+                  {project.estilo === 'libre' ? (
+                    <div className="flex-1 flex flex-col items-center justify-center gap-4 p-6 overflow-auto">
+                      {project.videoUrl ? (
+                        <>
+                          <h2 className={`text-lg font-semibold ${darkMode ? 'text-white' : 'text-slate-900'}`}>{project.titulo}</h2>
+                          <video
+                            controls
+                            src={project.videoUrl}
+                            className="max-h-[75%] max-w-full rounded-lg bg-black"
+                          />
+                        </>
+                      ) : (
+                        <p className={`text-sm ${darkMode ? 'text-zinc-400' : 'text-slate-500'}`}>
+                          Aún no hay video. Pídeselo al Director en el chat.
+                        </p>
+                      )}
+                    </div>
+                  ) : (
                   <CompositionMonitor
                     selectedModel={selectedModel}
                     reasoningEffort={aiCapacity}
@@ -2126,6 +2144,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                     onNavigateToChat={() => setIsChatCollapsed(false)}
                     onNavigateToPanel={(s) => handleSelectSection(s as StageFase)}
                   />
+                  )}
                 </div>
               )}
               {activeSection === 'entrega' && (
