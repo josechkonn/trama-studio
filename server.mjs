@@ -24,7 +24,8 @@ import {
   parseIdeaPropuesta,
   guardarIdeaPropuesta,
   buildIdeaContextSection,
-  buildLibreGuionPrompt
+  buildLibreGuionPrompt,
+  limpiarJsonDeChat
 } from './resources/motor/director-fases.mjs';
 import { crearConfigSonidoLibre, mcpSonido, OPENVERSE_WEB_URL } from './resources/motor/sonido/catalogo-libre.mjs';
 import { PERFILES, perfilDe, instruccionesSonido } from './resources/motor/sonido/perfiles.mjs';
@@ -6247,7 +6248,7 @@ async function generarConAcp(req,res,stream) {
         researchPath: cwd,
         source: sourceName,
         data: idea ? { idea } : null,
-        chatText: limpio || 'Investigación e idea listas. Revisa el enfoque propuesto y dime si pasamos al guion.',
+        chatText: limpiarJsonDeChat(limpio) || 'Investigación e idea listas. Revisa el enfoque propuesto en la etapa Idea y dime si pasamos al guion.',
         opciones: opciones.length ? opciones : [
           'Aprobar idea y escribir guion',
           'Ajustar el enfoque o ángulo',
@@ -6314,7 +6315,7 @@ async function generarConAcp(req,res,stream) {
           researchPath: cwd,
           source: sourceName,
           data: dataGuion || null,
-          chatText: limpio || 'Guion listo. Revísalo y dime si lo aprobamos para producir el video.',
+          chatText: limpiarJsonDeChat(limpio) || 'Guion listo. Revísalo en la etapa Guion y dime si lo aprobamos para producir el video.',
           opciones: opciones.length ? opciones : [
             'Aprobar guion y producir video',
             'Ajustar el guion'

@@ -484,6 +484,86 @@ export const PanelIdea: React.FC<PanelIdeaProps> = ({
               </div>
             )}
 
+            {/* Propuesta de Idea y Plan de Ejecución (Qué se va a hacer y Cómo) */}
+            {idea && (idea.titulo || idea.tema || idea.resumen || idea.premisa || idea.enfoque || idea.comoHacerlo || (idea.estructura && idea.estructura.length > 0) || (idea.hallazgos && idea.hallazgos.length > 0) || (idea.puntosClave && idea.puntosClave.length > 0)) && (() => {
+              const puntos = (idea.hallazgos && idea.hallazgos.length > 0) ? idea.hallazgos : (idea.puntosClave || []);
+              return (
+                <div className={`p-5 rounded-2xl border space-y-4 ${
+                  darkMode ? 'bg-slate-900/60 border-slate-800' : 'bg-white border-zinc-200'
+                }`}>
+                  <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-800/70">
+                    <div>
+                      <h3 className={`text-sm font-bold ${darkMode ? 'text-slate-100' : 'text-zinc-900'}`}>
+                        {idea.titulo || idea.tema || 'Propuesta de Idea y Plan de Ejecución'}
+                      </h3>
+                      {(idea.duracionSugeridaSeg || idea.audiencia) && (
+                        <p className="text-[11px] text-slate-400 mt-0.5">
+                          {[idea.audiencia, idea.duracionSugeridaSeg ? `~${idea.duracionSugeridaSeg} s` : ''].filter(Boolean).join(' · ')}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs leading-relaxed">
+                    {(idea.resumen || idea.premisa) && (
+                      <div className="space-y-1">
+                        <div className="text-[11px] font-semibold uppercase tracking-wider text-amber-400">
+                          Qué vamos a hacer
+                        </div>
+                        <p className={darkMode ? 'text-slate-200' : 'text-zinc-700'}>
+                          {idea.resumen || idea.premisa}
+                        </p>
+                      </div>
+                    )}
+
+                    {(idea.comoHacerlo || idea.enfoque) && (
+                      <div className="space-y-1">
+                        <div className="text-[11px] font-semibold uppercase tracking-wider text-amber-400">
+                          Cómo lo vamos a hacer
+                        </div>
+                        {idea.enfoque && (
+                          <p className={darkMode ? 'text-slate-200' : 'text-zinc-700'}>
+                            {idea.enfoque}
+                          </p>
+                        )}
+                        {idea.comoHacerlo && (
+                          <p className={darkMode ? 'text-slate-300' : 'text-zinc-600'}>
+                            {idea.comoHacerlo}
+                          </p>
+                        )}
+                      </div>
+                    )}
+                  </div>
+
+                  {idea.estructura && idea.estructura.length > 0 && (
+                    <div className="space-y-1.5 pt-2 border-t border-slate-800/60">
+                      <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                        Estructura propuesta
+                      </div>
+                      <ol className={`space-y-1 text-xs list-decimal list-inside ${darkMode ? 'text-slate-200' : 'text-zinc-700'}`}>
+                        {idea.estructura.map((bloque, bIdx) => (
+                          <li key={bIdx}>{bloque}</li>
+                        ))}
+                      </ol>
+                    </div>
+                  )}
+
+                  {puntos.length > 0 && (
+                    <div className="space-y-1.5 pt-2 border-t border-slate-800/60">
+                      <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                        Hallazgos y puntos clave
+                      </div>
+                      <ul className={`space-y-1 text-xs list-disc list-inside ${darkMode ? 'text-slate-300' : 'text-zinc-700'}`}>
+                        {puntos.map((punto, pIdx) => (
+                          <li key={pIdx}>{punto}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
+
             {/* SECCIÓN 1: GALERÍA DE PRUEBAS VISUALES (CAPTURAS WEB RECORTADAS POR FRASE) */}
             {recursos?.capturas && recursos.capturas.length > 0 && (
               <div className={`p-5 rounded-2xl border space-y-4 ${

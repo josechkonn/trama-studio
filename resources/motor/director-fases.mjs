@@ -31,6 +31,7 @@ function normalizarIdea(raw, fallbackTitulo = '') {
   if (!raw || typeof raw !== 'object') return null;
   const titulo = String(raw.titulo || raw.tema || fallbackTitulo || 'Propuesta de video').trim();
   const enfoque = String(raw.enfoque || raw.angulo || '').trim();
+  const comoHacerlo = String(raw.comoHacerlo || raw.planEjecucion || raw.planVisual || '').trim();
   const hook = String(raw.hook || raw.gancho || '').trim();
   const resumen = String(raw.resumen || raw.premisa || enfoque || '').trim();
   const hallazgos = Array.isArray(raw.hallazgos)
@@ -43,7 +44,7 @@ function normalizarIdea(raw, fallbackTitulo = '') {
     : [];
   const duracionSugeridaSeg = Number(raw.duracionSugeridaSeg || raw.duracion || 0) || undefined;
 
-  if (!titulo && !resumen && !enfoque && !hook) return null;
+  if (!titulo && !resumen && !enfoque && !hook && !comoHacerlo) return null;
 
   return {
     titulo,
@@ -51,6 +52,7 @@ function normalizarIdea(raw, fallbackTitulo = '') {
     resumen,
     premisa: resumen,
     enfoque,
+    comoHacerlo,
     hook,
     audiencia: String(raw.audiencia || 'Audiencia general').trim(),
     hallazgos,
@@ -58,6 +60,18 @@ function normalizarIdea(raw, fallbackTitulo = '') {
     estructura,
     duracionSugeridaSeg
   };
+}
+
+/** Elimina bloques JSON cercados o sueltos de la respuesta visible en el chat conservando la prosa. */
+export function limpiarJsonDeChat(texto = '') {
+  const raw = String(texto || '').replace(/\r\n/g, '\n');
+  if (!raw) return '';
+  return raw
+    .replace(/```(?:json)?\s*[\s\S]*?```/gi, '')
+    .replace(/```(?:json)?\s*\{[\s\S]*$/gi, '')
+    .replace(/(?:^|\n)\s*\{\s*"(?:idea|guion|titulo)"[\s\S]*$/g, '')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
 }
 
 /** Lee `idea.json` del directorio del proyecto o extrae el bloque JSON de la respuesta del agente. */
@@ -108,7 +122,9 @@ export function buildIdeaContextSection(cwd = '') {
   if (!idea) return '';
   const partes = [
     `Título: ${idea.titulo}`,
+    idea.resumen ? `Qué se va a hacer: ${idea.resumen}` : '',
     idea.enfoque ? `Enfoque aprobado: ${idea.enfoque}` : '',
+    idea.comoHacerlo ? `Cómo se va a ejecutar: ${idea.comoHacerlo}` : '',
     idea.hook ? `Hook propuesto: ${idea.hook}` : '',
     idea.hallazgos?.length ? `Hallazgos clave:\n${idea.hallazgos.map((h) => `- ${h}`).join('\n')}` : '',
     idea.estructura?.length ? `Estructura acordada:\n${idea.estructura.map((e, i) => `${i + 1}. ${e}`).join('\n')}` : ''
@@ -157,18 +173,15 @@ TAREA EN ESTA PARADA:
 3. Guarda el archivo "${rutaIdea}" con JSON válido:
 {
   "titulo": "Título claro y atractivo",
-  "resumen": "De qué trata el video en 1-2 frases",
+  "resumen": "Qué se va a hacer en el video en 2-3 frases concretas",
   "enfoque": "Ángulo o tesis principal que diferencia este video",
+  "comoHacerlo": "Cómo se va a ejecutar (estilo visual, ritmo, recursos/escenas, música/efectos y narración)",
   "hook": "Frase de gancho de los primeros 3 segundos",
   "hallazgos": ["Dato o hallazgo verificado 1", "Dato 2", "Dato 3"],
   "estructura": ["Bloque 1: Gancho", "Bloque 2: Desarrollo", "Bloque 3: Cierre"],
   "duracionSugeridaSeg": ${Number(durationSeconds) || 60}
 }
-4. Responde en el chat de forma humana y resumida con:
-   - Los hallazgos clave de la investigación (si aplica)
-   - El enfoque y el hook propuesto
-   - La estructura en 3-5 puntos cortos
-   - Cierra exactamente con:
+4. Responde en el chat de forma humana y clara explicando **qué se va a hacer**, **cómo se va a hacer** (visual, ritmo y narración), los hallazgos clave, el enfoque/hook y la estructura en 3-5 puntos. **NO pegues el JSON crudo en el chat** (basta con guardarlo en "${rutaIdea}"). Cierra exactamente con:
 <opciones>
 Aprobar idea y escribir guion
 Ajustar el enfoque o ángulo

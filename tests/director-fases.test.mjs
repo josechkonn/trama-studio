@@ -7,7 +7,8 @@ import {
   esModoDirecto,
   esAprobacionFase,
   buildPropuestaIdeaPrompt,
-  parseIdeaPropuesta
+  parseIdeaPropuesta,
+  limpiarJsonDeChat
 } from '../resources/motor/director-fases.mjs';
 
 test('esModoDirecto: detecta peticiones explícitas de saltar pausas', () => {
@@ -105,4 +106,33 @@ test('clasificarIntencionDirector con checkpointFlow: 2 paradas en todos los est
     checkpointFlow: true, style: 'libre', hasIdea: true, hasGuion: true, hasVideo: false
   });
   assert.equal(editarGuionLibre.intent, 'editar_guion');
+});
+
+test('limpiarJsonDeChat: elimina bloques json cercados y objetos sueltos conservando prosa', () => {
+  const conBloque = 'Ya quedó listo el guion en 4 escenas.\n\n```json\n{"idea":{"tema":"Test"},"guion":{"escenas":[]}}\n```\n\n¿Lo aprobamos?';
+  assert.equal(limpiarJsonDeChat(conBloque), 'Ya quedó listo el guion en 4 escenas.\n\n¿Lo aprobamos?');
+
+  const conSueto = 'Propuesta lista.\n\n{\n  "titulo": "Demo",\n  "hook": "Hola"\n}';
+  assert.equal(limpiarJsonDeChat(conSueto), 'Propuesta lista.');
+});
+
+test('parseIdeaPropuesta y buildPropuestaIdeaPrompt incluyen comoHacerlo y prohíben pegar JSON en el chat', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'trama-idea-como-'));
+  try {
+    writeFileSync(join(dir, 'idea.json'), JSON.stringify({
+      titulo: 'Demo',
+      resumen: 'Qué haremos',
+      enfoque: 'Ángulo',
+      comoHacerlo: 'Vertical 9:16 con cortes cada 3 s y subtítulos dinámicos',
+      hook: 'Hook'
+    }));
+    const idea = parseIdeaPropuesta('', dir);
+    assert.equal(idea?.comoHacerlo, 'Vertical 9:16 con cortes cada 3 s y subtítulos dinámicos');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+
+  const prompt = buildPropuestaIdeaPrompt({ topic: 'WebGPU', style: 'libre', cwd: '/tmp/p' });
+  assert.match(prompt, /comoHacerlo/);
+  assert.match(prompt, /NO pegues.*JSON/i);
 });

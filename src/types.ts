@@ -279,6 +279,7 @@ export interface ProjectIdea {
   premisa: string;
   hook: string;
   enfoque: string;
+  comoHacerlo?: string;
   audiencia: string;
   hallazgos?: string[];
   puntosClave: string[];
