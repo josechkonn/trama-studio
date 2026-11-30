@@ -135,6 +135,14 @@ export const App: React.FC = () => {
     syncMemoriaCount();
   }, [syncMemoriaCount]);
 
+  // A file dropped outside a drop zone would make the window open it and leave the app: ignore those drops.
+  useEffect(() => {
+    const ignorar = (e: DragEvent) => { if (Array.from(e.dataTransfer?.types || []).includes('Files')) e.preventDefault(); };
+    window.addEventListener('dragover', ignorar);
+    window.addEventListener('drop', ignorar);
+    return () => { window.removeEventListener('dragover', ignorar); window.removeEventListener('drop', ignorar); };
+  }, []);
+
   useEffect(() => {
     const syncCreadorDefault = () => {
       fetch('http://localhost:4949/api/creador/config')

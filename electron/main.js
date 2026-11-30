@@ -86,6 +86,11 @@ function createWindow() {
     mainWindow?.show();
   });
 
+  // Never leave the studio page: a dropped file or a stray link would replace the whole interface.
+  mainWindow.webContents.on('will-navigate', (e, url) => {
+    if (!/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?\//.test(url)) e.preventDefault();
+  });
+
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     if (url.startsWith('https:') || url.startsWith('http:')) {
       shell.openExternal(url);
