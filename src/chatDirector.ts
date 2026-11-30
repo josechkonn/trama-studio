@@ -54,3 +54,42 @@ export function quitarAvances(texto: string): string {
     .replace(/\n{3,}/g, '\n\n')
     .trim();
 }
+
+export interface ToolBatchItem {
+  id: string;
+  name: string;
+  status: string;
+  target?: string;
+  operation?: string;
+}
+
+/** Separa las herramientas ya terminadas de las que siguen ejecutándose para anclarlas a un avance. */
+export function partirHerramientasParaAvance<T extends ToolBatchItem>(tools: T[]): { cerradas: T[]; activas: T[] } {
+  const cerradas: T[] = [];
+  const activas: T[] = [];
+  for (const tool of tools || []) {
+    if (tool.status === 'running') activas.push(tool);
+    else cerradas.push(tool);
+  }
+  return { cerradas, activas };
+}
+
+/** Indica si ya se acumularon suficientes pasos completados para cerrar un bloque automático en el chat. */
+export function debeCerrarLoteAutomatico<T extends ToolBatchItem>(tools: T[], limite = 6): boolean {
+  let completadas = 0;
+  for (const tool of tools || []) {
+    if (tool.status !== 'running') completadas++;
+    if (completadas >= limite) return true;
+  }
+  return false;
+}
+
+/** Genera un resumen corto en español para un bloque cerrado de herramientas sin exponer rutas absolutas. */
+export function resumenLoteHerramientas<T extends ToolBatchItem>(tools: T[]): string {
+  const lista = tools || [];
+  const n = lista.length;
+  const ultima = lista[lista.length - 1];
+  const objetivo = ultima?.target ? humanizarRutas(String(ultima.target)).trim() : '';
+  const cola = objetivo ? ` (${objetivo.slice(0, 48)})` : '';
+  return `Completé ${n} ${n === 1 ? 'paso' : 'pasos'} de trabajo${cola}. Sigo con el siguiente bloque.`;
+}
