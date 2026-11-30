@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { GestorCuentasAntigravity } from '../resources/motor/cuentas-antigravity.mjs';
+import { buscarCliAntigravity, lanzarAgyAcp } from '../resources/motor/acp-engine.mjs';
 
 function crearFakeAcpScript(dir) {
   const script = path.join(dir, 'fake-acp.mjs');
@@ -123,6 +124,115 @@ test('iniciarLoginOAuth mantiene el flujo OAuth directo cuando hay Client ID y C
     } finally {
       try { gestor.servidorOAuth?.close(); } catch {}
     }
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('listarCuentas responde de inmediato sin lanzar ACP cuando no hay cuenta conectada', async () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'trama-agy-empty-'));
+  try {
+    let acpInvocado = false;
+    const gestor = new GestorCuentasAntigravity(path.join(tmp, 'app'), {
+      lanzarAcp: () => {
+        acpInvocado = true;
+        throw new Error('No debería invocar ACP sin cuenta activa');
+      },
+      listarModelos: async () => {
+        acpInvocado = true;
+        return { models: [{ id: 'x', name: 'X' }], tier: null };
+      },
+      resolverCredenciales: () => ({ clientId: null, clientSecret: null })
+    });
+
+    const t0 = Date.now();
+    const res = await gestor.listarCuentas();
+    assert.equal(acpInvocado, false);
+    assert.equal(res.activa, null);
+    assert.deepEqual(res.cuentas, []);
+    assert.deepEqual(res.models, []);
+    assert.ok(Date.now() - t0 < 1000, 'listarCuentas sin cuentas no debe bloquearse');
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('buscarCliAntigravity ignora el IDE (antigravity/antigravity.exe) y solo acepta el CLI agy', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'trama-agy-cli-'));
+  try {
+    // Directorio que solo contiene el ejecutable del IDE Antigravity (NO agy)
+    const soloIde = path.join(tmp, 'solo-ide');
+    fs.mkdirSync(soloIde, { recursive: true });
+    fs.writeFileSync(path.join(soloIde, 'antigravity'), '#!/bin/sh\n');
+    fs.writeFileSync(path.join(soloIde, 'antigravity.exe'), '');
+    fs.writeFileSync(path.join(soloIde, 'antigravity.cmd'), '');
+
+    assert.equal(
+      buscarCliAntigravity({ dirs: [soloIde], platform: 'darwin' }),
+      null
+    );
+    assert.equal(
+      buscarCliAntigravity({ dirs: [soloIde], platform: 'win32' }),
+      null
+    );
+
+    // Directorio que contiene agy CLI
+    const conAgy = path.join(tmp, 'con-agy');
+    fs.mkdirSync(conAgy, { recursive: true });
+    fs.writeFileSync(path.join(conAgy, 'agy'), '#!/bin/sh\n');
+    fs.writeFileSync(path.join(conAgy, 'agy.cmd'), '');
+
+    assert.equal(
+      buscarCliAntigravity({ dirs: [soloIde, conAgy], platform: 'darwin' }),
+      path.join(conAgy, 'agy')
+    );
+    assert.equal(
+      buscarCliAntigravity({ dirs: [soloIde, conAgy], platform: 'win32' }),
+      path.join(conAgy, 'agy.cmd')
+    );
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('iniciarLoginAcpNativo rechaza con error si el proceso ACP falla al iniciar en vez de fingir éxito', async () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'trama-agy-fail-'));
+  try {
+    const brokenScript = path.join(tmp, 'broken-acp.mjs');
+    fs.writeFileSync(brokenScript, 'console.error("Fallo simulado de ACP"); process.exit(1);\n', 'utf8');
+
+    const gestor = new GestorCuentasAntigravity(path.join(tmp, 'app'), {
+      lanzarAcp: (baseDir) => ({
+        command: process.execPath,
+        args: [brokenScript],
+        env: { ...process.env, GEMINI_HOME: path.join(baseDir, 'data', 'antigravity') }
+      }),
+      resolverCredenciales: () => ({ clientId: null, clientSecret: null })
+    });
+
+    await assert.rejects(
+      () => gestor.iniciarLoginOAuth(),
+      /ACP-Login|Fallo simulado|se cerró/i
+    );
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('lanzarAgyAcp encuentra agy_acp_server.par en fallbackAppSupport aunque baseAppSupport sea un directorio temporal', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'trama-agy-fallback-'));
+  try {
+    const tempBase = path.join(tmp, 'temp-login');
+    const appBase = path.join(tmp, 'app-support');
+    const parDir = path.join(appBase, 'piezas', 'agentes', 'antigravity', '1.4.1');
+    fs.mkdirSync(parDir, { recursive: true });
+    const parPath = path.join(parDir, 'agy_acp_server.par');
+    fs.writeFileSync(parPath, '#!/bin/sh\n');
+
+    const res = lanzarAgyAcp(tempBase, undefined, appBase);
+    assert.equal(res.command, parPath);
+    assert.deepEqual(res.args, []);
+    assert.equal(res.env.GEMINI_HOME, path.join(tempBase, 'data', 'antigravity'));
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

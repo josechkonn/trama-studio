@@ -594,12 +594,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const handleIniciarOAuth = async () => {
     setConectandoOAuth(true);
     try {
-      setOauthFeedback({ ok: true, text: 'Se abrió el navegador para iniciar sesión con Google…' });
+      setOauthFeedback({ ok: true, text: 'Iniciando conexión con Google…' });
       const data = await postJson('/api/antigravity/iniciar-oauth');
       if (!data.success) {
         setOauthFeedback({ ok: false, text: data.error || 'No se pudo iniciar sesión.' });
         return;
       }
+      setOauthFeedback({ ok: true, text: 'Se abrió el navegador para iniciar sesión con Google…' });
       const poll = window.setInterval(async () => {
         const d = await (await fetch(`${API}/api/antigravity/cuentas`)).json();
         const { cuentas, activa } = agyRef.current;

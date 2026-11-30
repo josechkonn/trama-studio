@@ -34,6 +34,7 @@ export class GestorCuentasAntigravity {
     this.catalogoMem = null;
     this.promesaCatalogo = null;
     this._lanzarAcp = opciones.lanzarAcp || lanzarAgyAcp;
+    this._listarModelos = opciones.listarModelos || listarModelosAntigravity;
     this._resolverCredencialesCustom = opciones.resolverCredenciales || null;
     this._obtenerUserInfoCustom = opciones.obtenerUserInfo || null;
     fs.mkdirSync(this.tokenDir, { recursive: true });
@@ -41,11 +42,21 @@ export class GestorCuentasAntigravity {
 
   async obtenerCatalogo(email, forzar = false) {
     const cuenta = String(email || '').toLowerCase();
+    if (!cuenta || !fs.existsSync(this.tokenFile)) {
+      return { email: cuenta, models: [], tier: null };
+    }
     if (!forzar && this.catalogoMem && this.catalogoMem.email === cuenta && this.catalogoMem.models?.length) {
       return this.catalogoMem;
     }
+    if (!forzar) {
+      const guardado = this.cargarCuentasData().catalogo;
+      if (guardado && String(guardado.email || '').toLowerCase() === cuenta && guardado.models?.length) {
+        this.catalogoMem = guardado;
+        return guardado;
+      }
+    }
     if (!this.promesaCatalogo) {
-      this.promesaCatalogo = listarModelosAntigravity({ baseAppSupport: this.appSupportDir })
+      this.promesaCatalogo = this._listarModelos({ baseAppSupport: this.appSupportDir })
         .then(cat => {
           if (cat?.models?.length) {
             this.catalogoMem = { email: cuenta, models: cat.models, tier: cat.tier || null };
@@ -196,45 +207,51 @@ export class GestorCuentasAntigravity {
         const ideRaw = JSON.parse(fs.readFileSync(idePath, 'utf8'));
         const rf = ideRaw.token?.refresh_token;
         if (rf) {
-          const ideToken = {
-            client_id: clientId,
-            client_secret: clientSecret,
-            refresh_token: rf,
-            token_uri: 'https://oauth2.googleapis.com/token',
-            scopes: SCOPES_DEFAULT,
-            project_id: 'aicode-consumers'
-          };
-          const info = await this.obtenerUserInfo(ideToken);
-          const email = info?.email || '';
-          const nombre = info?.name || 'Cuenta Google (IDE)';
-          const picture = info?.picture || null;
+          const yaRegistrada = data.cuentas.find(c => c.token?.refresh_token === rf);
+          if (!yaRegistrada) {
+            const ideToken = {
+              client_id: clientId,
+              client_secret: clientSecret,
+              refresh_token: rf,
+              token_uri: 'https://oauth2.googleapis.com/token',
+              scopes: SCOPES_DEFAULT,
+              project_id: 'aicode-consumers'
+            };
+            const info = await this.obtenerUserInfo(ideToken);
+            const email = info?.email || '';
+            const nombre = info?.name || 'Cuenta Google (IDE)';
+            const picture = info?.picture || null;
 
-          const existe = data.cuentas.find(c => c.email.toLowerCase() === email.toLowerCase());
-          if (!existe) {
-            data.cuentas.push({
-              id: email.replace(/[^a-zA-Z0-9]/g, '_'),
-              email,
-              nombre,
-              picture,
-              origen: 'ide-antigravity',
-              token: ideToken,
-              estadoCuota: {
-                disponible: true,
-                mensaje: 'Cuota activa y disponible',
-                resetsIn: null,
-                verificadoAt: Date.now()
-              }
-            });
-            modificado = true;
-          } else {
-            existe.token = ideToken;
-            if (info?.name) existe.nombre = info.name;
-            if (info?.picture) existe.picture = info.picture;
-            existe.origen = 'ide-antigravity';
-          }
+            const existe = data.cuentas.find(c => c.email.toLowerCase() === email.toLowerCase());
+            if (!existe) {
+              data.cuentas.push({
+                id: email.replace(/[^a-zA-Z0-9]/g, '_'),
+                email,
+                nombre,
+                picture,
+                origen: 'ide-antigravity',
+                token: ideToken,
+                estadoCuota: {
+                  disponible: true,
+                  mensaje: 'Cuota activa y disponible',
+                  resetsIn: null,
+                  verificadoAt: Date.now()
+                }
+              });
+              modificado = true;
+            } else {
+              existe.token = ideToken;
+              if (info?.name) existe.nombre = info.name;
+              if (info?.picture) existe.picture = info.picture;
+              existe.origen = 'ide-antigravity';
+            }
 
-          if (!data.activa) {
-            data.activa = email;
+            if (!data.activa) {
+              data.activa = email;
+              modificado = true;
+            }
+          } else if (!data.activa) {
+            data.activa = yaRegistrada.email;
             modificado = true;
           }
         }
@@ -265,7 +282,21 @@ export class GestorCuentasAntigravity {
   async listarCuentas({ refrescar = false } = {}) {
     const data = await this.sincronizarCuentasLocales();
     const { clientId, clientSecret } = this.resolverCredenciales();
-    const cat = await this.obtenerCatalogo(data.activa, refrescar);
+    let cat = { email: String(data.activa || '').toLowerCase(), models: [], tier: null };
+    if (data.activa) {
+      const cuentaActiva = String(data.activa).toLowerCase();
+      if (refrescar) {
+        cat = await this.obtenerCatalogo(data.activa, true);
+      } else if (this.catalogoMem?.email === cuentaActiva && this.catalogoMem.models?.length) {
+        cat = this.catalogoMem;
+      } else if (data.catalogo && String(data.catalogo.email || '').toLowerCase() === cuentaActiva && data.catalogo.models?.length) {
+        this.catalogoMem = data.catalogo;
+        cat = data.catalogo;
+      } else {
+        // Cargar catálogo en segundo plano para no bloquear el listado de cuentas en la UI
+        void this.obtenerCatalogo(data.activa, false).catch(() => {});
+      }
+    }
     return {
       activa: data.activa,
       models: cat.models || [],
@@ -338,7 +369,7 @@ export class GestorCuentasAntigravity {
     let resetsIn = null;
 
     try {
-      const { command, args, env } = lanzarAgyAcp(tempDir);
+      const { command, args, env } = this._lanzarAcp(tempDir, undefined, this.appSupportDir);
       const rpc = new RpcLineas('ACP-Ping', command, args, { env });
       
       await rpc.request('initialize', {
@@ -482,10 +513,10 @@ export class GestorCuentasAntigravity {
 
     let launch;
     try {
-      launch = this._lanzarAcp(tempDir);
+      launch = this._lanzarAcp(tempDir, undefined, this.appSupportDir);
     } catch {
       try { fs.rmSync(tempDir, { recursive: true, force: true }); } catch {}
-      throw new Error('No se encontró Antigravity instalado en este equipo. Instala Antigravity (IDE o CLI) e inicia sesión allí, o configura credenciales OAuth en Avanzado.');
+      throw new Error('No se encontró el CLI de Antigravity (agy) en este equipo. Instala Antigravity CLI (agy) o configura credenciales OAuth en Opciones avanzadas.');
     }
 
     const cleanEnv = {
@@ -542,21 +573,33 @@ export class GestorCuentasAntigravity {
 
     let timerId;
     const timeoutUrl = new Promise((resolve) => {
-      timerId = setTimeout(() => resolve(null), 2500);
+      timerId = setTimeout(() => resolve({ ok: true, authUrl: null }), 2500);
       timerId.unref?.();
     });
-    // Avoid unhandled rejection if caller doesn't await completado directly (e.g. HTTP route)
+    // Si falla durante el arranque (antes de abrir OAuth), propagamos el error al caller;
+    // si falla más tarde en segundo plano, evitamos unhandled rejection.
+    let observado = false;
     completado.catch((err) => {
-      console.warn('[TRAMA Studio] Login ACP nativo no completado:', err.message);
+      if (observado) {
+        console.warn('[TRAMA Studio] Login ACP nativo no completado:', err.message);
+      }
     });
-    const authUrl = await Promise.race([
-      esperaUrl,
-      completado.then(() => authUrlDetectada).catch(() => authUrlDetectada),
+    const inicio = await Promise.race([
+      esperaUrl.then((url) => ({ ok: true, authUrl: url })),
+      completado.then(
+        () => ({ ok: true, authUrl: authUrlDetectada }),
+        (err) => ({ ok: false, error: err })
+      ),
       timeoutUrl
     ]);
     clearTimeout(timerId);
+    observado = true;
 
-    return { authUrl: authUrl || null, port: null, modo: 'acp-nativo', completado };
+    if (!inicio.ok) {
+      throw inicio.error;
+    }
+
+    return { authUrl: inicio.authUrl || null, port: null, modo: 'acp-nativo', completado };
   }
 
   async iniciarLoginOAuth() {

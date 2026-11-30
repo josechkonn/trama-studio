@@ -299,20 +299,24 @@ function formatearSalida(u) {
   return texto || (typeof u.rawOutput === 'string' ? u.rawOutput : u.rawOutput ? JSON.stringify(u.rawOutput, null, 2) : '');
 }
 
-function buscarCliAntigravity() {
-  const nombres = process.platform === 'win32'
-    ? ['agy.exe', 'agy.cmd', 'antigravity.exe', 'antigravity.cmd']
-    : ['agy', 'antigravity'];
-  const pathDirs = String(process.env.PATH || '').split(process.platform === 'win32' ? ';' : ':').filter(Boolean);
-  const winDirs = process.platform === 'win32'
-    ? [
-        join(process.env.LOCALAPPDATA || join(homedir(), 'AppData', 'Local'), 'Programs', 'Antigravity'),
-        join(process.env.LOCALAPPDATA || join(homedir(), 'AppData', 'Local'), 'Programs', 'antigravity'),
-        join(process.env.APPDATA || join(homedir(), 'AppData', 'Roaming'), 'npm')
-      ]
-    : [];
-  const dirs = [...new Set([...carpetasHerramientas(), ...winDirs, ...pathDirs])];
-  for (const dir of dirs) {
+export function buscarCliAntigravity({ dirs, platform = process.platform } = {}) {
+  // Solo el CLI `agy` expone el subcomando `acp`. El binario `antigravity` / `antigravity.exe`
+  // pertenece al IDE de escritorio (VS Code) y al lanzarlo con `acp` abre la ventana del IDE.
+  const nombres = platform === 'win32'
+    ? ['agy.exe', 'agy.cmd']
+    : ['agy'];
+  let searchDirs = dirs;
+  if (!searchDirs) {
+    const pathDirs = String(process.env.PATH || '').split(platform === 'win32' ? ';' : ':').filter(Boolean);
+    const winDirs = platform === 'win32'
+      ? [
+          join(process.env.APPDATA || join(homedir(), 'AppData', 'Roaming'), 'npm'),
+          join(process.env.LOCALAPPDATA || join(homedir(), 'AppData', 'Local'), 'Microsoft', 'WinGet', 'Links')
+        ]
+      : [];
+    searchDirs = [...new Set([...carpetasHerramientas(), ...winDirs, ...pathDirs])];
+  }
+  for (const dir of searchDirs) {
     for (const nombre of nombres) {
       const full = join(dir, nombre);
       if (existsSync(full)) return full;
@@ -324,12 +328,15 @@ function buscarCliAntigravity() {
 /**
  * Lanza el servidor ACP de Antigravity garantizando autenticación OAuth personal
  */
-export function lanzarAgyAcp(baseAppSupport = appDataDir(), binary = process.env.TRAMA_ACP_BIN) {
-  const exeCandidates = [
+export function lanzarAgyAcp(baseAppSupport = appDataDir(), binary = process.env.TRAMA_ACP_BIN, fallbackAppSupport = appDataDir()) {
+  const exeCandidates = [...new Set([
     ...(binary ? [binary] : []),
     join(baseAppSupport, 'piezas', 'agentes', 'antigravity', '1.4.1', 'agy_acp_server.par'),
+    ...(fallbackAppSupport && fallbackAppSupport !== baseAppSupport
+      ? [join(fallbackAppSupport, 'piezas', 'agentes', 'antigravity', '1.4.1', 'agy_acp_server.par')]
+      : []),
     ...(process.resourcesPath ? [join(process.resourcesPath, 'agy_acp_server.par')] : [])
-  ];
+  ])];
 
   let exe = binary || exeCandidates.find(p => existsSync(p));
   let args = [];
@@ -341,7 +348,7 @@ export function lanzarAgyAcp(baseAppSupport = appDataDir(), binary = process.env
     }
   }
   if (!exe) {
-    throw new Error('No se encontró Antigravity en este equipo. Instala Antigravity (IDE o CLI) para conectar tu cuenta de Google.');
+    throw new Error('No se encontró el CLI de Antigravity (agy) en este equipo. Instala Antigravity CLI (agy) o configura credenciales OAuth en Opciones avanzadas.');
   }
 
   const datosAgy = join(baseAppSupport, 'data', 'antigravity');
@@ -377,10 +384,13 @@ export function lanzarAgyAcp(baseAppSupport = appDataDir(), binary = process.env
     }
   }
 
-  const harnessCandidates = [
+  const harnessCandidates = [...new Set([
     join(dirname(exe), 'localharness_external'),
-    join(baseAppSupport, 'piezas', 'agentes', 'antigravity', '1.4.1', 'localharness_external')
-  ];
+    join(baseAppSupport, 'piezas', 'agentes', 'antigravity', '1.4.1', 'localharness_external'),
+    ...(fallbackAppSupport && fallbackAppSupport !== baseAppSupport
+      ? [join(fallbackAppSupport, 'piezas', 'agentes', 'antigravity', '1.4.1', 'localharness_external')]
+      : [])
+  ])];
   const harness = harnessCandidates.find(p => existsSync(p)) || 'localharness_external';
 
   const env = {
