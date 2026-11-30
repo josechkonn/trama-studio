@@ -39,6 +39,7 @@ export class GestorCuentasAntigravity {
     this._resolverCredencialesCustom = opciones.resolverCredenciales || null;
     this._obtenerUserInfoCustom = opciones.obtenerUserInfo || null;
     this.estadoInstalacionAcp = null;
+    this.loginAuthUrl = null;
     fs.mkdirSync(this.tokenDir, { recursive: true });
   }
 
@@ -503,11 +504,12 @@ export class GestorCuentasAntigravity {
     return email;
   }
 
-  async iniciarLoginAcpNativo() {
+  async iniciarLoginAcpNativo({ onAuthUrl } = {}) {
     if (this.loginAcpActivo) {
       try { this.loginAcpActivo.close(false); } catch {}
       this.loginAcpActivo = null;
     }
+    this.loginAuthUrl = null;
 
     const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'trama_agy_login_'));
     const tokenDir = path.join(tempDir, 'data', 'antigravity', 'antigravity-acp');
@@ -563,6 +565,8 @@ export class GestorCuentasAntigravity {
           txt.match(/https:\/\/accounts\.google\.com\/[^\s"'<>]+/)?.[0];
         if (match && !authUrlDetectada) {
           authUrlDetectada = match;
+          this.loginAuthUrl = match;
+          try { onAuthUrl?.(match); } catch {}
           resolverUrl?.(authUrlDetectada);
         }
       }
@@ -575,7 +579,7 @@ export class GestorCuentasAntigravity {
           protocolVersion: 1,
           clientCapabilities: { fs: { readTextFile: true, writeTextFile: false }, terminal: false },
           clientInfo: { name: 'zed', version: '0.0.0' }
-        }, 30000);
+        }, 60000);
 
         await rpc.request('authenticate', { methodId: 'oauth-personal' }, 180000);
 
@@ -592,7 +596,10 @@ export class GestorCuentasAntigravity {
         const info = await this.obtenerUserInfo(token);
         return this.registrarCuentaDesdeToken(token, info, 'acp-oauth');
       } finally {
-        if (this.loginAcpActivo === rpc) this.loginAcpActivo = null;
+        if (this.loginAcpActivo === rpc) {
+          this.loginAcpActivo = null;
+          this.loginAuthUrl = null;
+        }
         try { rpc.close(false); } catch {}
         try { fs.rmSync(tempDir, { recursive: true, force: true }); } catch {}
       }
@@ -600,7 +607,7 @@ export class GestorCuentasAntigravity {
 
     let timerId;
     const timeoutUrl = new Promise((resolve) => {
-      timerId = setTimeout(() => resolve({ ok: true, authUrl: null }), 15000);
+      timerId = setTimeout(() => resolve({ ok: true, authUrl: null }), 45000);
       timerId.unref?.();
     });
     // Si falla durante el arranque (antes de abrir OAuth), propagamos el error al caller;
@@ -629,10 +636,10 @@ export class GestorCuentasAntigravity {
     return { authUrl: inicio.authUrl || null, port: null, modo: 'acp-nativo', completado };
   }
 
-  async iniciarLoginOAuth() {
+  async iniciarLoginOAuth(opciones = {}) {
     const { clientId, clientSecret } = this.resolverCredenciales();
     if (!clientId || !clientSecret) {
-      return this.iniciarLoginAcpNativo();
+      return this.iniciarLoginAcpNativo(opciones);
     }
 
     if (this.servidorOAuth) {

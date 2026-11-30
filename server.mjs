@@ -922,17 +922,24 @@ app.post('/api/antigravity/vincular-ide', async (req, res) => {
 });
 
 app.get('/api/antigravity/estado-instalacion', (_req, res) => {
-  res.json({ success: true, estado: gestorCuentas.estadoInstalacionAcp || null });
+  res.json({
+    success: true,
+    estado: gestorCuentas.estadoInstalacionAcp || null,
+    authUrl: gestorCuentas.loginAuthUrl || null
+  });
 });
 
 app.post('/api/antigravity/iniciar-oauth', async (req, res) => {
   try {
-    const { authUrl, port, modo } = await gestorCuentas.iniciarLoginOAuth();
-    if (authUrl) {
-      try {
-        abrir(String(authUrl)).catch(() => {});
-      } catch {}
-    }
+    const abrirEnCliente = Boolean(req.body?.abrirEnCliente);
+    let abiertoEnServidor = false;
+    const abrirUnaVez = (url) => {
+      if (abrirEnCliente || abiertoEnServidor || !url) return;
+      abiertoEnServidor = true;
+      try { abrir(String(url)).catch(() => {}); } catch {}
+    };
+    const { authUrl, port, modo } = await gestorCuentas.iniciarLoginOAuth({ onAuthUrl: abrirUnaVez });
+    if (authUrl) abrirUnaVez(authUrl);
     res.json({ success: true, authUrl: authUrl || null, port: port || null, modo: modo || 'oauth' });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });

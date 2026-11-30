@@ -512,7 +512,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [customClientSecret, setCustomClientSecret] = useState('');
   const [mostrarConfigOAuth, setMostrarConfigOAuth] = useState(false);
   const [guardandoConfigOAuth, setGuardandoConfigOAuth] = useState(false);
-  const [oauthFeedback, setOauthFeedback] = useState<{ ok: boolean; text: string } | null>(null);
+  const [oauthFeedback, setOauthFeedback] = useState<{ ok: boolean; text: string; url?: string } | null>(null);
   const [conectandoOAuth, setConectandoOAuth] = useState(false);
   const [acpInstalacion, setAcpInstalacion] = useState<{
     fase: 'preparando' | 'descargando' | 'extrayendo' | 'listo';
@@ -599,22 +599,46 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     }
   };
 
+  const abrirUrlOAuth = (url: string) => {
+    const nat = (window as any).tramaNative;
+    if (nat?.openExternal) {
+      void nat.openExternal(url);
+    } else {
+      window.open(url, '_blank', 'noopener,noreferrer');
+    }
+  };
+
   const handleIniciarOAuth = async () => {
     setConectandoOAuth(true);
     setOauthFeedback(null);
     let progresoTimer: number | null = null;
+    let urlAbierta: string | null = null;
+    const abrirSiNueva = (url?: string | null) => {
+      if (!url || url === urlAbierta) return;
+      urlAbierta = url;
+      abrirUrlOAuth(url);
+      setOauthFeedback({
+        ok: true,
+        text: 'Se abrió el navegador para iniciar sesión con Google.',
+        url
+      });
+    };
     const consultarProgreso = async () => {
       try {
         const res = await fetch(`${API}/api/antigravity/estado-instalacion`);
         const d = await res.json();
-        if (d.success) setAcpInstalacion(d.estado || null);
+        if (d.success) {
+          setAcpInstalacion(d.estado || null);
+          if (d.authUrl) abrirSiNueva(d.authUrl);
+        }
       } catch {}
     };
     try {
-      setOauthFeedback({ ok: true, text: 'Preparando conexión con Google…' });
+      const abrirEnCliente = Boolean((window as any).tramaNative?.openExternal);
+      setOauthFeedback({ ok: true, text: 'Iniciando Antigravity y preparando el enlace de Google…' });
       progresoTimer = window.setInterval(consultarProgreso, 400);
       void consultarProgreso();
-      const data = await postJson('/api/antigravity/iniciar-oauth');
+      const data = await postJson('/api/antigravity/iniciar-oauth', { abrirEnCliente });
       if (progresoTimer !== null) {
         window.clearInterval(progresoTimer);
         progresoTimer = null;
@@ -624,8 +648,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         setOauthFeedback({ ok: false, text: data.error || 'No se pudo iniciar sesión.' });
         return;
       }
-      setOauthFeedback({ ok: true, text: 'Se abrió el navegador para iniciar sesión con Google…' });
+      if (data.authUrl) {
+        abrirSiNueva(data.authUrl);
+      } else if (!urlAbierta) {
+        setOauthFeedback({ ok: true, text: 'Antigravity está arrancando… esperando el enlace de Google.' });
+      }
       const poll = window.setInterval(async () => {
+        if (!urlAbierta) {
+          try {
+            const st = await (await fetch(`${API}/api/antigravity/estado-instalacion`)).json();
+            if (st.success && st.authUrl) abrirSiNueva(st.authUrl);
+          } catch {}
+        }
         const d = await (await fetch(`${API}/api/antigravity/cuentas`)).json();
         const { cuentas, activa } = agyRef.current;
         if (d.success && Array.isArray(d.cuentas)) {
@@ -643,7 +677,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           }
         }
       }, 2000);
-      window.setTimeout(() => window.clearInterval(poll), 120000);
+      window.setTimeout(() => window.clearInterval(poll), 180000);
     } catch (e: any) {
       setOauthFeedback({ ok: false, text: e.message || 'No se pudo iniciar sesión.' });
     } finally {
@@ -1161,7 +1195,20 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     }`}
                   >
                     {oauthFeedback.ok ? <Check className="w-4 h-4 mt-0.5 flex-shrink-0" /> : <AlertTriangle className="w-4 h-4 mt-0.5 flex-shrink-0" />}
-                    <span>{oauthFeedback.text}</span>
+                    <div className="space-y-1">
+                      <span>{oauthFeedback.text}</span>
+                      {oauthFeedback.url && (
+                        <div>
+                          <button
+                            type="button"
+                            onClick={() => abrirUrlOAuth(oauthFeedback.url!)}
+                            className="text-[12px] underline underline-offset-2 text-emerald-300 hover:text-emerald-200 cursor-pointer"
+                          >
+                            Si no se abrió, haz clic aquí para abrir Google en el navegador
+                          </button>
+                        </div>
+                      )}
+                    </div>
                   </div>
                 )}
 
