@@ -301,13 +301,14 @@ export class GestorCuentasAntigravity {
       } else if (data.catalogo && String(data.catalogo.email || '').toLowerCase() === cuentaActiva && data.catalogo.models?.length) {
         this.catalogoMem = data.catalogo;
         cat = data.catalogo;
-      } else {
-        // Cargar catálogo en segundo plano para no bloquear el listado de cuentas en la UI
+      } else if (this.promesaCatalogo || Date.now() - (this.ultimoIntentoCatalogo || 0) > 60000) {
+        // Cargar catálogo en segundo plano para no bloquear el listado de cuentas en la UI (sin conexión: una vez por minuto)
+        this.ultimoIntentoCatalogo = Date.now();
         void this.obtenerCatalogo(data.activa, false).catch(() => {});
         actualizando = true;
       }
       // One background re-read at a time, and at most once a minute when it keeps failing (offline).
-      if (!refrescar && !actualizando && !catalogoVigente(cat) && (this.promesaCatalogo || Date.now() - (this.ultimoIntentoCatalogo || 0) > 60000)) {
+      if (!refrescar && !actualizando && cat.models?.length && !catalogoVigente(cat) && (this.promesaCatalogo || Date.now() - (this.ultimoIntentoCatalogo || 0) > 60000)) {
         this.ultimoIntentoCatalogo = Date.now();
         void this.obtenerCatalogo(data.activa, true).catch(() => {});
         actualizando = true;

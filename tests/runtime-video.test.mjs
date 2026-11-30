@@ -139,3 +139,23 @@ test('crearRuntimeVideo does nothing in development (no manifest next to the app
     assert.equal(await rt.asegurar(), null)
   } finally { rmSync(base, { recursive: true, force: true }) }
 })
+
+test('extraerRuntime rejects entries that climb out of the target and packages missing files', async () => {
+  const { gzipSync } = await import('node:zlib')
+  const base = tmp('evil')
+  try {
+    const entrada = (ruta, datos) => {
+      const n = Buffer.from(ruta)
+      const cab = Buffer.alloc(4 + n.length + 12)
+      cab.writeUInt32BE(n.length, 0); n.copy(cab, 4); cab.writeUInt32BE(0o644, 4 + n.length); cab.writeBigUInt64BE(BigInt(datos.length), 8 + n.length)
+      return Buffer.concat([cab, datos])
+    }
+    const paquete = (...e) => gzipSync(Buffer.concat([Buffer.from('TRPK1\n'), ...e, Buffer.alloc(4)]))
+    writeFileSync(join(base, 'malo.gz'), paquete(entrada('../fuera.txt', Buffer.from('x'))))
+    await assert.rejects(extraerRuntime({ archivo: join(base, 'malo.gz'), destino: join(base, 'x') }), /no válida/)
+    assert.equal(existsSync(join(base, 'fuera.txt')), false)
+
+    writeFileSync(join(base, 'corto.gz'), paquete(entrada('a.txt', Buffer.from('a'))))
+    await assert.rejects(extraerRuntime({ archivo: join(base, 'corto.gz'), destino: join(base, 'y'), esperados: 2 }), /incompleto/)
+  } finally { rmSync(base, { recursive: true, force: true }) }
+})

@@ -98,7 +98,7 @@ class Lector {
 }
 
 /** Unpacks a .trpk.gz into `destino` (which must not exist yet), writing many files at once. */
-export async function extraerRuntime({ archivo, destino, onProgreso = () => {}, paralelo = 24 }) {
+export async function extraerRuntime({ archivo, destino, onProgreso = () => {}, paralelo = 24, esperados = null }) {
   const total = (await fs.stat(archivo)).size || 1
   const entrada = createReadStream(archivo, { highWaterMark: 1 << 20 })
   const gunzip = createGunzip()
@@ -113,6 +113,7 @@ export async function extraerRuntime({ archivo, destino, onProgreso = () => {}, 
   const raiz = destino.endsWith(sep) ? destino : destino + sep
   const carpetas = new Set()
   const pendientes = new Set()
+  let escritos = 0
   let fallo = null
   const escribir = async (ruta, datos, modo) => {
     const dir = dirname(ruta)
@@ -132,6 +133,7 @@ export async function extraerRuntime({ archivo, destino, onProgreso = () => {}, 
       const ruta = join(destino, ...rel.split('/'))
       if (!ruta.startsWith(raiz) || rel.split('/').includes('..')) throw new Error(`Ruta no válida en el paquete: ${rel}`)
       const datos = tamano ? await lector.tomar(tamano) : Buffer.alloc(0)
+      escritos++
       const p = escribir(ruta, datos, modo).catch((e) => { fallo ||= e }).finally(() => pendientes.delete(p))
       pendientes.add(p)
       if (pendientes.size >= paralelo) await Promise.race(pendientes)
@@ -140,10 +142,21 @@ export async function extraerRuntime({ archivo, destino, onProgreso = () => {}, 
     }
     await Promise.all(pendientes)
     if (fallo) throw fallo
+    if (Number.isFinite(esperados) && escritos !== esperados) throw new Error(`El paquete del motor de video está incompleto (${escritos} de ${esperados} archivos).`)
     avisar(true)
   } finally {
     entrada.destroy()
     gunzip.destroy()
+  }
+}
+
+// On Windows an antivirus scan can hold a just-written folder for a moment (EBUSY / EPERM): try again briefly.
+async function renombrarConReintentos(de, a, intentos = 8) {
+  for (let i = 0; ; i++) {
+    try { return renameSync(de, a) } catch (e) {
+      if (i >= intentos || !['EBUSY', 'EPERM', 'EACCES'].includes(e?.code)) throw e
+      await new Promise((ok) => setTimeout(ok, 250 * (i + 1)))
+    }
   }
 }
 
@@ -192,10 +205,10 @@ export function crearRuntimeVideo({
     const parcial = `${dirFinal}.parcial`
     rmSync(parcial, { recursive: true, force: true })
     avisar({ fase: 'extrayendo', porcentaje: 0 })
-    await extraerRuntime({ archivo, destino: parcial, onProgreso: avisar })
+    await extraerRuntime({ archivo, destino: parcial, onProgreso: avisar, esperados: manifiesto.archivos })
     writeFileSync(join(parcial, LISTO), JSON.stringify({ hash: manifiesto.hash, archivos: manifiesto.archivos }))
-    rmSync(dirFinal, { recursive: true, force: true })
-    renameSync(parcial, dirFinal)
+    rmSync(dirFinal, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+    await renombrarConReintentos(parcial, dirFinal)
     if (descargado) rmSync(archivo, { force: true })
     limpiarViejos()
     process.env.TRAMA_VIDEO_RUNTIME = dirFinal

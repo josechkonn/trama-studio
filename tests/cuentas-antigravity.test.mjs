@@ -357,3 +357,26 @@ test('listarCuentas refreshes a stale model catalog in the background so new pla
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test('offline with no saved catalog: one background attempt per minute, so the UI stops asking', async () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'trama-agy-offline-'));
+  try {
+    let llamadas = 0;
+    const gestor = new GestorCuentasAntigravity(path.join(tmp, 'app'), {
+      listarModelos: async () => { llamadas++; throw new Error('sin conexión'); },
+      resolverCredenciales: () => ({ clientId: null, clientSecret: null })
+    });
+    const email = 'ana@example.com';
+    fs.writeFileSync(gestor.tokenFile, '{}');
+    gestor.guardarCuentasData({ activa: email, cuentas: [{ id: 'ana', email, nombre: 'Ana', token: {}, origen: 'oauth' }] });
+    assert.equal((await gestor.listarCuentas()).actualizando, true);
+    await gestor.promesaCatalogo;
+    const segunda = await gestor.listarCuentas();
+    const tercera = await gestor.listarCuentas();
+    assert.equal(llamadas, 1);
+    assert.equal(segunda.actualizando, false);
+    assert.equal(tercera.actualizando, false);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
