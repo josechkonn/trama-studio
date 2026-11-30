@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { AlertCircle, Check, Download, Loader2 } from 'lucide-react';
 import { TRAMA_THEME } from '../theme/tokens';
+import { ListaDependencias } from './ListaDependencias';
 import {
   necesitaPreparar,
   resumirPiezas,
@@ -44,136 +44,89 @@ export const PrimerArranqueVista: React.FC<VistaProps> = ({
     .filter((i) => Boolean(seleccionados[i.id]) && i.estado !== 'listo')
     .reduce((acc, i) => acc + (i.pesoEstimadoMb || 0), 0);
   const listos = esenciales.filter((i) => i.estado === 'listo').length;
-
-  const renderItem = (item: ItemPieza) => {
-    const marcado = Boolean(seleccionados[item.id]);
-    return (
-      <li
-        key={item.id}
-        style={{ background: t.chrome, border: `1px solid ${t.borderSubtle}`, borderRadius: 8, padding: 12 }}
-      >
-        <div className="flex items-start" style={{ gap: 10 }}>
-          {item.opcional && item.estado !== 'listo' ? (
-            <input
-              type="checkbox"
-              checked={marcado}
-              disabled={item.estado === 'instalando'}
-              onChange={() => onToggleOpcional(item.id)}
-              aria-label={item.titulo}
-              className="mt-[3px] h-4 w-4 accent-amber-500 cursor-pointer"
-            />
-          ) : (
-            <span aria-hidden="true" className="mt-[2px] shrink-0">
-              {item.estado === 'listo' && <Check size={16} color={TRAMA_THEME.semantic.success} />}
-              {(item.estado === 'instalando' || item.estado === 'comprobando') && <Loader2 size={16} className="animate-spin" color={t.accentHover} />}
-              {item.estado === 'error' && <AlertCircle size={16} color={TRAMA_THEME.semantic.warning} />}
-              {item.estado === 'falta' && <Download size={16} color={t.inkMuted} />}
-            </span>
-          )}
-          <div className="min-w-0 flex-1">
-            <div className="flex items-baseline justify-between" style={{ gap: 8 }}>
-              <span style={{ fontSize: 13.5, fontWeight: 600, letterSpacing: '-0.01em' }}>{item.titulo}</span>
-              <span style={{ fontSize: 11.5, fontFamily: "'JetBrains Mono', 'SF Mono', Menlo, monospace", fontVariantNumeric: 'tabular-nums', color: t.inkSecondary }}>
-                {item.porcentaje !== null
-                  ? `${item.porcentaje}%`
-                  : item.opcional && item.estado === 'falta' && item.pesoEstimadoMb
-                    ? `~${item.pesoEstimadoMb} MB`
-                    : ''}
-              </span>
-            </div>
-            <p style={{ fontSize: 12, color: t.inkMuted, marginTop: 2 }}>{item.descripcion}</p>
-            {item.estado === 'instalando' && (
-              <div
-                role="progressbar"
-                aria-label={item.titulo}
-                aria-valuemin={0}
-                aria-valuemax={100}
-                aria-valuenow={item.porcentaje ?? undefined}
-                style={{ marginTop: 8, height: 2, background: t.elevated, borderRadius: 1, overflow: 'hidden' }}
-              >
-                <div
-                  className={item.porcentaje === null ? 'animate-pulse' : ''}
-                  style={{ height: '100%', width: `${item.porcentaje ?? 100}%`, background: t.accent, transition: 'width 200ms linear' }}
-                />
-              </div>
-            )}
-            <div className="flex items-center justify-between" style={{ marginTop: 6, gap: 8 }}>
-              <span
-                role={item.estado === 'error' ? 'alert' : undefined}
-                style={{ fontSize: 11.5, fontVariantNumeric: 'tabular-nums', color: item.estado === 'error' ? TRAMA_THEME.semantic.warning : t.inkSecondary }}
-              >
-                {item.detalle}
-              </span>
-              {item.estado === 'error' && (
-                <button
-                  type="button"
-                  onClick={() => onReintentar(item.id)}
-                  className="shrink-0 transition-colors duration-150 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
-                  style={{ height: 28, padding: '0 10px', borderRadius: 6, fontSize: 12, fontWeight: 500, background: t.elevated, color: t.ink, border: `1px solid ${t.border}`, outlineColor: t.focusRing }}
-                >
-                  Reintentar
-                </button>
-              )}
-            </div>
-          </div>
-        </div>
-      </li>
-    );
-  };
+  const progresoPct = Math.round((listos / Math.max(1, esenciales.length)) * 100);
 
   return (
-    <div className="h-screen w-screen flex items-center justify-center font-sans overflow-y-auto p-4" style={{ background: t.canvas, color: t.ink }}>
+    <div
+      className="h-screen w-screen overflow-y-auto flex flex-col font-sans p-4 sm:p-6"
+      style={{ background: t.canvas, color: t.ink }}
+    >
       <section
         aria-labelledby="primer-arranque-titulo"
-        className="w-[520px] max-w-[94vw]"
+        className="my-auto mx-auto w-[620px] max-w-[94vw] max-h-[86vh] flex flex-col overflow-hidden"
         style={{
           background: t.panel,
           border: `1px solid ${t.border}`,
           borderRadius: 12,
-          padding: 24,
           boxShadow: darkMode
             ? '0 24px 56px rgba(0, 0, 0, 0.72), inset 0 1px 0 rgba(255, 255, 255, 0.08)'
             : '0 12px 32px rgba(20, 20, 23, 0.12), 0 0 0 1px rgba(20, 20, 23, 0.08)'
         }}
       >
-        <p className="" style={{ fontSize: 11, fontWeight: 600, letterSpacing: '0.06em', color: t.inkMuted }}>
-          Primer arranque · Esenciales <span style={{ fontVariantNumeric: 'tabular-nums' }}>{listos}/{esenciales.length}</span>
-        </p>
-        <h1 id="primer-arranque-titulo" style={{ fontSize: 18, fontWeight: 600, letterSpacing: '-0.02em', marginTop: 6 }}>
-          Preparando TRAMA Studio
-        </h1>
-        <p style={{ fontSize: 13, lineHeight: 1.5, color: t.inkSecondary, marginTop: 6 }}>
-          Lo esencial se descarga automáticamente una sola vez. Los complementos opcionales puedes activarlos ahora o más tarde en Opciones.
-        </p>
-
-        <ul className="flex flex-col" style={{ marginTop: 14, gap: 8 }}>
-          {esenciales.map(renderItem)}
-        </ul>
-
-        {opcionales.length > 0 && (
-          <div style={{ marginTop: 16 }}>
-            <div className="flex items-center justify-between mb-2">
-              <span className="" style={{ fontSize: 11, fontWeight: 600, letterSpacing: '0.06em', color: t.inkMuted }}>
-                Complementos opcionales
-              </span>
-              {pesoOpcionalMb > 0 && (
-                <span style={{ fontSize: 11, color: t.inkSecondary }}>
-                  Descarga estimada: ~{pesoOpcionalMb} MB
-                </span>
-              )}
-            </div>
-            <ul className="flex flex-col" style={{ gap: 8 }}>
-              {opcionales.map(renderItem)}
-            </ul>
+        <header className="px-5 pt-5 pb-3.5 shrink-0">
+          <div className="flex items-center justify-between gap-3">
+            <h1 id="primer-arranque-titulo" style={{ fontSize: 18, fontWeight: 600, letterSpacing: '-0.02em' }}>
+              Dependencias del estudio
+            </h1>
+            <span
+              className="shrink-0"
+              style={{
+                fontSize: 11,
+                fontFamily: TRAMA_THEME.typography.mono,
+                fontVariantNumeric: 'tabular-nums',
+                color: t.inkSecondary,
+                background: t.elevated,
+                borderRadius: 6,
+                padding: '3px 8px',
+              }}
+            >
+              {listos} / {esenciales.length} listos
+            </span>
           </div>
-        )}
+          <p style={{ fontSize: 12, lineHeight: 1.45, color: t.inkSecondary, marginTop: 4 }}>
+            Se descargan una sola vez. Lo que ya está listo se omite automáticamente.
+          </p>
+        </header>
 
-        <div className="flex items-center justify-between gap-2" style={{ marginTop: 18 }}>
+        <div
+          role="progressbar"
+          aria-label="Progreso de dependencias esenciales"
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={progresoPct}
+          className="shrink-0"
+          style={{ height: 2, background: t.borderSubtle, overflow: 'hidden' }}
+        >
+          <div
+            style={{
+              height: '100%',
+              width: `${progresoPct}%`,
+              background: t.accent,
+              transition: 'width 200ms linear',
+            }}
+          />
+        </div>
+
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          <ListaDependencias
+            items={items}
+            darkMode={darkMode}
+            seleccionados={seleccionados}
+            onToggle={onToggleOpcional}
+            onReintentar={onReintentar}
+            esencialesSeleccionables={false}
+          />
+        </div>
+
+        <footer
+          className="px-5 py-3.5 shrink-0 flex items-center justify-between gap-2"
+          style={{ borderTop: `1px solid ${t.borderSubtle}` }}
+        >
           <button
             type="button"
             onClick={onContinuar}
-            className="transition-colors duration-150 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
-            style={{ height: 32, padding: '0 12px', borderRadius: 6, fontSize: 13, background: 'transparent', color: t.inkSecondary, outlineColor: t.focusRing }}
+            className="transition-colors duration-150 cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
+            style={{ height: 32, padding: '0 10px', borderRadius: 6, fontSize: 13, background: 'transparent', color: t.inkSecondary, outlineColor: t.focusRing }}
           >
             {esencialesListos ? 'Entrar al estudio' : 'Continuar sin esperar'}
           </button>
@@ -181,13 +134,22 @@ export const PrimerArranqueVista: React.FC<VistaProps> = ({
             <button
               type="button"
               onClick={onInstalarSeleccionados}
-              className="transition-colors duration-150 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
-              style={{ height: 34, padding: '0 14px', borderRadius: 7, fontSize: 13, fontWeight: 600, background: t.accent, color: '#fff', outlineColor: t.focusRing }}
+              className="transition-colors duration-150 cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
+              style={{
+                height: 34,
+                padding: '0 14px',
+                borderRadius: 8,
+                fontSize: 13,
+                fontWeight: 600,
+                background: t.accent,
+                color: '#FFFFFF',
+                outlineColor: t.focusRing,
+              }}
             >
-              Instalar seleccionados
+              Instalar seleccionadas{pesoOpcionalMb > 0 ? ` · ~${pesoOpcionalMb} MB` : ''}
             </button>
           )}
-        </div>
+        </footer>
       </section>
     </div>
   );

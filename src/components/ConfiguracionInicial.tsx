@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { AlertCircle, Check, ChevronDown, ChevronRight, Download, Loader2 } from 'lucide-react';
+import { Check, ChevronDown, ChevronRight, Download, Loader2 } from 'lucide-react';
 import { TRAMA_THEME } from '../theme/tokens';
 import {
   CLAVE_CONFIG_INICIAL,
@@ -7,12 +7,12 @@ import {
   resumirPiezas,
   siguienteElegido,
   type IdPieza,
-  type ItemPieza,
   type RespuestaPiezas,
   type SeleccionOpcionales
 } from '../primerArranque';
 import { ClaudeCodeSettings } from './ClaudeCodeSettings';
 import { CodexSettings } from './CodexSettings';
+import { ListaDependencias } from './ListaDependencias';
 
 const API = 'http://localhost:4949';
 const TOTAL_PASOS = 5;
@@ -205,61 +205,6 @@ export const ConfiguracionInicial: React.FC<Props> = ({ darkMode, onTerminar }) 
     </span>
   );
 
-  const filaDependencia = (item: ItemPieza) => {
-    const marcado = Boolean(elegidos[item.id]);
-    return (
-      <li key={item.id} style={tarjeta}>
-        <div className="flex items-start" style={{ gap: 10 }}>
-          {item.estado === 'listo' ? (
-            <Check size={16} className="mt-[2px] shrink-0" color={TRAMA_THEME.semantic.success} aria-hidden="true" />
-          ) : item.estado === 'instalando' || item.estado === 'comprobando' ? (
-            <Loader2 size={16} className="mt-[2px] shrink-0 animate-spin" color={t.accentHover} aria-hidden="true" />
-          ) : item.estado === 'error' ? (
-            <AlertCircle size={16} className="mt-[2px] shrink-0" color={TRAMA_THEME.semantic.warning} aria-hidden="true" />
-          ) : (
-            <input
-              type="checkbox"
-              checked={marcado}
-              disabled={instalando}
-              onChange={() => setElegidos((prev) => ({ ...prev, [item.id]: !prev[item.id] }))}
-              aria-label={item.titulo}
-              className="mt-[3px] h-4 w-4 accent-amber-500 cursor-pointer"
-            />
-          )}
-          <div className="min-w-0 flex-1">
-            <div className="flex items-baseline justify-between" style={{ gap: 8 }}>
-              <span style={{ fontSize: 13.5, fontWeight: 600, letterSpacing: '-0.01em' }}>{item.titulo}</span>
-              <span style={{ fontSize: 11.5, fontFamily: MONO, fontVariantNumeric: 'tabular-nums', color: t.inkSecondary }}>
-                {item.porcentaje !== null ? `${item.porcentaje}%` : item.estado === 'falta' && item.pesoEstimadoMb ? `~${item.pesoEstimadoMb} MB` : ''}
-              </span>
-            </div>
-            <p style={{ fontSize: 12, color: t.inkMuted, marginTop: 2 }}>{item.descripcion}</p>
-            {item.estado === 'instalando' && (
-              <div role="progressbar" aria-label={item.titulo} aria-valuemin={0} aria-valuemax={100} aria-valuenow={item.porcentaje ?? undefined}
-                style={{ marginTop: 8, height: 2, background: t.elevated, borderRadius: 1, overflow: 'hidden' }}>
-                <div className={item.porcentaje === null ? 'animate-pulse' : ''}
-                  style={{ height: '100%', width: `${item.porcentaje ?? 100}%`, background: t.accent, transition: 'width 200ms linear' }} />
-              </div>
-            )}
-            {(item.estado === 'instalando' || item.estado === 'error' || item.estado === 'listo' || item.estado === 'comprobando') && (
-              <div className="flex items-center justify-between" style={{ marginTop: 6, gap: 8 }}>
-                <span role={item.estado === 'error' ? 'alert' : undefined}
-                  style={{ fontSize: 11.5, color: item.estado === 'error' ? TRAMA_THEME.semantic.warning : t.inkSecondary }}>
-                  {item.detalle}
-                </span>
-                {item.estado === 'error' && (
-                  <button type="button" onClick={() => reintentar(item.id)} className={`shrink-0 ${btnBase}`} style={{ ...btnSecundario, height: 28, padding: '0 10px', fontSize: 12 }}>
-                    Reintentar
-                  </button>
-                )}
-              </div>
-            )}
-          </div>
-        </div>
-      </li>
-    );
-  };
-
   const avisoServidor = servidorCaido && (
     <p role="status" style={{ ...parrafo, fontSize: 12, color: TRAMA_THEME.semantic.warning, marginTop: 10 }}>
       No pudimos hablar con el servidor local. Puedes continuar y configurarlo después en Opciones.
@@ -330,7 +275,27 @@ export const ConfiguracionInicial: React.FC<Props> = ({ darkMode, onTerminar }) 
       <>
         <p style={parrafo}>Estas herramientas se descargan una sola vez. Marca las que quieras bajar ahora.</p>
         {!respuesta && !servidorCaido && <p style={{ ...parrafo, marginTop: 10 }}>Revisando tu equipo…</p>}
-        {respuesta && <ul className="flex flex-col" style={{ marginTop: 12, gap: 8 }}>{dependencias.map(filaDependencia)}</ul>}
+        {respuesta && (
+          <div
+            className="overflow-hidden"
+            style={{
+              marginTop: 12,
+              borderRadius: 8,
+              border: `1px solid ${t.borderSubtle}`,
+              background: darkMode ? t.panel : t.chrome,
+            }}
+          >
+            <ListaDependencias
+              items={dependencias}
+              darkMode={darkMode}
+              seleccionados={elegidos}
+              onToggle={(id) => setElegidos((prev) => ({ ...prev, [id]: !prev[id] }))}
+              onReintentar={reintentar}
+              esencialesSeleccionables={true}
+              bloqueado={instalando}
+            />
+          </div>
+        )}
         {instalacionTerminada && <p role="status" style={{ ...parrafo, marginTop: 10, color: TRAMA_THEME.semantic.success }}>Todo lo elegido quedó listo.</p>}
         {avisoServidor}
         <div className="flex items-center" style={{ marginTop: 14, gap: 8 }}>
@@ -444,16 +409,15 @@ export const ConfiguracionInicial: React.FC<Props> = ({ darkMode, onTerminar }) 
   }
 
   return (
-    <div className="h-screen w-screen flex items-center justify-center font-sans overflow-y-auto p-4" style={{ background: t.canvas, color: t.ink }}>
+    <div className="h-screen w-screen overflow-y-auto flex flex-col font-sans p-4 sm:p-6" style={{ background: t.canvas, color: t.ink }}>
       <section
         aria-labelledby="config-inicial-titulo"
-        className="w-[560px] max-w-[94vw] flex flex-col"
+        className="my-auto mx-auto w-[620px] max-w-[94vw] max-h-[88vh] flex flex-col overflow-hidden"
         style={{
           background: t.panel,
           border: `1px solid ${t.border}`,
           borderRadius: 12,
           padding: 24,
-          maxHeight: '92vh',
           boxShadow: darkMode
             ? '0 24px 56px rgba(0, 0, 0, 0.72), inset 0 1px 0 rgba(255, 255, 255, 0.08)'
             : '0 12px 32px rgba(20, 20, 23, 0.12), 0 0 0 1px rgba(20, 20, 23, 0.08)'
