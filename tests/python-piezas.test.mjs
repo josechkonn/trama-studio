@@ -83,15 +83,15 @@ test('asegurarTranscripcion reuses a Python with onnx_asr and only checks the Pa
   let pythonInstalado = false
   const r = await asegurarTranscripcion({
     procesosDir: '/app/procesos', modelos: '/data/modelos',
-    buscarPythons: () => ['/viejo/python3', '/sloth/python3'],
-    tiene: async (py) => py === '/sloth/python3',
+    buscarPythons: () => ['/viejo/python3', '/trama/python3'],
+    tiene: async (py) => py === '/trama/python3',
     asegurarPy: async () => { pythonInstalado = true; return { python: '/nuevo' } },
     ejecutar: async (bin, args, opciones) => { llamadas.push({ bin, args, opciones }); return { stdout: 'listo\n' } }
   })
   assert.equal(pythonInstalado, false)
-  assert.deepEqual(r, { python: '/sloth/python3', modelos: '/data/modelos' })
+  assert.deepEqual(r, { python: '/trama/python3', modelos: '/data/modelos' })
   assert.equal(llamadas.length, 1)
-  assert.equal(llamadas[0].bin, '/sloth/python3')
+  assert.equal(llamadas[0].bin, '/trama/python3')
   assert.match(llamadas[0].args.at(-1), /m\.PARAKEET\b/)
   assert.match(llamadas[0].args.at(-1), /\.installed\(d\)/)
   assert.match(llamadas[0].args.at(-1), /\.download\(d\)/)

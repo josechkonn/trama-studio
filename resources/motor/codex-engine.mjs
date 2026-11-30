@@ -167,7 +167,7 @@ export async function runCodexSession({ cwd, model, effort, userPrompt, images =
       const usage = params.tokenUsage?.total;
       if (Number.isFinite(usage?.inputTokens) && Number.isFinite(usage?.outputTokens)) tokens = { in: usage.inputTokens, out: usage.outputTokens, total: usage.totalTokens };
       const context = params.tokenUsage;
-      if (context?.modelContextWindow > 0 && Number.isFinite(context.last?.totalTokens)) onEvent({ type: 'sloth_event', event: { t: 'context', used: context.last.totalTokens, max: context.modelContextWindow } });
+      if (context?.modelContextWindow > 0 && Number.isFinite(context.last?.totalTokens)) onEvent({ type: 'trama_event', event: { t: 'context', used: context.last.totalTokens, max: context.modelContextWindow } });
     }
     const item = params.item;
     if (method === 'item/completed' && item?.type === 'agentMessage') messages.set(item.id, item.text);

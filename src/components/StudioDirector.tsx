@@ -57,7 +57,7 @@ import { PanelIdea } from './panels/PanelIdea';
 import { PanelGuion } from './panels/PanelGuion';
 import { PanelVoz } from './panels/PanelVoz';
 import { PanelEntrega } from './panels/PanelEntrega';
-import { FormattedChatMessage, parseSlothOpciones } from './FormattedChatMessage';
+import { FormattedChatMessage, parseTramaOpciones } from './FormattedChatMessage';
 import { EjemploVozEscenaPlayer } from './EjemploVozEscenaPlayer';
 import { CroquisLightboxModal, CroquisLightboxData } from './CroquisLightboxModal';
 
@@ -201,7 +201,7 @@ export const OperationsLog: React.FC<OperationsLogProps> = ({
 
   const activeTool = [...tools].reverse().find(t => t.status === 'running') || tools[tools.length - 1];
 
-  const getSlothToolMeta = (t: ToolCall): { icon: string; verb: string; detail: string } => {
+  const getTramaToolMeta = (t: ToolCall): { icon: string; verb: string; detail: string } => {
     const rawName = t.name || '';
     const inp = t.input || {};
     if (rawName === 'Bash' || t.operation === 'exec' || rawName.includes('python')) {
@@ -257,11 +257,11 @@ export const OperationsLog: React.FC<OperationsLogProps> = ({
     );
   }
 
-  const activeMeta = activeTool ? getSlothToolMeta(activeTool) : null;
+  const activeMeta = activeTool ? getTramaToolMeta(activeTool) : null;
 
   return (
     <div className="py-1 select-none font-mono text-xs">
-      {/* Cabecera colapsable estilo Sloth: › N pasos (en curso) / › Trabajó · N pasos (finalizado) */}
+      {/* Cabecera colapsable estilo TRAMA: › N pasos (en curso) / › Trabajó · N pasos (finalizado) */}
       <div
         onClick={() => setIsExpanded(!isExpanded)}
         className="flex items-center justify-between cursor-pointer text-slate-400 hover:text-slate-200 transition-colors py-0.5 group"
@@ -290,13 +290,13 @@ export const OperationsLog: React.FC<OperationsLogProps> = ({
         )}
       </div>
 
-      {/* Lista desplegable de herramientas y subagentes estilo Sloth (Du / Gu) */}
+      {/* Lista desplegable de herramientas y subagentes estilo TRAMA (Du / Gu) */}
       {isExpanded && (
         <div className="mt-1 pl-3.5 space-y-1 text-[11px] font-mono text-slate-400 animate-fadeIn border-l border-slate-800/80">
           {tools.map((t) => {
             const isRun = t.status === 'running';
             const isErr = t.status === 'failed';
-            const meta = getSlothToolMeta(t);
+            const meta = getTramaToolMeta(t);
             const isToolOpen = Boolean(expandedToolIds[t.id]);
             const showFullOut = Boolean(showFullOutputIds[t.id]);
             const rawOut = t.output || '';
@@ -949,7 +949,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
     const currentAttachments = [...(project.imagenesAdjuntas || [])];
     if (!text.trim() && currentAttachments.length === 0) return;
 
-    // Si hay un turno activo en curso, enviar en mitad del turno (Steer estilo Sloth)
+    // Si hay un turno activo en curso, enviar en mitad del turno (Steer estilo TRAMA)
     if (isGenerating && onSteerMessage && text.trim()) {
       onSteerMessage(text.trim());
       setInputText('');
@@ -1728,7 +1728,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
           )}
         </button>
 
-        {/* Input de Texto (Soporta Steering en mitad del turno estilo Sloth Jn) */}
+        {/* Input de Texto (Soporta Steering en mitad del turno estilo TRAMA Jn) */}
         <input
           type="text"
           value={inputText}
@@ -2202,7 +2202,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                         ? 'bg-dark-base border border-slate-800/90 text-slate-200 shadow-sm'
                         : 'bg-white border border-zinc-200 text-zinc-800 shadow-sm'
                   }`}>
-                    {/* Bloque Pensando estilo Sloth (Tu: ▸ Pensando + última línea en cursiva cuando está colapsado) */}
+                    {/* Bloque Pensando estilo TRAMA (Tu: ▸ Pensando + última línea en cursiva cuando está colapsado) */}
                     {msg.thinking && (() => {
                       const isThinkOpen = Boolean(expandedThinking[msg.id]);
                       const lastLine = msg.thinking.trim().split('\n').filter(Boolean).at(-1) || '';
@@ -2231,7 +2231,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                       );
                     })()}
 
-                    {/* LOG DE OPERACIONES COLAPSABLE (Arriba de la respuesta final como en Sloth Ut) */}
+                    {/* LOG DE OPERACIONES COLAPSABLE (Arriba de la respuesta final como en TRAMA Ut) */}
                     {msg.tools && msg.tools.length > 0 && (
                       <div className="mb-2.5 pb-2 border-b border-slate-800/60">
                         <OperationsLog tools={msg.tools} isRunning={false} />
@@ -2513,11 +2513,11 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                       </div>
                     )}
 
-                    {/* Botones de respuesta rápida <opciones> estilo Sloth (Cu: div.respuestas / button.respuesta) */}
+                    {/* Botones de respuesta rápida <opciones> estilo TRAMA (Cu: div.respuestas / button.respuesta) */}
                     {msg.sender === 'agent' && (() => {
                       const rawOpts = (msg.opciones && msg.opciones.length > 0)
                         ? msg.opciones
-                        : parseSlothOpciones(msg.text || '').opciones;
+                        : parseTramaOpciones(msg.text || '').opciones;
                       const opts = Array.from(new Set(
                         (rawOpts || [])
                           .map(o => String(o || '').replace(/^[-*•\d.)\s]+/, '').trim())
@@ -2573,7 +2573,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                       </div>
                     )}
 
-                    {/* Pie de fin de turno estilo Sloth (turn_end: duración, costo, tokens) */}
+                    {/* Pie de fin de turno estilo TRAMA (turn_end: duración, costo, tokens) */}
                     {msg.turnEnd && (
                       <div className="mt-2 pt-1.5 border-t border-slate-800/40 flex items-center justify-between text-[11px] font-mono text-slate-500">
                         <span>
@@ -2596,7 +2596,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                 </div>
               ))}
 
-              {/* OPERACIONES Y PENSAMIENTO EN VIVO (Streaming Real con Antigravity / Sloth REA) */}
+              {/* OPERACIONES Y PENSAMIENTO EN VIVO (Streaming Real con Antigravity / TRAMA REA) */}
               {(isGenerating || (liveTools && liveTools.length > 0) || liveThinking) && (
                 <div className="p-3 rounded-2xl border border-slate-800/90 bg-dark-base space-y-2 animate-fadeIn">
                   {liveThinking && (() => {

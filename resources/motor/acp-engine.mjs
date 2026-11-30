@@ -328,7 +328,6 @@ export function lanzarAgyAcp(baseAppSupport = appDataDir(), binary = process.env
   const exeCandidates = [
     ...(binary ? [binary] : []),
     join(baseAppSupport, 'piezas', 'agentes', 'antigravity', '1.4.1', 'agy_acp_server.par'),
-    join(dirname(appDataDir()), 'Sloth', 'piezas', 'agentes', 'antigravity', '1.4.1', 'agy_acp_server.par'),
     ...(process.resourcesPath ? [join(process.resourcesPath, 'agy_acp_server.par')] : [])
   ];
 
@@ -355,38 +354,32 @@ export function lanzarAgyAcp(baseAppSupport = appDataDir(), binary = process.env
     writeFileSync(settingsFile, JSON.stringify({ auth: { type: 'oauth-personal' } }, null, 2));
   }
 
-  // Si no hay token de ACP, importarlo desde jetski o Sloth
+  // Si no hay token de ACP, importarlo desde jetski
   if (!existsSync(tokenFile)) {
-    const slothToken = join(dirname(appDataDir()), 'Sloth', 'data', 'antigravity', 'antigravity-acp', 'acp_token.json');
-    if (existsSync(slothToken)) {
-      writeFileSync(tokenFile, readFileSync(slothToken));
-    } else {
-      const jetski = join(homedir(), '.gemini', 'jetski-standalone-oauth-token');
-      if (existsSync(jetski)) {
-        try {
-          const t = JSON.parse(readFileSync(jetski, 'utf8'));
-          const rf = t?.token?.refresh_token;
-          if (rf) {
-            const clientId = process.env.TRAMA_GOOGLE_OAUTH_CLIENT_ID;
-            const clientSecret = process.env.TRAMA_GOOGLE_OAUTH_CLIENT_SECRET;
-            if (clientId && clientSecret) {
-              writeFileSync(tokenFile, JSON.stringify({
-                client_id: clientId,
-                client_secret: clientSecret,
-                refresh_token: rf,
-                type: 'authorized_user'
-              }, null, 2), { mode: 0o600 });
-            }
+    const jetski = join(homedir(), '.gemini', 'jetski-standalone-oauth-token');
+    if (existsSync(jetski)) {
+      try {
+        const t = JSON.parse(readFileSync(jetski, 'utf8'));
+        const rf = t?.token?.refresh_token;
+        if (rf) {
+          const clientId = process.env.TRAMA_GOOGLE_OAUTH_CLIENT_ID;
+          const clientSecret = process.env.TRAMA_GOOGLE_OAUTH_CLIENT_SECRET;
+          if (clientId && clientSecret) {
+            writeFileSync(tokenFile, JSON.stringify({
+              client_id: clientId,
+              client_secret: clientSecret,
+              refresh_token: rf,
+              type: 'authorized_user'
+            }, null, 2), { mode: 0o600 });
           }
-        } catch {}
-      }
+        }
+      } catch {}
     }
   }
 
   const harnessCandidates = [
     join(dirname(exe), 'localharness_external'),
-    join(baseAppSupport, 'piezas', 'agentes', 'antigravity', '1.4.1', 'localharness_external'),
-    join(dirname(appDataDir()), 'Sloth', 'piezas', 'agentes', 'antigravity', '1.4.1', 'localharness_external')
+    join(baseAppSupport, 'piezas', 'agentes', 'antigravity', '1.4.1', 'localharness_external')
   ];
   const harness = harnessCandidates.find(p => existsSync(p)) || 'localharness_external';
 
@@ -505,7 +498,7 @@ export async function runAcpSession({
                 }
               });
               onEvent({
-                type: 'sloth_event',
+                type: 'trama_event',
                 event: { t: 'tool', id: u.toolCallId, name: h.name, input: h.input }
               });
               break;
@@ -522,7 +515,7 @@ export async function runAcpSession({
                   output: out
                 });
                 onEvent({
-                  type: 'sloth_event',
+                  type: 'trama_event',
                   event: {
                     t: 'tool_update',
                     id: u.toolCallId,
@@ -540,7 +533,7 @@ export async function runAcpSession({
                 accumulatedThinking += delta;
                 onEvent({ type: 'thinking_delta', delta });
                 onEvent({
-                  type: 'sloth_event',
+                  type: 'trama_event',
                   event: { t: 'thinking', id: `th_${turnCount}`, delta }
                 });
               }
@@ -555,7 +548,7 @@ export async function runAcpSession({
                 }
                 onEvent({ type: 'text_delta', delta });
                 onEvent({
-                  type: 'sloth_event',
+                  type: 'trama_event',
                   event: { t: 'text', id: `tx_${turnCount}`, delta }
                 });
               }
@@ -563,7 +556,7 @@ export async function runAcpSession({
             }
             case 'plan': {
               onEvent({
-                type: 'sloth_event',
+                type: 'trama_event',
                 event: {
                   t: 'tool',
                   id: `plan_${Date.now()}`,
@@ -576,7 +569,7 @@ export async function runAcpSession({
             case 'usage_update': {
               if (typeof u.used === 'number' && Number.isFinite(u.size) && u.size > 0) {
                 onEvent({
-                  type: 'sloth_event',
+                  type: 'trama_event',
                   event: { t: 'context', used: u.used, max: u.size }
                 });
               }
@@ -668,7 +661,7 @@ export async function runAcpSession({
 
         turnCount++;
         onEvent({
-          type: 'sloth_event',
+          type: 'trama_event',
           event: { t: 'turn_start', at: Date.now() }
         });
 

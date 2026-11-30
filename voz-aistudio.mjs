@@ -13,7 +13,7 @@
  * - Soporte nativo para `Style instructions` (tono/acento/estilo de actuación en AI Studio), etiquetas en línea
  *   (`<short pause>`, `<sigh>`, `<laugh>`, `<breath>`) y ajuste de `velocidad` sin deformar el tono (`atempo`) +
  *   masterización EBU R128 a -16.0 LUFS (24 kHz mono PCM 16-bit).
- * - Caché instantáneo por huella SHA-1 (`.huella`) igual que Sloth.
+ * - Caché instantáneo por huella SHA-1 (`.huella`) igual que TRAMA.
  * - Soporte opcional adicional por `GEMINI_API_KEY` (`v1beta/interactions` con `gemini-3.8-flash-tts`).
  * - CERO fallback falso a `say` de macOS: o sale de Google AI Studio real o pide conectar la cuenta / subir audio.
  */
@@ -75,7 +75,7 @@ export const VOCES_CLASICAS_AISTUDIO = [
   { nombre: 'Zubenelgenubi', descripcion: 'Casual · Casual y espontánea', grupo: 'Clásicas AI Studio' }
 ];
 
-// Las 30 voces destacadas del panel Extended Voice Library de AI Studio (idénticas a Sloth)
+// Las 30 voces destacadas del panel Extended Voice Library de AI Studio (idénticas a TRAMA)
 export const VOCES_PANEL_EXTENDIDO = [
   { nombre: 'Fola', descripcion: 'Clear and friendly · Medium pitch', grupo: 'Call Center / News' },
   { nombre: 'Bodi', descripcion: 'Quiet and intimate · Low pitch', grupo: 'Tutor' },

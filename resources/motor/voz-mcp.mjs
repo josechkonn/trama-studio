@@ -1,7 +1,7 @@
 /**
- * El MCP `voz`: las herramientas con que un agente (Claude, Codex u OpenCode) pide la voz de un video a Sloth, que la
- * genera en Google AI Studio con la cuenta del usuario (`index.ts`). Solo habla con la API del servidor (`SLOTH_URL`):
- * la sesión de Google no pasa por aquí. Es JavaScript sin paquetes, para que el Node de Sloth lo corra igual en el repo
+ * El MCP `voz`: las herramientas con que un agente (Claude, Codex u OpenCode) pide la voz de un video a TRAMA, que la
+ * genera en Google AI Studio con la cuenta del usuario (`index.ts`). Solo habla con la API del servidor (`TRAMA_URL`):
+ * la sesión de Google no pasa por aquí. Es JavaScript sin paquetes, para que el Node de TRAMA lo corra igual en el repo
  * y en la app compilada (`scripts/compilar.mjs` lo copia tal cual). Habla MCP por stdio, un JSON por renglón.
  *
  * Cada herramienta espera como mucho 40 s a que acabe la voz: Codex corta una herramienta a los 60. Si no acabó, dice
@@ -12,7 +12,7 @@ import { existsSync, readFileSync, copyFileSync, mkdirSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-const URL_SLOTH = process.env.SLOTH_URL ?? 'http://127.0.0.1:4949'
+const URL_TRAMA = process.env.TRAMA_URL ?? 'http://127.0.0.1:4949'
 const ESPERA = 40
 
 const HERRAMIENTAS = [
@@ -55,9 +55,9 @@ const HERRAMIENTAS = [
 ]
 
 async function pedir(ruta, datos) {
-  const r = await fetch(`${URL_SLOTH}${ruta}`, datos ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(datos) } : {})
+  const r = await fetch(`${URL_TRAMA}${ruta}`, datos ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(datos) } : {})
   const json = await r.json().catch(() => ({}))
-  if (!r.ok) throw new Error(json.error ?? `Sloth respondió ${r.status}`)
+  if (!r.ok) throw new Error(json.error ?? `TRAMA respondió ${r.status}`)
   return json
 }
 
@@ -169,7 +169,7 @@ export function mcpVoz({ serverUrl = 'http://127.0.0.1:4949' } = {}) {
     args: [script],
     env: {
       ELECTRON_RUN_AS_NODE: '1',
-      SLOTH_URL: String(serverUrl || 'http://127.0.0.1:4949')
+      TRAMA_URL: String(serverUrl || 'http://127.0.0.1:4949')
     }
   }]
 }

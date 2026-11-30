@@ -547,7 +547,7 @@ export const App: React.FC = () => {
           } else if (ev.type === 'thinking_delta' && ev.delta) {
             accumulatedThinking += ev.delta;
             setLiveThinkingFor(targetProjectId, accumulatedThinking);
-          } else if (ev.type === 'sloth_event' && ev.event) {
+          } else if (ev.type === 'trama_event' && ev.event) {
             const se = ev.event;
             if (se.t === 'context') {
               updateProjectById(targetProjectId, (prev) => ({
@@ -1137,7 +1137,7 @@ export const App: React.FC = () => {
                   [ev.draft.path]: ev.draft
                 }
               }));
-            } else if (ev.type === 'sloth_event' && ev.event) {
+            } else if (ev.type === 'trama_event' && ev.event) {
               const se = ev.event;
               if (se.t === 'context') {
                 finalContext = { used: se.used, max: se.max };

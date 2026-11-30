@@ -27,9 +27,9 @@ export function registrarMotor(app, motorDir, workspaceRoot) {
       }
       const esbuild = await import(pathToFileURL(esbuildPath).href);
       const bridge = `export * from 'remotion';
-export const registerRoot = r => { globalThis.__slothRaiz = r };
-export const Composition = p => { (globalThis.__slothComposiciones ??= []).push(p); return null };
-export const Still = p => { (globalThis.__slothComposiciones ??= []).push({...p, durationInFrames:1, fps:30, still:true}); return null };
+export const registerRoot = r => { globalThis.__tramaRaiz = r };
+export const Composition = p => { (globalThis.__tramaComposiciones ??= []).push(p); return null };
+export const Still = p => { (globalThis.__tramaComposiciones ??= []).push({...p, durationInFrames:1, fps:30, still:true}); return null };
 export const Folder = ({children}) => children;`;
       const result = await compilarConAutoCorreccion(esbuild, {
         stdin: { contents: readFileSync(join(motorDir, 'motor-pagina.jsx'), 'utf8'), resolveDir: folder, loader: 'jsx' },
@@ -37,7 +37,7 @@ export const Folder = ({children}) => children;`;
         define: { 'process.env.NODE_ENV': '"production"' }, logLevel: 'silent',
         loader: Object.fromEntries(['.png','.jpg','.jpeg','.webp','.gif','.svg','.woff','.woff2','.ttf','.otf'].map(x => [x,'dataurl'])),
         plugins: [{ name:'focal-composition', setup(b) {
-          b.onResolve({filter:/^sloth:raiz$/}, () => ({path:entry}));
+          b.onResolve({filter:/^trama:raiz$/}, () => ({path:entry}));
           b.onResolve({filter:/^remotion$/}, a => a.namespace === 'focal' || /[\\/]node_modules[\\/]/.test(a.importer) ? undefined : {path:'remotion',namespace:'focal'});
           b.onLoad({filter:/.*/,namespace:'focal'}, () => ({contents:bridge,resolveDir:folder,loader:'js'}));
         }}],

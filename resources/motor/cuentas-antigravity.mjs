@@ -109,8 +109,7 @@ export class GestorCuentasAntigravity {
     if (!clientId || !clientSecret) {
       const candidates = [
         this.tokenFile,
-        path.join(os.homedir(), '.gemini', 'antigravity-acp', 'acp_token.json'),
-        path.join(path.dirname(appDataDir()), 'Sloth', 'data', 'antigravity', 'antigravity-acp', 'acp_token.json')
+        path.join(os.homedir(), '.gemini', 'antigravity-acp', 'acp_token.json')
       ];
       for (const p of candidates) {
         if (fs.existsSync(p)) {
@@ -241,41 +240,6 @@ export class GestorCuentasAntigravity {
         }
       } catch (e) {
         console.warn('Error leyendo token de IDE:', e);
-      }
-    }
-
-    // 2. Detectar cuenta existente en acp_token.json o Sloth si no estaba en cuentas
-    const slothPath = path.join(path.dirname(appDataDir()), 'Sloth', 'data', 'antigravity', 'antigravity-acp', 'acp_token.json');
-    if (fs.existsSync(slothPath)) {
-      try {
-        const slothToken = JSON.parse(fs.readFileSync(slothPath, 'utf8'));
-        if (slothToken.refresh_token && slothToken.client_id) {
-          const info = await this.obtenerUserInfo(slothToken);
-          const email = info?.email || '';
-          const nombre = info?.name || 'Cuenta Google (local)';
-          const picture = info?.picture || null;
-
-          const existe = data.cuentas.find(c => c.email.toLowerCase() === email.toLowerCase());
-          if (!existe) {
-            data.cuentas.push({
-              id: email.replace(/[^a-zA-Z0-9]/g, '_'),
-              email,
-              nombre,
-              picture,
-              origen: 'sloth',
-              token: slothToken,
-              estadoCuota: {
-                disponible: false,
-                mensaje: 'Límite alcanzado (Error 429)',
-                resetsIn: '2 días, 15 horas',
-                verificadoAt: Date.now()
-              }
-            });
-            modificado = true;
-          }
-        }
-      } catch (e) {
-        console.warn('Error leyendo token de Sloth:', e);
       }
     }
 

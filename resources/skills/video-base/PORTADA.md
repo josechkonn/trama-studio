@@ -17,7 +17,7 @@ renderizado, y no se pregunta: va siempre. El vídeo horizontal no la lleva dent
 - **Que se pinche, como en YouTube.** Colores saturados, el título en MAYÚSCULAS con letra negrísima, blanco con
   contorno negro grueso y sombra dura, y una palabra clave (la cifra o la que más promete) en un bloque amarillo o del
   acento del estilo, un poco inclinado. El protagonista con un resplandor o luz de borde que lo despegue del fondo.
-  Los motores de Sloth (Flujo, tutorial web y los de Remotion) la hacen así solos con `motor/miniatura.mjs`.
+  Los motores de TRAMA (Flujo, tutorial web y los de Remotion) la hacen así solos con `motor/miniatura.mjs`.
 - **Dentro de lo que se ve.** En 1080×1920, el texto y el protagonista van entre los 300 y los 1350 px de alto y los
   120 y los 860 de ancho: arriba y abajo la cuadrícula recorta a 3:4, abajo tapan el texto y la música, y a la derecha
   los botones. Fuera de esa caja, solo fondo.
@@ -66,7 +66,7 @@ Mírala (paso 4) y sigue en el paso 5. **Con ella:**
 
 YouTube no enseña el primer fotograma: enseña la miniatura que se sube aparte. Así que en un vídeo horizontal
 `portada.png` es esa miniatura, de 1280×720, y **no entra en el vídeo**: no se corre `portada.mjs` y el `final.py` del
-estilo no la pega. Sloth la ofrece al programar el vídeo en YouTube. Se hace como la de arriba, con estos cambios:
+estilo no la pega. TRAMA la ofrece al programar el vídeo en YouTube. Se hace como la de arriba, con estos cambios:
 
 - **Cómo se ve.** Del estilo del vídeo y legible en chico, igual que la vertical: en las listas de YouTube mide unos
   170 px de ancho. El título a un lado (de 2 a 5 palabras, no más de 45 % del ancho) y el protagonista al otro. Nada

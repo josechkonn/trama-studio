@@ -20,7 +20,7 @@ import sys
 import time
 from pathlib import Path
 
-BASE = Path(os.environ.get("SLOTH_SKILLS") or Path.home() / ".claude" / "skills") / "video-base" / "scripts"
+BASE = Path(os.environ.get("TRAMA_SKILLS") or Path.home() / ".claude" / "skills") / "video-base" / "scripts"
 sys.path.insert(0, str(BASE))
 from espacio import comprobar_disco  # noqa: E402
 
@@ -32,7 +32,7 @@ def correr(cmd, cwd, shell=False):
 
 
 def poner(tmp: Path, salida: Path) -> None:
-    """Si el estudio de Sloth está enseñando la salida, Windows no deja reemplazarla: se reintenta y, si no, se aparta."""
+    """Si el estudio de TRAMA está enseñando la salida, Windows no deja reemplazarla: se reintenta y, si no, se aparta."""
     for _ in range(20):
         try:
             return os.replace(tmp, salida)

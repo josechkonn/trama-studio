@@ -10,7 +10,7 @@ interface FormattedChatMessageProps {
  * Extrae el bloque final `<opciones>...</opciones>` en un arreglo de opciones
  * y oculta etiquetas parciales (`<opci`, `</opci`) durante el streaming.
  */
-export function parseSlothOpciones(rawText: string): { limpio: string; opciones: string[] } {
+export function parseTramaOpciones(rawText: string): { limpio: string; opciones: string[] } {
   if (!rawText) return { limpio: '', opciones: [] };
   const normalized = rawText.replace(/\r\n/g, '\n');
 
@@ -68,7 +68,7 @@ function renderInlineFormatting(line: string, keyPrefix: string): React.ReactNod
 export const FormattedChatMessage: React.FC<FormattedChatMessageProps> = ({ text, darkMode = true }) => {
   if (!text) return null;
 
-  const { limpio } = parseSlothOpciones(text);
+  const { limpio } = parseTramaOpciones(text);
   if (!limpio) return null;
 
   const lines = limpio.split('\n');

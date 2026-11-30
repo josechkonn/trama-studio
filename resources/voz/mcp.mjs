@@ -1,5 +1,5 @@
 /**
- * Servidor MCP `voz` de TRAMA Studio (100% autónomo, arquitectura idéntica a Sloth):
+ * Servidor MCP `voz` de TRAMA Studio (100% autónomo, arquitectura idéntica a TRAMA):
  * Conecta a cualquier agente IA con el motor de Google AI Studio de TRAMA Studio (`/api/voz`).
  * La sesión de Google vive en TRAMA Studio (`~/Library/Application Support/TRAMA Studio/data/voz/perfil`),
  * nunca pasa por el agente. Habla MCP por stdio (JSON-RPC línea por línea).

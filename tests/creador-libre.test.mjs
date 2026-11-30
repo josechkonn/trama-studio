@@ -455,7 +455,7 @@ test('Estilo Libre + voz-trama MCP: voz asignada VoiceStudio es obligatoria y le
   const mcps = mcpVoz({ serverUrl: 'http://127.0.0.1:4949' })
   assert.equal(mcps.length, 1)
   assert.equal(mcps[0].name, 'voz-trama')
-  assert.equal(mcps[0].env.SLOTH_URL, 'http://127.0.0.1:4949')
+  assert.equal(mcps[0].env.TRAMA_URL, 'http://127.0.0.1:4949')
 
   const tmp = await fs.mkdtemp(join(os.tmpdir(), 'trama-hist-'))
   try {
