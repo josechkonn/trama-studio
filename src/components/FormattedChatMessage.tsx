@@ -1,4 +1,5 @@
 import React from 'react';
+import { humanizarRutas, quitarAvances } from '../chatDirector';
 
 interface FormattedChatMessageProps {
   text: string;
@@ -68,7 +69,7 @@ function renderInlineFormatting(line: string, keyPrefix: string): React.ReactNod
 export const FormattedChatMessage: React.FC<FormattedChatMessageProps> = ({ text, darkMode = true }) => {
   if (!text) return null;
 
-  const { limpio } = parseTramaOpciones(text);
+  const { limpio } = parseTramaOpciones(humanizarRutas(quitarAvances(text)));
   if (!limpio) return null;
 
   const lines = limpio.split('\n');

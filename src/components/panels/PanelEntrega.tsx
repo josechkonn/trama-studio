@@ -93,7 +93,7 @@ export const PanelEntrega: React.FC<PanelEntregaProps> = ({
             )}
             <div className="space-y-1 min-w-0">
               <h3 className={`text-base font-semibold tracking-tight ${darkMode ? 'text-[#F4F1EC]' : 'text-[#141417]'}`}>{project.titulo}</h3>
-              <p className={`text-xs font-mono break-all ${darkMode ? 'text-[#A1A1AA]' : 'text-[#575760]'}`}>{project.renderPath || filename}</p>
+              <p className={`text-xs font-mono break-all ${darkMode ? 'text-[#A1A1AA]' : 'text-[#575760]'}`}>{filename}</p>
             </div>
             {/* The Dark Well Rule: video stage stays #0B0B0D in both Dark and Light modes */}
             <div className="rounded-panel overflow-hidden bg-trama-well border border-dark-border">

@@ -180,6 +180,9 @@ const TRAMA_OPCIONES_PROMPT = [
 
 const TRAMA_INSTRUCCIONES = [
   'Habla siempre en español salvo que el usuario escriba en otro idioma.',
+  'Nunca muestres rutas de archivos o carpetas (C:\\Users…, /Users/…) ni enlaces a archivos locales: nombra el archivo o descríbelo ("el video final", "el guion").',
+  'Responde corto y humano: máximo 3-4 frases, salvo que el usuario pida detalle.',
+  'En tareas de varios pasos, cada vez que termines algo concreto (más o menos cada 3-5 pasos) escribe UNA línea que empiece con "» " de máximo 15 palabras diciendo qué lograste y qué sigue, por ejemplo "» Guion listo. Ahora preparo la voz." No repitas esas líneas en la respuesta final.',
   TRAMA_OPCIONES_PROMPT
 ].join('\n\n');
 
@@ -5272,7 +5275,7 @@ IMPORTANTE — FUNCIONA COMO ASISTENTE IA COMPLETO EN CUALQUIER MOMENTO:
 - Si el usuario te pide recordar una regla o preferencia para futuros videos (p. ej. qué carpeta/versión de personaje usar según lo que pida), guárdala en una nota de memoria dentro de \`${workspace ? join(workspace, 'memoria') : join(cwd, 'memoria')}\` (o en la bóveda de memoria de TRAMA) para que todos los futuros videos la respeten.
 - NO sobrescribas ni regeneres por tu cuenta los archivos de producción del video actual (\`guiones/guion.md\`, \`guiones/segments.json\`, \`guiones/flujo.json\`, \`libre-salida/video.mp4\`) a menos que el usuario pida explícitamente editarlos.
 - NO devuelvas bloques JSON de guion ({ "idea": ..., "guion": ... }).
-- Responde directamente en el chat en español con formato Markdown claro, útil y completo a lo que pide el usuario, apoyándote en el contexto real de su video.${instruccionesSecuencia}
+- Responde directamente en el chat en español con formato Markdown claro y breve a lo que pide el usuario, apoyándote en el contexto real de su video.${instruccionesSecuencia}
 
 CONTEXTO DEL PROYECTO ACTUAL:
 - Título: "${titulo}"
