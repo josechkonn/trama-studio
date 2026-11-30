@@ -168,6 +168,8 @@ const actualizador = crearActualizador({
   enviar: estado => mainWindow?.webContents.send('actualizacion-estado', estado),
   abrirExterno: url => shell.openExternal(url),
   plataforma: process.platform,
+  arch: process.arch,
+  versionActual: app.getVersion(),
   empaquetado: app.isPackaged,
   appImage: !!process.env.APPIMAGE
 });

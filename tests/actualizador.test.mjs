@@ -1,7 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { crearActualizador, requiereDescargaManual, URL_RELEASES } from '../electron/actualizador.js';
+import {
+  crearActualizador,
+  elegirEnlaceDescarga,
+  esVersionMayor,
+  requiereDescargaManual,
+  URL_RELEASES
+} from '../electron/actualizador.js';
 
 function falso(extra = {}) {
   const au = new EventEmitter();
@@ -32,7 +38,14 @@ test('no descarga sola: el usuario decide con el botón', () => {
 test('avisa cuando hay versión nueva y la descarga solo al pedirlo', async () => {
   const { au, act, estados } = falso();
   au.emit('update-available', { version: '1.2.0', releaseNotes: 'Mejoras' });
-  assert.deepEqual(estados.at(-1), { fase: 'disponible', version: '1.2.0', notas: 'Mejoras', manual: false });
+  assert.deepEqual(estados.at(-1), {
+    fase: 'disponible',
+    version: '1.2.0',
+    notas: 'Mejoras',
+    manual: false,
+    urlDescarga: URL_RELEASES,
+    etiquetaPlataforma: 'Windows'
+  });
   await act.descargar();
   assert.deepEqual(au.llamadas, ['download']);
   au.emit('download-progress', { percent: 41.6 });
@@ -68,4 +81,54 @@ test('si ya está al día lo dice cuando el usuario lo pidió', async () => {
   await act.buscar(true);
   au.emit('update-not-available', { version: '1.1.0' });
   assert.equal(estados.at(-1).fase, 'al-dia');
+});
+
+test('esVersionMayor compara semver correctamente', () => {
+  assert.equal(esVersionMayor('v1.1.2', '1.1.1'), true);
+  assert.equal(esVersionMayor('1.2.0', '1.1.9'), true);
+  assert.equal(esVersionMayor('1.1.1', '1.1.1'), false);
+  assert.equal(esVersionMayor('1.0.9', '1.1.0'), false);
+});
+
+test('elegirEnlaceDescarga selecciona el instalador exacto según OS y arquitectura', () => {
+  const assets = [
+    { name: 'TRAMA-Studio-1.1.2-mac-arm64.dmg', browser_download_url: 'https://dl/mac-arm64.dmg' },
+    { name: 'TRAMA-Studio-1.1.2-mac-x64.dmg', browser_download_url: 'https://dl/mac-x64.dmg' },
+    { name: 'TRAMA-Studio-1.1.2-win-x64.exe', browser_download_url: 'https://dl/win-x64.exe' },
+    { name: 'TRAMA-Studio-1.1.2-linux-x86_64.AppImage', browser_download_url: 'https://dl/linux.AppImage' },
+    { name: 'TRAMA-Studio-1.1.2-linux-amd64.deb', browser_download_url: 'https://dl/linux.deb' }
+  ];
+  assert.equal(elegirEnlaceDescarga(assets, { plataforma: 'darwin', arch: 'arm64' }), 'https://dl/mac-arm64.dmg');
+  assert.equal(elegirEnlaceDescarga(assets, { plataforma: 'darwin', arch: 'x64' }), 'https://dl/mac-x64.dmg');
+  assert.equal(elegirEnlaceDescarga(assets, { plataforma: 'win32', arch: 'x64' }), 'https://dl/win-x64.exe');
+  assert.equal(elegirEnlaceDescarga(assets, { plataforma: 'win32', arch: 'arm64' }), 'https://dl/win-x64.exe');
+  assert.equal(elegirEnlaceDescarga(assets, { plataforma: 'linux', appImage: true }), 'https://dl/linux.AppImage');
+  assert.equal(elegirEnlaceDescarga(assets, { plataforma: 'linux', appImage: false }), 'https://dl/linux.deb');
+});
+
+test('respaldo con GitHub Releases avisa y abre el instalador directo si electron-updater falla (sin latest.yml)', async () => {
+  const mockRelease = {
+    tag_name: 'v1.1.2',
+    body: 'Nuevas mejoras',
+    html_url: 'https://github.com/josechkonn/trama-studio/releases/tag/v1.1.2',
+    assets: [
+      { name: 'TRAMA-Studio-1.1.2-win-x64.exe', browser_download_url: 'https://github.com/josechkonn/trama-studio/releases/download/v1.1.2/TRAMA-Studio-1.1.2-win-x64.exe' },
+      { name: 'TRAMA-Studio-1.1.2-mac-arm64.dmg', browser_download_url: 'https://github.com/josechkonn/trama-studio/releases/download/v1.1.2/TRAMA-Studio-1.1.2-mac-arm64.dmg' }
+    ]
+  };
+  const { au, act, estados, abiertos } = falso({
+    plataforma: 'win32',
+    arch: 'x64',
+    versionActual: '1.1.0',
+    fetchImpl: async () => new Response(JSON.stringify(mockRelease), { status: 200 })
+  });
+  au.checkForUpdates = async () => { throw new Error('Cannot find latest.yml'); };
+
+  await act.buscar(false);
+  assert.equal(estados.at(-1).fase, 'disponible');
+  assert.equal(estados.at(-1).version, '1.1.2');
+  assert.equal(estados.at(-1).urlDescarga, mockRelease.assets[0].browser_download_url);
+
+  await act.descargar();
+  assert.deepEqual(abiertos, [mockRelease.assets[0].browser_download_url]);
 });
