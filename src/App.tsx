@@ -1,6 +1,12 @@
 import { AvisoActualizacion } from './components/Actualizaciones';
 import React, { useState, useEffect, useCallback } from 'react';
-import { extraerAvances, quitarAvances } from './chatDirector';
+import {
+  extraerAvances,
+  quitarAvances,
+  partirHerramientasParaAvance,
+  debeCerrarLoteAutomatico,
+  resumenLoteHerramientas
+} from './chatDirector';
 import { loadProjects, saveProjects } from './projectStorage';
 import { TitleBar } from './components/TitleBar';
 import { NavigationRail, TabId } from './components/NavigationRail';
@@ -631,10 +637,14 @@ export const App: React.FC = () => {
             for (const texto of avances) {
               if (texto === ultimoAvance) continue;
               ultimoAvance = texto;
+              const { cerradas, activas } = partirHerramientasParaAvance(accumulatedTools);
+              accumulatedTools = activas;
+              setLiveToolsFor(targetProjectId, [...accumulatedTools]);
               const avanceMsg: ChatMessage = {
                 id: `msg_avance_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
                 sender: 'agent',
                 timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
+                tools: cerradas.length > 0 ? cerradas : undefined,
                 text: texto,
                 avance: true
               };
@@ -660,6 +670,24 @@ export const App: React.FC = () => {
               };
             }
           } else if (ev.type === 'tool_start') {
+            if (debeCerrarLoteAutomatico(accumulatedTools, 6)) {
+              const { cerradas, activas } = partirHerramientasParaAvance(accumulatedTools);
+              accumulatedTools = activas;
+              if (cerradas.length > 0) {
+                const autoMsg: ChatMessage = {
+                  id: `msg_avance_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+                  sender: 'agent',
+                  timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
+                  tools: cerradas,
+                  text: resumenLoteHerramientas(cerradas),
+                  avance: true
+                };
+                updateProjectById(targetProjectId, (prev) => ({
+                  ...prev,
+                  messages: [...(prev.messages || []), autoMsg]
+                }));
+              }
+            }
             const newTool: ToolCall = {
               id: ev.tool.id,
               name: ev.tool.name,
@@ -1160,6 +1188,8 @@ export const App: React.FC = () => {
           projectContext: {
             etapaActual: activeProject.etapaActual,
             seccionActiva: activeProject.seccionActiva,
+            estilo: activeProject.estilo,
+            hasIdea: Boolean(activeProject.ideaData?.titulo || activeProject.ideaData?.tema || activeProject.ideaData?.resumen || activeProject.ideaData?.premisa),
             hasGuion: hasExistingGuion,
             hasVoz: hasExistingVoz,
             hasVideo: hasExistingVideo,
@@ -1188,6 +1218,7 @@ export const App: React.FC = () => {
       let finalData: any = null;
       let finalChatOnly = false;
       let finalDirectorAction: any = null;
+      let finalFaseParada: string | undefined;
       let finalCreadorRecomendacion: CreadorRecomendacion | null = null;
       let finalLibreVideo: any = null;
       let finalVideoPropioEntrega: any = null;
@@ -1234,10 +1265,14 @@ export const App: React.FC = () => {
               for (const texto of avances) {
                 if (texto === ultimoAvance) continue;
                 ultimoAvance = texto;
+                const { cerradas, activas } = partirHerramientasParaAvance(accumulatedTools);
+                accumulatedTools = activas;
+                setLiveToolsFor(targetProjectId, [...accumulatedTools]);
                 const avanceMsg: ChatMessage = {
                   id: `msg_avance_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
                   sender: 'agent',
                   timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
+                  tools: cerradas.length > 0 ? cerradas : undefined,
                   text: texto,
                   avance: true
                 };
@@ -1275,6 +1310,24 @@ export const App: React.FC = () => {
               wasStopped = true;
               break;
             } else if (ev.type === 'tool_start') {
+              if (debeCerrarLoteAutomatico(accumulatedTools, 6)) {
+                const { cerradas, activas } = partirHerramientasParaAvance(accumulatedTools);
+                accumulatedTools = activas;
+                if (cerradas.length > 0) {
+                  const autoMsg: ChatMessage = {
+                    id: `msg_avance_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+                    sender: 'agent',
+                    timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
+                    tools: cerradas,
+                    text: resumenLoteHerramientas(cerradas),
+                    avance: true
+                  };
+                  updateProjectById(targetProjectId, (prev) => ({
+                    ...prev,
+                    messages: [...(prev.messages || []), autoMsg]
+                  }));
+                }
+              }
               const newTool: ToolCall = {
                 id: ev.tool.id,
                 name: ev.tool.name,
@@ -1299,6 +1352,7 @@ export const App: React.FC = () => {
             } else if (ev.type === 'done') {
               finalData = ev.data;
               if (ev.chatOnly) finalChatOnly = true;
+              if (ev.faseParada) finalFaseParada = ev.faseParada;
               if (ev.directorAction) finalDirectorAction = ev.directorAction;
               if (ev.creadorRecomendacion) finalCreadorRecomendacion = ev.creadorRecomendacion;
               if (ev.libreVideo) finalLibreVideo = ev.libreVideo;
@@ -1346,6 +1400,7 @@ export const App: React.FC = () => {
             } else if (ev.type === 'done') {
               finalData = ev.data;
               if (ev.chatOnly) finalChatOnly = true;
+              if (ev.faseParada) finalFaseParada = ev.faseParada;
               if (ev.directorAction) finalDirectorAction = ev.directorAction;
               if (ev.creadorRecomendacion) finalCreadorRecomendacion = ev.creadorRecomendacion;
               if (ev.libreVideo) finalLibreVideo = ev.libreVideo;
@@ -1369,6 +1424,45 @@ export const App: React.FC = () => {
       if (finalChatText) finalChatText = quitarAvances(finalChatText) || undefined;
 
       if (streamError) throw new Error(streamError);
+
+      if (finalFaseParada === 'idea') {
+        const ideaProp = finalData?.idea;
+        const ideaMsg: ChatMessage = {
+          id: `msg_${Date.now() + 1}`,
+          sender: 'agent',
+          timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
+          thinking: accumulatedThinking || undefined,
+          tools: accumulatedTools.length > 0 ? accumulatedTools : undefined,
+          opciones: Array.from(new Set<string>(
+            (finalOpciones || [
+              'Aprobar idea y escribir guion',
+              'Ajustar el enfoque o ángulo',
+              'Hacerlo directo hasta el video'
+            ])
+              .map((o: unknown) => String(o || '').replace(/^[-*•\d.)\s]+/, '').trim())
+              .filter((o: string) => Boolean(o) && !o.toLowerCase().includes('opciones') && !o.startsWith('<') && !o.endsWith('>'))
+          )).slice(0, 4),
+          turnEnd: { ...(finalTurnEnd || {}), ok: true, durationMs: Date.now() - work.startedAt },
+          text: finalChatText || 'Investigación e idea listas. Revisa el enfoque propuesto y dime si pasamos al guion.'
+        };
+        updateProjectById(targetProjectId, prev => ({
+          ...prev,
+          ...(ideaProp ? {
+            ideaData: ideaProp,
+            titulo: ideaProp.titulo || ideaProp.tema || prev.titulo
+          } : {}),
+          researchPath: finalResearchPath || prev.researchPath,
+          etapaActual: 'idea',
+          seccionActiva: 'idea',
+          drafts: {},
+          contextUsage: finalContext || prev.contextUsage,
+          messages: [...(prev.messages || []), ideaMsg]
+        }));
+        workOk = true;
+        setLiveToolsFor(targetProjectId, []);
+        setLiveThinkingFor(targetProjectId, '');
+        return;
+      }
 
       if (finalChatOnly || (!finalData && isChatOnlyFollowUp)) {
         const chatReplyMsg: ChatMessage = {

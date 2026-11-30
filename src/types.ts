@@ -273,12 +273,18 @@ export type VoiceMode = 'ai-studio' | 'elevenlabs' | 'voicestudio' | 'custom-upl
 export type AISpeed = 'fast' | 'medium' | 'deep';
 
 export interface ProjectIdea {
+  titulo?: string;
   tema: string;
+  resumen?: string;
   premisa: string;
   hook: string;
   enfoque: string;
+  comoHacerlo?: string;
   audiencia: string;
+  hallazgos?: string[];
   puntosClave: string[];
+  estructura?: string[];
+  duracionSugeridaSeg?: number;
   cifrasClave?: { dato: string; valor: string; fuente?: string; fonetica?: string }[];
 }
 

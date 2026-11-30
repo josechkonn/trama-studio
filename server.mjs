@@ -17,6 +17,16 @@ import { buildTutorialWebPrompt, mcpNavegador } from './resources/motor/tutorial
 import { buildFlujoPrompt, identidadesRecientes } from './resources/motor/flujo/prompt.mjs';
 import { aprender, eliminarEstilo, guardarEstilo, leerEstilo, listarEstilos, promptDisenoEstilo, validarEstilo } from './resources/motor/estilos-propios.mjs';
 import { buildCartoonPrompt } from './resources/motor/cartoon/prompt.mjs';
+import {
+  esModoDirecto,
+  esAprobacionFase,
+  buildPropuestaIdeaPrompt,
+  parseIdeaPropuesta,
+  guardarIdeaPropuesta,
+  buildIdeaContextSection,
+  buildLibreGuionPrompt,
+  limpiarJsonDeChat
+} from './resources/motor/director-fases.mjs';
 import { crearConfigSonidoLibre, mcpSonido, OPENVERSE_WEB_URL } from './resources/motor/sonido/catalogo-libre.mjs';
 import { PERFILES, perfilDe, instruccionesSonido } from './resources/motor/sonido/perfiles.mjs';
 import { leerCredenciales, sanearCredenciales } from './resources/motor/tutorial-web/credenciales.mjs';
@@ -189,7 +199,7 @@ const TRAMA_INSTRUCCIONES = [
   'Habla siempre en español salvo que el usuario escriba en otro idioma.',
   'Nunca muestres rutas de archivos o carpetas (C:\\Users…, /Users/…) ni enlaces a archivos locales: nombra el archivo o descríbelo ("el video final", "el guion").',
   'Responde corto y humano: máximo 3-4 frases, salvo que el usuario pida detalle.',
-  'En tareas de varios pasos, cada vez que termines algo concreto (más o menos cada 3-5 pasos) escribe UNA línea que empiece con "» " de máximo 15 palabras diciendo qué lograste y qué sigue, por ejemplo "» Guion listo. Ahora preparo la voz." No repitas esas líneas en la respuesta final.',
+  'En tareas de varios pasos, cada vez que termines un bloque de 3 a 5 pasos (o una subtarea concreta) escribe UNA línea que empiece con "» " de máximo 15 palabras diciendo qué lograste y qué sigue, por ejemplo "» Fuentes listas. Ahora defino el enfoque y el hook." Así la interfaz intercala bloques cortos de pasos con tus mensajes en lugar de mostrar un muro largo. No repitas esas líneas en la respuesta final.',
   TRAMA_OPCIONES_PROMPT
 ].join('\n\n');
 
@@ -4983,14 +4993,21 @@ const VOCES_DIRECTOR_SET = new Set([
  */
 function clasificarIntencionDirector(topic = '', state = {}) {
   const t = String(topic || '').trim();
+  const hasIdea = Boolean(state.hasIdea);
   const hasGuion = Boolean(state.hasGuion);
   const hasVoz = Boolean(state.hasVoz);
   const hasVideo = Boolean(state.hasVideo);
+  const style = state.style || '';
+  const checkpointFlow = Boolean(state.checkpointFlow);
+  const modoDirecto = Boolean(state.modoDirecto) || esModoDirecto(t);
   const videoPreparado = Boolean(state.videoPreparado || hasVideo);
   const selectedVoice = state.selectedVoice || 'Achird';
   const etapaActual = state.etapaActual || (hasVideo ? 'entrega' : videoPreparado ? 'video' : hasVoz ? 'voz' : hasGuion ? 'guion' : 'idea');
 
   if (!t) {
+    if (checkpointFlow && !hasGuion && !hasVideo && !hasIdea) {
+      return { intent: 'proponer_idea', allowed: true, etapaActual };
+    }
     return { intent: hasGuion ? 'chat' : 'crear_guion', allowed: true, etapaActual };
   }
 
@@ -5058,10 +5075,28 @@ function clasificarIntencionDirector(topic = '', state = {}) {
         opciones: []
       };
     }
+    if (checkpointFlow) {
+      if (modoDirecto) {
+        return style === 'libre'
+          ? { intent: 'producir_libre', allowed: true, etapaActual: 'idea', modoDirecto: true }
+          : { intent: 'crear_guion', allowed: true, etapaActual: 'idea', modoDirecto: true };
+      }
+      if (!hasIdea) {
+        return { intent: 'proponer_idea', allowed: true, etapaActual: 'idea' };
+      }
+      return esAprobacionFase(t, 'idea')
+        ? { intent: 'crear_guion', allowed: true, etapaActual: 'idea' }
+        : { intent: 'ajustar_idea', allowed: true, etapaActual: 'idea' };
+    }
     return { intent: 'crear_guion', allowed: true, etapaActual: 'idea' };
   }
 
   // CASO B: El proyecto YA tiene guion (Etapas 2, 3, 4 o 5)
+  if (checkpointFlow && style === 'libre' && !hasVideo) {
+    if (esAprobacionFase(t, 'guion') || modoDirecto) {
+      return { intent: 'producir_libre', allowed: true, etapaActual: 'guion', modoDirecto };
+    }
+  }
 
   // B.1: El usuario pide una acción de VIDEO (cambiar el video, montar el video, exportar el video o ir a video/entrega)
   if (pideEditarVideo || esMontajeExplicito || pideExportarVideo || (navMatch && ['video', 'entrega'].includes(navMatch[1].toLowerCase()))) {
@@ -5354,13 +5389,18 @@ async function generarConAcp(req,res,stream) {
     await fs.mkdir(cwd, { recursive: true });
 
     const existingGuionFile = existsSync(join(cwd, 'guiones', 'segments.json')) || existsSync(join(cwd, 'guiones', 'guion.md')) || Boolean(body.hasExistingGuion);
+    const existingIdeaFile = existsSync(join(cwd, 'idea.json'));
     const projectCtx = body.projectContext || getProjectState(body.projectId) || {};
     const directorState = {
+      hasIdea: existingIdeaFile || Boolean(projectCtx.hasIdea || projectCtx.ideaData?.titulo || projectCtx.ideaData?.resumen),
       hasGuion: existingGuionFile || Boolean(projectCtx.hasGuion || projectCtx.guionData?.escenas?.length),
       hasVoz: Boolean(projectCtx.hasVoz ?? projectCtx.vozGenerada ?? projectCtx.archivoVozPropio),
       hasVideo: Boolean(projectCtx.hasVideo ?? projectCtx.videoGenerado ?? projectCtx.renderPath),
       videoPreparado: Boolean(projectCtx.videoPreparado ?? projectCtx.videoProjectPath ?? (projectCtx.videoFase && ['preparado', 'renderizado'].includes(projectCtx.videoFase))),
       etapaActual: projectCtx.etapaActual,
+      style: body.style || projectCtx.estilo || 'explicativo-3d',
+      checkpointFlow: body.checkpointFlow !== false,
+      modoDirecto: Boolean(body.modoDirecto),
       selectedVoice: body.selectedVoice || projectCtx.vozSeleccionada || 'Achird'
     };
 
@@ -6155,12 +6195,138 @@ async function generarConAcp(req,res,stream) {
       return;
     }
 
+    // Se clasifica con lo que escribió el usuario, no con lo que dice el audio (si no, "genera la voz" dicho en el audio sería una orden).
+    const preRouteDecision = (audiosOidos.length && !textoUsuario)
+      ? { intent: 'chat', allowed: true }
+      : clasificarIntencionDirector(textoUsuario || body.topic, directorState);
+
+    // PARADA 1 DE 2 (todos los estilos): Investigar y proponer Idea + Enfoque + Hook antes de escribir guion o producir.
+    if (['proponer_idea', 'ajustar_idea'].includes(preRouteDecision.intent) && body.chatOnly !== true) {
+      const startedIdea = Date.now();
+      const { baseModel, validEffort } = resolveAgyModel(body.model, body.effort);
+      let marcaWorkspace = null;
+      try { marcaWorkspace = JSON.parse(readFileSync(join(workspace, 'marca.json'), 'utf8')); } catch {}
+      const ideaPrevia = preRouteDecision.intent === 'ajustar_idea'
+        ? (parseIdeaPropuesta('', cwd) || projectCtx.ideaData || null)
+        : null;
+      const ideaPrompt = buildPropuestaIdeaPrompt({
+        instrucciones: TRAMA_INSTRUCCIONES,
+        topic: body.topic || textoUsuario || 'Analiza los adjuntos y propón el enfoque',
+        style: directorState.style,
+        format: body.format || 'vertical',
+        durationSeconds: Number(body.durationSeconds) || 60,
+        marca: marcaWorkspace,
+        imagePaths: images,
+        cwd,
+        ajustePrevio: preRouteDecision.intent === 'ajustar_idea',
+        ideaPrevia
+      });
+      const output = await ejecutarAcp(
+        { ...body, model: baseModel, effort: validEffort, text: ideaPrompt, images },
+        stream ? send : () => {},
+        res,
+        null
+      );
+      const { limpio, opciones } = parseTramaOpciones(output?.chatText || '');
+      const idea = parseIdeaPropuesta(limpio, cwd, (body.topic || textoUsuario || '').slice(0, 60));
+      if (idea) {
+        guardarIdeaPropuesta(cwd, idea);
+        const st = getProjectState(body.projectId);
+        st.ideaData = idea;
+        st.titulo = idea.titulo || st.titulo;
+      }
+      const sourceName = isClaudeCodeModel(body.model)
+        ? 'claude-code'
+        : isCodexModel(body.model)
+          ? 'codex-chatgpt'
+          : 'antigravity-acp';
+      const resultIdea = {
+        success: true,
+        chatOnly: false,
+        faseParada: 'idea',
+        ideaPropuesta: idea,
+        researchPath: cwd,
+        source: sourceName,
+        data: idea ? { idea } : null,
+        chatText: limpiarJsonDeChat(limpio) || 'Investigación e idea listas. Revisa el enfoque propuesto en la etapa Idea y dime si pasamos al guion.',
+        opciones: opciones.length ? opciones : [
+          'Aprobar idea y escribir guion',
+          'Ajustar el enfoque o ángulo',
+          'Hacerlo directo hasta el video'
+        ],
+        tokens: output?.tokens,
+        durationSeconds: (Date.now() - startedIdea) / 1000
+      };
+      if (stream) { send({ type: 'done', ...resultIdea }); res.end(); } else res.json(resultIdea);
+      return;
+    }
+
     // ESTILO AUDIOVISUAL «LIBRE» (IA AUTÓNOMA SIN SKILLS DE TRAMA):
-    // TRAMA actúa únicamente como intermediario: entrega un prompt maestro sólido a Gemini / Claude / Codex
-    // para que la propia IA diseñe, renderice y verifique el MP4 completo, y luego lo publica en Entrega.
+    // Respeta Parada 2 (Guion) salvo que el usuario ya haya aprobado el guion ('producir_libre'),
+    // pedido modo directo ('modoDirecto') o esté iterando sobre un video ya renderizado ('hasVideo').
     if (esLibre && !(directorState.hasVideo && body.chatOnly === true)) {
       const started = Date.now();
       const { baseModel, validEffort } = resolveAgyModel(body.model, body.effort);
+      const sourceName = isClaudeCodeModel(body.model)
+        ? 'claude-code'
+        : isCodexModel(body.model)
+          ? 'codex-chatgpt'
+          : 'antigravity-acp';
+      const ideaContextoLibre = buildIdeaContextSection(cwd);
+
+      if (!directorState.hasVideo && !directorState.modoDirecto && preRouteDecision.intent !== 'producir_libre') {
+        const guionPrevio = projectCtx.guionData || leerGuionDeDisco(cwd)?.guion || null;
+        const libreGuionPrompt = buildLibreGuionPrompt({
+          instrucciones: TRAMA_INSTRUCCIONES,
+          topic: body.topic || textoUsuario || 'Redacta el guion según la idea aprobada',
+          format: body.format || 'vertical',
+          durationSeconds: Math.min(900, Math.max(8, Number(body.durationSeconds) || 60)),
+          cwd,
+          ideaContexto: ideaContextoLibre,
+          esEdicion: Boolean(directorState.hasGuion && guionPrevio),
+          guionPrevio
+        });
+        const outputGuion = await ejecutarAcp(
+          { ...body, model: baseModel, effort: validEffort, text: libreGuionPrompt, images },
+          stream ? send : () => {},
+          res,
+          null
+        );
+        const { limpio, opciones } = parseTramaOpciones(outputGuion?.chatText || '');
+        let dataGuion = extractJsonFromText(limpio);
+        if (!dataGuion?.guion) {
+          dataGuion = parseMarkdownGuionToData(limpio, {
+            topic: body.topic,
+            durationSeconds: body.durationSeconds,
+            selectedVoice: body.selectedVoice
+          });
+        }
+        if (dataGuion?.guion) {
+          if (!dataGuion.idea) dataGuion.idea = parseIdeaPropuesta('', cwd) || projectCtx.ideaData || { tema: body.topic || 'Video Libre' };
+          await saveGeneratedArtifacts(cwd, dataGuion);
+          const st = getProjectState(body.projectId);
+          st.guionData = dataGuion.guion;
+          st.ideaData = dataGuion.idea;
+        }
+        const resultGuionLibre = {
+          success: true,
+          chatOnly: false,
+          faseParada: 'guion',
+          researchPath: cwd,
+          source: sourceName,
+          data: dataGuion || null,
+          chatText: limpiarJsonDeChat(limpio) || 'Guion listo. Revísalo en la etapa Guion y dime si lo aprobamos para producir el video.',
+          opciones: opciones.length ? opciones : [
+            'Aprobar guion y producir video',
+            'Ajustar el guion'
+          ],
+          tokens: outputGuion?.tokens,
+          durationSeconds: (Date.now() - started) / 1000
+        };
+        if (stream) { send({ type: 'done', ...resultGuionLibre }); res.end(); } else res.json(resultGuionLibre);
+        return;
+      }
+
       let marcaWorkspace = null;
       try { marcaWorkspace = JSON.parse(readFileSync(join(workspace, 'marca.json'), 'utf8')); } catch {}
 
@@ -6208,9 +6374,14 @@ async function generarConAcp(req,res,stream) {
 
       // Si el usuario llegó aquí tras aprobar la recomendación del Modo Creador, conservar el concepto original + su decisión.
       const estrategiaPrevia = modoCreadorActivo ? leerEstrategiaProyecto() : null;
-      const temaLibre = (estrategiaPrevia?.conceptoOriginal && body.creadorAprobado && textoUsuario.length < 120)
+      const temaBaseLibre = (estrategiaPrevia?.conceptoOriginal && body.creadorAprobado && textoUsuario.length < 120)
         ? `Concepto original: «${estrategiaPrevia.conceptoOriginal}»\nDecisión del usuario: «${textoUsuario}»`
         : (body.topic || 'Analiza los adjuntos y produce el video solicitado');
+      const guionAprobadoLibre = !directorState.hasVideo ? (projectCtx.guionData || leerGuionDeDisco(cwd)?.guion || null) : null;
+      const bloqueGuionLibre = guionAprobadoLibre?.escenas?.length
+        ? `\n\nGUION APROBADO POR EL USUARIO (ÚSALO FIELMENTE PARA LA LOCUCIÓN Y ESCENAS):\n${JSON.stringify({ titulo: guionAprobadoLibre.titulo, escenas: guionAprobadoLibre.escenas }, null, 2)}`
+        : '';
+      const temaLibre = `${temaBaseLibre}${ideaContextoLibre}${bloqueGuionLibre}`;
 
       const librePrompt = buildLibrePrompt({
         instrucciones: TRAMA_INSTRUCCIONES,
@@ -6256,12 +6427,6 @@ async function generarConAcp(req,res,stream) {
         tituloFallback: (estrategiaPrevia?.temaRecomendado || textoUsuario || 'Video Libre IA').slice(0, 60),
         revisionPrevia: projectCtx.videoRevision || 0
       });
-
-      const sourceName = isClaudeCodeModel(body.model)
-        ? 'claude-code'
-        : isCodexModel(body.model)
-          ? 'codex-chatgpt'
-          : 'antigravity-acp';
 
       if (entrega) {
         const projectData = getProjectState(body.projectId);
@@ -6573,7 +6738,8 @@ async function generarConAcp(req,res,stream) {
       });
       seccionMemoriaUniversal = ctxMemProd.texto || '';
     } catch {}
-    const promptConContexto = prompt + seccionCreadorProd + seccionMemoriaUniversal + seccionEdicionGuion;
+    const seccionIdeaAprobada = routeDecision.intent === 'crear_guion' ? buildIdeaContextSection(cwd) : '';
+    const promptConContexto = prompt + seccionCreadorProd + seccionMemoriaUniversal + seccionIdeaAprobada + seccionEdicionGuion;
     const started=Date.now();
 
     let output = null;
