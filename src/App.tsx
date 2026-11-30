@@ -5,14 +5,31 @@ import { loadProjects, saveProjects } from './projectStorage';
 import { TitleBar } from './components/TitleBar';
 import { NavigationRail, TabId } from './components/NavigationRail';
 import { StudioDirector } from './components/StudioDirector';
-import { GalleryView } from './components/GalleryView';
-import { Models3DView } from './components/Models3DView';
-// La Bóveda (WebGL2 + grafos) se carga solo al abrirla: no pesa en el arranque del Studio.
-const MemoriaUniverse = React.lazy(() => import('./components/memoria/MemoriaUniverse').then((m) => ({ default: m.MemoriaUniverse })));
-import { Laboratorio } from './components/laboratorio/Laboratorio';
-import { SettingsModal, type SettingsSection } from './components/SettingsModal';
+import type { SettingsSection } from './components/SettingsModal';
 import { PrimerArranque } from './components/PrimerArranque';
-import { ConfiguracionInicial } from './components/ConfiguracionInicial';
+
+// Sections other than the Director load on demand (smaller first paint) and are prefetched once the app is idle,
+// so opening them later is still instant.
+const cargas = {
+  galeria: () => import('./components/GalleryView'),
+  modelos3d: () => import('./components/Models3DView'),
+  memoria: () => import('./components/memoria/MemoriaUniverse'),
+  laboratorio: () => import('./components/laboratorio/Laboratorio'),
+  opciones: () => import('./components/SettingsModal'),
+  configuracion: () => import('./components/ConfiguracionInicial')
+};
+const GalleryView = React.lazy(() => cargas.galeria().then((m) => ({ default: m.GalleryView })));
+const Models3DView = React.lazy(() => cargas.modelos3d().then((m) => ({ default: m.Models3DView })));
+const MemoriaUniverse = React.lazy(() => cargas.memoria().then((m) => ({ default: m.MemoriaUniverse })));
+const Laboratorio = React.lazy(() => cargas.laboratorio().then((m) => ({ default: m.Laboratorio })));
+const SettingsModal = React.lazy(() => cargas.opciones().then((m) => ({ default: m.SettingsModal })));
+const ConfiguracionInicial = React.lazy(() => cargas.configuracion().then((m) => ({ default: m.ConfiguracionInicial })));
+function precargarSecciones() {
+  const lanzar = () => { for (const cargar of Object.values(cargas)) void cargar().catch(() => {}); };
+  const w = window as any;
+  if (typeof w.requestIdleCallback === 'function') w.requestIdleCallback(lanzar, { timeout: 4000 });
+  else window.setTimeout(lanzar, 1500);
+}
 import { CLAVE_CONFIG_INICIAL, CLAVE_DEPENDENCIAS_OMITIDAS } from './primerArranque';
 import { VideoProject, ChatMessage, Stage, RenderedVideo, GalleryImage, Model3DItem, ToolCall, WorkTimeEntry, CreadorRecomendacion, ProjectScene, ProjectGuion } from './types';
 
@@ -102,13 +119,6 @@ export const App: React.FC = () => {
   const [liveThinkingByProject, setLiveThinkingByProject] = useState<Record<string, string>>({});
   const [activeWorkByProject, setActiveWorkByProject] = useState<Record<string, { id: string; label: string; startedAt: number }>>({});
   const activeWorkRef = React.useRef<Record<string, { id: string; label: string; startedAt: number }>>({});
-  const [clockNow, setClockNow] = useState(Date.now());
-
-  useEffect(() => {
-    if (Object.keys(activeWorkByProject).length === 0) return;
-    const timer = window.setInterval(() => setClockNow(Date.now()), 1000);
-    return () => window.clearInterval(timer);
-  }, [activeWorkByProject]);
 
   const setLiveToolsFor = (projId: string, tools: ToolCall[]) => {
     setLiveToolsByProject(prev => ({ ...prev, [projId]: tools }));
@@ -120,6 +130,9 @@ export const App: React.FC = () => {
     setGeneratingProjectIds(prev => ({ ...prev, [projId]: gen }));
   };
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  // Opciones mounts the first time it opens (its status requests no longer run at every start) and then stays.
+  const [opcionesMontadas, setOpcionesMontadas] = useState(false);
+  useEffect(() => { if (isSettingsOpen) setOpcionesMontadas(true); }, [isSettingsOpen]);
   const [settingsInitialSection, setSettingsInitialSection] = useState<SettingsSection | undefined>(undefined);
   const [creadorPorDefecto, setCreadorPorDefecto] = useState(false);
   const [memoriaCount, setMemoriaCount] = useState<number>(0);
@@ -134,6 +147,8 @@ export const App: React.FC = () => {
   useEffect(() => {
     syncMemoriaCount();
   }, [syncMemoriaCount]);
+
+  useEffect(() => { precargarSecciones(); }, []);
 
   // A file dropped outside a drop zone would make the window open it and leave the app: ignore those drops.
   useEffect(() => {
@@ -2115,6 +2130,7 @@ Puedes revisar el desglose en el panel central o elegir una opción rápida para
 
   if (!configInicialHecha) {
     return (
+      <React.Suspense fallback={<div className="h-screen w-screen" />}>
       <ConfiguracionInicial
         darkMode={darkMode}
         onTerminar={() => {
@@ -2123,6 +2139,7 @@ Puedes revisar el desglose en el panel central o elegir una opción rápida para
           setPiezasListas(true);
         }}
       />
+      </React.Suspense>
     );
   }
   if (!piezasListas) return <PrimerArranque darkMode={darkMode} onListo={() => setPiezasListas(true)} />;
@@ -2149,7 +2166,7 @@ Puedes revisar el desglose en el panel central o elegir una opción rápida para
         onOpenSettings={() => openSettingsAt(undefined)}
         onNewProject={handleNewProject}
         totalWorkMs={totalWorkMs}
-        activeWork={activeWork ? { label: activeWork.label, elapsedMs: Math.max(0, clockNow - activeWork.startedAt) } : undefined}
+        activeWork={activeWork ? { label: activeWork.label, startedAt: activeWork.startedAt } : undefined}
       />
 
       {/* Cuerpo Principal: Navigation Rail + Vistas */}
@@ -2219,6 +2236,7 @@ Puedes revisar el desglose en el panel central o elegir una opción rápida para
             />
           )}
 
+          <React.Suspense fallback={<div className="flex-1" />}>
           {activeTab === 'gallery' && (
             <GalleryView
               darkMode={darkMode}
@@ -2246,9 +2264,7 @@ Puedes revisar el desglose en el panel central o elegir una opción rápida para
           )}
 
           {activeTab === 'memoria' && (
-            <React.Suspense fallback={<div className="flex-1 bg-[#05060a]" />}>
-              <MemoriaUniverse darkMode={darkMode} />
-            </React.Suspense>
+            <MemoriaUniverse darkMode={darkMode} />
           )}
 
           {activeTab === 'models3d' && (
@@ -2262,12 +2278,15 @@ Puedes revisar el desglose en el panel central o elegir una opción rápida para
               onNavigateToDirector={() => setActiveTab('director')}
             />
           )}
+          </React.Suspense>
         </main>
       </div>
 
       <AvisoActualizacion />
 
-      {/* Modal Completo de Opciones & Configuración de Conexiones */}
+      {/* Modal Completo de Opciones & Configuración de Conexiones (se monta al abrirlo la primera vez) */}
+      {opcionesMontadas && (
+      <React.Suspense fallback={null}>
       <SettingsModal
         isOpen={isSettingsOpen}
         onClose={() => setIsSettingsOpen(false)}
@@ -2281,6 +2300,8 @@ Puedes revisar el desglose en el panel central o elegir una opción rápida para
           syncMemoriaCount();
         }}
       />
+      </React.Suspense>
+      )}
     </div>
   );
 };
