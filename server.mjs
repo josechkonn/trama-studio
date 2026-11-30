@@ -198,8 +198,8 @@ const TRAMA_OPCIONES_PROMPT = [
 const TRAMA_INSTRUCCIONES = [
   'Habla siempre en español salvo que el usuario escriba en otro idioma.',
   'Nunca muestres rutas de archivos o carpetas (C:\\Users…, /Users/…) ni enlaces a archivos locales: nombra el archivo o descríbelo ("el video final", "el guion").',
-  'Responde corto y humano: máximo 3-4 frases, salvo que el usuario pida detalle.',
-  'En tareas de varios pasos, cada vez que termines un bloque de 3 a 5 pasos (o una subtarea concreta) escribe UNA línea que empiece con "» " de máximo 15 palabras diciendo qué lograste y qué sigue, por ejemplo "» Fuentes listas. Ahora defino el enfoque y el hook." Así la interfaz intercala bloques cortos de pasos con tus mensajes en lugar de mostrar un muro largo. No repitas esas líneas en la respuesta final.',
+  'Responde corto, claro y humano en texto común: máximo 3-4 frases sin enlaces, negritas innecesarias ni formatos complejos, salvo que el usuario pida detalle.',
+  'Trabaja en silencio todos los pasos que necesites sin contar pasos ni emitir avisos por número de acciones. Escribe UNA sola línea corta que empiece con "» " (máximo 15 palabras, texto común sin enlaces ni formato markdown) ÚNICAMENTE cuando alcances un hito real, cierres una etapa o encuentres un dato importante, por ejemplo "» Ya revisé el estilo del canal y definí el gancho de apertura." o "» Voz generada y sincronizada, paso a montar las escenas." Nunca digas frases mecánicas como "Completé X pasos" ni repitas esas líneas en la respuesta final.',
   TRAMA_OPCIONES_PROMPT
 ].join('\n\n');
 

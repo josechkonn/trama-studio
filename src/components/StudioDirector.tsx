@@ -171,6 +171,7 @@ interface OperationsLogProps {
   tools: ToolCall[];
   isRunning?: boolean;
   defaultExpanded?: boolean;
+  darkMode?: boolean;
 }
 
 /**
@@ -183,7 +184,8 @@ interface OperationsLogProps {
 export const OperationsLog: React.FC<OperationsLogProps> = ({
   tools,
   isRunning = false,
-  defaultExpanded = false
+  defaultExpanded = false,
+  darkMode = true
 }) => {
   const [isExpanded, setIsExpanded] = useState(defaultExpanded);
   const [expandedToolIds, setExpandedToolIds] = useState<Record<string, boolean>>({});
@@ -250,9 +252,16 @@ export const OperationsLog: React.FC<OperationsLogProps> = ({
   if (!tools || tools.length === 0) {
     if (!isRunning) return null;
     return (
-      <div className="flex items-center space-x-2 text-xs font-mono text-slate-400 py-1 select-none">
-        <span className="w-2 h-2 rounded-full bg-amber-400 animate-ping" />
-        <span className="truncate">Trabajando{elapsedSecs > 0 ? ` · ${elapsedSecs}s` : ''}...</span>
+      <div className={`flex items-center justify-between gap-2 text-[12px] py-0.5 select-none ${darkMode ? 'text-[#E4E4E7]' : 'text-[#18181B]'}`}>
+        <div className="flex items-center space-x-2 min-w-0">
+          <span className="w-1.5 h-1.5 rounded-full bg-[#DC2E38] animate-pulse flex-shrink-0" />
+          <span className="truncate">Trabajando...</span>
+        </div>
+        {elapsedSecs > 0 && (
+          <span className="text-[11px] font-mono tabular-nums text-[#787882] flex-shrink-0">
+            {elapsedSecs}s
+          </span>
+        )}
       </div>
     );
   }
@@ -260,39 +269,48 @@ export const OperationsLog: React.FC<OperationsLogProps> = ({
   const activeMeta = activeTool ? getTramaToolMeta(activeTool) : null;
 
   return (
-    <div className="py-1 select-none font-mono text-xs">
-      {/* Cabecera colapsable estilo TRAMA: › N pasos (en curso) / › Trabajó · N pasos (finalizado) */}
+    <div className="py-0.5 select-none text-[12px]">
+      {/* Cabecera colapsable minimalista: › Trabajó · N pasos / punto Tally en curso */}
       <div
         onClick={() => setIsExpanded(!isExpanded)}
-        className="flex items-center justify-between cursor-pointer text-slate-400 hover:text-slate-200 transition-colors py-0.5 group"
+        className={`flex items-center justify-between cursor-pointer transition-colors py-0.5 group ${
+          isRunning
+            ? (darkMode ? 'text-[#E4E4E7]' : 'text-[#18181B]')
+            : (darkMode ? 'text-[#787882] hover:text-[#D4D4D8]' : 'text-[#6B6B74] hover:text-[#18181B]')
+        }`}
       >
         <div className="flex items-center space-x-2 min-w-0">
-          <span className="text-slate-400 group-hover:text-slate-200 font-bold transition-transform">
-            {isExpanded ? '▾' : '›'}
-          </span>
+          {isRunning ? (
+            <span className="w-1.5 h-1.5 rounded-full bg-[#DC2E38] animate-pulse flex-shrink-0" />
+          ) : (
+            <span className="font-semibold flex-shrink-0">
+              {isExpanded ? '▾' : '›'}
+            </span>
+          )}
 
           {isRunning ? (
-            <span className="text-slate-200 truncate font-mono">
+            <span className="truncate">
               {tools.length} {tools.length === 1 ? 'paso' : 'pasos'} · {activeMeta ? `${activeMeta.verb} ${activeMeta.detail}` : 'Trabajando'}
             </span>
           ) : (
-            <span className="text-slate-400 truncate font-mono">
+            <span className="truncate">
               Trabajó · {tools.length} {tools.length === 1 ? 'paso' : 'pasos'}
             </span>
           )}
         </div>
 
-        {isRunning && (
-          <span className="text-[11px] font-mono text-amber-400 flex items-center space-x-1.5 flex-shrink-0 ml-2">
-            <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-ping" />
-            <span>Trabajando{elapsedSecs > 0 ? ` · ${elapsedSecs}s` : ''}</span>
+        {isRunning && elapsedSecs > 0 && (
+          <span className="text-[11px] font-mono tabular-nums text-[#787882] flex-shrink-0 ml-2">
+            {elapsedSecs}s
           </span>
         )}
       </div>
 
-      {/* Lista desplegable de herramientas y subagentes estilo TRAMA (Du / Gu) */}
+      {/* Lista desplegable de herramientas y subagentes */}
       {isExpanded && (
-        <div className="mt-1 pl-3.5 space-y-1 text-[11px] font-mono text-slate-400 animate-fadeIn border-l border-slate-800/80">
+        <div className={`mt-1.5 pl-3 space-y-1 text-[11px] font-mono animate-fadeIn border-l ${
+          darkMode ? 'text-[#A1A1AA] border-[#27272D]' : 'text-[#575760] border-[#D6D2CB]'
+        }`}>
           {tools.map((t) => {
             const isRun = t.status === 'running';
             const isErr = t.status === 'failed';
@@ -306,37 +324,39 @@ export const OperationsLog: React.FC<OperationsLogProps> = ({
               <div key={t.id} className="space-y-1">
                 <div
                   onClick={() => setExpandedToolIds(prev => ({ ...prev, [t.id]: !prev[t.id] }))}
-                  className="flex items-center space-x-2 py-0.5 px-1.5 rounded-lg hover:bg-slate-900/80 cursor-pointer transition-colors"
+                  className={`flex items-center space-x-2 py-0.5 px-1.5 rounded-lg cursor-pointer transition-colors ${
+                    darkMode ? 'hover:bg-[#18181C]' : 'hover:bg-[#E6E2DC]/60'
+                  }`}
                 >
-                  {/* Punto de estado (.dot.running / .dot.ok / .dot.error) */}
+                  {/* Punto de estado */}
                   <span
                     className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${
                       isRun
-                        ? 'bg-amber-400 animate-ping'
+                        ? 'bg-[#DC2E38] animate-pulse'
                         : isErr
                           ? 'bg-red-400'
                           : 'bg-emerald-400/80'
                     }`}
                   />
                   {/* Icono y verbo en español */}
-                  <span className="text-slate-300 flex-shrink-0 font-semibold">
+                  <span className={`flex-shrink-0 font-semibold ${darkMode ? 'text-[#D4D4D8]' : 'text-[#27272A]'}`}>
                     {meta.icon} {meta.verb}
                   </span>
                   {/* Detalle principal (comando, ruta, patrón) */}
-                  <span className={`truncate flex-1 ${isRun ? 'text-slate-100 font-semibold' : 'text-slate-400'}`}>
+                  <span className={`truncate flex-1 ${isRun ? (darkMode ? 'text-[#F4F4F5] font-semibold' : 'text-[#141417] font-semibold') : 'text-[#787882]'}`}>
                     {meta.detail}
                   </span>
                   {/* Si es subagente, mostrar chip de estado */}
                   {t.subagent && (
                     <span className={`text-[11px] px-1.5 py-0.2 rounded border ${
                       isRun
-                        ? 'text-amber-300'
-                        : 'text-emerald-300'
+                        ? 'text-[#FF4D56] border-[#DC2E38]/40'
+                        : 'text-emerald-400 border-emerald-500/30'
                     }`}>
                       {isRun ? 'Trabajando' : 'Listo'}
                     </span>
                   )}
-                  <span className="text-[11px] text-slate-600 flex-shrink-0">
+                  <span className="text-[11px] text-[#787882] flex-shrink-0">
                     {isToolOpen ? '▾' : '▸'}
                   </span>
                 </div>
@@ -345,7 +365,9 @@ export const OperationsLog: React.FC<OperationsLogProps> = ({
                 {t.images && t.images.length > 0 && (
                   <div className="ml-4 flex flex-wrap gap-2 py-1">
                     {t.images.map((src, i) => (
-                      <a key={i} href={src} target="_blank" rel="noreferrer" className="block rounded-lg overflow-hidden border border-slate-700/80 bg-slate-900/80 hover:border-amber-400/60 transition-colors">
+                      <a key={i} href={src} target="_blank" rel="noreferrer" className={`block rounded-lg overflow-hidden border transition-colors ${
+                        darkMode ? 'border-[#27272D] bg-[#16161A] hover:border-[#DC2E38]/60' : 'border-[#D6D2CB] bg-[#F5F3EF] hover:border-[#DC2E38]/60'
+                      }`}>
                         <img src={src} alt={`Resultado ${i + 1}`} className="w-24 h-24 object-contain" />
                       </a>
                     ))}
@@ -354,19 +376,21 @@ export const OperationsLog: React.FC<OperationsLogProps> = ({
 
                 {/* Cuerpo expandido de la herramienta (JSON input + output truncado a 6000 chars) */}
                 {isToolOpen && (
-                  <div className="ml-4 p-2 rounded-xl bg-slate-950/90 border border-slate-800/90 space-y-1.5 text-[11px] text-slate-300 overflow-x-auto">
+                  <div className={`ml-4 p-2 rounded-xl border space-y-1.5 text-[11px] overflow-x-auto ${
+                    darkMode ? 'bg-[#16161A] border-[#27272D] text-[#D4D4D8]' : 'bg-[#F5F3EF] border-[#D6D2CB] text-[#27272A]'
+                  }`}>
                     {t.input && Object.keys(t.input).length > 0 && (
                       <div>
-                        <span className="text-slate-500 block mb-0.5 text-[11px]">Entrada</span>
-                        <pre className="whitespace-pre-wrap break-all text-slate-300 max-h-40 overflow-y-auto">
+                        <span className="text-[#787882] block mb-0.5 text-[11px]">Entrada</span>
+                        <pre className="whitespace-pre-wrap break-all max-h-40 overflow-y-auto">
                           {JSON.stringify(t.input, null, 2)}
                         </pre>
                       </div>
                     )}
                     {rawOut && (
                       <div>
-                        <span className="text-slate-500 block mb-0.5 text-[11px]">Salida</span>
-                        <pre className="whitespace-pre-wrap break-all text-emerald-300/90 max-h-48 overflow-y-auto">
+                        <span className="text-[#787882] block mb-0.5 text-[11px]">Salida</span>
+                        <pre className={`whitespace-pre-wrap break-all max-h-48 overflow-y-auto ${darkMode ? 'text-emerald-300/90' : 'text-emerald-700'}`}>
                           {truncatedOut}
                         </pre>
                         {rawOut.length > 6000 && !showFullOut && (
@@ -376,7 +400,7 @@ export const OperationsLog: React.FC<OperationsLogProps> = ({
                               e.stopPropagation();
                               setShowFullOutputIds(prev => ({ ...prev, [t.id]: true }));
                             }}
-                            className="mt-1 text-[11px] text-amber-400 hover:underline"
+                            className="mt-1 text-[11px] text-[#DC2E38] hover:underline"
                           >
                             Ver todo ({rawOut.length} caracteres)
                           </button>
@@ -2258,42 +2282,50 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                 </div>
               </div>
 
-            {/* Historial de Mensajes y Operaciones (Monocromático, sin colores artificiales) */}
-            <div className="flex-1 overflow-y-auto p-4 space-y-3">
+            {/* Historial de Mensajes y Operaciones (Flujo minimalista sin globos para el Director) */}
+            <div className="flex-1 overflow-y-auto p-4 space-y-3.5">
               {project.messages.map((msg) => (
-                <div 
+                <div
                   key={msg.id}
-                  className={`flex flex-col ${msg.sender === 'user' ? 'items-end' : 'items-start'}`}
+                  className={`group flex flex-col ${msg.sender === 'user' ? 'items-end' : 'items-start'}`}
                 >
-                  <div className={`w-full max-w-full break-words min-w-0 overflow-hidden p-3.5 rounded-2xl text-xs md:text-sm leading-relaxed ${
+                  <div className={`break-words min-w-0 overflow-hidden text-[13px] leading-relaxed ${
                     msg.sender === 'user'
-                      ? 'bg-slate-800 text-slate-100 font-normal border border-slate-700/60 shadow-sm'
-                      : darkMode
-                        ? 'bg-dark-base border border-slate-800/90 text-slate-200 shadow-sm'
-                        : 'bg-white border border-zinc-200 text-zinc-800 shadow-sm'
+                      ? `max-w-[85%] rounded-2xl px-3.5 py-2.5 ${
+                          darkMode
+                            ? 'bg-[#1E1E24] text-[#F4F4F5]'
+                            : 'bg-[#E6E2DC] text-[#141417]'
+                        }`
+                      : `w-full max-w-full py-0.5 ${
+                          darkMode ? 'text-[#E4E4E7]' : 'text-[#1C1C21]'
+                        }`
                   }`}>
-                    {/* Bloque Pensando estilo TRAMA (Tu: ▸ Pensando + última línea en cursiva cuando está colapsado) */}
+                    {/* Bloque Pensando minimalista */}
                     {msg.thinking && (() => {
                       const isThinkOpen = Boolean(expandedThinking[msg.id]);
                       const lastLine = msg.thinking.trim().split('\n').filter(Boolean).at(-1) || '';
                       return (
-                        <div className="mb-2 pb-2 border-b border-slate-800/80">
+                        <div className="mb-1.5">
                           <div
                             onClick={() => toggleThinking(msg.id)}
-                            className="flex items-center space-x-2 text-xs font-mono text-slate-400 hover:text-slate-200 cursor-pointer select-none"
+                            className={`flex items-center space-x-2 text-[12px] cursor-pointer select-none ${
+                              darkMode ? 'text-[#787882] hover:text-[#D4D4D8]' : 'text-[#6B6B74] hover:text-[#18181B]'
+                            }`}
                           >
-                            <span className="font-semibold flex-shrink-0">
+                            <span className="font-medium flex-shrink-0">
                               {isThinkOpen ? '▾' : '▸'} Pensando
                             </span>
                             {!isThinkOpen && lastLine && (
-                              <span className="italic text-slate-500 truncate text-[11px]">
+                              <span className="italic truncate text-[11px] opacity-80">
                                 {lastLine}
                               </span>
                             )}
                           </div>
 
                           {isThinkOpen && (
-                            <div className="mt-2 text-xs text-slate-400 bg-slate-950/90 p-2.5 rounded-xl border border-slate-800/90 font-mono whitespace-pre-line leading-relaxed break-words">
+                            <div className={`mt-1.5 text-[11px] p-2.5 rounded-xl border font-mono whitespace-pre-line leading-relaxed break-words ${
+                              darkMode ? 'text-[#A1A1AA] bg-[#16161A] border-[#27272D]' : 'text-[#575760] bg-[#F5F3EF] border-[#D6D2CB]'
+                            }`}>
                               {msg.thinking}
                             </div>
                           )}
@@ -2301,10 +2333,10 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                       );
                     })()}
 
-                    {/* LOG DE OPERACIONES COLAPSABLE (Arriba de la respuesta final como en TRAMA Ut) */}
+                    {/* LOG DE OPERACIONES COLAPSABLE */}
                     {msg.tools && msg.tools.length > 0 && (
-                      <div className="mb-2.5 pb-2 border-b border-slate-800/60">
-                        <OperationsLog tools={msg.tools} isRunning={false} />
+                      <div className="mb-1">
+                        <OperationsLog tools={msg.tools} isRunning={false} darkMode={darkMode} />
                       </div>
                     )}
 
@@ -2380,6 +2412,10 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                       <div className="whitespace-pre-line break-words">
                         {msg.text}
                       </div>
+                    ) : msg.avance ? (
+                      <p className="text-[13px] leading-relaxed break-words">
+                        {msg.text}
+                      </p>
                     ) : (
                       <div className="break-words min-w-0 overflow-hidden">
                         <FormattedChatMessage text={msg.text} darkMode={darkMode} />
@@ -2595,7 +2631,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                       )).slice(0, 4);
                       if (!opts || opts.length === 0) return null;
                       return (
-                        <div className="mt-3 pt-2.5 border-t border-slate-800/70 flex flex-wrap gap-1.5">
+                        <div className="mt-2.5 flex flex-wrap gap-1.5">
                           {opts.map((opcion, oIdx) => (
                             <button
                               key={oIdx}
@@ -2608,7 +2644,11 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                                   handleSend(opcion);
                                 }
                               }}
-                              className="px-3 py-1.5 rounded-xl text-xs font-medium bg-slate-900 text-slate-200 hover:text-amber-300 border border-slate-700/80 hover:border-amber-500/40 transition-all text-left disabled:opacity-40 active:scale-95"
+                              className={`px-3 py-1.5 rounded-xl text-xs font-medium border transition-colors text-left disabled:opacity-40 active:scale-95 ${
+                                darkMode
+                                  ? 'bg-[#18181C] text-[#E4E4E7] border-[#27272D] hover:border-[#DC2E38]/60 hover:text-white'
+                                  : 'bg-[#F5F3EF] text-[#1C1C21] border-[#D6D2CB] hover:border-[#DC2E38]/60'
+                              }`}
                             >
                               {opcion}
                             </button>
@@ -2645,7 +2685,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
 
                     {/* Pie de fin de turno estilo TRAMA (turn_end: duración, costo, tokens) */}
                     {msg.turnEnd && (
-                      <div className="mt-2 pt-1.5 border-t border-slate-800/40 flex items-center justify-between text-[11px] font-mono text-slate-500">
+                      <div className="mt-1.5 flex items-center justify-between text-[11px] font-mono tabular-nums text-[#787882]">
                         <span>
                           {msg.turnEnd.ok ? '✓ Turno completado' : `✕ ${msg.turnEnd.error || 'Turno detenido'}`}
                           {msg.turnEnd.durationMs ? ` · ${formatElapsed(msg.turnEnd.durationMs)}` : ''}
@@ -2660,35 +2700,41 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                     )}
                   </div>
 
-                  <span className="text-[11px] text-slate-500 mt-1 px-1">
-                    {msg.timestamp}
-                  </span>
+                  {!msg.avance && (
+                    <span className="opacity-0 group-hover:opacity-100 transition-opacity text-[11px] font-mono tabular-nums text-[#787882] mt-1 px-1">
+                      {msg.timestamp}
+                    </span>
+                  )}
                 </div>
               ))}
 
-              {/* OPERACIONES Y PENSAMIENTO EN VIVO (Streaming Real con Antigravity / TRAMA REA) */}
+              {/* OPERACIONES Y PENSAMIENTO EN VIVO (Streaming minimalista sobre el lienzo) */}
               {(isGenerating || (liveTools && liveTools.length > 0) || liveThinking) && (
-                <div className="p-3 rounded-2xl border border-slate-800/90 bg-dark-base space-y-2 animate-fadeIn">
+                <div className="py-1 space-y-1.5 animate-fadeIn">
                   {liveThinking && (() => {
                     const isLiveThinkOpen = Boolean(expandedThinking['__live__']);
                     const lastLine = liveThinking.trim().split('\n').filter(Boolean).at(-1) || '';
                     return (
-                      <div className="pb-1.5 border-b border-slate-800/70">
+                      <div>
                         <div
                           onClick={() => toggleThinking('__live__')}
-                          className="flex items-center space-x-2 text-xs font-mono text-slate-300 cursor-pointer select-none"
+                          className={`flex items-center space-x-2 text-[12px] cursor-pointer select-none ${
+                            darkMode ? 'text-[#787882] hover:text-[#D4D4D8]' : 'text-[#6B6B74] hover:text-[#18181B]'
+                          }`}
                         >
-                          <span className="font-semibold text-amber-400 flex-shrink-0">
+                          <span className="font-medium flex-shrink-0">
                             {isLiveThinkOpen ? '▾' : '▸'} Pensando
                           </span>
                           {!isLiveThinkOpen && lastLine && (
-                            <span className="italic text-slate-400 truncate text-[11px]">
+                            <span className="italic truncate text-[11px] opacity-80">
                               {lastLine}
                             </span>
                           )}
                         </div>
                         {isLiveThinkOpen && (
-                          <div className="mt-1.5 text-xs text-slate-400 bg-slate-950 p-2 rounded-xl border border-slate-800 font-mono whitespace-pre-line">
+                          <div className={`mt-1.5 text-[11px] p-2.5 rounded-xl border font-mono whitespace-pre-line ${
+                            darkMode ? 'text-[#A1A1AA] bg-[#16161A] border-[#27272D]' : 'text-[#575760] bg-[#F5F3EF] border-[#D6D2CB]'
+                          }`}>
                             {liveThinking}
                           </div>
                         )}
@@ -2698,7 +2744,8 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                   <OperationsLog 
                     tools={liveTools || []} 
                     isRunning={isGenerating} 
-                    defaultExpanded={true} 
+                    defaultExpanded={false}
+                    darkMode={darkMode}
                   />
                 </div>
               )}
