@@ -227,19 +227,19 @@ test('iniciarLoginAcpNativo rechaza con error si el proceso ACP falla al iniciar
   }
 });
 
-test('lanzarAgyAcp encuentra agy_acp_server.par en fallbackAppSupport aunque baseAppSupport sea un directorio temporal', () => {
+test('lanzarAgyAcp encuentra el binario ACP en fallbackAppSupport aunque baseAppSupport sea un directorio temporal', () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'trama-agy-fallback-'));
   try {
     const tempBase = path.join(tmp, 'temp-login');
     const appBase = path.join(tmp, 'app-support');
     const parDir = path.join(appBase, 'piezas', 'agentes', 'antigravity', '1.4.1');
     fs.mkdirSync(parDir, { recursive: true });
-    const parPath = path.join(parDir, 'agy_acp_server.par');
-    fs.writeFileSync(parPath, '#!/bin/sh\n');
+    const binPath = path.join(parDir, nombreBinarioAcp());
+    fs.writeFileSync(binPath, '#!/bin/sh\n');
 
     const res = lanzarAgyAcp(tempBase, undefined, appBase);
-    assert.equal(res.command, parPath);
-    assert.deepEqual(res.args, []);
+    assert.equal(res.command, binPath);
+    assert.deepEqual(res.args, process.platform === 'linux' ? ['--uid='] : []);
     assert.equal(res.env.GEMINI_HOME, path.join(tempBase, 'data', 'antigravity'));
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
