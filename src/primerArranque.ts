@@ -127,3 +127,14 @@ export function siguientePorInstalar(items: ItemPieza[], seleccionados?: Selecci
   if (items.some((i) => i.estado === 'instalando' || i.estado === 'error')) return null;
   return items.find((i) => aplicaEnSetup(i, seleccionados) && i.estado === 'falta')?.id ?? null;
 }
+
+/** Next piece to install in the setup wizard: only pieces the user explicitly chose (essentials included). */
+export function siguienteElegido(items: ItemPieza[], elegidos: SeleccionOpcionales): IdPieza | null {
+  if (items.some((i) => i.estado === 'instalando' || i.estado === 'error')) return null;
+  return items.find((i) => Boolean(elegidos[i.id]) && i.estado === 'falta')?.id ?? null;
+}
+
+/** localStorage flag: the first-run setup wizard was completed. */
+export const CLAVE_CONFIG_INICIAL = 'trama_config_inicial_v1';
+/** localStorage flag: the user skipped essential dependencies in the wizard, so PrimerArranque must not force them. */
+export const CLAVE_DEPENDENCIAS_OMITIDAS = 'trama_dependencias_omitidas';

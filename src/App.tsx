@@ -1,5 +1,6 @@
 import { AvisoActualizacion } from './components/Actualizaciones';
 import React, { useState, useEffect, useCallback } from 'react';
+import { extraerAvances, quitarAvances } from './chatDirector';
 import { loadProjects, saveProjects } from './projectStorage';
 import { TitleBar } from './components/TitleBar';
 import { NavigationRail, TabId } from './components/NavigationRail';
@@ -11,11 +12,55 @@ const MemoriaUniverse = React.lazy(() => import('./components/memoria/MemoriaUni
 import { Laboratorio } from './components/laboratorio/Laboratorio';
 import { SettingsModal, type SettingsSection } from './components/SettingsModal';
 import { PrimerArranque } from './components/PrimerArranque';
-import { VideoProject, ChatMessage, Stage, RenderedVideo, GalleryImage, Model3DItem, ToolCall, WorkTimeEntry, CreadorRecomendacion } from './types';
+import { ConfiguracionInicial } from './components/ConfiguracionInicial';
+import { CLAVE_CONFIG_INICIAL, CLAVE_DEPENDENCIAS_OMITIDAS } from './primerArranque';
+import { VideoProject, ChatMessage, Stage, RenderedVideo, GalleryImage, Model3DItem, ToolCall, WorkTimeEntry, CreadorRecomendacion, ProjectScene, ProjectGuion } from './types';
 
 
 /** Voces de Google AI Studio (clásicas y del panel extendido). */
 const VOCES_AI_STUDIO = new Set(['achird','kore','orus','zephyr','puck','charon','fenrir','aoede','sulafat','sadaltager','sadachbia','vindemiatrix','leda','callirrhoe','autonoe','enceladus','iapetus','umbriel','algieba','despina','erinome','algenib','rasalgethi','laomedeia','achernar','alnilam','schedar','gacrux','pulcherrima','zubenelgenubi','fola','bodi','lumi','sola','koda','nika','tavi','kira','ludo','mako','brio','jori','rami','enzo','riko','sami','gero','neno','olin','daro','hali','arlo','cleo','finn','enya','jett','knox','cruz','elio','tova']);
+
+// Builds a ProjectGuion from the plain-text script saved by the autonomous "libre" style.
+const formatoMinSeg = (seg: number): string => {
+  const t = Math.max(0, Math.round(seg));
+  return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`;
+};
+
+const construirGuionLibre = (texto: string, titulo: string, duracion: number): ProjectGuion | null => {
+  const limpio = (texto || '').trim();
+  if (!limpio) return null;
+  let partes = limpio.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
+  if (partes.length === 1) {
+    partes = (limpio.match(/[^.!?¡¿]+[.!?]+["')\]]*|[^.!?]+$/g) || [limpio]).map((p) => p.trim()).filter(Boolean);
+  }
+  const conteos = partes.map((p) => p.split(/\s+/).filter(Boolean).length);
+  const palabrasTotales = conteos.reduce((a, b) => a + b, 0) || 1;
+  const total = duracion > 0 ? duracion : 0;
+  let acumulado = 0;
+  const escenas: ProjectScene[] = partes.map((p, i) => {
+    const dur = total * (conteos[i] / palabrasTotales);
+    const inicio = acumulado;
+    acumulado += dur;
+    return {
+      numero: i + 1,
+      nombre: `Escena ${i + 1}`,
+      tiempoInicio: formatoMinSeg(inicio),
+      tiempoFin: formatoMinSeg(acumulado),
+      duracionSegundos: Math.round(dur * 10) / 10,
+      locucion: p,
+      direccionVisual: '',
+      palabras: conteos[i]
+    };
+  });
+  return {
+    titulo,
+    duracionEstimada: Math.round(total),
+    palabrasTotales,
+    ppm: total > 0 ? Math.round(palabrasTotales / (total / 60)) : 0,
+    escenas,
+    textoCompletoMd: limpio
+  };
+};
 
 export const App: React.FC = () => {
   const [darkMode, setDarkMode] = useState(() => {
@@ -35,7 +80,14 @@ export const App: React.FC = () => {
   }, [darkMode]);
   const [storageReady, setStorageReady] = useState(false);
   // First run: download ffmpeg / render Chrome / core Python if this PC lacks them (skipped when all are ready).
-  const [piezasListas, setPiezasListas] = useState(false);
+  // Skipped in the setup wizard: don't force the essentials again (they stay installable from Opciones).
+  const [piezasListas, setPiezasListas] = useState(() => {
+    try { return localStorage.getItem(CLAVE_DEPENDENCIAS_OMITIDAS) === '1'; } catch { return false; }
+  });
+  // Setup wizard shown once after install (dependencies, VoiceStudio, AI accounts).
+  const [configInicialHecha, setConfigInicialHecha] = useState(() => {
+    try { return localStorage.getItem(CLAVE_CONFIG_INICIAL) === '1'; } catch { return true; }
+  });
   const [storageError, setStorageError] = useState('');
   const [activeTab, setActiveTab] = useState<TabId>('director');
   // Menú principal: en todas las secciones se pliega a un riel de iconos con el mismo botón.
@@ -518,6 +570,8 @@ export const App: React.FC = () => {
       let buffer = '';
       let accumulatedTools: ToolCall[] = [];
       let accumulatedThinking = '';
+      let avanceBuf = '';
+      let ultimoAvance = '';
       let finalTurnEnd: any = undefined;
 
       while (!isProjectStopped(targetProjectId)) {
@@ -547,6 +601,25 @@ export const App: React.FC = () => {
           } else if (ev.type === 'thinking_delta' && ev.delta) {
             accumulatedThinking += ev.delta;
             setLiveThinkingFor(targetProjectId, accumulatedThinking);
+          } else if (ev.type === 'text_delta' && ev.delta) {
+            avanceBuf += ev.delta;
+            const { avances, resto } = extraerAvances(avanceBuf);
+            avanceBuf = resto;
+            for (const texto of avances) {
+              if (texto === ultimoAvance) continue;
+              ultimoAvance = texto;
+              const avanceMsg: ChatMessage = {
+                id: `msg_avance_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+                sender: 'agent',
+                timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
+                text: texto,
+                avance: true
+              };
+              updateProjectById(targetProjectId, (prev) => ({
+                ...prev,
+                messages: [...(prev.messages || []), avanceMsg]
+              }));
+            }
           } else if (ev.type === 'trama_event' && ev.event) {
             const se = ev.event;
             if (se.t === 'context') {
@@ -1100,6 +1173,8 @@ export const App: React.FC = () => {
       let finalPedirGrabacion = false;
       let finalResearchPath: string | undefined;
       let finalChatText: string | undefined;
+      let avanceBuf = '';
+      let ultimoAvance = '';
       let finalOpciones: string[] | undefined;
       let finalTurnEnd: any = undefined;
       let finalContext: { used: number; max: number } | undefined;
@@ -1129,6 +1204,25 @@ export const App: React.FC = () => {
             } else if (ev.type === 'thinking_delta' && ev.delta) {
               accumulatedThinking += ev.delta;
               setLiveThinkingFor(targetProjectId, accumulatedThinking);
+            } else if (ev.type === 'text_delta' && ev.delta) {
+              avanceBuf += ev.delta;
+              const { avances, resto } = extraerAvances(avanceBuf);
+              avanceBuf = resto;
+              for (const texto of avances) {
+                if (texto === ultimoAvance) continue;
+                ultimoAvance = texto;
+                const avanceMsg: ChatMessage = {
+                  id: `msg_avance_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+                  sender: 'agent',
+                  timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
+                  text: texto,
+                  avance: true
+                };
+                updateProjectById(targetProjectId, (prev) => ({
+                  ...prev,
+                  messages: [...(prev.messages || []), avanceMsg]
+                }));
+              }
             } else if (ev.type === 'draft' && ev.draft) {
               updateProjectById(targetProjectId, prev => ({
                 ...prev,
@@ -1249,6 +1343,8 @@ export const App: React.FC = () => {
         return;
       }
 
+      if (finalChatText) finalChatText = quitarAvances(finalChatText) || undefined;
+
       if (streamError) throw new Error(streamError);
 
       if (finalChatOnly || (!finalData && isChatOnlyFollowUp)) {
@@ -1281,8 +1377,24 @@ export const App: React.FC = () => {
             const API = 'http://localhost:4949';
             const videoUrl = new URL(entregaAutonoma.videoUrl, API).toString();
             const hojaUrl = entregaAutonoma.hojaUrl ? new URL(entregaAutonoma.hojaUrl, API).toString() : undefined;
+            // Libre style only: surface idea/script so the Idea and Guion panels are not empty.
+            const libreIdea = finalLibreVideo && !finalVideoPropioEntrega ? {
+              tema: entregaAutonoma.titulo || prev.ideaData?.tema || '',
+              premisa: entregaAutonoma.resumen || prev.ideaData?.premisa || '',
+              hook: prev.ideaData?.hook || '',
+              enfoque: entregaAutonoma.motorUsado || prev.ideaData?.enfoque || '',
+              audiencia: prev.ideaData?.audiencia || '',
+              puntosClave: entregaAutonoma.decisionesCreativas?.length
+                ? entregaAutonoma.decisionesCreativas
+                : (prev.ideaData?.puntosClave || [])
+            } : undefined;
+            const libreGuion = finalLibreVideo && !finalVideoPropioEntrega
+              ? construirGuionLibre(entregaAutonoma.guionTexto || '', entregaAutonoma.titulo || prev.titulo, Number(entregaAutonoma.duration) || 0)
+              : null;
             return {
               ...prev,
+              ...(libreIdea ? { ideaData: libreIdea } : {}),
+              ...(libreGuion ? { guionData: libreGuion } : {}),
               titulo: entregaAutonoma.titulo || prev.titulo,
               researchPath: finalResearchPath || prev.researchPath,
               videoUrl,
@@ -1886,7 +1998,7 @@ Puedes revisar el desglose en el panel central o elegir una opción rápida para
               tools: [...accumulatedVideoTools],
               opciones: [
                 'Ver video final en el reproductor de Entrega',
-                'Abrir carpeta del proyecto en el Finder',
+                'Abrir la carpeta del proyecto',
                 'Descargar video MP4'
               ],
               turnEnd: { ok: true, durationMs: Date.now() - work.startedAt },
@@ -1993,6 +2105,18 @@ Puedes revisar el desglose en el panel central o elegir una opción rápida para
     }, 100);
   };
 
+  if (!configInicialHecha) {
+    return (
+      <ConfiguracionInicial
+        darkMode={darkMode}
+        onTerminar={() => {
+          // The wizard already installed or skipped the dependencies: go straight to the studio.
+          setConfigInicialHecha(true);
+          setPiezasListas(true);
+        }}
+      />
+    );
+  }
   if (!piezasListas) return <PrimerArranque darkMode={darkMode} onListo={() => setPiezasListas(true)} />;
 
   if (!storageReady) return <div className="h-screen bg-light-base dark:bg-dark-base text-[#575760] dark:text-[#A1A1AA] flex items-center justify-center text-sm">Abriendo proyectos…</div>;

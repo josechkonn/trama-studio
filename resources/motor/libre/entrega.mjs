@@ -8,7 +8,7 @@
 //   4. Genera portada.png y hoja.png (hoja de contactos) si la IA no los entregó, para que
 //      PanelEntrega y GalleryView muestren el video como una producción de primera clase.
 import fs from 'node:fs/promises'
-import { existsSync, statSync, readdirSync } from 'node:fs'
+import { existsSync, statSync, readdirSync, readFileSync } from 'node:fs'
 import { resolverBinario } from '../plataforma.mjs'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
@@ -71,6 +71,15 @@ function buscarMp4Reciente(rootDir, startedAt) {
   recorrer(rootDir)
   candidatos.sort((a, b) => b.mtimeMs - a.mtimeMs || b.size - a.size)
   return candidatos[0]?.path || null
+}
+
+/** Reads the script the AI saved at <cwd>/guion.txt ('' when missing or unreadable). */
+export function leerGuionLibre(cwd) {
+  try {
+    return readFileSync(join(cwd, 'guion.txt'), 'utf8').trim()
+  } catch {
+    return ''
+  }
 }
 
 const dentroDe = (raiz, candidato) => {
@@ -178,6 +187,7 @@ export async function recolectarEntregaLibre({
     resumen: String(meta.resumen || '').trim(),
     motorUsado: String(meta.motorUsado || 'IA Autónoma (Modo Libre)').trim(),
     decisionesCreativas: Array.isArray(meta.decisionesCreativas) ? meta.decisionesCreativas.slice(0, 8) : [],
+    guionTexto: leerGuionLibre(cwd),
     videoPath: finalVideo,
     videoUrl: `/api/workspace/file?path=${encodeURIComponent(finalVideo)}`,
     portadaPath: existsSync(portadaFinal) ? portadaFinal : undefined,

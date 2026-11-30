@@ -796,6 +796,7 @@ export interface ChatMessage {
   text: string;
   attachments?: string[];
   thinking?: string; // Extended Thinking / Thought Chunk
+  avance?: boolean; // Línea corta de progreso del Director ("» ...")
   thinkingStartedAt?: number;
   thinkingDurationSec?: number;
   isThinkingExpanded?: boolean;

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { resumirPiezas, necesitaPreparar, siguientePorInstalar, formatoBytes } from '../src/primerArranque.ts'
+import { resumirPiezas, necesitaPreparar, siguientePorInstalar, siguienteElegido, formatoBytes, CLAVE_CONFIG_INICIAL, CLAVE_DEPENDENCIAS_OMITIDAS } from '../src/primerArranque.ts'
 
 const libre = { activa: false, progreso: null, error: null, resultado: null }
 
@@ -101,4 +101,23 @@ test('transcription is the fourth step, and a PC that cannot run it is not block
 test('formatoBytes uses MB with one decimal', () => {
   assert.equal(formatoBytes(146_800_640), '140,0 MB')
   assert.equal(formatoBytes(0), '0,0 MB')
+})
+
+test('siguienteElegido installs only explicitly chosen pieces, essentials included', () => {
+  const faltaFfmpeg = resumirPiezas({ ...listo, ffmpeg: { estado: { completo: false, faltan: [] }, instalacion: libre } })
+  assert.equal(siguienteElegido(faltaFfmpeg, { ffmpeg: true }), 'ffmpeg')
+  assert.equal(siguienteElegido(faltaFfmpeg, {}), null)
+  assert.equal(siguienteElegido(faltaFfmpeg, { ffmpeg: false, reaVideo: true }), 'reaVideo')
+})
+
+test('siguienteElegido waits while a piece is installing or failed', () => {
+  const instalando = resumirPiezas({ ...listo, ffmpeg: { estado: { completo: false }, instalacion: { activa: true, progreso: null, error: null } } })
+  assert.equal(siguienteElegido(instalando, { ffmpeg: true, reaVideo: true }), null)
+  const conError = resumirPiezas({ ...listo, ffmpeg: { estado: { completo: false }, instalacion: { activa: false, progreso: null, error: 'x' } } })
+  assert.equal(siguienteElegido(conError, { ffmpeg: true, reaVideo: true }), null)
+})
+
+test('wizard storage keys are stable', () => {
+  assert.equal(CLAVE_CONFIG_INICIAL, 'trama_config_inicial_v1')
+  assert.equal(CLAVE_DEPENDENCIAS_OMITIDAS, 'trama_dependencias_omitidas')
 })
