@@ -148,3 +148,19 @@ jobs:
             - macOS: right-click the app → Open → Open. Only needed once.
             - Windows: on "Windows protected your PC", click "More info" → "Run anyway".
             - Linux (AppImage): `chmod +x TRAMA-Studio-*.AppImage` and run it.
+
+      # Keep the README download buttons and installer table on the release just published.
+      # Pushes made with GITHUB_TOKEN never start another workflow run.
+      - name: Point README downloads at this release
+        if: steps.version.outputs.publish == 'true'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          git fetch origin main
+          git checkout -B readme-version origin/main
+          node scripts/actualizar-readme-version.mjs "$VERSION"
+          if git diff --quiet README.md; then exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "docs(readme): apuntar descargas a v$VERSION"
+          git push origin HEAD:main
