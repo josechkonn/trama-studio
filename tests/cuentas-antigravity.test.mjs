@@ -319,3 +319,41 @@ test('iniciarLoginOAuth descarga ACP automáticamente con asegurarAcp si aún no
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test('listarCuentas refreshes a stale model catalog in the background so new plan models appear', async () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'trama-agy-stale-'));
+  try {
+    const app = path.join(tmp, 'app');
+    let llamadas = 0;
+    const gestor = new GestorCuentasAntigravity(app, {
+      listarModelos: async () => {
+        llamadas++;
+        return { models: [{ id: 'gemini-4-carbon', name: 'Gemini 4 Carbon' }, { id: 'gemini-4-neon', name: 'Gemini 4 Neon' }], tier: { name: 'Google AI Pro' } };
+      },
+      resolverCredenciales: () => ({ clientId: null, clientSecret: null })
+    });
+    const email = 'ana@example.com';
+    fs.writeFileSync(gestor.tokenFile, '{}');
+    gestor.guardarCuentasData({
+      activa: email,
+      cuentas: [{ id: 'ana', email, nombre: 'Ana', token: {}, origen: 'oauth' }],
+      catalogo: { email, models: [{ id: 'gemini-3.8-flash', name: 'Gemini 3.8 Flash' }], tier: null }
+    });
+
+    const primero = await gestor.listarCuentas();
+    assert.deepEqual(primero.models.map((m) => m.id), ['gemini-3.8-flash'], 'answers at once with the cached catalog');
+    assert.equal(primero.actualizando, true);
+
+    await gestor.promesaCatalogo;
+    assert.equal(llamadas, 1);
+    const despues = await gestor.listarCuentas();
+    assert.deepEqual(despues.models.map((m) => m.id), ['gemini-4-carbon', 'gemini-4-neon']);
+    assert.equal(despues.actualizando, false);
+    assert.deepEqual(gestor.cargarCuentasData().catalogo.models.map((m) => m.id), ['gemini-4-carbon', 'gemini-4-neon']);
+
+    await gestor.listarCuentas();
+    assert.equal(llamadas, 1, 'a fresh catalog is not read again');
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});

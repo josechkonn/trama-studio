@@ -22,6 +22,11 @@ export function duracionReset(texto) {
   return ms > 0 ? ms : 5 * 36e5;
 }
 
+// The plan's model list changes over time (new models, plan upgrades): a cached catalog is served at once and
+// re-read in the background once it is older than this.
+export const CATALOGO_TTL_MS = 30 * 60 * 1000;
+const catalogoVigente = (cat) => Number.isFinite(cat?.actualizado) && Date.now() - cat.actualizado < CATALOGO_TTL_MS;
+
 export class GestorCuentasAntigravity {
   constructor(appSupportDir = path.join(appDataDir()), opciones = {}) {
     this.appSupportDir = appSupportDir;
@@ -62,7 +67,7 @@ export class GestorCuentasAntigravity {
       this.promesaCatalogo = this._listarModelos({ baseAppSupport: this.appSupportDir })
         .then(cat => {
           if (cat?.models?.length) {
-            this.catalogoMem = { email: cuenta, models: cat.models, tier: cat.tier || null };
+            this.catalogoMem = { email: cuenta, models: cat.models, tier: cat.tier || null, actualizado: Date.now() };
             const d = this.cargarCuentasData();
             d.catalogo = this.catalogoMem;
             this.guardarCuentasData(d);
@@ -286,6 +291,7 @@ export class GestorCuentasAntigravity {
     const data = await this.sincronizarCuentasLocales();
     const { clientId, clientSecret } = this.resolverCredenciales();
     let cat = { email: String(data.activa || '').toLowerCase(), models: [], tier: null };
+    let actualizando = false;
     if (data.activa) {
       const cuentaActiva = String(data.activa).toLowerCase();
       if (refrescar) {
@@ -298,12 +304,20 @@ export class GestorCuentasAntigravity {
       } else {
         // Cargar catálogo en segundo plano para no bloquear el listado de cuentas en la UI
         void this.obtenerCatalogo(data.activa, false).catch(() => {});
+        actualizando = true;
+      }
+      // One background re-read at a time, and at most once a minute when it keeps failing (offline).
+      if (!refrescar && !actualizando && !catalogoVigente(cat) && (this.promesaCatalogo || Date.now() - (this.ultimoIntentoCatalogo || 0) > 60000)) {
+        this.ultimoIntentoCatalogo = Date.now();
+        void this.obtenerCatalogo(data.activa, true).catch(() => {});
+        actualizando = true;
       }
     }
     return {
       activa: data.activa,
       models: cat.models || [],
       tier: cat.tier || null,
+      actualizando,
       instalacionAcp: this.estadoInstalacionAcp,
       configOAuth: {
         clientId: clientId || '',

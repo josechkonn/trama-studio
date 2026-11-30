@@ -48,6 +48,7 @@ export interface AntigravityStatus {
   tier: { id: string; name: string; upgradeUri?: string } | null;
 }
 let ultimoAgy: AntigravityStatus | null = null;
+let reintentoAgy = 0;
 export function useAntigravity(enabled = true) {
   const [status, setStatus] = useState<AntigravityStatus | null>(() => ultimoAgy);
   const refresh = useCallback(async (force = false) => {
@@ -57,6 +58,11 @@ export function useAntigravity(enabled = true) {
       if (response.ok && data.success) {
         ultimoAgy = { activa: data.activa || null, models: data.models || [], tier: data.tier || null };
         setStatus(ultimoAgy);
+        // The server is re-reading the plan's models in the background: ask again shortly for the fresh list.
+        if (data.actualizando && !force) {
+          window.clearTimeout(reintentoAgy);
+          reintentoAgy = window.setTimeout(() => { void refresh(); }, 6000);
+        }
       }
     } catch {}
   }, []);
