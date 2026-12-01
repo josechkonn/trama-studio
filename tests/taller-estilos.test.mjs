@@ -14,7 +14,10 @@ import {
   promptArquitectoEstilos,
   enmarcarPreguntaEstilo,
   aplicarPropuestaEstilo,
-  crearSesionEstiloDesdeAnalisis
+  crearSesionEstiloDesdeAnalisis,
+  obtenerReferenciasVideo,
+  combinarReferenciasVideo,
+  analizarReferenciasConSubagentes
 } from '../resources/motor/laboratorio/taller-estilos.mjs';
 
 function conTmp(fn) {
@@ -146,4 +149,102 @@ test('crearSesionEstiloDesdeAnalisis pre-carga referenciaVideo y promptArquitect
     assert.match(prompt, /128 BPM/);
     assert.match(prompt, /descarta el contenido/i);
   });
+});
+
+test('analizarReferenciasConSubagentes ejecuta rea-video en paralelo con un subagente por video cuando hay >1', async () => {
+  let enVuelo = 0;
+  let maxConcurrencia = 0;
+  const eventos = [];
+
+  const resultado = await analizarReferenciasConSubagentes({
+    videos: [
+      { nombre: 'clip-a.mp4', videoPath: '/tmp/clip-a.mp4' },
+      { nombre: 'clip-b.mp4', videoPath: '/tmp/clip-b.mp4' },
+      { nombre: 'clip-c.mp4', videoPath: '/tmp/clip-c.mp4' }
+    ],
+    concurrencia: 3,
+    analizarVideo: async ({ videoPath }) => {
+      enVuelo += 1;
+      maxConcurrencia = Math.max(maxConcurrencia, enVuelo);
+      await new Promise((r) => setTimeout(r, 25));
+      enVuelo -= 1;
+      const slug = videoPath.split('/').pop().replace('.mp4', '');
+      return {
+        videoPath,
+        hash: `hash-${slug}`,
+        outDir: `/tmp/out/hash-${slug}`,
+        reportHtmlPath: `/tmp/out/hash-${slug}/report.html`,
+        desdeCache: false,
+        paquete: { capas: { card: `Resumen ${slug}` } }
+      };
+    },
+    sintetizar: (paquete) => paquete.capas.card,
+    onProgreso: (ev) => eventos.push(ev)
+  });
+
+  assert.equal(resultado.usandoSubagentes, true);
+  assert.equal(resultado.exitosos.length, 3);
+  assert.equal(resultado.fallidos.length, 0);
+  assert.ok(maxConcurrencia >= 2, `esperaba ejecución concurrente, max=${maxConcurrencia}`);
+  assert.deepEqual(resultado.exitosos.map((r) => r.nombre), ['clip-a.mp4', 'clip-b.mp4', 'clip-c.mp4']);
+  assert.deepEqual(resultado.exitosos.map((r) => r.subagente), ['subagente-rea-1', 'subagente-rea-2', 'subagente-rea-3']);
+  assert.ok(eventos.some((e) => e.evento === 'inicio' && e.subagente === 'subagente-rea-2'));
+  assert.ok(eventos.some((e) => e.evento === 'listo' && e.subagente === 'subagente-rea-3'));
+});
+
+test('analizarReferenciasConSubagentes aísla fallos individuales y deduplica rutas repetidas', async () => {
+  const analizados = [];
+  const resultado = await analizarReferenciasConSubagentes({
+    videos: [
+      { nombre: 'ok.mp4', videoPath: '/tmp/ok.mp4' },
+      { nombre: 'ok-dup.mp4', videoPath: '/tmp/ok.mp4' },
+      { nombre: 'roto.mp4', videoPath: '/tmp/roto.mp4' }
+    ],
+    analizarVideo: async ({ videoPath }) => {
+      analizados.push(videoPath);
+      if (videoPath.includes('roto')) throw new Error('codec corrupto');
+      return {
+        videoPath,
+        hash: 'h-ok',
+        outDir: '/tmp/out/h-ok',
+        reportHtmlPath: '/tmp/out/h-ok/report.html',
+        desdeCache: true,
+        paquete: { capas: { card: 'Resumen OK' } }
+      };
+    },
+    sintetizar: (paquete) => paquete.capas.card
+  });
+
+  assert.deepEqual(analizados, ['/tmp/ok.mp4', '/tmp/roto.mp4']);
+  assert.equal(resultado.exitosos.length, 1);
+  assert.equal(resultado.fallidos.length, 1);
+  assert.equal(resultado.fallidos[0].nombre, 'roto.mp4');
+  assert.match(resultado.fallidos[0].error, /codec corrupto/);
+});
+
+test('obtenerReferenciasVideo, combinarReferenciasVideo y promptArquitectoEstilos soportan múltiples referencias', () => {
+  const legacy = obtenerReferenciasVideo({ referenciaVideo: { hash: 'h1', videoMdResumen: 'R1' } });
+  assert.equal(legacy.length, 1);
+
+  const combinadas = combinarReferenciasVideo(
+    [{ hash: 'h1', nombre: 'v1.mp4', videoMdResumen: 'Ritmo 20 cortes/min' }],
+    [
+      { hash: 'h1', nombre: 'v1.mp4', videoMdResumen: 'Ritmo 20 cortes/min' },
+      { hash: 'h2', nombre: 'v2.mp4', videoMdResumen: 'Tipografía amarilla bold' },
+      { hash: 'h3', nombre: 'v3.mp4', videoMdResumen: 'Música synth 124 BPM' }
+    ]
+  );
+  assert.equal(combinadas.length, 3);
+
+  const prompt = promptArquitectoEstilos({
+    mensaje: 'Combina el ritmo del primero con la tipografía del segundo',
+    borrador: { manifest: { id: 'mix', nombre: 'Mix', motorBase: 'flujo' }, skillMd: '# Mix' },
+    referenciasVideo: combinadas
+  });
+  assert.match(prompt, /3 videos de referencia/i);
+  assert.match(prompt, /v1\.mp4/);
+  assert.match(prompt, /v2\.mp4/);
+  assert.match(prompt, /v3\.mp4/);
+  assert.match(prompt, /Tipografía amarilla bold/);
+  assert.match(prompt, /124 BPM/);
 });

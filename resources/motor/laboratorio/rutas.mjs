@@ -23,9 +23,10 @@ import {
   inspeccionarEstiloZip, leerEstiloUsuario, listarEstilosUsuario
 } from '../estilos-paquete.mjs';
 import {
-  aplicarPropuestaEstilo, crearSesionEstilo, crearSesionEstiloDesdeAnalisis, eliminarSesionEstilo,
+  analizarReferenciasConSubagentes, aplicarPropuestaEstilo, combinarReferenciasVideo,
+  crearSesionEstilo, crearSesionEstiloDesdeAnalisis, eliminarSesionEstilo,
   enmarcarPreguntaEstilo, guardarSesionEstilo, leerSesionEstilo, listarSesionesEstilo,
-  normalizarIntensidad, promptArquitectoEstilos
+  normalizarIntensidad, obtenerReferenciasVideo, promptArquitectoEstilos
 } from './taller-estilos.mjs';
 
 const normal = (s = '') => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
@@ -498,36 +499,191 @@ export function registrarLaboratorio(app, deps) {
     eliminado: eliminarSesionEstilo(raiz(req), req.params.id)
   })));
 
+  const resolverVideoEntrada = (ws, body = {}) => {
+    if (body.videoPath && existsSync(String(body.videoPath))) {
+      return String(body.videoPath);
+    }
+    const b64 = String(body.dataBase64 || '').replace(/^data:[^;]+;base64,/, '').trim();
+    if (!b64) throw Object.assign(new Error('Envía un archivo de video o una ruta válida.'), { status: 400 });
+    const dir = join(ws, 'laboratorio', 'referencias');
+    mkdirSync(dir, { recursive: true });
+    const nombre = basename(String(body.filename || 'referencia.mp4')).replace(/[^a-zA-Z0-9._-]/g, '_');
+    const destino = join(dir, `${Date.now()}_${Math.random().toString(36).slice(2, 6)}_${nombre}`);
+    writeFileSync(destino, Buffer.from(b64, 'base64'));
+    return destino;
+  };
+
+  const normalizarVideosEntrada = (ws, lista = []) => {
+    if (!Array.isArray(lista) || lista.length === 0) return [];
+    return lista.map((item) => {
+      const videoPath = resolverVideoEntrada(ws, item);
+      const nombre = String(item?.filename || item?.nombre || basename(videoPath) || 'referencia.mp4');
+      return { nombre, videoPath };
+    });
+  };
+
+  const ejecutarAnalisisReferencias = async (ws, sesionId, videosResueltos) => {
+    const total = videosResueltos.length;
+    const usandoSubagentes = total > 1;
+    const tInicio = trabajos.get(sesionId);
+    if (tInicio) {
+      tInicio.fase = 'analizando';
+      tInicio.subagentes = videosResueltos.map((v, idx) => ({
+        id: usandoSubagentes ? `subagente-rea-${idx + 1}` : 'rea-video',
+        nombre: v.nombre,
+        estado: 'pendiente'
+      }));
+      tInicio.mensaje = usandoSubagentes
+        ? `Lanzando ${total} subagentes rea-video en paralelo (0/${total})…`
+        : `Analizando «${videosResueltos[0].nombre}» con rea-video (VIDEO.md)…`;
+    }
+
+    let completados = 0;
+    const resultado = await analizarReferenciasConSubagentes({
+      videos: videosResueltos,
+      concurrencia: 3,
+      analizarVideo: ({ videoPath }) => analizarVideoReferencia({
+        videoPath,
+        cacheRoot: join(ws, 'analisis-video')
+      }),
+      sintetizar: sintetizarContextoEstiloDesdeVideoMd,
+      onProgreso: (ev) => {
+        const t = trabajos.get(sesionId);
+        if (!t) return;
+        const lista = Array.isArray(t.subagentes) ? t.subagentes : [];
+        const entrada = lista.find((s) => s.id === ev.subagente);
+        if (ev.evento === 'inicio') {
+          if (entrada) entrada.estado = 'analizando';
+        } else if (ev.evento === 'listo') {
+          completados += 1;
+          if (entrada) {
+            entrada.estado = 'listo';
+            entrada.desdeCache = Boolean(ev.desdeCache);
+          }
+          t.listos = [...(t.listos || []), `${ev.subagente}: ${ev.nombre}`];
+        } else if (ev.evento === 'error') {
+          completados += 1;
+          if (entrada) {
+            entrada.estado = 'error';
+            entrada.error = ev.error;
+          }
+        }
+        if (usandoSubagentes) {
+          t.mensaje = `Subagentes rea-video en paralelo (${completados}/${ev.total})…`;
+        }
+      }
+    });
+
+    if (resultado.exitosos.length > 0) {
+      const actual = leerSesionEstilo(ws, sesionId);
+      if (actual) {
+        const combinadas = combinarReferenciasVideo(obtenerReferenciasVideo(actual), resultado.exitosos);
+        actual.referenciasVideo = combinadas;
+        actual.referenciaVideo = combinadas[combinadas.length - 1];
+        guardarSesionEstilo(ws, actual);
+      }
+    }
+
+    return resultado;
+  };
+
+  app.post('/api/laboratorio/estilos/subir-video', (req, res) => responder(res, () => {
+    const ws = raiz(req);
+    const videoPath = resolverVideoEntrada(ws, req.body);
+    const filename = String(req.body?.filename || basename(videoPath));
+    return { filename, videoPath };
+  }));
+
   app.post('/api/laboratorio/estilos/sesiones/:id/mensaje', (req, res) => responder(res, async () => {
     const ws = raiz(req);
     const sesion = leerSesionEstilo(ws, req.params.id);
     if (!sesion) throw Object.assign(new Error('Esa sesión de estilo ya no existe.'), { status: 404 });
     ocupada(sesion.id);
     const mensaje = String(req.body?.texto || '').trim();
-    if (!mensaje) throw Object.assign(new Error('Describe qué estilo quieres crear o ajustar.'), { status: 400 });
+    const videosEntrada = normalizarVideosEntrada(ws, req.body?.videos);
+    if (!mensaje && videosEntrada.length === 0) {
+      throw Object.assign(new Error('Describe qué estilo quieres crear o adjunta al menos un video de referencia.'), { status: 400 });
+    }
     const model = req.body?.model;
     const effort = normalizarIntensidad(req.body?.effort);
 
+    const textoVisibleUsuario = mensaje || (
+      videosEntrada.length === 1
+        ? `Analiza el video de referencia: ${videosEntrada[0].nombre}`
+        : `Analiza estos ${videosEntrada.length} videos de referencia con rea-video`
+    );
     const ultimo = [...sesion.mensajes].reverse().find((m) => m.rol === 'usuario');
-    const yaGuardada = req.body?.reintento && ultimo?.texto === mensaje;
+    const yaGuardada = req.body?.reintento && ultimo?.texto === textoVisibleUsuario && videosEntrada.length === 0;
     const historial = historialParaPrompt(sesion.mensajes.filter((m) => !m.error && (!yaGuardada || m !== ultimo)));
     if (!yaGuardada) {
-      sesion.mensajes.push({ id: nuevoId('m'), rol: 'usuario', texto: mensaje, fecha: new Date().toISOString() });
-      if (sesion.mensajes.filter((m) => m.rol === 'usuario').length === 1) sesion.titulo = mensaje.slice(0, 70);
+      sesion.mensajes.push({
+        id: nuevoId('m'),
+        rol: 'usuario',
+        texto: textoVisibleUsuario,
+        ...(videosEntrada.length > 0 ? { adjuntosVideo: videosEntrada.map((v) => ({ nombre: v.nombre })) } : {}),
+        fecha: new Date().toISOString()
+      });
+      if (sesion.mensajes.filter((m) => m.rol === 'usuario').length === 1) {
+        sesion.titulo = (mensaje || `Ref: ${videosEntrada.map((v) => v.nombre).join(', ')}`).slice(0, 70);
+      }
       guardarSesionEstilo(ws, sesion);
     }
 
+    const tieneVideos = videosEntrada.length > 0;
+    const mensajeInicialTrabajo = tieneVideos
+      ? (videosEntrada.length > 1
+        ? `Lanzando ${videosEntrada.length} subagentes rea-video en paralelo…`
+        : `Analizando «${videosEntrada[0].nombre}» con rea-video (VIDEO.md)…`)
+      : `Diseñando estilo (${effort}) con ${nombreModelo(model)}…`;
+
     lanzarEstilo(ws, sesion.id, {
-      tipo: 'mensaje', fase: 'pensando',
-      mensaje: `Diseñando estilo (${effort}) con ${nombreModelo(model)}…`,
-      modelo: model, reintento: { tipo: 'mensaje', texto: mensaje }
+      tipo: 'mensaje',
+      fase: tieneVideos ? 'analizando' : 'pensando',
+      mensaje: mensajeInicialTrabajo,
+      modelo: model,
+      reintento: { tipo: 'mensaje', texto: mensaje || textoVisibleUsuario }
     }, async () => {
+      let fallidosAnalisis = [];
+      if (tieneVideos) {
+        const resAna = await ejecutarAnalisisReferencias(ws, sesion.id, videosEntrada);
+        fallidosAnalisis = resAna.fallidos;
+        if (resAna.exitosos.length === 0 && !mensaje) {
+          throw new Error(fallidosAnalisis.map((f) => `${f.nombre}: ${f.error}`).join(' | ') || 'No se pudo analizar ningún video.');
+        }
+        if (!mensaje) {
+          const lineas = resAna.exitosos.map((r) => `- **${r.nombre}** (\`${r.hash}\`, ${r.desdeCache ? 'caché SHA-256' : 'nuevo'}${resAna.usandoSubagentes ? ` · ${r.subagente}` : ''})`);
+          if (fallidosAnalisis.length > 0) {
+            lineas.push('', '**No se pudieron analizar:**');
+            for (const f of fallidosAnalisis) lineas.push(`- ${f.nombre}: ${f.error}`);
+          }
+          const cabecera = resAna.usandoSubagentes
+            ? `Análisis **rea-video** completado en paralelo con **${resAna.exitosos.length} subagentes**:`
+            : 'Análisis **rea-video** completado:';
+          anotarEstilo(ws, sesion.id, {
+            id: nuevoId('m'),
+            rol: 'ia',
+            fecha: new Date().toISOString(),
+            texto: `${cabecera}\n\n${lineas.join('\n')}\n\nYa tengo los \`VIDEO.md\` cargados en esta sesión. Pídeme *"Genera un borrador desde estas referencias"* o dime qué quieres combinar.`
+          });
+          return;
+        }
+      }
+
+      const t = trabajos.get(sesion.id);
+      if (t) {
+        t.fase = 'pensando';
+        t.mensaje = `Diseñando estilo (${effort}) con ${nombreModelo(model)}…`;
+      }
+      const sesionActual = leerSesionEstilo(ws, sesion.id) || sesion;
+      const notaFallidos = fallidosAnalisis.length > 0
+        ? `\n\n(Nota: no se pudieron analizar estos videos: ${fallidosAnalisis.map((f) => `${f.nombre} [${f.error}]`).join(', ')})`
+        : '';
       const prompt = promptArquitectoEstilos({
-        mensaje,
-        borrador: sesion.borrador,
+        mensaje: `${mensaje}${notaFallidos}`,
+        borrador: sesionActual.borrador,
         historial,
         intensidad: effort,
-        referenciaVideo: sesion.referenciaVideo || null
+        referenciasVideo: obtenerReferenciasVideo(sesionActual)
       });
       let json = null;
       let crudo = '';
@@ -610,54 +766,39 @@ export function registrarLaboratorio(app, deps) {
     return { estilo: guardado.manifest, verificacion: guardado.verificacion, estilos: await listarEstilosUsuario(ws) };
   }));
 
-  const resolverVideoEntrada = (ws, body = {}) => {
-    if (body.videoPath && existsSync(String(body.videoPath))) {
-      return String(body.videoPath);
-    }
-    const b64 = String(body.dataBase64 || '').replace(/^data:[^;]+;base64,/, '').trim();
-    if (!b64) throw Object.assign(new Error('Envía un archivo de video o una ruta válida.'), { status: 400 });
-    const dir = join(ws, 'laboratorio', 'referencias');
-    mkdirSync(dir, { recursive: true });
-    const nombre = basename(String(body.filename || 'referencia.mp4')).replace(/[^a-zA-Z0-9._-]/g, '_');
-    const destino = join(dir, `${Date.now()}_${nombre}`);
-    writeFileSync(destino, Buffer.from(b64, 'base64'));
-    return destino;
-  };
-
   app.post('/api/laboratorio/estilos/sesiones/:id/referencia', (req, res) => responder(res, async () => {
     const ws = raiz(req);
     const sesion = leerSesionEstilo(ws, req.params.id);
     if (!sesion) throw Object.assign(new Error('Esa sesión de estilo ya no existe.'), { status: 404 });
     ocupada(sesion.id);
-    const videoPath = resolverVideoEntrada(ws, req.body);
+    const videosEntrada = Array.isArray(req.body?.videos) && req.body.videos.length > 0
+      ? normalizarVideosEntrada(ws, req.body.videos)
+      : normalizarVideosEntrada(ws, [req.body]);
 
     lanzarEstilo(ws, sesion.id, {
       tipo: 'referencia',
       fase: 'analizando',
-      mensaje: 'Analizando video de referencia con rea-video (VIDEO.md)…'
+      mensaje: videosEntrada.length > 1
+        ? `Lanzando ${videosEntrada.length} subagentes rea-video en paralelo…`
+        : 'Analizando video de referencia con rea-video (VIDEO.md)…'
     }, async () => {
-      const analisis = await analizarVideoReferencia({
-        videoPath,
-        cacheRoot: join(ws, 'analisis-video')
-      });
-      const resumen = sintetizarContextoEstiloDesdeVideoMd(analisis.paquete);
-      const actual = leerSesionEstilo(ws, sesion.id);
-      if (actual) {
-        actual.referenciaVideo = {
-          videoPath: analisis.videoPath,
-          hash: analisis.hash,
-          outDir: analisis.outDir,
-          reportHtmlPath: analisis.reportHtmlPath,
-          videoMdResumen: resumen.slice(0, 24_000),
-          creada: new Date().toISOString()
-        };
-        guardarSesionEstilo(ws, actual);
+      const resAna = await ejecutarAnalisisReferencias(ws, sesion.id, videosEntrada);
+      if (resAna.exitosos.length === 0) {
+        throw new Error(resAna.fallidos.map((f) => `${f.nombre}: ${f.error}`).join(' | ') || 'No se pudo analizar ningún video.');
       }
+      const lineas = resAna.exitosos.map((r) => `- **${r.nombre}** (\`${r.hash}\`, ${r.desdeCache ? 'caché SHA-256' : 'nuevo'}${resAna.usandoSubagentes ? ` · ${r.subagente}` : ''})`);
+      if (resAna.fallidos.length > 0) {
+        lineas.push('', '**No se pudieron analizar:**');
+        for (const f of resAna.fallidos) lineas.push(`- ${f.nombre}: ${f.error}`);
+      }
+      const cabecera = resAna.usandoSubagentes
+        ? `Análisis **rea-video** completado en paralelo con **${resAna.exitosos.length} subagentes**:`
+        : 'Análisis **rea-video** completado:';
       anotarEstilo(ws, sesion.id, {
         id: nuevoId('m'),
         rol: 'ia',
         fecha: new Date().toISOString(),
-        texto: `Análisis **rea-video** completado (${analisis.desdeCache ? 'caché SHA-256' : 'nuevo'}). Ya tengo el \`VIDEO.md\` con el ritmo, empaque visual, sonido y estructura. Pídeme *"Genera un borrador desde esta referencia"* o dime qué quieres ajustar.`
+        texto: `${cabecera}\n\n${lineas.join('\n')}\n\nYa tengo los \`VIDEO.md\` con el ritmo, empaque visual, sonido y estructura. Pídeme *"Genera un borrador desde esta referencia"* o dime qué quieres ajustar.`
       });
     });
 

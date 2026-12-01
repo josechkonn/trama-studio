@@ -1,7 +1,7 @@
 // Taller de Creación de Estilos dentro del Laboratorio: sesiones persistentes, prompt de arquitectura de estilo,
 // integración con el Council y generación/validación de paquetes .trama-style en espacio de usuario.
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import {
   FASES_ETAPA,
@@ -116,9 +116,115 @@ export function crearSesionEstilo(ws, titulo = 'Nuevo estilo') {
   return guardarSesionEstilo(ws, sesion);
 }
 
+export function obtenerReferenciasVideo(sesion) {
+  if (Array.isArray(sesion?.referenciasVideo) && sesion.referenciasVideo.length > 0) {
+    return sesion.referenciasVideo.filter((r) => r && (r.videoMdResumen || r.hash || r.videoPath));
+  }
+  if (sesion?.referenciaVideo && (sesion.referenciaVideo.videoMdResumen || sesion.referenciaVideo.hash || sesion.referenciaVideo.videoPath)) {
+    return [sesion.referenciaVideo];
+  }
+  return [];
+}
+
+export function combinarReferenciasVideo(existentes = [], nuevas = []) {
+  const mapa = new Map();
+  const orden = [];
+  const agregar = (item) => {
+    if (!item) return;
+    const clave = String(item.hash || item.videoPath || item.nombre || '').trim();
+    if (!clave) return;
+    if (!mapa.has(clave)) orden.push(clave);
+    mapa.set(clave, item);
+  };
+  for (const r of existentes || []) agregar(r);
+  for (const r of nuevas || []) agregar(r);
+  return orden.map((k) => mapa.get(k));
+}
+
+/**
+ * Ejecuta `rea-video` sobre 1 o varios videos de referencia.
+ * Cuando hay más de un video, lanza un subagente aislado por video en paralelo (acotado por `concurrencia`),
+ * deduplica rutas repetidas y aísla fallos individuales sin abortar los demás.
+ */
+export async function analizarReferenciasConSubagentes({
+  videos = [],
+  analizarVideo,
+  sintetizar,
+  concurrencia = 3,
+  onProgreso = () => {}
+} = {}) {
+  if (typeof analizarVideo !== 'function') {
+    throw new Error('Falta la función analizarVideo.');
+  }
+  const vistos = new Set();
+  const unicos = [];
+  for (const item of Array.isArray(videos) ? videos : []) {
+    const videoPath = String(item?.videoPath || '').trim();
+    if (!videoPath || vistos.has(videoPath)) continue;
+    vistos.add(videoPath);
+    unicos.push({
+      nombre: String(item?.nombre || item?.filename || basename(videoPath) || 'referencia.mp4'),
+      videoPath
+    });
+  }
+
+  const total = unicos.length;
+  const usandoSubagentes = total > 1;
+  if (!total) return { usandoSubagentes: false, exitosos: [], fallidos: [] };
+
+  const slots = new Array(total);
+  const limite = Math.max(1, Math.min(Number(concurrencia) || 3, total));
+  let cursor = 0;
+
+  const correrWorker = async () => {
+    while (cursor < total) {
+      const idx = cursor++;
+      const item = unicos[idx];
+      const subagente = usandoSubagentes ? `subagente-rea-${idx + 1}` : 'rea-video';
+      onProgreso({ evento: 'inicio', subagente, indice: idx, total, nombre: item.nombre });
+      try {
+        const analisis = await analizarVideo({ videoPath: item.videoPath, nombre: item.nombre, subagente });
+        const resumenCrudo = typeof sintetizar === 'function' ? sintetizar(analisis.paquete) : '';
+        const ref = {
+          nombre: item.nombre,
+          videoPath: analisis.videoPath || item.videoPath,
+          hash: String(analisis.hash || ''),
+          outDir: String(analisis.outDir || ''),
+          reportHtmlPath: String(analisis.reportHtmlPath || ''),
+          videoMdResumen: String(resumenCrudo || '').slice(0, 24_000),
+          desdeCache: Boolean(analisis.desdeCache),
+          subagente,
+          creada: new Date().toISOString()
+        };
+        slots[idx] = { ok: true, ref };
+        onProgreso({
+          evento: 'listo',
+          subagente,
+          indice: idx,
+          total,
+          nombre: item.nombre,
+          hash: ref.hash,
+          desdeCache: ref.desdeCache
+        });
+      } catch (err) {
+        const errorMsg = err?.message || 'Error al analizar video con rea-video.';
+        slots[idx] = { ok: false, subagente, nombre: item.nombre, videoPath: item.videoPath, error: errorMsg };
+        onProgreso({ evento: 'error', subagente, indice: idx, total, nombre: item.nombre, error: errorMsg });
+      }
+    }
+  };
+
+  await Promise.all(Array.from({ length: limite }, () => correrWorker()));
+
+  const exitosos = slots.filter((s) => s?.ok).map((s) => s.ref);
+  const fallidos = slots.filter((s) => s && !s.ok).map(({ subagente, nombre, videoPath, error }) => ({ subagente, nombre, videoPath, error }));
+  return { usandoSubagentes, exitosos, fallidos };
+}
+
 export function crearSesionEstiloDesdeAnalisis(ws, analisis = {}) {
   const sesion = crearSesionEstilo(ws, analisis.titulo || 'Estilo desde referencia');
-  sesion.referenciaVideo = {
+  const ref = {
+    nombre: String(analisis.nombre || (analisis.videoPath ? basename(String(analisis.videoPath)) : 'referencia.mp4')),
     videoPath: String(analisis.videoPath || ''),
     hash: String(analisis.hash || ''),
     outDir: String(analisis.outDir || ''),
@@ -126,6 +232,8 @@ export function crearSesionEstiloDesdeAnalisis(ws, analisis = {}) {
     videoMdResumen: String(analisis.videoMdResumen || '').slice(0, 24_000),
     creada: new Date().toISOString()
   };
+  sesion.referenciaVideo = ref;
+  sesion.referenciasVideo = [ref];
   return guardarSesionEstilo(ws, sesion);
 }
 
@@ -149,12 +257,24 @@ export function eliminarSesionEstilo(ws, id) {
   return true;
 }
 
-export function promptArquitectoEstilos({ mensaje, borrador, historial = '', intensidad = 'medium', referenciaVideo = null }) {
+export function promptArquitectoEstilos({ mensaje, borrador, historial = '', intensidad = 'medium', referenciaVideo = null, referenciasVideo = null }) {
   const manifestActual = borrador?.manifest || {};
   const skillActual = borrador?.skillMd || '';
-  const bloqueReferencia = referenciaVideo?.videoMdResumen
-    ? `\n## Análisis técnico del video de referencia (VIDEO.md)\nAbstrae la FORMA (ritmo de cortes, empaque visual, subtítulos, paleta, audio/BPM, tipo de producción) y descarta el contenido o tema específico del video original:\n${referenciaVideo.videoMdResumen}\n`
-    : '';
+  const refs = Array.isArray(referenciasVideo) && referenciasVideo.length > 0
+    ? referenciasVideo.filter((r) => r?.videoMdResumen)
+    : (referenciaVideo?.videoMdResumen ? [referenciaVideo] : []);
+  let bloqueReferencia = '';
+  if (refs.length === 1) {
+    bloqueReferencia = `\n## Análisis técnico del video de referencia (VIDEO.md)\nAbstrae la FORMA (ritmo de cortes, empaque visual, subtítulos, paleta, audio/BPM, tipo de producción) y descarta el contenido o tema específico del video original:\n${refs[0].videoMdResumen}\n`;
+  } else if (refs.length > 1) {
+    const limitePorVideo = Math.max(4_000, Math.min(12_000, Math.floor(28_000 / refs.length)));
+    const partes = refs.map((r, i) => {
+      const etiqueta = r.nombre || (r.videoPath ? basename(String(r.videoPath)) : `Video ${i + 1}`);
+      const sufijoHash = r.hash ? ` (${r.hash})` : '';
+      return `### Video de referencia ${i + 1}: ${etiqueta}${sufijoHash}\n${String(r.videoMdResumen).slice(0, limitePorVideo)}`;
+    });
+    bloqueReferencia = `\n## Análisis técnico de ${refs.length} videos de referencia (VIDEO.md)\nCada video fue deconstruido por un subagente rea-video independiente. Abstrae y sintetiza la FORMA (ritmo de cortes, empaque visual, subtítulos, paleta, audio/BPM y combinaciones que pida el creador) y descarta el contenido o tema específico de los videos originales:\n\n${partes.join('\n\n')}\n`;
+  }
   return `Eres Arquitecto de Estilos Audiovisuales en TRAMA Studio (nivel de profundidad seleccionado: ${intensidad}).
 Tu trabajo es diseñar junto al creador un estilo audiovisual completo, portable (.trama-style) y verificable por el verificador nativo de TRAMA.
 
