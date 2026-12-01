@@ -923,7 +923,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
     const estiloId = motorBaseAEstilo(e.motorBase);
     const actual = prev.duracionObjetivo || prev.duracionSegundos;
     const duracion = estiloId === 'motion-flujo' && actual > 180 ? 45 : actual;
-    return { ...prev, estilo: estiloId, estiloPropioId: e.id, duracionObjetivo: duracion, duracionSegundos: duracion, palabras: Math.round(duracion * palabrasPorSegundo(estiloId)) };
+    return { ...prev, estilo: estiloId, estiloPropioId: undefined, estiloUsuarioId: e.id, duracionObjetivo: duracion, duracionSegundos: duracion, palabras: Math.round(duracion * palabrasPorSegundo(estiloId)) };
   });
   const importarPaqueteEstilo = async (ev: React.ChangeEvent<HTMLInputElement>) => {
     const file = ev.target.files?.[0];
@@ -958,7 +958,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
   const usarEstiloPropio = (e: EstiloPropio) => setProject((prev) => {
     const actual = prev.duracionObjetivo || prev.duracionSegundos;
     const duracion = actual > 180 ? 45 : actual;
-    return { ...prev, estilo: 'motion-flujo', estiloPropioId: e.id, duracionObjetivo: duracion, duracionSegundos: duracion, palabras: Math.round(duracion * palabrasPorSegundo('motion-flujo')) };
+    return { ...prev, estilo: 'motion-flujo', estiloPropioId: e.id, estiloUsuarioId: undefined, duracionObjetivo: duracion, duracionSegundos: duracion, palabras: Math.round(duracion * palabrasPorSegundo('motion-flujo')) };
   });
 
   // Palabras por segundo de la locución: un tutorial va más pausado que un explicativo.
@@ -2782,7 +2782,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
             {/* Las cards de estilo: compactas y en grilla automática, caben 8+ sin crecer hacia abajo */}
             <div className="grid gap-2.5 w-full [grid-template-columns:repeat(auto-fill,minmax(220px,1fr))]">
               {styles.map((s) => {
-                const isSelected = project.estilo === s.id && !project.estiloPropioId;
+                const isSelected = project.estilo === s.id && !project.estiloPropioId && !project.estiloUsuarioId;
                 const Icon = s.icon;
                 return (
                   <button
@@ -2795,7 +2795,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                       const actual = prev.duracionObjetivo || prev.duracionSegundos;
                       // Un motion graphics es corto: si venía de un video largo, arranca en 45 s.
                       const duracion = s.id === 'tutorial-web' && actual < 300 ? 480 : s.id === 'motion-flujo' && actual > 180 ? 45 : (s.id === 'cartoon-3d' || s.id === 'libre' || s.id === 'video-propio') && actual > 180 ? 60 : actual;
-                      return { ...prev, estilo: s.id, estiloPropioId: undefined, duracionObjetivo: duracion, duracionSegundos: duracion, palabras: Math.round(duracion * palabrasPorSegundo(s.id)) };
+                      return { ...prev, estilo: s.id, estiloPropioId: undefined, estiloUsuarioId: undefined, duracionObjetivo: duracion, duracionSegundos: duracion, palabras: Math.round(duracion * palabrasPorSegundo(s.id)) };
                     })}
                     className={`group relative flex items-start gap-3 p-3.5 rounded-panel text-left border transition-colors duration-150 ${
                       isSelected
@@ -2871,7 +2871,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                 );
               })}
               {estilosUsuario.map((eu) => {
-                const isSelected = project.estiloPropioId === eu.id;
+                const isSelected = project.estiloUsuarioId === eu.id;
                 return (
                   <div key={eu.id} role="button" tabIndex={0} title={eu.descripcion} aria-pressed={isSelected}
                     onClick={() => usarEstiloUsuario(eu)} onKeyDown={(ev) => { if (ev.key === 'Enter') usarEstiloUsuario(eu); }}

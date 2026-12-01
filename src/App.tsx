@@ -1150,6 +1150,7 @@ export const App: React.FC = () => {
           effort: effortToUse,
           style: activeProject.estilo,
           estiloPropioId: activeProject.estilo === 'motion-flujo' ? activeProject.estiloPropioId : undefined,
+          estiloUsuarioId: activeProject.estiloUsuarioId,
           format: activeProject.formato,
           durationSeconds: activeProject.duracionObjetivo || activeProject.duracionSegundos,
           selectedVoice: activeProject.vozSeleccionada,
