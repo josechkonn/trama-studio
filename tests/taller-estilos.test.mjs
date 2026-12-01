@@ -317,3 +317,40 @@ test('adjuntarReferenciasAlBorrador guarda las capas de rea-video dentro del paq
   assert.match(p, /referencias\/mi-ref\/ritmo\.md/);
   assert.doesNotMatch(p, /cortes 0\.8s/);
 });
+
+test('el borrador vive en una carpeta: materializar y releer conserva código, binarios y estructura libre', async () => {
+  const { materializarBorrador, leerBorradorDesdeCarpeta, carpetaBorradorEstilo } = await import('../resources/motor/laboratorio/taller-estilos.mjs');
+  const { writeFileSync, mkdirSync, existsSync } = await import('node:fs');
+  await conTmp(async (ws) => {
+    const sesion = { id: 'est_carpeta1', borrador: { ...borradorBase(), eliminados: [] } };
+    const dir = materializarBorrador(ws, sesion);
+    assert.equal(dir, carpetaBorradorEstilo(ws, 'est_carpeta1'));
+    assert.ok(existsSync(join(dir, 'skills', 'viejo.md')));
+    assert.deepEqual(sesion.borrador.archivosExtra, []);
+    // the agent creates whatever structure it wants, including code and binaries
+    mkdirSync(join(dir, 'ejemplos', 'escenas'), { recursive: true });
+    writeFileSync(join(dir, 'ejemplos', 'escenas', 'apertura.tsx'), 'export const A = 1;');
+    mkdirSync(join(dir, 'checks'), { recursive: true });
+    writeFileSync(join(dir, 'checks', 'comprobar-color.mjs'), 'process.exit(0)');
+    writeFileSync(join(dir, 'paleta.bin'), Buffer.from([0, 255, 1]));
+    const leido = leerBorradorDesdeCarpeta(dir, sesion.borrador);
+    assert.ok(leido.archivos.includes('ejemplos/escenas/apertura.tsx'));
+    assert.ok(leido.archivos.includes('paleta.bin'));
+    assert.equal(leido.verificacion.containsCode, true);
+    assert.equal(leido.manifest.id, 'cine-noir');
+  });
+});
+
+test('promptArquitectoEstilos con carpeta pide construir en disco, sin límites, con las nativas solo como vara de nivel', () => {
+  const p = promptArquitectoEstilos({
+    mensaje: 'Cinematográfico',
+    borrador: { ...borradorBase(), archivos: ['manifest.json', 'SKILL.md', 'skills/color.md'] },
+    carpeta: '/ws/paquete',
+    catalogoNativo: '- video-flujo: 12 .md, ejemplos/ (31)'
+  });
+  assert.match(p, /\/ws\/paquete/);
+  assert.match(p, /skills\/color\.md/);
+  assert.match(p, /video-flujo: 12 \.md/);
+  assert.match(p, /no las copies/i);
+  assert.match(p, /código/);
+});

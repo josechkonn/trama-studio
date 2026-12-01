@@ -229,13 +229,18 @@ async function listarArchivosRelativos(dir, base = dir) {
   return salida.sort();
 }
 
-export async function guardarEstiloUsuario(ws, { manifest, skillMd = '', archivosExtra = [], eliminar = [] }) {
+export async function guardarEstiloUsuario(ws, { manifest, skillMd = '', archivosExtra = [], eliminar = [], origenDir = null }) {
   const val = validarManifiestoEstilo(manifest);
   if (!val.valido) {
     throw Object.assign(new Error(val.problemas.join(' ')), { status: 400 });
   }
   const id = val.manifest.id;
   const dir = join(rutaEstilos(ws), id);
+  // A Laboratorio draft folder is the whole package: publishing mirrors it (binaries, code, any structure).
+  if (origenDir) {
+    await fs.rm(dir, { recursive: true, force: true });
+    await fs.cp(origenDir, dir, { recursive: true });
+  }
   await fs.mkdir(dir, { recursive: true });
 
   for (const ruta of eliminar) {

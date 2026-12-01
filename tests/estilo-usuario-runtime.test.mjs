@@ -44,3 +44,18 @@ test('seccionEstiloUsuario no menciona la herramienta de croquis si el estilo no
     rmSync(ws, { recursive: true, force: true });
   }
 });
+
+test('las secciones check con script se ejecutan durante la producción', async () => {
+  const ws = mkdtempSync(join(tmpdir(), 'trama-estilo-rt-'));
+  try {
+    await guardarEstiloUsuario(ws, {
+      manifest: { ...manifest, etapas: [{ nombre: 'Video', listo: 'videos/**/*.mp4', fase: 'video', secciones: [{ nombre: 'Color', tipo: 'check', archivo: 'checks/color.py' }] }] },
+      skillMd,
+      archivosExtra: [{ ruta: 'checks/color.py', datos: 'print(1)' }]
+    });
+    const s = await seccionEstiloUsuario({ workspace: ws, id: 'cine-noir', motorDir: '/m', skillsDir: '/s' });
+    assert.match(s, /ejecuta: python3 ".*checks\/color\.py"/);
+  } finally {
+    rmSync(ws, { recursive: true, force: true });
+  }
+});

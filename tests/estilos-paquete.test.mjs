@@ -211,3 +211,20 @@ test('guardarEstiloUsuario elimina los archivos que el borrador quitó', async (
     assert.equal(leido.archivos.includes('skills/viejo.md'), false);
   });
 });
+
+test('guardarEstiloUsuario desde una carpeta replica el paquete completo (binarios incluidos) y quita lo que ya no está', async () => {
+  const { writeFileSync, mkdirSync, readFileSync, existsSync } = await import('node:fs');
+  await conTmp(async (ws) => {
+    await guardarEstiloUsuario(ws, { manifest: manifiestoValido(), skillMd: skillValido, archivosExtra: [{ ruta: 'skills/viejo.md', datos: 'x' }] });
+    const origen = join(ws, 'borrador');
+    mkdirSync(join(origen, 'modelos'), { recursive: true });
+    writeFileSync(join(origen, 'manifest.json'), JSON.stringify(manifiestoValido()));
+    writeFileSync(join(origen, 'SKILL.md'), skillValido);
+    writeFileSync(join(origen, 'modelos', 'camara.glb'), Buffer.from([1, 2, 3]));
+    const res = await guardarEstiloUsuario(ws, { manifest: manifiestoValido(), skillMd: skillValido, origenDir: origen });
+    const dest = join(ws, 'estilos-usuario', 'documental-oscuro');
+    assert.deepEqual([...readFileSync(join(dest, 'modelos', 'camara.glb'))], [1, 2, 3]);
+    assert.equal(existsSync(join(dest, 'skills', 'viejo.md')), false);
+    assert.ok(res.archivos.includes('modelos/camara.glb'));
+  });
+});

@@ -7046,6 +7046,8 @@ registrarLaboratorio(app, {
   raiz: (req) => req.body?.customWorkspacePath || req.query?.workspace || workspaceConfig.rootPath,
   appSupport: APP_SUPPORT,
   marcaPorDefecto: join(process.cwd(), 'marca.json'),
+  skillsDir: TRAMA_SKILLS_DIR,
+  motorDir: TRAMA_MOTOR_DIR,
   ejecutarAcp,
   extraerJson: extractJsonFromText,
   obtenerGeminiApiKey,

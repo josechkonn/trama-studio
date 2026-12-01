@@ -2,8 +2,13 @@
 import { join } from 'node:path';
 import { CARPETA_ESTILOS_USUARIO, leerEstiloUsuario } from './estilos-paquete.mjs';
 
+const INTERPRETES = { '.mjs': 'node', '.js': 'node', '.py': 'python3' };
+
 const lineaSeccion = (dir, s) => {
-  const fuente = s.archivo ? ` → lee ${join(dir, s.archivo)}` : '';
+  const interprete = s.tipo === 'check' && s.archivo ? INTERPRETES[s.archivo.slice(s.archivo.lastIndexOf('.'))] : null;
+  const fuente = interprete
+    ? ` → ejecuta: ${interprete} "${join(dir, s.archivo)}" desde la carpeta del proyecto y corrige hasta que pase`
+    : (s.archivo ? ` → lee ${join(dir, s.archivo)}` : '');
   const extra = s.instrucciones ? `: ${s.instrucciones}` : '';
   const listo = s.listo ? ` (listo cuando exista ${s.listo})` : '';
   return `     - [${s.tipo}] ${s.nombre}${fuente}${extra}${listo}`;

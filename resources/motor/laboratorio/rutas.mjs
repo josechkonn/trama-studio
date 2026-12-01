@@ -26,7 +26,8 @@ import {
   adjuntarReferenciasAlBorrador, analizarReferenciasConSubagentes, aplicarPropuestaEstilo, combinarReferenciasVideo,
   crearSesionEstilo, crearSesionEstiloDesdeAnalisis, eliminarSesionEstilo,
   enmarcarPreguntaEstilo, guardarSesionEstilo, leerSesionEstilo, listarSesionesEstilo,
-  normalizarIntensidad, obtenerReferenciasVideo, promptArquitectoEstilos
+  normalizarIntensidad, obtenerReferenciasVideo, promptArquitectoEstilos,
+  carpetaBorradorEstilo, catalogoEstructuraNativa, leerBorradorDesdeCarpeta, materializarBorrador
 } from './taller-estilos.mjs';
 
 const normal = (s = '') => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
@@ -200,10 +201,10 @@ export function registrarLaboratorio(app, deps) {
     return lineas.join('\n');
   }
 
-  const preguntarIA = (ws, { model, effort }) => async (texto, etiqueta) => {
+  const preguntarIA = (ws, { model, effort, cwd = null, timeoutMs = 6 * 60 * 1000 }) => async (texto, etiqueta) => {
     const r = await ejecutarAcp({
       projectId: `lab-${etiqueta}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      model, effort, text: texto, customWorkspacePath: join(ws, 'laboratorio'), promptTimeoutMs: 6 * 60 * 1000
+      model, effort, text: texto, customWorkspacePath: cwd || join(ws, 'laboratorio'), promptTimeoutMs: timeoutMs
     });
     return r?.chatText || '';
   };
@@ -469,9 +470,20 @@ export function registrarLaboratorio(app, deps) {
     let sesion = leerSesionEstilo(ws, sesionId);
     if (!sesion) return null;
     sesion.mensajes.push(mensaje);
-    if (propuesta) sesion = aplicarPropuestaEstilo(sesion, propuesta);
+    sesion = sincronizarCarpetaEstilo(ws, sesion, propuesta);
     return guardarSesionEstilo(ws, sesion);
   };
+
+  // Disk first (what the builder agent wrote), then the JSON proposal on top, then back to disk.
+  function sincronizarCarpetaEstilo(ws, sesion, propuesta = null) {
+    const dir = carpetaBorradorEstilo(ws, sesion.id);
+    if (!existsSync(dir) && !propuesta) return sesion;
+    if (existsSync(dir)) sesion.borrador = leerBorradorDesdeCarpeta(dir, sesion.borrador);
+    if (propuesta) sesion = aplicarPropuestaEstilo(sesion, propuesta);
+    materializarBorrador(ws, sesion);
+    sesion.borrador = leerBorradorDesdeCarpeta(dir, sesion.borrador);
+    return sesion;
+  }
 
   function lanzarEstilo(ws, sesionId, trabajo, fn) {
     trabajos.set(sesionId, { listos: [], desde: new Date().toISOString(), ...trabajo });
@@ -674,7 +686,9 @@ export function registrarLaboratorio(app, deps) {
         t.fase = 'pensando';
         t.mensaje = `Diseñando estilo (${effort}) con ${nombreModelo(model)}…`;
       }
-      const sesionActual = leerSesionEstilo(ws, sesion.id) || sesion;
+      const sesionActual = sincronizarCarpetaEstilo(ws, leerSesionEstilo(ws, sesion.id) || sesion);
+      const carpeta = materializarBorrador(ws, sesionActual);
+      guardarSesionEstilo(ws, sesionActual);
       const notaFallidos = fallidosAnalisis.length > 0
         ? `\n\n(Nota: no se pudieron analizar estos videos: ${fallidosAnalisis.map((f) => `${f.nombre} [${f.error}]`).join(', ')})`
         : '';
@@ -684,6 +698,9 @@ export function registrarLaboratorio(app, deps) {
         historial,
         intensidad: effort,
         referenciasVideo: obtenerReferenciasVideo(sesionActual),
+        carpeta,
+        catalogoNativo: deps.skillsDir ? catalogoEstructuraNativa(deps.skillsDir) : '',
+        motorDir: deps.motorDir || '',
         decisionesCouncil: sesionActual.mensajes
           .filter((m) => m.rol === 'council' && !m.error)
           .slice(-3)
@@ -693,7 +710,7 @@ export function registrarLaboratorio(app, deps) {
       let json = null;
       let crudo = '';
       for (let intento = 0; intento < 2 && !json?.respuesta; intento++) {
-        crudo = await preguntarIA(ws, { model, effort })(
+        crudo = await preguntarIA(ws, { model, effort, cwd: carpeta, timeoutMs: 45 * 60 * 1000 })(
           intento ? `${prompt}\n\nIMPORTANTE: tu respuesta anterior no era JSON válido. Devuelve SOLO el JSON.` : prompt,
           `estilo-chat-${sesion.id}`
         );
@@ -761,13 +778,13 @@ export function registrarLaboratorio(app, deps) {
 
   app.post('/api/laboratorio/estilos/sesiones/:id/publicar', (req, res) => responder(res, async () => {
     const ws = raiz(req);
-    const sesion = leerSesionEstilo(ws, req.params.id);
-    if (!sesion) throw Object.assign(new Error('Esa sesión de estilo ya no existe.'), { status: 404 });
+    const leida = leerSesionEstilo(ws, req.params.id);
+    if (!leida) throw Object.assign(new Error('Esa sesión de estilo ya no existe.'), { status: 404 });
+    const sesion = guardarSesionEstilo(ws, sincronizarCarpetaEstilo(ws, leida, {}));
     const guardado = await guardarEstiloUsuario(ws, {
       manifest: sesion.borrador?.manifest,
       skillMd: sesion.borrador?.skillMd,
-      archivosExtra: sesion.borrador?.archivosExtra || [],
-      eliminar: sesion.borrador?.eliminados || []
+      origenDir: carpetaBorradorEstilo(ws, sesion.id)
     });
     return { estilo: guardado.manifest, verificacion: guardado.verificacion, estilos: await listarEstilosUsuario(ws) };
   }));

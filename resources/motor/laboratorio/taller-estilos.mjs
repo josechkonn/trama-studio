@@ -1,7 +1,7 @@
 // Taller de Creación de Estilos dentro del Laboratorio: sesiones persistentes, prompt de arquitectura de estilo,
 // integración con el Council y generación/validación de paquetes .trama-style en espacio de usuario.
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { basename, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { validarRutaZip } from '../estilos-zip.mjs';
 import {
@@ -252,6 +252,7 @@ export function guardarSesionEstilo(ws, sesion) {
 
 export function eliminarSesionEstilo(ws, id) {
   if (!idSeguro(id)) return false;
+  rmSync(join(rutaSesionesEstilo(ws), id), { recursive: true, force: true });
   const ruta = join(rutaSesionesEstilo(ws), `${id}.json`);
   if (!existsSync(ruta)) return false;
   rmSync(ruta, { force: true });
@@ -291,11 +292,92 @@ export function adjuntarReferenciasAlBorrador(sesion, leerCapas) {
   return { ...sesion, borrador: { ...borrador, archivosExtra, eliminados } };
 }
 
+function bloqueConstructor({ carpeta, catalogoNativo, motorDir }) {
+  return `
+## Construyes el paquete EN DISCO (modo constructor)
+Tu carpeta de trabajo es el paquete del estilo: ${carpeta}
+Crea, edita y borra archivos ahí con tus herramientas. No hay límite de archivos, carpetas ni profundidad: construye la estructura que este estilo de verdad necesita para someter cada video a ella.
+Puedes escribir código cuando el estilo lo pida: escenas o plantillas de ejemplo (.tsx/.ts para Remotion/Three.js), checks (.mjs/.py que el director ejecutará para comprobar ritmo, color, encuadre o audio), generadores de croquis, JSON de datos, recursos (SVG, paletas, tipografías que generes o descargues con licencia libre). El paquete quedará marcado como "contiene código".
+Cada check que crees debe salir con código 0 si pasa y distinto de 0 con un mensaje claro si falla, y declararse como sección { "tipo": "check", "archivo": "checks/…" } en la etapa donde se comprueba.
+Mantén manifest.json (etapas y secciones) y SKILL.md (índice y contrato del director) coherentes con lo que creas: toda sección con "archivo" debe apuntar a un archivo que exista.
+Al terminar responde con el JSON de abajo, pero en este modo "propuestaEstilo" es OPCIONAL: si ya escribiste manifest.json, SKILL.md y los archivos en disco, omítela (o mándala sin skillMd ni archivos) para no pisar tu propio trabajo. "respuesta" resume qué carpetas y archivos creaste y por qué.
+
+### Vara de nivel: así de profundos son los estilos nativos de TRAMA (léelas para medir la profundidad; NO las copies: crea lo propio de este estilo)
+${catalogoNativo || '(catálogo no disponible)'}
+${motorDir ? `Su lógica de producción (checks, montaje, croquis) vive en ${motorDir}: úsala como ejemplo de cómo se escribe un check o un generador, no como material.` : ''}
+`;
+}
+
 export function rutaReferenciaPaquete(ref) {
   return `referencias/${slugEstilo(String(ref?.nombre || ref?.hash || 'video').replace(/\.[a-z0-9]+$/i, ''))}`;
 }
 
-export function promptArquitectoEstilos({ mensaje, borrador, historial = '', intensidad = 'medium', referenciaVideo = null, referenciasVideo = null, decisionesCouncil = [] }) {
+export function carpetaBorradorEstilo(ws, sesionId) {
+  return join(rutaSesionesEstilo(ws), sesionId, 'paquete');
+}
+
+function listarRelativos(dir, base = dir) {
+  let entradas = [];
+  try { entradas = readdirSync(dir, { withFileTypes: true }); } catch { return []; }
+  return entradas.flatMap((e) => {
+    if (e.name.startsWith('.')) return [];
+    const abs = join(dir, e.name);
+    if (e.isDirectory()) return listarRelativos(abs, base);
+    return e.isFile() ? [abs.slice(base.length + 1).replace(/\\/g, '/')] : [];
+  }).sort();
+}
+
+// Writes the session draft (manifest, SKILL.md, pending text files) into its folder; the folder becomes the source of truth.
+export function materializarBorrador(ws, sesion) {
+  const dir = carpetaBorradorEstilo(ws, sesion.id);
+  const b = sesion.borrador || (sesion.borrador = borradorInicial());
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, 'manifest.json'), JSON.stringify(b.manifest || {}, null, 2));
+  writeFileSync(join(dir, 'SKILL.md'), String(b.skillMd || ''));
+  for (const ruta of b.eliminados || []) rmSync(join(dir, ruta), { force: true });
+  for (const a of b.archivosExtra || []) {
+    mkdirSync(dirname(join(dir, a.ruta)), { recursive: true });
+    writeFileSync(join(dir, a.ruta), a.datos ?? '');
+  }
+  b.archivosExtra = [];
+  b.eliminados = [];
+  b.archivos = listarRelativos(dir);
+  return dir;
+}
+
+export function leerBorradorDesdeCarpeta(dir, previo = {}) {
+  let crudo = previo.manifest || {};
+  try { crudo = JSON.parse(readFileSync(join(dir, 'manifest.json'), 'utf8')); } catch {}
+  const val = validarManifiestoEstilo(crudo);
+  const skillMd = existsSync(join(dir, 'SKILL.md')) ? readFileSync(join(dir, 'SKILL.md'), 'utf8') : String(previo.skillMd || '');
+  const archivos = listarRelativos(dir);
+  return {
+    ...previo,
+    manifest: val.manifest,
+    skillMd,
+    archivos,
+    // pending writes (e.g. rea-video evidence) that are not on disk yet survive the reread
+    archivosExtra: previo.archivosExtra || [],
+    eliminados: previo.eliminados || [],
+    validacion: { valido: val.valido, problemas: val.problemas },
+    verificacion: verificarEstiloNativo({ manifest: val.manifest, skillMd, archivos })
+  };
+}
+
+// Structure of the built-in styles, as a bar for depth (never as material to copy).
+export function catalogoEstructuraNativa(skillsDir) {
+  let estilos = [];
+  try { estilos = readdirSync(skillsDir, { withFileTypes: true }).filter((e) => e.isDirectory() && e.name.startsWith('video-')); } catch { return ''; }
+  return estilos.map((e) => {
+    const rutas = listarRelativos(join(skillsDir, e.name));
+    const raiz = rutas.filter((r) => !r.includes('/'));
+    const carpetas = {};
+    for (const r of rutas.filter((x) => x.includes('/'))) carpetas[r.split('/')[0]] = (carpetas[r.split('/')[0]] || 0) + 1;
+    return `- ${e.name}: ${raiz.join(', ')}${Object.keys(carpetas).length ? ` · carpetas: ${Object.entries(carpetas).map(([c, n]) => `${c}/ (${n})`).join(', ')}` : ''}`;
+  }).join('\n');
+}
+
+export function promptArquitectoEstilos({ mensaje, borrador, historial = '', intensidad = 'medium', referenciaVideo = null, referenciasVideo = null, decisionesCouncil = [], carpeta = '', catalogoNativo = '', motorDir = '' }) {
   const manifestActual = borrador?.manifest || {};
   const skillActual = borrador?.skillMd || '';
   const archivosActuales = Array.isArray(borrador?.archivosExtra) ? borrador.archivosExtra : [];
@@ -338,7 +420,8 @@ ${JSON.stringify(manifestActual, null, 2)}
 ${skillActual}
 
 ### Otros archivos del paquete
-${bloqueArchivosPaquete(archivosActuales)}
+${carpeta ? `${[...new Set([...(borrador?.archivos || []), ...archivosActuales.map((a) => a.ruta)])].filter((r) => r !== 'manifest.json' && r !== 'SKILL.md').join('\n') || '(ninguno todavía)'}` : bloqueArchivosPaquete(archivosActuales)}
+${carpeta ? bloqueConstructor({ carpeta, catalogoNativo, motorDir }) : ''}
 ${bloqueReferencia}${bloqueCouncil}
 ${historial ? `## Conversación previa\n${historial}\n` : ''}
 ## Mensaje del creador
