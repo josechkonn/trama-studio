@@ -136,3 +136,30 @@ test('parseIdeaPropuesta y buildPropuestaIdeaPrompt incluyen comoHacerlo y proh�
   assert.match(prompt, /comoHacerlo/);
   assert.match(prompt, /NO pegues.*JSON/i);
 });
+
+test('clasificarIntencionDirector en Etapa 1 no bloquea briefs de video explicativo que mencionan voz, animaciones o armar el video', async () => {
+  const { clasificarIntencionDirector } = await import('../server.mjs');
+  const etapa1 = { checkpointFlow: true, style: 'explicativo-3d', hasIdea: false, hasGuion: false, hasVoz: false, hasVideo: false, etapaActual: 'idea' };
+
+  assert.equal(
+    clasificarIntencionDirector('Haz un video explicativo usando la voz de Achird sobre cómo funciona la memoria RAM', etapa1).intent,
+    'proponer_idea'
+  );
+  assert.equal(
+    clasificarIntencionDirector('Quiero armar el video explicativo sobre cómo funciona Bitcoin con animaciones 3D', etapa1).intent,
+    'proponer_idea'
+  );
+  assert.equal(
+    clasificarIntencionDirector('Crea un video explicativo sobre cómo mejorar el video en YouTube sin cámara cara', etapa1).intent,
+    'proponer_idea'
+  );
+  assert.equal(
+    clasificarIntencionDirector('Hacerlo directo hasta el video explicativo sobre WebGPU usando mi propia voz', etapa1).intent,
+    'crear_guion'
+  );
+
+  // Comandos sueltos de etapa sin tema siguen bloqueados en Etapa 1
+  assert.equal(clasificarIntencionDirector('cambia el video', etapa1).intent, 'bloqueo_secuencia');
+  assert.equal(clasificarIntencionDirector('exporta el video', etapa1).intent, 'bloqueo_secuencia');
+  assert.equal(clasificarIntencionDirector('ir a voz', etapa1).intent, 'bloqueo_secuencia');
+});

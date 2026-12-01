@@ -4,7 +4,7 @@ import {authorVisuals} from './resources/motor/autor-visual.mjs';
 import {crearRunAutoria} from './resources/motor/sesion-autoria.mjs';
 import express from 'express';
 import { isCodexModel, registerCodexRoutes, runCodexSession } from './resources/motor/codex-engine.mjs';
-import { runAcpSession } from './resources/motor/acp-engine.mjs';
+import { runAcpSession, esErrorCapacidadModelo } from './resources/motor/acp-engine.mjs';
 import { isClaudeCodeModel, registerClaudeCodeRoutes, runClaudeCodeSession } from './resources/motor/claude-engine.mjs';
 import { GestorCuentasAntigravity } from './resources/motor/cuentas-antigravity.mjs';
 import { registrarMotor } from './resources/motor/servidor.mjs';
@@ -3613,14 +3613,14 @@ async function ejecutarAcp(body,onEvent=()=>{},res=null,validateResponse=null,{k
       for (;;) {
         try { return await correr(); }
         catch (error) {
-          if (controller.signal.aborted || !esErrorTransitorio(error) || intentos >= 2) throw error;
+          if (controller.signal.aborted || (!esErrorTransitorio(error) && !esErrorCapacidadModelo(error)) || intentos >= 2) throw error;
           intentos++;
           onEvent({ type: 'thinking_delta', delta: `\n🔄 Error temporal del motor de IA (${error.message}); reintentando (${intentos}/2)…\n` });
           await esperarReintento(1500 * intentos);
         }
       }
     }
-    // Antigravity: si ocurre un error interno transitorio (-32603 / 5xx) reintenta; si llega al límite, rota cuenta.
+    // Antigravity: si ocurre un error interno transitorio (-32603 / 5xx) reintenta; si llega al límite o sin capacidad en el servidor, rota cuenta.
     const probadas = [];
     let reintentosTransitorios = 0;
     for (;;) {
@@ -3633,17 +3633,31 @@ async function ejecutarAcp(body,onEvent=()=>{},res=null,validateResponse=null,{k
           await esperarReintento(1500 * reintentosTransitorios);
           continue;
         }
-        if (controller.signal.aborted || !/usage limit reached|quota|resource_exhausted|limit reached|\b429\b/i.test(texto)) throw error;
+        const esCapacidad = esErrorCapacidadModelo(error);
+        const esCuota = /usage limit reached|quota|resource_exhausted|limit reached|\b429\b/i.test(texto);
+        if (controller.signal.aborted || (!esCapacidad && !esCuota)) throw error;
         const listado = await gestorCuentas.listarCuentas().catch(() => null);
         const actual = listado?.activa;
-        if (actual) { gestorCuentas.marcarAgotada(actual, texto); probadas.push(actual); }
+        if (actual) {
+          // Un error de capacidad del servidor no agota la cuota de la cuenta: solo la saltamos en este turno.
+          if (!esCapacidad) gestorCuentas.marcarAgotada(actual, texto);
+          probadas.push(actual);
+        }
         const siguiente = gestorCuentas.siguienteDisponible(probadas);
         if (!siguiente) {
+          if (esCapacidad) {
+            throw Object.assign(
+              new Error(`El servidor de Antigravity no tiene capacidad disponible en este momento para el modelo (${texto}). Vuelve a intentarlo en unos segundos o cambia de modelo/motor en el selector.`),
+              { status: 503, code: 'MODEL_CAPACITY_EXHAUSTED' }
+            );
+          }
           const libre = gestorCuentas.proximaLiberacion();
           throw Object.assign(new Error(`${texto}\nTodas tus cuentas de Antigravity están en su límite${libre ? `; la primera se libera hacia las ${new Date(libre).toLocaleTimeString('es', {hour: '2-digit', minute: '2-digit'})}` : ''}. Añade otra cuenta en Opciones → Antigravity.`), {status: 429});
         }
         await gestorCuentas.seleccionarCuenta(siguiente.email);
-        onEvent({type: 'thinking_delta', delta: `\n🔄 La cuenta ${actual || 'activa'} de Antigravity llegó a su límite: sigo con ${siguiente.email}.\n`});
+        onEvent({type: 'thinking_delta', delta: esCapacidad
+          ? `\n⚡ Sin capacidad en el servidor con ${actual || 'la cuenta activa'}: probando con ${siguiente.email}.\n`
+          : `\n🔄 La cuenta ${actual || 'activa'} de Antigravity llegó a su límite: sigo con ${siguiente.email}.\n`});
         onEvent({type: 'cuenta_rotada', servicio: 'antigravity', de: actual, a: siguiente.email});
       }
     }
@@ -5054,7 +5068,7 @@ function clasificarIntencionDirector(topic = '', state = {}) {
   ));
 
   // 4. Intenciones explícitas de NAVEGACIÓN / RETROCEDER DE ETAPA ("volver al guion", "retroceder a la voz", "ir a video", "ir a entrega")
-  const navMatch = !esMontajeExplicito && !pideEditarVideo && !pideGenerarOCambiarVoz
+  const navMatch = !esMontajeExplicito && !pideEditarVideo && !pideGenerarOCambiarVoz && t.length <= 70
     ? /\b(?:volver|vuelve|regresar|regresa|retroceder|retrocede|ir|ve|ll[eé]vame)\s+(?:a\s+)?(?:la\s+)?(?:etapa\s+(?:de\s+)?|secci[oó]n\s+(?:de\s+)?)?(idea|guion|voz|video|entrega)\b/i.exec(t)
     : null;
 
@@ -5084,8 +5098,11 @@ function clasificarIntencionDirector(topic = '', state = {}) {
       }
       return { intent: 'chat', allowed: true, etapaActual, strictReadOnly: true };
     }
-    // Si pide cambiar/exportar el video, cambiar la voz, modificar un guion inexistente o pide descripción de "este video" sin dar un tema:
-    if (pideEditarVideo || pideExportarVideo || esMontajeExplicito || pideGenerarOCambiarVoz || pideSubirVoz || navMatch) {
+    // Si pide cambiar/exportar el video, cambiar la voz o navegar de etapa SIN dar un tema o brief de video:
+    const traeTemaOProyecto = modoDirecto
+      || t.length >= 90
+      || /\b(?:un\s+video|video\s+explicativo|explica\w*|sobre\s+\S+|acerca\s+de\s+\S+|trata\s+de\s+\S+|tema\s*[:\-]|quiero\s+(?:hacer|crear)\s+un\s+video|haz(?:me)?\s+un\s+video|crea(?:me)?\s+un\s+video|guion\s+sobre|historia\s+de)\b/i.test(t);
+    if (!traeTemaOProyecto && (pideEditarVideo || pideExportarVideo || esMontajeExplicito || pideGenerarOCambiarVoz || pideSubirVoz || navMatch)) {
       return {
         intent: 'bloqueo_secuencia',
         allowed: false,

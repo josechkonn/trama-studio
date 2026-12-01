@@ -322,6 +322,65 @@ const IMAGE_TYPES = {
 };
 
 const ORDEN_ESFUERZO = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'];
+const CAPA_CAPACIDAD_RE = /no capacity available|model_capacity_exhausted|capacity exhausted|insufficient capacity/i;
+
+/** Detecta errores temporales de capacidad en los servidores del modelo (ej. "No capacity available for model ... on the server"). */
+export function esErrorCapacidadModelo(errorOrText) {
+  if (!errorOrText) return false;
+  if (typeof errorOrText === 'object' && errorOrText.code === 'MODEL_CAPACITY_EXHAUSTED') return true;
+  const texto = typeof errorOrText === 'string' ? errorOrText : String(errorOrText.message || '');
+  return CAPA_CAPACIDAD_RE.test(texto);
+}
+
+/** Construye candidatos de respaldo (otros modelos del plan y luego otros niveles de esfuerzo) cuando un modelo se queda sin capacidad en el servidor. */
+export function candidatosRespaldoCapacidad(configs = [], modeloActual = '', esfuerzoActual = 'medium') {
+  const normBase = (v) => String(v || '').trim().replace(/-(low|medium|high|xhigh)$/, '');
+  const modelOpt = configs.find(c => c.category === 'model' || c.id === 'model');
+  const effortOpt = configs.find(c => c.category === 'thought_level' || c.id === 'thinking_level');
+  const actualModel = normBase(modeloActual || modelOpt?.currentValue || '');
+  const actualEffort = String(esfuerzoActual || effortOpt?.currentValue || 'medium').trim().toLowerCase();
+
+  const modelosDisponibles = [...new Set(
+    (modelOpt?.options || []).map(o => normBase(o.value)).filter(Boolean)
+  )];
+  const esfuerzosDisponibles = [...new Set(
+    (effortOpt?.options || []).map(o => String(o.value || '').trim().toLowerCase()).filter(Boolean)
+  )];
+
+  const candidatos = [];
+  const vistos = new Set([`${actualModel}|${actualEffort}`]);
+  const agregar = (m, e) => {
+    const key = `${m}|${e}`;
+    if (!m || !e || vistos.has(key)) return;
+    vistos.add(key);
+    candidatos.push({ model: m, effort: e });
+  };
+
+  // 1. Otros modelos disponibles en el catálogo activo
+  const esfuerzoOtroModelo = esfuerzosDisponibles.includes(actualEffort)
+    ? actualEffort
+    : (effortOpt?.currentValue || esfuerzosDisponibles[0] || actualEffort);
+  for (const m of modelosDisponibles) {
+    if (m !== actualModel) agregar(m, esfuerzoOtroModelo);
+  }
+
+  // 2. Otros niveles de esfuerzo del mismo modelo (priorizando el default del servidor, luego high/low/medium/xhigh)
+  if (actualModel && esfuerzosDisponibles.length > 1) {
+    const preferencia = [
+      String(effortOpt?.currentValue || '').toLowerCase(),
+      'high',
+      'low',
+      'medium',
+      'xhigh',
+      ...esfuerzosDisponibles
+    ].filter((v, idx, arr) => v && esfuerzosDisponibles.includes(v) && arr.indexOf(v) === idx);
+    for (const e of preferencia) {
+      if (e !== actualEffort) agregar(actualModel, e);
+    }
+  }
+
+  return candidatos;
+}
 
 /** Convierte la respuesta de `session/new` de Antigravity ACP en el catálogo dinámico del plan activo. */
 export function catalogoAntigravity(sessionRes = {}) {
@@ -564,7 +623,8 @@ export async function runAcpSession({
   validateResponse,
   keepOpen = false,
   reanudar = null,
-  mcpExtra = []
+  mcpExtra = [],
+  capacityRetryDelayMs = 2000
 }) {
   if(signal?.aborted)throw new Error('Turno cancelado');
   const { command, args, env } = lanzarAgyAcp(undefined,binary);
@@ -579,6 +639,7 @@ export async function runAcpSession({
     let tokens;
     let isEnded = false;
     let quotaError = null;
+    let capacityError = null;
     const corrections = [];
     let abortHandler;
 
@@ -661,6 +722,9 @@ export async function runAcpSession({
                 if (out && /error 429|quota reached|quota_exhausted|resource_exhausted/i.test(out)) {
                   quotaError = out;
                 }
+                if (out && esErrorCapacidadModelo(out)) {
+                  capacityError = out;
+                }
                 onEvent({
                   type: 'tool_complete',
                   toolId: u.toolCallId,
@@ -697,6 +761,9 @@ export async function runAcpSession({
                 accumulatedText += delta;
                 if (/usage limit reached|quota reached|quota_exhausted|resource_exhausted|error 429/i.test(accumulatedText)) {
                   quotaError = accumulatedText;
+                }
+                if (esErrorCapacidadModelo(accumulatedText)) {
+                  capacityError = accumulatedText;
                 }
                 onEvent({ type: 'text_delta', delta });
                 onEvent({
@@ -791,8 +858,79 @@ export async function runAcpSession({
         if(!await setConfig('mode','yolo') && sessionRes.modes?.availableModes?.some(mode=>mode.id==='yolo')) {
           await rpc.request('session/set_mode',{sessionId,modeId:'yolo'});
         }
-        await setConfig('model', model);
-        await setConfig('thinking_level', effort);
+        const modeloSetOk = await setConfig('model', model);
+        const esfuerzoSetOk = await setConfig('thinking_level', effort);
+        let modeloActivo = modeloSetOk
+          ? String(model || '').trim().replace(/-(low|medium|high|xhigh)$/, '')
+          : String(configs.find(c => c.category === 'model' || c.id === 'model')?.currentValue || model || '').trim().replace(/-(low|medium|high|xhigh)$/, '');
+        let esfuerzoActivo = esfuerzoSetOk
+          ? String(effort || 'medium').trim().toLowerCase()
+          : String(configs.find(c => c.category === 'thought_level' || c.id === 'thinking_level')?.currentValue || effort || 'medium').trim().toLowerCase();
+
+        const esperarPausa = (ms) => new Promise((resolve) => {
+          if (!ms || ms <= 0) { resolve(); return; }
+          const t = setTimeout(resolve, ms);
+          signal?.addEventListener('abort', () => { clearTimeout(t); resolve(); }, { once: true });
+        });
+
+        const ejecutarPromptConRespaldo = async (blocks, plazo) => {
+          const intentar = async () => {
+            accumulatedText = '';
+            capacityError = null;
+            const res = await rpc.request('session/prompt', { sessionId, prompt: blocks }, plazo);
+            if (capacityError && (!accumulatedText || esErrorCapacidadModelo(accumulatedText))) {
+              throw Object.assign(new Error(capacityError), { code: 'MODEL_CAPACITY_EXHAUSTED' });
+            }
+            return res;
+          };
+
+          let ultimoErrorCapacidad = null;
+          try {
+            return await intentar();
+          } catch (err) {
+            if (signal?.aborted || !esErrorCapacidadModelo(err)) throw err;
+            ultimoErrorCapacidad = err;
+          }
+
+          // 1. Reintento rápido con el mismo modelo/esfuerzo ante pico momentáneo de capacidad
+          onEvent({ type: 'thinking_delta', delta: `\n⚡ Sin capacidad temporal en el servidor para ${modeloActivo} (${esfuerzoActivo}); reintentando…\n` });
+          await esperarPausa(capacityRetryDelayMs);
+          if (signal?.aborted) throw new Error('Turno cancelado por el usuario');
+          try {
+            return await intentar();
+          } catch (err) {
+            if (signal?.aborted || !esErrorCapacidadModelo(err)) throw err;
+            ultimoErrorCapacidad = err;
+          }
+
+          // 2. Respaldo automático: otros modelos del catálogo activo y luego otros niveles de esfuerzo
+          const candidatos = candidatosRespaldoCapacidad(configs, modeloActivo, esfuerzoActivo).slice(0, 2);
+          for (const cand of candidatos) {
+            if (signal?.aborted) throw new Error('Turno cancelado por el usuario');
+            const prev = `${modeloActivo} (${esfuerzoActivo})`;
+            try {
+              if (cand.model !== modeloActivo) await setConfig('model', cand.model);
+              if (cand.effort !== esfuerzoActivo) await setConfig('thinking_level', cand.effort);
+              modeloActivo = cand.model;
+              esfuerzoActivo = cand.effort;
+            } catch {
+              continue;
+            }
+            onEvent({ type: 'thinking_delta', delta: `\n⚡ Sin capacidad en el servidor para ${prev}; cambiando a ${modeloActivo} (${esfuerzoActivo})…\n` });
+            await esperarPausa(capacityRetryDelayMs);
+            if (signal?.aborted) throw new Error('Turno cancelado por el usuario');
+            try {
+              return await intentar();
+            } catch (err) {
+              if (signal?.aborted || !esErrorCapacidadModelo(err)) throw err;
+              ultimoErrorCapacidad = err;
+            }
+          }
+
+          const finalErr = ultimoErrorCapacidad instanceof Error ? ultimoErrorCapacidad : new Error(String(ultimoErrorCapacidad || 'No capacity available on the server'));
+          finalErr.code = 'MODEL_CAPACITY_EXHAUSTED';
+          throw finalErr;
+        };
 
         // 5. Build prompt with skill instructions and user text
         const fullPromptText = instructions
@@ -801,7 +939,7 @@ export async function runAcpSession({
 
         // Un turno sobre la sesión abierta; con keepOpen se repite sobre el mismo contexto (lo ya leído no se vuelve a leer).
         const turno = async (texto, imgs, plazo) => {
-        accumulatedText = ''; accumulatedThinking = ''; quotaError = null; toolStepCount = 0; tokens = undefined;
+        accumulatedText = ''; accumulatedThinking = ''; quotaError = null; capacityError = null; toolStepCount = 0; tokens = undefined;
         const promptBlocks = [
           { type: 'text', text: texto },
           ...imgs.map(img => ({
@@ -818,7 +956,7 @@ export async function runAcpSession({
         });
 
         // 6. session/prompt (runs the autonomous agent loop!)
-        let promptRes = await rpc.request('session/prompt', { sessionId, prompt: promptBlocks }, plazo);
+        let promptRes = await ejecutarPromptConRespaldo(promptBlocks, plazo);
         while(corrections.length){
           accumulatedText = '';
           const text=corrections.splice(0).join('\n');
