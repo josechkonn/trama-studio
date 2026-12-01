@@ -248,3 +248,72 @@ test('obtenerReferenciasVideo, combinarReferenciasVideo y promptArquitectoEstilo
   assert.match(prompt, /Tipografía amarilla bold/);
   assert.match(prompt, /124 BPM/);
 });
+
+const borradorBase = () => ({
+  manifest: {
+    schemaVersion: 1, id: 'cine-noir', nombre: 'Cine Noir', descripcion: 'Cinematográfico.', motorBase: 'flujo',
+    etapas: [{ nombre: 'Guion', listo: 'guion.md', fase: 'guion' }]
+  },
+  skillMd: '---\nname: cine-noir\ndescription: Cine.\n---\n\n## Formato\nVertical y horizontal.',
+  archivosExtra: [{ ruta: 'skills/viejo.md', datos: 'viejo' }]
+});
+
+test('aplicarPropuestaEstilo escribe, actualiza y elimina archivos del paquete y descarta rutas inseguras', () => {
+  const sesion = aplicarPropuestaEstilo({ id: 'est_x', borrador: borradorBase() }, {
+    etapas: [{ nombre: 'Guion', listo: 'guion.md', fase: 'guion', secciones: [{ nombre: 'Color', tipo: 'reglas', archivo: 'skills/color.md' }] }],
+    archivos: [
+      { ruta: 'skills/color.md', contenido: '# Color\n- Teal & orange' },
+      { ruta: 'skills/composicion.md', contenido: '# Composición' },
+      { ruta: '../escape.md', contenido: 'no' },
+      { ruta: 'SKILL.md', contenido: 'no' }
+    ],
+    eliminarArchivos: ['skills/viejo.md']
+  });
+  const rutas = sesion.borrador.archivosExtra.map((a) => a.ruta).sort();
+  assert.deepEqual(rutas, ['skills/color.md', 'skills/composicion.md']);
+  assert.deepEqual(sesion.borrador.eliminados, ['skills/viejo.md']);
+  assert.equal(sesion.borrador.manifest.etapas[0].secciones[0].archivo, 'skills/color.md');
+  assert.equal(sesion.borrador.verificacion.valido, true, sesion.borrador.verificacion.errores.join(' '));
+});
+
+test('promptArquitectoEstilos exige estructura distribuida, muestra archivos del paquete y decisiones del council', () => {
+  const p = promptArquitectoEstilos({
+    mensaje: 'Quiero un estilo cinematográfico',
+    borrador: borradorBase(),
+    decisionesCouncil: ['Usar voz grabada por el creador']
+  });
+  assert.match(p, /skills\/viejo\.md/);
+  assert.match(p, /"archivos"/);
+  assert.match(p, /"secciones"/);
+  assert.match(p, /eliminarArchivos/);
+  assert.match(p, /Usar voz grabada por el creador/);
+});
+
+test('promptArquitectoEstilos obliga a usar la evidencia rea-video y nombra dónde quedó guardada', () => {
+  const p = promptArquitectoEstilos({
+    mensaje: 'Genera el estilo',
+    borrador: borradorBase(),
+    referenciasVideo: [{ nombre: 'ref.mp4', hash: 'abc', videoMdResumen: 'Cortes cada 0.8s' }]
+  });
+  assert.match(p, /Cortes cada 0\.8s/);
+  assert.match(p, /referencias\//);
+});
+
+test('adjuntarReferenciasAlBorrador guarda las capas de rea-video dentro del paquete como evidencia', async () => {
+  const { adjuntarReferenciasAlBorrador } = await import('../resources/motor/laboratorio/taller-estilos.mjs');
+  const sesion = {
+    id: 'est_r',
+    borrador: borradorBase(),
+    referenciasVideo: [{ nombre: 'Mi Ref.mp4', hash: 'h1', outDir: '/x/h1' }]
+  };
+  const leerCapas = (outDir) => ({ capas: { card: `card ${outDir}`, rhythm: 'cortes 0.8s', look: '', content: 'tema privado' } });
+  const res = adjuntarReferenciasAlBorrador(sesion, leerCapas);
+  const rutas = res.borrador.archivosExtra.map((a) => a.ruta);
+  assert.ok(rutas.includes('referencias/mi-ref/VIDEO.md'));
+  assert.ok(rutas.includes('referencias/mi-ref/ritmo.md'));
+  assert.equal(rutas.some((r) => r.includes('look') || r.includes('contenido')), false);
+  // the prompt lists the evidence paths without duplicating their content
+  const p = promptArquitectoEstilos({ mensaje: 'x', borrador: res.borrador });
+  assert.match(p, /referencias\/mi-ref\/ritmo\.md/);
+  assert.doesNotMatch(p, /cortes 0\.8s/);
+});

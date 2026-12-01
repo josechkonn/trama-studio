@@ -3,6 +3,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { validarRutaZip } from '../estilos-zip.mjs';
 import {
   FASES_ETAPA,
   MOTORES_BASE,
@@ -257,26 +258,71 @@ export function eliminarSesionEstilo(ws, id) {
   return true;
 }
 
-export function promptArquitectoEstilos({ mensaje, borrador, historial = '', intensidad = 'medium', referenciaVideo = null, referenciasVideo = null }) {
+// The model sees every package file so it can edit them instead of rewriting a single generic SKILL.md.
+function bloqueArchivosPaquete(todos = [], limite = 30_000) {
+  if (!todos.length) return '(todavía no hay archivos aparte de SKILL.md)';
+  const evidencia = todos.filter((a) => a.ruta.startsWith('referencias/'));
+  const archivos = todos.filter((a) => !a.ruta.startsWith('referencias/'));
+  const lista = evidencia.length ? `Evidencia rea-video guardada (su contenido va en la sección de análisis): ${evidencia.map((a) => a.ruta).join(', ')}\n\n` : '';
+  if (!archivos.length) return lista;
+  const porArchivo = Math.max(600, Math.floor(limite / archivos.length));
+  return lista + archivos.map((a) => `#### ${a.ruta}\n${String(a.datos ?? '').slice(0, porArchivo)}`).join('\n\n');
+}
+
+const CAPAS_REFERENCIA = [
+  ['card', 'VIDEO.md'], ['rhythm', 'ritmo.md'], ['packaging', 'empaque.md'], ['sound', 'sonido.md'],
+  ['look', 'look.md'], ['remake', 'remake.md'], ['timeline', 'timeline.md']
+];
+
+// Persists each reference's rea-video layers into the package (content.md is skipped: it is the original topic, not form).
+export function adjuntarReferenciasAlBorrador(sesion, leerCapas) {
+  const borrador = sesion.borrador || borradorInicial();
+  const archivos = [];
+  for (const ref of obtenerReferenciasVideo(sesion)) {
+    if (!ref.outDir) continue;
+    const capas = leerCapas(ref.outDir)?.capas || {};
+    const base = rutaReferenciaPaquete(ref);
+    for (const [clave, nombre] of CAPAS_REFERENCIA) {
+      if (String(capas[clave] || '').trim()) archivos.push({ ruta: `${base}/${nombre}`, contenido: capas[clave] });
+    }
+  }
+  if (!archivos.length) return sesion;
+  const { archivosExtra, eliminados } = fusionarArchivos(borrador, { archivos });
+  return { ...sesion, borrador: { ...borrador, archivosExtra, eliminados } };
+}
+
+export function rutaReferenciaPaquete(ref) {
+  return `referencias/${slugEstilo(String(ref?.nombre || ref?.hash || 'video').replace(/\.[a-z0-9]+$/i, ''))}`;
+}
+
+export function promptArquitectoEstilos({ mensaje, borrador, historial = '', intensidad = 'medium', referenciaVideo = null, referenciasVideo = null, decisionesCouncil = [] }) {
   const manifestActual = borrador?.manifest || {};
   const skillActual = borrador?.skillMd || '';
+  const archivosActuales = Array.isArray(borrador?.archivosExtra) ? borrador.archivosExtra : [];
   const refs = Array.isArray(referenciasVideo) && referenciasVideo.length > 0
     ? referenciasVideo.filter((r) => r?.videoMdResumen)
     : (referenciaVideo?.videoMdResumen ? [referenciaVideo] : []);
   let bloqueReferencia = '';
   if (refs.length === 1) {
-    bloqueReferencia = `\n## Análisis técnico del video de referencia (VIDEO.md)\nAbstrae la FORMA (ritmo de cortes, empaque visual, subtítulos, paleta, audio/BPM, tipo de producción) y descarta el contenido o tema específico del video original:\n${refs[0].videoMdResumen}\n`;
+    bloqueReferencia = `\n## Análisis técnico del video de referencia (VIDEO.md, guardado en ${rutaReferenciaPaquete(refs[0])}/ dentro del paquete)\nAbstrae la FORMA (ritmo de cortes, empaque visual, subtítulos, paleta, audio/BPM, tipo de producción) y descarta el contenido o tema específico del video original:\n${refs[0].videoMdResumen}\n`;
   } else if (refs.length > 1) {
-    const limitePorVideo = Math.max(4_000, Math.min(12_000, Math.floor(28_000 / refs.length)));
+    const limitePorVideo = Math.max(6_000, Math.min(20_000, Math.floor(60_000 / refs.length)));
     const partes = refs.map((r, i) => {
       const etiqueta = r.nombre || (r.videoPath ? basename(String(r.videoPath)) : `Video ${i + 1}`);
       const sufijoHash = r.hash ? ` (${r.hash})` : '';
-      return `### Video de referencia ${i + 1}: ${etiqueta}${sufijoHash}\n${String(r.videoMdResumen).slice(0, limitePorVideo)}`;
+      return `### Video de referencia ${i + 1}: ${etiqueta}${sufijoHash} (guardado en ${rutaReferenciaPaquete(r)}/)\n${String(r.videoMdResumen).slice(0, limitePorVideo)}`;
     });
     bloqueReferencia = `\n## Análisis técnico de ${refs.length} videos de referencia (VIDEO.md)\nCada video fue deconstruido por un subagente rea-video independiente. Abstrae y sintetiza la FORMA (ritmo de cortes, empaque visual, subtítulos, paleta, audio/BPM y combinaciones que pida el creador) y descarta el contenido o tema específico de los videos originales:\n\n${partes.join('\n\n')}\n`;
   }
+  const bloqueCouncil = decisionesCouncil.length
+    ? `\n## Decisiones del council (obligatorias: aplícalas en los archivos del estilo)\n${decisionesCouncil.map((d) => `- ${d}`).join('\n')}\n`
+    : '';
+  if (refs.length) {
+    bloqueReferencia += `\nEVIDENCIA OBLIGATORIA: cada regla que saques de estas referencias debe ser concreta y medible (segundos por plano, BPM, tamaños de letra, colores HEX, tipo de transición) y citar su archivo en referencias/. No escribas reglas genéricas que contradigan o ignoren estos datos.\n`;
+  }
   return `Eres Arquitecto de Estilos Audiovisuales en TRAMA Studio (nivel de profundidad seleccionado: ${intensidad}).
 Tu trabajo es diseñar junto al creador un estilo audiovisual completo, portable (.trama-style) y verificable por el verificador nativo de TRAMA.
+Un estilo NO es un SKILL.md genérico: es un paquete con carpetas y varias skills especializadas que gobiernan cada video que se produzca con él. El director de TRAMA leerá SKILL.md como punto de entrada y seguirá las etapas y secciones del manifest al pie de la letra.
 
 ## Motores base disponibles en TRAMA
 ${MOTORES_BASE.join(', ')}
@@ -290,7 +336,10 @@ ${JSON.stringify(manifestActual, null, 2)}
 
 ### SKILL.md actual
 ${skillActual}
-${bloqueReferencia}
+
+### Otros archivos del paquete
+${bloqueArchivosPaquete(archivosActuales)}
+${bloqueReferencia}${bloqueCouncil}
 ${historial ? `## Conversación previa\n${historial}\n` : ''}
 ## Mensaje del creador
 ${mensaje}
@@ -299,8 +348,12 @@ ${mensaje}
 1. Mantén el estilo declarativo y portable por defecto (sin código arbitrario salvo que el creador pida explícitamente una plantilla Remotion/Three.js o script propio).
 2. Todo estilo soporta formato dual: vertical (9:16) y horizontal (16:9), reflejado en la sección \`## Formato\` del \`SKILL.md\`.
 3. \`SKILL.md\` debe tener frontmatter YAML con \`name\` y \`description\`.
-4. Si hay una decisión creativa con tradeoffs reales (ej. voz grabada vs TTS, ritmo rápido vs explicativo, 2D vs 3D), pon \`"sugerir_council": true\` y redacta \`"pregunta_council"\`.
-5. Responde en español claro, directo y sin relleno.
+4. Estructura distribuida según lo que pida el creador. Divide las reglas en skills especializadas dentro de carpetas (por ejemplo, para un estilo cinematográfico: skills/composicion.md, skills/color.md, skills/director.md, skills/camara.md, skills/sonido.md; recursos/ para paletas, tipografías, listas de assets o plantillas de croquis). Elige las carpetas y archivos que el estilo de verdad necesita; no hay lista fija.
+5. SKILL.md es el índice y el contrato del director: resume la identidad, enlaza cada skill y recurso por su ruta y dice en qué etapa se lee cada uno.
+6. Etapas abiertas: puedes añadir, quitar o reordenar etapas (cada una con fase de ${FASES_ETAPA.join('|')}) y dentro de cada etapa declarar "secciones" (contenedores) con nombre, tipo libre (reglas, recursos, croquis, checklist, referencia…), "archivo" del paquete que la gobierna y/o "instrucciones". Si el estilo necesita croquis (como video-propio), crea una etapa o sección de tipo "croquis" con las reglas de cada escena (plano, movimiento de cámara, sujeto, overlays, emoción, qué decir, qué hacer).
+7. "archivos" crea o reemplaza archivos completos (Markdown o JSON, nunca código salvo petición explícita). "eliminarArchivos" quita los que sobran. No vuelvas a enviar archivos que no cambian.
+8. Si hay una decisión creativa con tradeoffs reales (ej. voz grabada vs TTS, ritmo rápido vs explicativo, 2D vs 3D), pon \`"sugerir_council": true\` y redacta \`"pregunta_council"\`.
+9. Responde en español claro, directo y sin relleno.
 
 Devuelve SOLO un JSON válido (sin texto fuera):
 {
@@ -314,14 +367,22 @@ Devuelve SOLO un JSON válido (sin texto fuera):
     "motorBase": "uno de ${MOTORES_BASE.join('|')}",
     "icono": "claqueta",
     "etapas": [
-      { "nombre": "Guion", "listo": "guion.md", "copiar": true, "fase": "guion" }
+      { "nombre": "Guion", "listo": "guion.md", "copiar": true, "fase": "guion",
+        "secciones": [
+          { "nombre": "Reglas de director", "tipo": "reglas", "archivo": "skills/director.md" },
+          { "nombre": "Croquis por escena", "tipo": "croquis", "instrucciones": "..." }
+        ] }
     ],
     "reglas": {
       "formatoDual": true,
       "voz": "opcional",
       "checksNativos": ["audio", "guion", "contraste", "formato"]
     },
-    "skillMd": "---\\nname: slug\\ndescription: ...\\n---\\n\\n# Nombre\\n\\n## Formato\\nVertical (9:16) y Horizontal (16:9)..."
+    "skillMd": "---\\nname: slug\\ndescription: ...\\n---\\n\\n# Nombre\\n\\n## Formato\\nVertical (9:16) y Horizontal (16:9)...",
+    "archivos": [
+      { "ruta": "skills/director.md", "contenido": "# Director\\n..." }
+    ],
+    "eliminarArchivos": []
   }
 }`;
 }
@@ -336,6 +397,32 @@ export function enmarcarPreguntaEstilo({ pregunta, borrador, historial = '' }) {
 - Descripción: ${m.descripcion || '(sin descripción)'}
 ${historial ? `\n## Lo conversado en el taller\n${String(historial).slice(0, 2500)}\n` : ''}
 Lo que está en juego: diseñar un estilo audiovisual con identidad clara, fácil de producir repetidamente y con alta retención.`;
+}
+
+const rutaArchivoSegura = (ruta) => {
+  try {
+    const rel = validarRutaZip(ruta);
+    return rel === 'manifest.json' || rel === 'SKILL.md' ? null : rel;
+  } catch { return null; }
+};
+
+// Merges the AI's file writes/deletions into the draft; `eliminados` reaches disk on publish.
+function fusionarArchivos(actual, propuesta) {
+  const mapa = new Map((actual.archivosExtra || []).map((a) => [a.ruta, a]));
+  const eliminados = new Set(actual.eliminados || []);
+  for (const ruta of Array.isArray(propuesta.eliminarArchivos) ? propuesta.eliminarArchivos : []) {
+    const rel = rutaArchivoSegura(ruta);
+    if (!rel) continue;
+    mapa.delete(rel);
+    eliminados.add(rel);
+  }
+  for (const a of Array.isArray(propuesta.archivos) ? propuesta.archivos : []) {
+    const rel = rutaArchivoSegura(a?.ruta);
+    if (!rel) continue;
+    mapa.set(rel, { ruta: rel, datos: String(a.contenido ?? a.datos ?? '') });
+    eliminados.delete(rel);
+  }
+  return { archivosExtra: [...mapa.values()], eliminados: [...eliminados] };
 }
 
 export function aplicarPropuestaEstilo(sesion, propuesta) {
@@ -362,10 +449,11 @@ export function aplicarPropuestaEstilo(sesion, propuesta) {
   const val = validarManifiestoEstilo(fusionado);
   const manifest = val.manifest;
   const skillMd = String(propuesta.skillMd || actual.skillMd || '');
+  const { archivosExtra, eliminados } = fusionarArchivos(actual, propuesta);
   const verificacion = verificarEstiloNativo({
     manifest,
     skillMd,
-    archivos: ['manifest.json', 'SKILL.md', ...(actual.archivosExtra || []).map((a) => a.ruta)]
+    archivos: ['manifest.json', 'SKILL.md', ...archivosExtra.map((a) => a.ruta)]
   });
 
   return {
@@ -374,6 +462,8 @@ export function aplicarPropuestaEstilo(sesion, propuesta) {
       ...actual,
       manifest,
       skillMd,
+      archivosExtra,
+      eliminados,
       validacion: { valido: val.valido, problemas: val.problemas },
       verificacion
     }

@@ -44,6 +44,26 @@ export function detectaCodigoEnRutas(rutas = []) {
   return rutas.some((r) => ES_CODIGO_RE.test(r) || EXT_CODIGO_RE.test(r));
 }
 
+// Containers inside a stage: free-form type so a style can define its own (reglas, recursos, croquis, checklist…).
+function normalizarSecciones(secciones, etapa, problemas) {
+  return secciones.map((sec, i) => {
+    const s = sec && typeof sec === 'object' ? sec : {};
+    const nombre = String(s.nombre || '').trim().slice(0, 80);
+    if (!nombre) problemas.push(`La sección #${i + 1} de la etapa "${etapa}" no tiene nombre.`);
+    let archivo;
+    if (s.archivo) {
+      try { archivo = validarRutaZip(s.archivo); } catch { problemas.push(`La sección "${nombre || i + 1}" apunta a una ruta insegura ("${s.archivo}").`); }
+    }
+    return {
+      nombre,
+      tipo: String(s.tipo || 'nota').trim().toLowerCase().slice(0, 40) || 'nota',
+      ...(archivo ? { archivo } : {}),
+      ...(s.instrucciones ? { instrucciones: String(s.instrucciones).trim().slice(0, 4000) } : {}),
+      ...(s.listo ? { listo: String(s.listo).trim() } : {})
+    };
+  });
+}
+
 /** Valida y normaliza un manifest.json de estilo portable. */
 export function validarManifiestoEstilo(entrada = {}) {
   const problemas = [];
@@ -90,7 +110,8 @@ export function validarManifiestoEstilo(entrada = {}) {
       fase,
       ...(e.espera ? { espera: String(e.espera).trim() } : {}),
       ...(e.copiar ? { copiar: Boolean(e.copiar) } : {}),
-      ...(e.muestra ? { muestra: String(e.muestra).trim() } : {})
+      ...(e.muestra ? { muestra: String(e.muestra).trim() } : {}),
+      ...(Array.isArray(e.secciones) && e.secciones.length ? { secciones: normalizarSecciones(e.secciones, nombreEt || idx + 1, problemas) } : {})
     };
   });
 
@@ -163,6 +184,17 @@ export function verificarEstiloNativo({ manifest, skillMd = '', archivos = [] } 
   });
 
   const rutas = Array.isArray(archivos) ? archivos : [];
+  const faltantes = (val.manifest.etapas || []).flatMap((e) => (e.secciones || []).filter((x) => x.archivo && !rutas.includes(x.archivo)).map((x) => x.archivo));
+  if (faltantes.length) errores.push(`Hay secciones que apuntan a archivos que no existen en el paquete: ${[...new Set(faltantes)].join(', ')}.`);
+  checks.push({
+    nombre: 'Archivos de las secciones',
+    ok: !faltantes.length,
+    detalle: faltantes.length ? `Faltan: ${[...new Set(faltantes)].join(', ')}` : `${rutas.length} archivos en el paquete`
+  });
+  if (rutas.filter((r) => r.endsWith('.md') && r !== 'SKILL.md').length === 0) {
+    avisos.push('El estilo solo tiene SKILL.md: sus reglas no están distribuidas en skills ni recursos propios.');
+  }
+
   const containsCode = Boolean(manifest?.containsCode) || detectaCodigoEnRutas(rutas);
   if (containsCode) {
     avisos.push('Este estilo incluye código o plantillas personalizadas (containsCode: true). Al importarse pedirá confirmación explícita.');
@@ -197,7 +229,7 @@ async function listarArchivosRelativos(dir, base = dir) {
   return salida.sort();
 }
 
-export async function guardarEstiloUsuario(ws, { manifest, skillMd = '', archivosExtra = [] }) {
+export async function guardarEstiloUsuario(ws, { manifest, skillMd = '', archivosExtra = [], eliminar = [] }) {
   const val = validarManifiestoEstilo(manifest);
   if (!val.valido) {
     throw Object.assign(new Error(val.problemas.join(' ')), { status: 400 });
@@ -205,6 +237,13 @@ export async function guardarEstiloUsuario(ws, { manifest, skillMd = '', archivo
   const id = val.manifest.id;
   const dir = join(rutaEstilos(ws), id);
   await fs.mkdir(dir, { recursive: true });
+
+  for (const ruta of eliminar) {
+    let rel;
+    try { rel = validarRutaZip(ruta); } catch { continue; }
+    if (rel === 'manifest.json' || rel === 'SKILL.md') continue;
+    await fs.rm(join(dir, rel), { force: true });
+  }
 
   const rutasExtra = [];
   for (const item of archivosExtra) {

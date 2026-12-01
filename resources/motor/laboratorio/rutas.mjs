@@ -23,7 +23,7 @@ import {
   inspeccionarEstiloZip, leerEstiloUsuario, listarEstilosUsuario
 } from '../estilos-paquete.mjs';
 import {
-  analizarReferenciasConSubagentes, aplicarPropuestaEstilo, combinarReferenciasVideo,
+  adjuntarReferenciasAlBorrador, analizarReferenciasConSubagentes, aplicarPropuestaEstilo, combinarReferenciasVideo,
   crearSesionEstilo, crearSesionEstiloDesdeAnalisis, eliminarSesionEstilo,
   enmarcarPreguntaEstilo, guardarSesionEstilo, leerSesionEstilo, listarSesionesEstilo,
   normalizarIntensidad, obtenerReferenciasVideo, promptArquitectoEstilos
@@ -580,7 +580,7 @@ export function registrarLaboratorio(app, deps) {
         const combinadas = combinarReferenciasVideo(obtenerReferenciasVideo(actual), resultado.exitosos);
         actual.referenciasVideo = combinadas;
         actual.referenciaVideo = combinadas[combinadas.length - 1];
-        guardarSesionEstilo(ws, actual);
+        guardarSesionEstilo(ws, adjuntarReferenciasAlBorrador(actual, leerPaqueteVideoMd));
       }
     }
 
@@ -683,7 +683,12 @@ export function registrarLaboratorio(app, deps) {
         borrador: sesionActual.borrador,
         historial,
         intensidad: effort,
-        referenciasVideo: obtenerReferenciasVideo(sesionActual)
+        referenciasVideo: obtenerReferenciasVideo(sesionActual),
+        decisionesCouncil: sesionActual.mensajes
+          .filter((m) => m.rol === 'council' && !m.error)
+          .slice(-3)
+          .map((m) => String(m.council?.veredicto?.recomendacion || m.texto || '').trim())
+          .filter(Boolean)
       });
       let json = null;
       let crudo = '';
@@ -761,7 +766,8 @@ export function registrarLaboratorio(app, deps) {
     const guardado = await guardarEstiloUsuario(ws, {
       manifest: sesion.borrador?.manifest,
       skillMd: sesion.borrador?.skillMd,
-      archivosExtra: sesion.borrador?.archivosExtra || []
+      archivosExtra: sesion.borrador?.archivosExtra || [],
+      eliminar: sesion.borrador?.eliminados || []
     });
     return { estilo: guardado.manifest, verificacion: guardado.verificacion, estilos: await listarEstilosUsuario(ws) };
   }));
@@ -814,7 +820,7 @@ export function registrarLaboratorio(app, deps) {
       throw Object.assign(new Error('No se encontró un análisis VIDEO.md válido en esa ruta.'), { status: 404 });
     }
     const paquete = leerPaqueteVideoMd(outDir);
-    const sesion = crearSesionEstiloDesdeAnalisis(ws, {
+    const sesionNueva = crearSesionEstiloDesdeAnalisis(ws, {
       titulo: String(req.body?.titulo || 'Estilo desde referencia').slice(0, 80),
       videoPath: String(req.body?.videoPath || ''),
       hash: basename(outDir),
@@ -822,6 +828,7 @@ export function registrarLaboratorio(app, deps) {
       reportHtmlPath: paquete.reportHtmlPath,
       videoMdResumen: sintetizarContextoEstiloDesdeVideoMd(paquete)
     });
+    const sesion = guardarSesionEstilo(ws, adjuntarReferenciasAlBorrador(sesionNueva, leerPaqueteVideoMd));
     return { sesion: conTrabajo(sesion) };
   }));
 

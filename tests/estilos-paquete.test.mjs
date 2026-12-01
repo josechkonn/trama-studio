@@ -169,3 +169,45 @@ test('verificarEstiloNativo valida manifest, frontmatter de SKILL.md, Formato y 
   assert.ok(resMal.errores.length >= 2);
   assert.equal(resMal.containsCode, true);
 });
+
+test('validarManifiestoEstilo conserva secciones por etapa y exige rutas seguras', () => {
+  const ok = validarManifiestoEstilo(manifiestoValido({
+    etapas: [{
+      nombre: 'Croquis', listo: 'croquis/*.png', fase: 'guion',
+      secciones: [
+        { nombre: 'Composición', tipo: 'reglas', archivo: 'skills/composicion.md' },
+        { nombre: 'Boceto', tipo: 'croquis', instrucciones: 'Un croquis por escena.' }
+      ]
+    }]
+  }));
+  assert.equal(ok.valido, true, ok.problemas.join(' '));
+  assert.deepEqual(ok.manifest.etapas[0].secciones.map((s) => s.tipo), ['reglas', 'croquis']);
+  assert.equal(ok.manifest.etapas[0].secciones[0].archivo, 'skills/composicion.md');
+
+  const malo = validarManifiestoEstilo(manifiestoValido({
+    etapas: [{ nombre: 'X', listo: 'x.md', fase: 'guion', secciones: [{ nombre: 'Fuga', archivo: '../fuera.md' }] }]
+  }));
+  assert.equal(malo.valido, false);
+  assert.match(malo.problemas.join(' '), /Fuga/);
+});
+
+test('verificarEstiloNativo marca secciones que apuntan a archivos inexistentes', () => {
+  const manifest = manifiestoValido({
+    etapas: [{ nombre: 'Guion', listo: 'guion.md', fase: 'guion', secciones: [{ nombre: 'Color', archivo: 'skills/color.md' }] }]
+  });
+  const falta = verificarEstiloNativo({ manifest, skillMd: skillValido, archivos: ['manifest.json', 'SKILL.md'] });
+  assert.equal(falta.valido, false);
+  assert.match(falta.errores.join(' '), /skills\/color\.md/);
+  const esta = verificarEstiloNativo({ manifest, skillMd: skillValido, archivos: ['manifest.json', 'SKILL.md', 'skills/color.md'] });
+  assert.equal(esta.valido, true, esta.errores.join(' '));
+});
+
+test('guardarEstiloUsuario elimina los archivos que el borrador quitó', async () => {
+  await conTmp(async (ws) => {
+    await guardarEstiloUsuario(ws, { manifest: manifiestoValido(), skillMd: skillValido, archivosExtra: [{ ruta: 'skills/viejo.md', datos: 'x' }] });
+    const res = await guardarEstiloUsuario(ws, { manifest: manifiestoValido(), skillMd: skillValido, archivosExtra: [], eliminar: ['skills/viejo.md', '../nada.md'] });
+    assert.equal(res.archivos.includes('skills/viejo.md'), false);
+    const leido = await leerEstiloUsuario(ws, 'documental-oscuro');
+    assert.equal(leido.archivos.includes('skills/viejo.md'), false);
+  });
+});
