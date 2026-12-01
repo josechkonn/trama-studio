@@ -630,6 +630,8 @@ export interface VideoProject {
   estiloPropioId?: string;
   /** Laboratorio style package (estilos-usuario/<id>) that directs the production. */
   estiloUsuarioId?: string;
+  /** Pipeline of that style, shown in the title bar instead of the 5 native phases. */
+  etapasEstilo?: { nombre: string; fase: string; secciones?: { nombre: string; tipo?: string }[] }[];
   formato: 'horizontal' | 'vertical'; // 16:9 vs 9:16
   duracionSegundos: number;
   /** La duración que eligió el usuario. duracionSegundos cambia con la estimación del guion, la voz y el render. */

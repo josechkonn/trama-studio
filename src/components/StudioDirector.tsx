@@ -904,13 +904,20 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
   // Estilos visuales propios del usuario (creados con la IA y guardados en el espacio de trabajo).
   const [estilosPropios, setEstilosPropios] = useState<EstiloPropio[]>([]);
   const [creadorEstilo, setCreadorEstilo] = useState<{ estilo: EstiloPropio | null } | null>(null);
-  const [estilosUsuario, setEstilosUsuario] = useState<Array<{ id: string; nombre: string; descripcion: string; motorBase: string; containsCode?: boolean }>>([]);
+  const [estilosUsuario, setEstilosUsuario] = useState<Array<{ id: string; nombre: string; descripcion: string; motorBase: string; containsCode?: boolean; etapas?: { nombre: string; fase: string; secciones?: { nombre: string; tipo?: string }[] }[] }>>([]);
   const [importError, setImportError] = useState('');
   const importStyleRef = useRef<HTMLInputElement>(null);
   useEffect(() => {
     fetch('http://localhost:4949/api/estilos-propios').then((r) => r.json()).then((d) => { if (d.success) setEstilosPropios(d.estilos || []); }).catch(() => {});
     fetch('http://localhost:4949/api/estilos-usuario').then((r) => r.json()).then((d) => { if (d.success) setEstilosUsuario(d.estilos || []); }).catch(() => {});
   }, []);
+  // Keep the title bar in step with the published style when it changes after the project picked it.
+  useEffect(() => {
+    const actual = estilosUsuario.find((e) => e.id === project.estiloUsuarioId);
+    if (actual?.etapas && JSON.stringify(actual.etapas) !== JSON.stringify(project.etapasEstilo)) {
+      setProject((prev) => ({ ...prev, etapasEstilo: actual.etapas }));
+    }
+  }, [estilosUsuario, project.estiloUsuarioId]);
   const motorBaseAEstilo = (motorBase: string): VideoStyleId => {
     const mapa: Record<string, VideoStyleId> = {
       flujo: 'motion-flujo', 'cartoon-3d': 'cartoon-3d', explicativo: 'explicativo-3d',
@@ -919,11 +926,11 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
     };
     return mapa[motorBase] || 'motion-flujo';
   };
-  const usarEstiloUsuario = (e: { id: string; motorBase: string }) => setProject((prev) => {
+  const usarEstiloUsuario = (e: { id: string; motorBase: string; etapas?: VideoProject['etapasEstilo'] }) => setProject((prev) => {
     const estiloId = motorBaseAEstilo(e.motorBase);
     const actual = prev.duracionObjetivo || prev.duracionSegundos;
     const duracion = estiloId === 'motion-flujo' && actual > 180 ? 45 : actual;
-    return { ...prev, estilo: estiloId, estiloPropioId: undefined, estiloUsuarioId: e.id, duracionObjetivo: duracion, duracionSegundos: duracion, palabras: Math.round(duracion * palabrasPorSegundo(estiloId)) };
+    return { ...prev, estilo: estiloId, estiloPropioId: undefined, estiloUsuarioId: e.id, etapasEstilo: e.etapas, duracionObjetivo: duracion, duracionSegundos: duracion, palabras: Math.round(duracion * palabrasPorSegundo(estiloId)) };
   });
   const importarPaqueteEstilo = async (ev: React.ChangeEvent<HTMLInputElement>) => {
     const file = ev.target.files?.[0];

@@ -2227,6 +2227,7 @@ Puedes revisar el desglose en el panel central o elegir una opción rápida para
         onNewProject={handleNewProject}
         totalWorkMs={totalWorkMs}
         activeWork={activeWork ? { label: activeWork.label, startedAt: activeWork.startedAt } : undefined}
+        etapasEstilo={activeProject.estiloUsuarioId ? activeProject.etapasEstilo : undefined}
       />
 
       {/* Cuerpo Principal: Navigation Rail + Vistas */}
