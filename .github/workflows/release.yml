@@ -182,3 +182,6 @@ jobs:
             --title "docs(readme): apuntar descargas a v$VERSION" \
             --body "Actualiza los enlaces de descarga del README para la release \`v$VERSION\`." \
             || true
+          gh pr merge "$BRANCH" --squash --delete-branch \
+            || gh pr merge "$BRANCH" --squash --delete-branch --auto \
+            || true
