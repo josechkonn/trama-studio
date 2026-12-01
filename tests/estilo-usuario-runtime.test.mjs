@@ -6,6 +6,8 @@ import { tmpdir } from 'node:os';
 import { guardarEstiloUsuario } from '../resources/motor/estilos-paquete.mjs';
 import { seccionEstiloUsuario } from '../resources/motor/estilo-usuario-runtime.mjs';
 
+const esc = (t) => t.replace(/[\\/.]/g, '\\$&');
+
 const manifest = {
   schemaVersion: 1, id: 'cine-noir', nombre: 'Cine Noir', descripcion: 'Cinematográfico de contraste duro.', motorBase: 'flujo',
   etapas: [
@@ -26,8 +28,8 @@ test('seccionEstiloUsuario entrega al director el paquete, sus etapas en orden y
     assert.match(s, /Cine Noir/);
     assert.match(s, new RegExp(join(ws, 'estilos-usuario', 'cine-noir', 'SKILL.md').replace(/[\\/.]/g, '\\$&')));
     assert.ok(s.indexOf('1. Croquis') < s.indexOf('2. Video'));
-    assert.match(s, /skills\/composicion\.md/);
-    assert.match(s, /\/app\/motor\/video-propio\/croquis\.mjs/);
+    assert.match(s, new RegExp(esc(join(ws, 'estilos-usuario', 'cine-noir', 'skills/composicion.md'))));
+    assert.match(s, new RegExp(esc(join('/app/motor', 'video-propio', 'croquis.mjs'))));
     assert.equal(await seccionEstiloUsuario({ workspace: ws, id: 'no-existe' }), '');
   } finally {
     rmSync(ws, { recursive: true, force: true });
@@ -54,7 +56,7 @@ test('las secciones check con script se ejecutan durante la producción', async 
       archivosExtra: [{ ruta: 'checks/color.py', datos: 'print(1)' }]
     });
     const s = await seccionEstiloUsuario({ workspace: ws, id: 'cine-noir', motorDir: '/m', skillsDir: '/s' });
-    assert.match(s, /ejecuta: python3 ".*checks\/color\.py"/);
+    assert.match(s, new RegExp(`ejecuta: python3 "${esc(join(ws, 'estilos-usuario', 'cine-noir', 'checks/color.py'))}"`));
   } finally {
     rmSync(ws, { recursive: true, force: true });
   }
