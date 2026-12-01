@@ -776,6 +776,17 @@ export function registrarLaboratorio(app, deps) {
     return { sesion: conTrabajo(leerSesionEstilo(ws, sesion.id)) };
   }));
 
+  // Manual edits of the stage pipeline (add/remove/reorder stages and their sections) from the workshop UI.
+  app.put('/api/laboratorio/estilos/sesiones/:id/etapas', (req, res) => responder(res, () => {
+    const ws = raiz(req);
+    const sesion = leerSesionEstilo(ws, req.params.id);
+    if (!sesion) throw Object.assign(new Error('Esa sesión de estilo ya no existe.'), { status: 404 });
+    ocupada(sesion.id);
+    const etapas = Array.isArray(req.body?.etapas) ? req.body.etapas : [];
+    if (!etapas.length) throw Object.assign(new Error('El estilo necesita al menos una etapa.'), { status: 400 });
+    return { sesion: conTrabajo(guardarSesionEstilo(ws, sincronizarCarpetaEstilo(ws, sesion, { etapas }))) };
+  }));
+
   app.post('/api/laboratorio/estilos/sesiones/:id/publicar', (req, res) => responder(res, async () => {
     const ws = raiz(req);
     const leida = leerSesionEstilo(ws, req.params.id);

@@ -6,12 +6,12 @@ import {
 import { FormattedChatMessage } from '../FormattedChatMessage';
 import { CouncilVista, pedir } from './Laboratorio';
 import { MotorIA, type Intensidad } from './MotorIA';
+import { ArbolPaquete, EditorEtapas, type EtapaEstilo } from './EditorEtapas';
 
 const SERVER = 'http://localhost:4949';
 const API_ESTILOS = `${SERVER}/api/laboratorio/estilos`;
 const API_PAQUETES = `${SERVER}/api/estilos-usuario`;
 
-interface EtapaEstilo { nombre: string; listo: string; fase: string; espera?: string; copiar?: boolean; muestra?: string }
 interface ManifestEstilo {
   schemaVersion: number;
   id: string;
@@ -26,7 +26,7 @@ interface ManifestEstilo {
 }
 interface VerificacionCheck { nombre: string; ok: boolean; detalle: string }
 interface VerificacionEstilo { valido: boolean; errores: string[]; avisos: string[]; containsCode: boolean; checks: VerificacionCheck[] }
-interface BorradorEstilo { manifest: ManifestEstilo; skillMd: string; verificacion?: VerificacionEstilo }
+interface BorradorEstilo { manifest: ManifestEstilo; skillMd: string; archivos?: string[]; verificacion?: VerificacionEstilo }
 interface MensajeEstilo {
   id: string; rol: 'usuario' | 'ia' | 'council'; texto: string; fecha: string; modelo?: string; effort?: string;
   sugerirCouncil?: boolean; preguntaCouncil?: string; error?: boolean; reintento?: { tipo: 'mensaje' | 'council'; texto: string };
@@ -328,6 +328,20 @@ export const TallerEstilos: React.FC<{
 
   const enviar = (contenido?: string) => lanzar('mensaje', (contenido ?? texto).trim(), false, contenido === undefined ? videosPendientes : []);
   const convocarCouncil = (pregunta?: string) => lanzar('council', (pregunta ?? texto).trim());
+
+  const guardarEtapas = async (etapas: EtapaEstilo[]) => {
+    if (!sesion) return;
+    setError('');
+    try {
+      const r = await pedir<{ sesion: SesionEstilo }>(`${API_ESTILOS}/sesiones/${sesion.id}/etapas`, {
+        method: 'PUT',
+        body: JSON.stringify({ etapas })
+      });
+      setSesion(r.sesion);
+    } catch (e: any) {
+      setError(e.message);
+    }
+  };
 
   const publicarEstilo = async () => {
     if (!sesion || guardando) return;
@@ -724,15 +738,16 @@ export const TallerEstilos: React.FC<{
 
                 <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-3 space-y-1.5">
                   <h5 className="text-[11px] font-semibold text-slate-400">Etapas ({borrador.manifest.etapas.length})</h5>
-                  <div className="space-y-1">
-                    {borrador.manifest.etapas.map((et, i) => (
-                      <div key={i} className="flex items-center justify-between text-[12px] px-2 py-1 rounded bg-slate-950/60">
-                        <span className="font-medium text-slate-200">{et.nombre}</span>
-                        <span className="text-[11px] text-slate-500 ">{et.fase}</span>
-                      </div>
-                    ))}
-                  </div>
+                  <EditorEtapas etapas={borrador.manifest.etapas} archivos={borrador.archivos || []}
+                    ocupado={Boolean(sesion?.trabajo)} onGuardar={guardarEtapas} />
                 </div>
+
+                {borrador.archivos?.length ? (
+                  <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-3 space-y-1.5">
+                    <h5 className="text-[11px] font-semibold text-slate-400">Paquete ({borrador.archivos.length} archivos)</h5>
+                    <ArbolPaquete archivos={borrador.archivos} />
+                  </div>
+                ) : null}
 
                 {borrador.verificacion ? (
                   <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-3 space-y-2">
