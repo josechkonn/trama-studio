@@ -16,6 +16,7 @@ import { APIS as APIS_RECURSOS, guardarApis, probarApi, resumenApis } from './re
 import { buildTutorialWebPrompt, mcpNavegador } from './resources/motor/tutorial-web/prompt.mjs';
 import { buildFlujoPrompt, buildEdicionFlujoPrompt, identidadesRecientes } from './resources/motor/flujo/prompt.mjs';
 import { aprender, eliminarEstilo, guardarEstilo, leerEstilo, listarEstilos, promptDisenoEstilo, validarEstilo } from './resources/motor/estilos-propios.mjs';
+import { seccionEstiloUsuario } from './resources/motor/estilo-usuario-runtime.mjs';
 import { buildCartoonPrompt } from './resources/motor/cartoon/prompt.mjs';
 import {
   esModoDirecto,
@@ -6782,7 +6783,10 @@ async function generarConAcp(req,res,stream) {
       seccionMemoriaUniversal = ctxMemProd.texto || '';
     } catch {}
     const seccionIdeaAprobada = routeDecision.intent === 'crear_guion' ? buildIdeaContextSection(cwd) : '';
-    const promptConContexto = prompt + seccionCreadorProd + seccionMemoriaUniversal + seccionIdeaAprobada + seccionEdicionGuion;
+    const seccionEstiloUsuarioProd = body.estiloUsuarioId
+      ? await seccionEstiloUsuario({ workspace, id: String(body.estiloUsuarioId), motorDir: TRAMA_MOTOR_DIR, skillsDir: TRAMA_SKILLS_DIR })
+      : '';
+    const promptConContexto = prompt + seccionEstiloUsuarioProd + seccionCreadorProd + seccionMemoriaUniversal + seccionIdeaAprobada + seccionEdicionGuion;
     const started=Date.now();
 
     let output = null;
@@ -7042,6 +7046,8 @@ registrarLaboratorio(app, {
   raiz: (req) => req.body?.customWorkspacePath || req.query?.workspace || workspaceConfig.rootPath,
   appSupport: APP_SUPPORT,
   marcaPorDefecto: join(process.cwd(), 'marca.json'),
+  skillsDir: TRAMA_SKILLS_DIR,
+  motorDir: TRAMA_MOTOR_DIR,
   ejecutarAcp,
   extraerJson: extractJsonFromText,
   obtenerGeminiApiKey,

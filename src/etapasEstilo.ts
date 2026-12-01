@@ -1,0 +1,27 @@
+import type { StageFase } from './types';
+
+export interface EtapaEstiloProyecto { nombre: string; fase: string; secciones?: { nombre: string; tipo?: string }[] }
+export interface EtapaBarra { key: string; label: string; fase: StageFase; completada: boolean; actual: boolean; detalle?: string }
+
+const FASES: StageFase[] = ['idea', 'guion', 'voz', 'video', 'entrega'];
+const NATIVAS: EtapaEstiloProyecto[] = [
+  { nombre: 'Idea', fase: 'idea' }, { nombre: 'Guion', fase: 'guion' }, { nombre: 'Voz', fase: 'voz' },
+  { nombre: 'Video', fase: 'video' }, { nombre: 'Entrega', fase: 'entrega' }
+];
+
+// A style's "sonido" phase is the studio's voice panel; unknown phases fall back to video.
+const aFase = (fase: string): StageFase => (fase === 'sonido' ? 'voz' : (FASES as string[]).includes(fase) ? fase as StageFase : 'video');
+
+/** Title-bar stages: the Laboratorio style's own pipeline when the project uses one, else the 5 native phases. */
+export function barraEtapas(etapasEstilo: EtapaEstiloProyecto[] | undefined, etapaActual: StageFase): EtapaBarra[] {
+  const lista = etapasEstilo?.length ? etapasEstilo : NATIVAS;
+  const actual = FASES.indexOf(etapaActual);
+  let marcada = false;
+  return lista.map((e, i) => {
+    const fase = aFase(e.fase);
+    const esActual = !marcada && fase === etapaActual;
+    if (esActual) marcada = true;
+    const detalle = e.secciones?.length ? e.secciones.map((s) => `${s.nombre}${s.tipo ? ` (${s.tipo})` : ''}`).join(' · ') : undefined;
+    return { key: `${i}-${e.nombre}`, label: e.nombre, fase, completada: FASES.indexOf(fase) < actual, actual: esActual, ...(detalle ? { detalle } : {}) };
+  });
+}

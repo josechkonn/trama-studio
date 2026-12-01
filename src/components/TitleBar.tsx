@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Sun, Moon, Sparkles, Check, Clock } from 'lucide-react';
 import { StageFase } from '../types';
+import { barraEtapas, type EtapaEstiloProyecto } from '../etapasEstilo';
 
 interface TitleBarProps {
   darkMode: boolean;
@@ -14,6 +15,7 @@ interface TitleBarProps {
   onNewProject: () => void;
   totalWorkMs: number;
   activeWork?: { label: string; startedAt: number };
+  etapasEstilo?: EtapaEstiloProyecto[];
 }
 
 export const TitleBar: React.FC<TitleBarProps> = ({ 
@@ -27,7 +29,8 @@ export const TitleBar: React.FC<TitleBarProps> = ({
   onOpenSettings,
   onNewProject,
   totalWorkMs,
-  activeWork
+  activeWork,
+  etapasEstilo
 }) => {
   // The running clock lives here: only the title bar re-renders every second, not the whole studio.
   const [ahora, setAhora] = useState(() => Date.now());
@@ -37,16 +40,8 @@ export const TitleBar: React.FC<TitleBarProps> = ({
     const id = window.setInterval(() => setAhora(Date.now()), 1000);
     return () => window.clearInterval(id);
   }, [activeWork?.startedAt]);
-  // Las 5 etapas humanas de producción: Idea -> Guion -> Voz -> Video -> Entrega
-  const sequenceStages: { id: StageFase; label: string }[] = [
-    { id: 'idea', label: 'Idea' },
-    { id: 'guion', label: 'Guion' },
-    { id: 'voz', label: 'Voz' },
-    { id: 'video', label: 'Video' },
-    { id: 'entrega', label: 'Entrega' },
-  ];
-
-  const currentStageIndex = sequenceStages.findIndex(s => s.id === etapaActual);
+  // The 5 native phases, or the Laboratorio style's own stages (each opens the panel of its phase).
+  const sequenceStages = barraEtapas(etapasEstilo, etapaActual);
   const selectedStage = activeStage || etapaActual;
 
   return (
@@ -65,13 +60,13 @@ export const TitleBar: React.FC<TitleBarProps> = ({
             darkMode ? 'bg-dark-base text-[#F4F1EC]' : 'bg-light-elevated text-[#141417]'
           }`}>
             {sequenceStages.map((stage, idx) => {
-              const isCompleted = idx < currentStageIndex;
-              const isCurrent = stage.id === etapaActual;
-              const isSelected = stage.id === selectedStage;
+              const isCompleted = stage.completada;
+              const isCurrent = stage.actual;
+              const isSelected = stage.fase === selectedStage && (stage.actual || !sequenceStages.some(s => s.actual && s.fase === stage.fase));
               return (
-                <React.Fragment key={stage.id}>
+                <React.Fragment key={stage.key}>
                   <button
-                    onClick={() => onSelectStage && onSelectStage(stage.id)}
+                    onClick={() => onSelectStage && onSelectStage(stage.fase)}
                     className={`flex items-center space-x-1.5 px-2.5 py-1 rounded-control transition-colors duration-150 text-[13px] font-medium ${
                       isSelected
                         ? darkMode
@@ -89,7 +84,7 @@ export const TitleBar: React.FC<TitleBarProps> = ({
                               ? 'text-[#63636E] hover:text-[#A1A1AA]'
                               : 'text-[#8A8A94] hover:text-[#575760]'
                     }`}
-                    title={`Ver qué sacó de la etapa de ${stage.label}`}
+                    title={stage.detalle ? `${stage.label}: ${stage.detalle}` : `Ver qué sacó de la etapa de ${stage.label}`}
                   >
                     <div className={`w-4 h-4 rounded-clip flex items-center justify-center text-[11px] font-mono font-semibold tabular-nums transition-colors ${
                       isCompleted
