@@ -904,13 +904,20 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
   // Estilos visuales propios del usuario (creados con la IA y guardados en el espacio de trabajo).
   const [estilosPropios, setEstilosPropios] = useState<EstiloPropio[]>([]);
   const [creadorEstilo, setCreadorEstilo] = useState<{ estilo: EstiloPropio | null } | null>(null);
-  const [estilosUsuario, setEstilosUsuario] = useState<Array<{ id: string; nombre: string; descripcion: string; motorBase: string; containsCode?: boolean }>>([]);
+  const [estilosUsuario, setEstilosUsuario] = useState<Array<{ id: string; nombre: string; descripcion: string; motorBase: string; containsCode?: boolean; etapas?: { nombre: string; fase: string; secciones?: { nombre: string; tipo?: string }[] }[] }>>([]);
   const [importError, setImportError] = useState('');
   const importStyleRef = useRef<HTMLInputElement>(null);
   useEffect(() => {
     fetch('http://localhost:4949/api/estilos-propios').then((r) => r.json()).then((d) => { if (d.success) setEstilosPropios(d.estilos || []); }).catch(() => {});
     fetch('http://localhost:4949/api/estilos-usuario').then((r) => r.json()).then((d) => { if (d.success) setEstilosUsuario(d.estilos || []); }).catch(() => {});
   }, []);
+  // Keep the title bar in step with the published style when it changes after the project picked it.
+  useEffect(() => {
+    const actual = estilosUsuario.find((e) => e.id === project.estiloUsuarioId);
+    if (actual?.etapas && JSON.stringify(actual.etapas) !== JSON.stringify(project.etapasEstilo)) {
+      setProject((prev) => ({ ...prev, etapasEstilo: actual.etapas }));
+    }
+  }, [estilosUsuario, project.estiloUsuarioId]);
   const motorBaseAEstilo = (motorBase: string): VideoStyleId => {
     const mapa: Record<string, VideoStyleId> = {
       flujo: 'motion-flujo', 'cartoon-3d': 'cartoon-3d', explicativo: 'explicativo-3d',
@@ -919,11 +926,11 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
     };
     return mapa[motorBase] || 'motion-flujo';
   };
-  const usarEstiloUsuario = (e: { id: string; motorBase: string }) => setProject((prev) => {
+  const usarEstiloUsuario = (e: { id: string; motorBase: string; etapas?: VideoProject['etapasEstilo'] }) => setProject((prev) => {
     const estiloId = motorBaseAEstilo(e.motorBase);
     const actual = prev.duracionObjetivo || prev.duracionSegundos;
     const duracion = estiloId === 'motion-flujo' && actual > 180 ? 45 : actual;
-    return { ...prev, estilo: estiloId, estiloPropioId: e.id, duracionObjetivo: duracion, duracionSegundos: duracion, palabras: Math.round(duracion * palabrasPorSegundo(estiloId)) };
+    return { ...prev, estilo: estiloId, estiloPropioId: undefined, estiloUsuarioId: e.id, etapasEstilo: e.etapas, duracionObjetivo: duracion, duracionSegundos: duracion, palabras: Math.round(duracion * palabrasPorSegundo(estiloId)) };
   });
   const importarPaqueteEstilo = async (ev: React.ChangeEvent<HTMLInputElement>) => {
     const file = ev.target.files?.[0];
@@ -958,7 +965,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
   const usarEstiloPropio = (e: EstiloPropio) => setProject((prev) => {
     const actual = prev.duracionObjetivo || prev.duracionSegundos;
     const duracion = actual > 180 ? 45 : actual;
-    return { ...prev, estilo: 'motion-flujo', estiloPropioId: e.id, duracionObjetivo: duracion, duracionSegundos: duracion, palabras: Math.round(duracion * palabrasPorSegundo('motion-flujo')) };
+    return { ...prev, estilo: 'motion-flujo', estiloPropioId: e.id, estiloUsuarioId: undefined, duracionObjetivo: duracion, duracionSegundos: duracion, palabras: Math.round(duracion * palabrasPorSegundo('motion-flujo')) };
   });
 
   // Palabras por segundo de la locución: un tutorial va más pausado que un explicativo.
@@ -2782,7 +2789,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
             {/* Las cards de estilo: compactas y en grilla automática, caben 8+ sin crecer hacia abajo */}
             <div className="grid gap-2.5 w-full [grid-template-columns:repeat(auto-fill,minmax(220px,1fr))]">
               {styles.map((s) => {
-                const isSelected = project.estilo === s.id && !project.estiloPropioId;
+                const isSelected = project.estilo === s.id && !project.estiloPropioId && !project.estiloUsuarioId;
                 const Icon = s.icon;
                 return (
                   <button
@@ -2795,7 +2802,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                       const actual = prev.duracionObjetivo || prev.duracionSegundos;
                       // Un motion graphics es corto: si venía de un video largo, arranca en 45 s.
                       const duracion = s.id === 'tutorial-web' && actual < 300 ? 480 : s.id === 'motion-flujo' && actual > 180 ? 45 : (s.id === 'cartoon-3d' || s.id === 'libre' || s.id === 'video-propio') && actual > 180 ? 60 : actual;
-                      return { ...prev, estilo: s.id, estiloPropioId: undefined, duracionObjetivo: duracion, duracionSegundos: duracion, palabras: Math.round(duracion * palabrasPorSegundo(s.id)) };
+                      return { ...prev, estilo: s.id, estiloPropioId: undefined, estiloUsuarioId: undefined, duracionObjetivo: duracion, duracionSegundos: duracion, palabras: Math.round(duracion * palabrasPorSegundo(s.id)) };
                     })}
                     className={`group relative flex items-start gap-3 p-3.5 rounded-panel text-left border transition-colors duration-150 ${
                       isSelected
@@ -2871,7 +2878,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                 );
               })}
               {estilosUsuario.map((eu) => {
-                const isSelected = project.estiloPropioId === eu.id;
+                const isSelected = project.estiloUsuarioId === eu.id;
                 return (
                   <div key={eu.id} role="button" tabIndex={0} title={eu.descripcion} aria-pressed={isSelected}
                     onClick={() => usarEstiloUsuario(eu)} onKeyDown={(ev) => { if (ev.key === 'Enter') usarEstiloUsuario(eu); }}

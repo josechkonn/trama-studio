@@ -4,7 +4,7 @@ import {authorVisuals} from './resources/motor/autor-visual.mjs';
 import {crearRunAutoria} from './resources/motor/sesion-autoria.mjs';
 import express from 'express';
 import { isCodexModel, registerCodexRoutes, runCodexSession } from './resources/motor/codex-engine.mjs';
-import { runAcpSession } from './resources/motor/acp-engine.mjs';
+import { runAcpSession, esErrorCapacidadModelo } from './resources/motor/acp-engine.mjs';
 import { isClaudeCodeModel, registerClaudeCodeRoutes, runClaudeCodeSession } from './resources/motor/claude-engine.mjs';
 import { GestorCuentasAntigravity } from './resources/motor/cuentas-antigravity.mjs';
 import { registrarMotor } from './resources/motor/servidor.mjs';
@@ -16,6 +16,7 @@ import { APIS as APIS_RECURSOS, guardarApis, probarApi, resumenApis } from './re
 import { buildTutorialWebPrompt, mcpNavegador } from './resources/motor/tutorial-web/prompt.mjs';
 import { buildFlujoPrompt, buildEdicionFlujoPrompt, identidadesRecientes } from './resources/motor/flujo/prompt.mjs';
 import { aprender, eliminarEstilo, guardarEstilo, leerEstilo, listarEstilos, promptDisenoEstilo, validarEstilo } from './resources/motor/estilos-propios.mjs';
+import { seccionEstiloUsuario } from './resources/motor/estilo-usuario-runtime.mjs';
 import { buildCartoonPrompt } from './resources/motor/cartoon/prompt.mjs';
 import {
   esModoDirecto,
@@ -3613,14 +3614,14 @@ async function ejecutarAcp(body,onEvent=()=>{},res=null,validateResponse=null,{k
       for (;;) {
         try { return await correr(); }
         catch (error) {
-          if (controller.signal.aborted || !esErrorTransitorio(error) || intentos >= 2) throw error;
+          if (controller.signal.aborted || (!esErrorTransitorio(error) && !esErrorCapacidadModelo(error)) || intentos >= 2) throw error;
           intentos++;
           onEvent({ type: 'thinking_delta', delta: `\n🔄 Error temporal del motor de IA (${error.message}); reintentando (${intentos}/2)…\n` });
           await esperarReintento(1500 * intentos);
         }
       }
     }
-    // Antigravity: si ocurre un error interno transitorio (-32603 / 5xx) reintenta; si llega al límite, rota cuenta.
+    // Antigravity: si ocurre un error interno transitorio (-32603 / 5xx) reintenta; si llega al límite o sin capacidad en el servidor, rota cuenta.
     const probadas = [];
     let reintentosTransitorios = 0;
     for (;;) {
@@ -3633,17 +3634,31 @@ async function ejecutarAcp(body,onEvent=()=>{},res=null,validateResponse=null,{k
           await esperarReintento(1500 * reintentosTransitorios);
           continue;
         }
-        if (controller.signal.aborted || !/usage limit reached|quota|resource_exhausted|limit reached|\b429\b/i.test(texto)) throw error;
+        const esCapacidad = esErrorCapacidadModelo(error);
+        const esCuota = /usage limit reached|quota|resource_exhausted|limit reached|\b429\b/i.test(texto);
+        if (controller.signal.aborted || (!esCapacidad && !esCuota)) throw error;
         const listado = await gestorCuentas.listarCuentas().catch(() => null);
         const actual = listado?.activa;
-        if (actual) { gestorCuentas.marcarAgotada(actual, texto); probadas.push(actual); }
+        if (actual) {
+          // Un error de capacidad del servidor no agota la cuota de la cuenta: solo la saltamos en este turno.
+          if (!esCapacidad) gestorCuentas.marcarAgotada(actual, texto);
+          probadas.push(actual);
+        }
         const siguiente = gestorCuentas.siguienteDisponible(probadas);
         if (!siguiente) {
+          if (esCapacidad) {
+            throw Object.assign(
+              new Error(`El servidor de Antigravity no tiene capacidad disponible en este momento para el modelo (${texto}). Vuelve a intentarlo en unos segundos o cambia de modelo/motor en el selector.`),
+              { status: 503, code: 'MODEL_CAPACITY_EXHAUSTED' }
+            );
+          }
           const libre = gestorCuentas.proximaLiberacion();
           throw Object.assign(new Error(`${texto}\nTodas tus cuentas de Antigravity están en su límite${libre ? `; la primera se libera hacia las ${new Date(libre).toLocaleTimeString('es', {hour: '2-digit', minute: '2-digit'})}` : ''}. Añade otra cuenta en Opciones → Antigravity.`), {status: 429});
         }
         await gestorCuentas.seleccionarCuenta(siguiente.email);
-        onEvent({type: 'thinking_delta', delta: `\n🔄 La cuenta ${actual || 'activa'} de Antigravity llegó a su límite: sigo con ${siguiente.email}.\n`});
+        onEvent({type: 'thinking_delta', delta: esCapacidad
+          ? `\n⚡ Sin capacidad en el servidor con ${actual || 'la cuenta activa'}: probando con ${siguiente.email}.\n`
+          : `\n🔄 La cuenta ${actual || 'activa'} de Antigravity llegó a su límite: sigo con ${siguiente.email}.\n`});
         onEvent({type: 'cuenta_rotada', servicio: 'antigravity', de: actual, a: siguiente.email});
       }
     }
@@ -5040,13 +5055,15 @@ function clasificarIntencionDirector(topic = '', state = {}) {
 
   // 3. Intenciones explícitas sobre VIDEO / MONTAJE / RENDER (Etapa 4)
   const esMontajeExplicito = /aprobar voz|pasar al montaje|montaje de video|montaje de escenas|continuar a video|armar el video|construir el video/i.test(t);
+  const esQuejaSinCambios = /\b(?:no\s+(?:veo|se\s+ven|aparecen|aplic[oó]|cambi[oó]|hizo|hiciste)\b[\s\S]{0,30}\b(?:cambios?|ajustes?|nada|diferencia)|(?:aparece|sale|es|sigue\s+siendo)\s+el\s+mismo\s+video|el\s+mismo\s+video\s+sin\s+(?:los\s+)?cambios?)\b/i.test(t);
   // Once the video exists, any imperative change that is not about the script or the voice is a change to the video
   // («añadelo en cada escena», «rehaz el video con Bity», «Reajustar y exportar el video con las guías»): it is applied, not discussed.
-  const pideCambioVideoHecho = hasVideo && hasVoz && !pideCopyOPregunta && !pideSubirVoz && !pideGenerarOCambiarVoz
+  // Excludes complaints about unchanged renders and `tutorial-web` (which has no score-only patcher: the AI must edit tutorial.json / app first).
+  const pideCambioVideoHecho = hasVideo && hasVoz && style !== 'tutorial-web' && !esQuejaSinCambios && !pideCopyOPregunta && !pideSubirVoz && !pideGenerarOCambiarVoz
     && /\b(?:a[ñn]ad\w*|agreg\w*|suma\w*|sumar|pon|ponle|ponlo|poner|mete\w*|incluy\w*|incluir|quit\w*|saca\w*|elimin\w*|cambi\w*|modific\w*|ajust\w*|reajust\w*|rehaz\w*|rehac\w*|mueve\w*|mover|corrig\w*|arregl\w*|mejora\w*|integr\w*|coloca\w*|colocar)\b/i.test(t)
     && !/\b(?:gui[oó]n|locuci[oó]n|lo\s+que\s+dice|la\s+voz|narrador|locutor)\b/i.test(t);
-  const pideExportarVideo = !pideCambioVideoHecho && /\b(?:exportar|exporta|iniciar\s+exportaci[oó]n|renderizar|renderiza|descargar|descarga)\b[\s\S]{0,30}\b(?:el\s+)?(?:video|mp4|render)\b/i.test(t);
-  const pideEditarVideo = !esMontajeExplicito && (pideCambioVideoHecho || !pideExportarVideo && (
+  const pideExportarVideo = !pideCambioVideoHecho && !esQuejaSinCambios && /\b(?:exportar|exporta|iniciar\s+exportaci[oó]n|renderizar|renderiza|descargar|descarga)\b[\s\S]{0,30}\b(?:el\s+)?(?:video|mp4|render)\b/i.test(t);
+  const pideEditarVideo = !esMontajeExplicito && !esQuejaSinCambios && (pideCambioVideoHecho || !pideExportarVideo && (
     /\b(?:cambia\w*|modifica\w*|ajusta\w*|rehace\w*|rehacer|arregla\w*|mejora\w*|corrige\w*|actualiza\w*|edita\w*|ponle|quita\w*)\b[\s\S]{0,45}\b(?:el\s+video|del\s+video|al\s+video|la\s+animaci[oó]n|las\s+animaciones|el\s+montaje|el\s+render|la\s+composici[oó]n|los\s+efectos\s+visuales|el\s+fondo\s+del\s+video|la\s+c[aá]mara\s+del\s+video)\b/i.test(t)
     || /\b(?:en\s+el\s+video\s+(?:cambia|modifica|ajusta|pon|quita)|el\s+video\s+se\s+ve\s+mal|no\s+me\s+gusta\s+c[oó]mo\s+(?:qued[oó]|se\s+ve)\s+el\s+video)\b/i.test(t)
     || (etapaActual === 'video' && hasVoz && /\b(?:cambia\w*|modifica\w*|ajusta\w*|rehace\w*)\b[\s\S]{0,35}\b(?:el\s+fondo|la\s+c[aá]mara|la\s+animaci[oó]n|el\s+movimiento)\b/i.test(t))
@@ -5054,7 +5071,7 @@ function clasificarIntencionDirector(topic = '', state = {}) {
   ));
 
   // 4. Intenciones explícitas de NAVEGACIÓN / RETROCEDER DE ETAPA ("volver al guion", "retroceder a la voz", "ir a video", "ir a entrega")
-  const navMatch = !esMontajeExplicito && !pideEditarVideo && !pideGenerarOCambiarVoz
+  const navMatch = !esMontajeExplicito && !pideEditarVideo && !pideGenerarOCambiarVoz && t.length <= 70
     ? /\b(?:volver|vuelve|regresar|regresa|retroceder|retrocede|ir|ve|ll[eé]vame)\s+(?:a\s+)?(?:la\s+)?(?:etapa\s+(?:de\s+)?|secci[oó]n\s+(?:de\s+)?)?(idea|guion|voz|video|entrega)\b/i.exec(t)
     : null;
 
@@ -5084,8 +5101,11 @@ function clasificarIntencionDirector(topic = '', state = {}) {
       }
       return { intent: 'chat', allowed: true, etapaActual, strictReadOnly: true };
     }
-    // Si pide cambiar/exportar el video, cambiar la voz, modificar un guion inexistente o pide descripción de "este video" sin dar un tema:
-    if (pideEditarVideo || pideExportarVideo || esMontajeExplicito || pideGenerarOCambiarVoz || pideSubirVoz || navMatch) {
+    // Si pide cambiar/exportar el video, cambiar la voz o navegar de etapa SIN dar un tema o brief de video:
+    const traeTemaOProyecto = modoDirecto
+      || t.length >= 90
+      || /\b(?:un\s+video|video\s+explicativo|explica\w*|sobre\s+\S+|acerca\s+de\s+\S+|trata\s+de\s+\S+|tema\s*[:\-]|quiero\s+(?:hacer|crear)\s+un\s+video|haz(?:me)?\s+un\s+video|crea(?:me)?\s+un\s+video|guion\s+sobre|historia\s+de)\b/i.test(t);
+    if (!traeTemaOProyecto && (pideEditarVideo || pideExportarVideo || esMontajeExplicito || pideGenerarOCambiarVoz || pideSubirVoz || navMatch)) {
       return {
         intent: 'bloqueo_secuencia',
         allowed: false,
@@ -6587,6 +6607,10 @@ async function generarConAcp(req,res,stream) {
         if (ctxMemChat?.texto) memoriaContexto = ctxMemChat.texto;
       } catch {}
       body.promptTimeoutMs = Math.max(Number(body.promptTimeoutMs) || 0, 15 * 60 * 1000);
+      if (body.style === 'tutorial-web' && !routeDecision.strictReadOnly) {
+        body.mcpExtra = [...(body.mcpExtra || []), ...mcpNavegador(cwd, body.format)];
+        body.promptTimeoutMs = Math.max(Number(body.promptTimeoutMs) || 0, 45 * 60 * 1000);
+      }
       const chatPrompt = buildFollowUpChatPrompt({
         topic: body.topic,
         style: body.style,
@@ -6634,13 +6658,31 @@ async function generarConAcp(req,res,stream) {
       if (validatedAction?.type === 'prepare_video' && !directorState.hasVoz) {
         validatedAction = null;
       }
+      // Si el agente editó guiones/tutorial.json, segments.json o guion.md en disco durante este turno,
+      // sincronizamos el estado del proyecto y devolvemos `data` para que la UI, la voz y el montaje usen el guion nuevo.
+      const enDisco = !routeDecision.strictReadOnly
+        ? leerGuionDeDisco(cwd, {
+            desde: started - 5000,
+            selectedVoice: body.selectedVoice || directorState.selectedVoice,
+            topic: body.topic
+          })
+        : null;
+      if (enDisco?.guion) {
+        const projectData = getProjectState(body.projectId);
+        projectData.guionData = enDisco.guion;
+        if (enDisco.voz) projectData.vozData = enDisco.voz;
+        if (enDisco.idea && !projectData.ideaData?.tema) projectData.ideaData = enDisco.idea;
+        if (validatedAction?.type === 'synthesize_voice') {
+          validatedAction = { ...validatedAction, forceRegen: true };
+        }
+      }
       const { limpio, opciones } = parseTramaOpciones(sinAccion);
       const result = {
         success: true,
         chatOnly: true,
         directorAction: validatedAction || undefined,
         source: isClaudeCodeModel(body.model) ? 'claude-code' : isCodexModel(body.model) ? 'codex-chatgpt' : usedDirectGemini ? 'gemini-api-direct' : 'antigravity-acp',
-        data: null,
+        data: enDisco || null,
         chatText: limpio || sinAccion || 'Aquí tienes la respuesta.',
         opciones,
         tokens: output?.tokens,
@@ -6765,7 +6807,10 @@ async function generarConAcp(req,res,stream) {
       seccionMemoriaUniversal = ctxMemProd.texto || '';
     } catch {}
     const seccionIdeaAprobada = routeDecision.intent === 'crear_guion' ? buildIdeaContextSection(cwd) : '';
-    const promptConContexto = prompt + seccionCreadorProd + seccionMemoriaUniversal + seccionIdeaAprobada + seccionEdicionGuion;
+    const seccionEstiloUsuarioProd = body.estiloUsuarioId
+      ? await seccionEstiloUsuario({ workspace, id: String(body.estiloUsuarioId), motorDir: TRAMA_MOTOR_DIR, skillsDir: TRAMA_SKILLS_DIR })
+      : '';
+    const promptConContexto = prompt + seccionEstiloUsuarioProd + seccionCreadorProd + seccionMemoriaUniversal + seccionIdeaAprobada + seccionEdicionGuion;
     const started=Date.now();
 
     let output = null;
@@ -7025,6 +7070,8 @@ registrarLaboratorio(app, {
   raiz: (req) => req.body?.customWorkspacePath || req.query?.workspace || workspaceConfig.rootPath,
   appSupport: APP_SUPPORT,
   marcaPorDefecto: join(process.cwd(), 'marca.json'),
+  skillsDir: TRAMA_SKILLS_DIR,
+  motorDir: TRAMA_MOTOR_DIR,
   ejecutarAcp,
   extraerJson: extractJsonFromText,
   obtenerGeminiApiKey,

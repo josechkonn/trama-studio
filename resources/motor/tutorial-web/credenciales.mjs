@@ -2,7 +2,7 @@
 // Viven fuera del proyecto, en la carpeta de datos de la app, con permisos 600, una por proyecto de investigación.
 // El guion nunca lleva los valores: lleva marcadores ({{usuario}}, {{clave}}) que el navegador cambia al escribir,
 // y en el video el campo queda tapado con un cuadro negro.
-import { existsSync, mkdirSync, readFileSync, writeFileSync, chmodSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync, chmodSync, rmSync, readdirSync, statSync } from 'node:fs'
 import { appDataDir } from '../plataforma.mjs'
 import { join, resolve } from 'node:path'
 import { createHash } from 'node:crypto'
@@ -32,6 +32,31 @@ export function leerCredenciales(proyecto) {
   const ruta = archivo(proyecto)
   if (!existsSync(ruta)) return null
   try { return JSON.parse(readFileSync(ruta, 'utf8')) } catch { return null }
+}
+
+/**
+ * Respaldo por origen (p. ej. http://localhost:3000): si este proyecto no guardó credenciales propias,
+ * reutiliza las más recientes guardadas para el mismo sitio en otro proyecto del usuario.
+ */
+export function leerCredencialesPorSitio(url) {
+  if (!url) return null
+  let origen = null
+  try { origen = new URL(/^https?:\/\//i.test(url) ? url : `https://${url}`).origin.toLowerCase() } catch { return null }
+  const dir = carpeta()
+  if (!existsSync(dir)) return null
+  const candidatos = []
+  for (const nombre of readdirSync(dir)) {
+    if (!/^[0-9a-f]{24}\.json$/i.test(nombre)) continue
+    const ruta = join(dir, nombre)
+    try {
+      const datos = JSON.parse(readFileSync(ruta, 'utf8'))
+      if (!datos?.usuario || !datos?.clave || !datos?.sitio) continue
+      const sitioOrigen = new URL(/^https?:\/\//i.test(datos.sitio) ? datos.sitio : `https://${datos.sitio}`).origin.toLowerCase()
+      if (sitioOrigen === origen) candidatos.push({ mtime: statSync(ruta).mtimeMs, datos })
+    } catch {}
+  }
+  candidatos.sort((a, b) => b.mtime - a.mtime)
+  return candidatos[0]?.datos || null
 }
 
 export function borrarCredenciales(proyecto) { rmSync(archivo(proyecto), { force: true }) }

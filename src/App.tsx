@@ -1150,6 +1150,7 @@ export const App: React.FC = () => {
           effort: effortToUse,
           style: activeProject.estilo,
           estiloPropioId: activeProject.estilo === 'motion-flujo' ? activeProject.estiloPropioId : undefined,
+          estiloUsuarioId: activeProject.estiloUsuarioId,
           format: activeProject.formato,
           durationSeconds: activeProject.duracionObjetivo || activeProject.duracionSegundos,
           selectedVoice: activeProject.vozSeleccionada,
@@ -1525,15 +1526,15 @@ export const App: React.FC = () => {
             ...(finalResearchPath ? { researchPath: finalResearchPath } : {}),
             ...(finalCreadorRecomendacion ? { creadorRecomendacion: finalCreadorRecomendacion, creadorRecomendacionAprobada: false } : {}),
             ...(nextVideoPropio ? { videoPropio: nextVideoPropio } : {}),
-            ...(finalData?.idea && finalData?.guion ? {
-              ideaData: finalData.idea,
+            ...(finalData?.guion ? {
+              ...(finalData.idea ? { ideaData: prev.ideaData?.tema ? prev.ideaData : finalData.idea } : {}),
               guionData: finalData.guion,
               guionMd: finalData.guion.textoCompletoMd,
+              ...(finalData.voz ? { vozData: finalData.voz } : {}),
               duracionSegundos: finalData.guion.duracionEstimada || prev.duracionSegundos,
               palabras: finalData.guion.palabrasTotales || prev.palabras,
               titulo: finalData.guion.titulo || prev.titulo,
-              etapaActual: 'guion' as const,
-              seccionActiva: 'guion' as const
+              ...(!finalDirectorAction ? { etapaActual: 'guion' as const, seccionActiva: 'guion' as const } : {})
             } : {}),
             ...(navStage ? { etapaActual: navStage, seccionActiva: navStage } : {}),
             ...(uploadVoice ? { vozModo: 'custom-upload', vozOrigen: 'custom-upload', etapaActual: 'voz', seccionActiva: 'voz' } : {}),
@@ -1549,20 +1550,27 @@ export const App: React.FC = () => {
         // Ejecutar acción del Director si la secuencia y la intención lo solicitaron:
         if (finalDirectorAction?.type === 'synthesize_voice') {
           setTimeout(() => {
+            const proyectoActual = projectsRef.current.find((p) => p.id === targetProjectId) || activeProject;
             handleSynthesizeVoice(
-              finalDirectorAction.voice || activeProject.vozSeleccionada,
+              finalDirectorAction.voice || proyectoActual.vozSeleccionada,
               true,
               finalDirectorAction.styleInstructions,
               finalDirectorAction.speed,
               false,
-              Boolean(finalDirectorAction.forceRegen)
+              Boolean(finalDirectorAction.forceRegen || finalData?.guion),
+              {
+                projectId: targetProjectId,
+                ...(finalData?.voz?.textoFonetico ? { customText: finalData.voz.textoFonetico } : {})
+              }
             );
           }, 150);
         } else if (finalDirectorAction?.type === 'prepare_video') {
           setTimeout(() => {
-            handleStartPipeline(activeProject.vozSeleccionada, {
+            const proyectoActual = projectsRef.current.find((p) => p.id === targetProjectId) || activeProject;
+            handleStartPipeline(proyectoActual.vozSeleccionada, {
               regenerate: Boolean(finalDirectorAction.regenerate),
-              visualNote: finalDirectorAction.visualNote
+              visualNote: finalDirectorAction.visualNote,
+              projectId: targetProjectId
             });
           }, 150);
         } else if (finalDirectorAction?.type === 'export_video') {
@@ -2017,24 +2025,34 @@ Puedes revisar el desglose en el panel central o elegir una opción rápida para
                   accumulatedVideoTools.push(data.tool);
                 }
                 setLiveToolsFor(targetProjectId, [...accumulatedVideoTools]);
+              } else if (data.type === 'tool_progress') {
+                accumulatedVideoTools = accumulatedVideoTools.map(t =>
+                  t.id === data.toolId ? { ...t, progressText: data.message } : t
+                );
+                setLiveToolsFor(targetProjectId, [...accumulatedVideoTools]);
               } else if (data.type === 'tool_complete') {
                 accumulatedVideoTools = accumulatedVideoTools.map(t =>
-                  t.id === data.toolId ? { ...t, status: 'completed' as const, output: data.output } : t
+                  t.id === data.toolId ? { ...t, status: 'completed' as const, output: data.output, progressText: undefined } : t
                 );
                 setLiveToolsFor(targetProjectId, [...accumulatedVideoTools]);
               } else if (data.type === 'progress') {
-                const stageNames: Record<string, string> = {
-                  grabar: 'Grabando la web en Chrome con el cursor sincronizado a la voz',
-                  montar: 'Uniendo escenas, voz y clics',
-                  bundle: 'Empaquetando composición 3D',
-                  render: 'Renderizando fotogramas con Remotion y WebGL (ANGLE)',
-                  master: 'Masterizando sonoridad estéreo EBU R128 (-16 LUFS)',
-                  cover: 'Inyectando fotograma de apertura en MP4',
-                  audit: 'Generando hoja de contactos para auditoría visual'
-                };
-                const pct = Math.round((Number(data.progress) || 0) * 100);
-                const desc = stageNames[data.stage] || 'Procesando video';
-                setLiveThinkingFor(targetProjectId, `${desc} (${pct}%)`);
+                if (data.stage === 'cola' && data.message) {
+                  setLiveThinkingFor(targetProjectId, data.message);
+                } else {
+                  const stageNames: Record<string, string> = {
+                    cola: 'En cola de render (esperando su turno automáticamente)',
+                    grabar: 'Grabando la web en Chrome con el cursor sincronizado a la voz',
+                    montar: 'Uniendo escenas, voz y clics',
+                    bundle: 'Empaquetando composición 3D',
+                    render: 'Renderizando fotogramas con Remotion y WebGL (ANGLE)',
+                    master: 'Masterizando sonoridad estéreo EBU R128 (-16 LUFS)',
+                    cover: 'Inyectando fotograma de apertura en MP4',
+                    audit: 'Generando hoja de contactos para auditoría visual'
+                  };
+                  const pct = Math.round((Number(data.progress) || 0) * 100);
+                  const desc = stageNames[data.stage] || 'Procesando video';
+                  setLiveThinkingFor(targetProjectId, `${desc} (${pct}%)`);
+                }
               } else if (data.type === 'done') {
                 renderCompletedData = data;
               } else if (data.type === 'error') {
@@ -2226,6 +2244,7 @@ Puedes revisar el desglose en el panel central o elegir una opción rápida para
         onNewProject={handleNewProject}
         totalWorkMs={totalWorkMs}
         activeWork={activeWork ? { label: activeWork.label, startedAt: activeWork.startedAt } : undefined}
+        etapasEstilo={activeProject.estiloUsuarioId ? activeProject.etapasEstilo : undefined}
       />
 
       {/* Cuerpo Principal: Navigation Rail + Vistas */}

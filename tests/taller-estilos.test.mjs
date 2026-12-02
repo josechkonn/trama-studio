@@ -14,7 +14,10 @@ import {
   promptArquitectoEstilos,
   enmarcarPreguntaEstilo,
   aplicarPropuestaEstilo,
-  crearSesionEstiloDesdeAnalisis
+  crearSesionEstiloDesdeAnalisis,
+  obtenerReferenciasVideo,
+  combinarReferenciasVideo,
+  analizarReferenciasConSubagentes
 } from '../resources/motor/laboratorio/taller-estilos.mjs';
 
 function conTmp(fn) {
@@ -146,4 +149,208 @@ test('crearSesionEstiloDesdeAnalisis pre-carga referenciaVideo y promptArquitect
     assert.match(prompt, /128 BPM/);
     assert.match(prompt, /descarta el contenido/i);
   });
+});
+
+test('analizarReferenciasConSubagentes ejecuta rea-video en paralelo con un subagente por video cuando hay >1', async () => {
+  let enVuelo = 0;
+  let maxConcurrencia = 0;
+  const eventos = [];
+
+  const resultado = await analizarReferenciasConSubagentes({
+    videos: [
+      { nombre: 'clip-a.mp4', videoPath: '/tmp/clip-a.mp4' },
+      { nombre: 'clip-b.mp4', videoPath: '/tmp/clip-b.mp4' },
+      { nombre: 'clip-c.mp4', videoPath: '/tmp/clip-c.mp4' }
+    ],
+    concurrencia: 3,
+    analizarVideo: async ({ videoPath }) => {
+      enVuelo += 1;
+      maxConcurrencia = Math.max(maxConcurrencia, enVuelo);
+      await new Promise((r) => setTimeout(r, 25));
+      enVuelo -= 1;
+      const slug = videoPath.split('/').pop().replace('.mp4', '');
+      return {
+        videoPath,
+        hash: `hash-${slug}`,
+        outDir: `/tmp/out/hash-${slug}`,
+        reportHtmlPath: `/tmp/out/hash-${slug}/report.html`,
+        desdeCache: false,
+        paquete: { capas: { card: `Resumen ${slug}` } }
+      };
+    },
+    sintetizar: (paquete) => paquete.capas.card,
+    onProgreso: (ev) => eventos.push(ev)
+  });
+
+  assert.equal(resultado.usandoSubagentes, true);
+  assert.equal(resultado.exitosos.length, 3);
+  assert.equal(resultado.fallidos.length, 0);
+  assert.ok(maxConcurrencia >= 2, `esperaba ejecución concurrente, max=${maxConcurrencia}`);
+  assert.deepEqual(resultado.exitosos.map((r) => r.nombre), ['clip-a.mp4', 'clip-b.mp4', 'clip-c.mp4']);
+  assert.deepEqual(resultado.exitosos.map((r) => r.subagente), ['subagente-rea-1', 'subagente-rea-2', 'subagente-rea-3']);
+  assert.ok(eventos.some((e) => e.evento === 'inicio' && e.subagente === 'subagente-rea-2'));
+  assert.ok(eventos.some((e) => e.evento === 'listo' && e.subagente === 'subagente-rea-3'));
+});
+
+test('analizarReferenciasConSubagentes aísla fallos individuales y deduplica rutas repetidas', async () => {
+  const analizados = [];
+  const resultado = await analizarReferenciasConSubagentes({
+    videos: [
+      { nombre: 'ok.mp4', videoPath: '/tmp/ok.mp4' },
+      { nombre: 'ok-dup.mp4', videoPath: '/tmp/ok.mp4' },
+      { nombre: 'roto.mp4', videoPath: '/tmp/roto.mp4' }
+    ],
+    analizarVideo: async ({ videoPath }) => {
+      analizados.push(videoPath);
+      if (videoPath.includes('roto')) throw new Error('codec corrupto');
+      return {
+        videoPath,
+        hash: 'h-ok',
+        outDir: '/tmp/out/h-ok',
+        reportHtmlPath: '/tmp/out/h-ok/report.html',
+        desdeCache: true,
+        paquete: { capas: { card: 'Resumen OK' } }
+      };
+    },
+    sintetizar: (paquete) => paquete.capas.card
+  });
+
+  assert.deepEqual(analizados, ['/tmp/ok.mp4', '/tmp/roto.mp4']);
+  assert.equal(resultado.exitosos.length, 1);
+  assert.equal(resultado.fallidos.length, 1);
+  assert.equal(resultado.fallidos[0].nombre, 'roto.mp4');
+  assert.match(resultado.fallidos[0].error, /codec corrupto/);
+});
+
+test('obtenerReferenciasVideo, combinarReferenciasVideo y promptArquitectoEstilos soportan múltiples referencias', () => {
+  const legacy = obtenerReferenciasVideo({ referenciaVideo: { hash: 'h1', videoMdResumen: 'R1' } });
+  assert.equal(legacy.length, 1);
+
+  const combinadas = combinarReferenciasVideo(
+    [{ hash: 'h1', nombre: 'v1.mp4', videoMdResumen: 'Ritmo 20 cortes/min' }],
+    [
+      { hash: 'h1', nombre: 'v1.mp4', videoMdResumen: 'Ritmo 20 cortes/min' },
+      { hash: 'h2', nombre: 'v2.mp4', videoMdResumen: 'Tipografía amarilla bold' },
+      { hash: 'h3', nombre: 'v3.mp4', videoMdResumen: 'Música synth 124 BPM' }
+    ]
+  );
+  assert.equal(combinadas.length, 3);
+
+  const prompt = promptArquitectoEstilos({
+    mensaje: 'Combina el ritmo del primero con la tipografía del segundo',
+    borrador: { manifest: { id: 'mix', nombre: 'Mix', motorBase: 'flujo' }, skillMd: '# Mix' },
+    referenciasVideo: combinadas
+  });
+  assert.match(prompt, /3 videos de referencia/i);
+  assert.match(prompt, /v1\.mp4/);
+  assert.match(prompt, /v2\.mp4/);
+  assert.match(prompt, /v3\.mp4/);
+  assert.match(prompt, /Tipografía amarilla bold/);
+  assert.match(prompt, /124 BPM/);
+});
+
+const borradorBase = () => ({
+  manifest: {
+    schemaVersion: 1, id: 'cine-noir', nombre: 'Cine Noir', descripcion: 'Cinematográfico.', motorBase: 'flujo',
+    etapas: [{ nombre: 'Guion', listo: 'guion.md', fase: 'guion' }]
+  },
+  skillMd: '---\nname: cine-noir\ndescription: Cine.\n---\n\n## Formato\nVertical y horizontal.',
+  archivosExtra: [{ ruta: 'skills/viejo.md', datos: 'viejo' }]
+});
+
+test('aplicarPropuestaEstilo escribe, actualiza y elimina archivos del paquete y descarta rutas inseguras', () => {
+  const sesion = aplicarPropuestaEstilo({ id: 'est_x', borrador: borradorBase() }, {
+    etapas: [{ nombre: 'Guion', listo: 'guion.md', fase: 'guion', secciones: [{ nombre: 'Color', tipo: 'reglas', archivo: 'skills/color.md' }] }],
+    archivos: [
+      { ruta: 'skills/color.md', contenido: '# Color\n- Teal & orange' },
+      { ruta: 'skills/composicion.md', contenido: '# Composición' },
+      { ruta: '../escape.md', contenido: 'no' },
+      { ruta: 'SKILL.md', contenido: 'no' }
+    ],
+    eliminarArchivos: ['skills/viejo.md']
+  });
+  const rutas = sesion.borrador.archivosExtra.map((a) => a.ruta).sort();
+  assert.deepEqual(rutas, ['skills/color.md', 'skills/composicion.md']);
+  assert.deepEqual(sesion.borrador.eliminados, ['skills/viejo.md']);
+  assert.equal(sesion.borrador.manifest.etapas[0].secciones[0].archivo, 'skills/color.md');
+  assert.equal(sesion.borrador.verificacion.valido, true, sesion.borrador.verificacion.errores.join(' '));
+});
+
+test('promptArquitectoEstilos exige estructura distribuida, muestra archivos del paquete y decisiones del council', () => {
+  const p = promptArquitectoEstilos({
+    mensaje: 'Quiero un estilo cinematográfico',
+    borrador: borradorBase(),
+    decisionesCouncil: ['Usar voz grabada por el creador']
+  });
+  assert.match(p, /skills\/viejo\.md/);
+  assert.match(p, /"archivos"/);
+  assert.match(p, /"secciones"/);
+  assert.match(p, /eliminarArchivos/);
+  assert.match(p, /Usar voz grabada por el creador/);
+});
+
+test('promptArquitectoEstilos obliga a usar la evidencia rea-video y nombra dónde quedó guardada', () => {
+  const p = promptArquitectoEstilos({
+    mensaje: 'Genera el estilo',
+    borrador: borradorBase(),
+    referenciasVideo: [{ nombre: 'ref.mp4', hash: 'abc', videoMdResumen: 'Cortes cada 0.8s' }]
+  });
+  assert.match(p, /Cortes cada 0\.8s/);
+  assert.match(p, /referencias\//);
+});
+
+test('adjuntarReferenciasAlBorrador guarda las capas de rea-video dentro del paquete como evidencia', async () => {
+  const { adjuntarReferenciasAlBorrador } = await import('../resources/motor/laboratorio/taller-estilos.mjs');
+  const sesion = {
+    id: 'est_r',
+    borrador: borradorBase(),
+    referenciasVideo: [{ nombre: 'Mi Ref.mp4', hash: 'h1', outDir: '/x/h1' }]
+  };
+  const leerCapas = (outDir) => ({ capas: { card: `card ${outDir}`, rhythm: 'cortes 0.8s', look: '', content: 'tema privado' } });
+  const res = adjuntarReferenciasAlBorrador(sesion, leerCapas);
+  const rutas = res.borrador.archivosExtra.map((a) => a.ruta);
+  assert.ok(rutas.includes('referencias/mi-ref/VIDEO.md'));
+  assert.ok(rutas.includes('referencias/mi-ref/ritmo.md'));
+  assert.equal(rutas.some((r) => r.includes('look') || r.includes('contenido')), false);
+  // the prompt lists the evidence paths without duplicating their content
+  const p = promptArquitectoEstilos({ mensaje: 'x', borrador: res.borrador });
+  assert.match(p, /referencias\/mi-ref\/ritmo\.md/);
+  assert.doesNotMatch(p, /cortes 0\.8s/);
+});
+
+test('el borrador vive en una carpeta: materializar y releer conserva código, binarios y estructura libre', async () => {
+  const { materializarBorrador, leerBorradorDesdeCarpeta, carpetaBorradorEstilo } = await import('../resources/motor/laboratorio/taller-estilos.mjs');
+  const { writeFileSync, mkdirSync, existsSync } = await import('node:fs');
+  await conTmp(async (ws) => {
+    const sesion = { id: 'est_carpeta1', borrador: { ...borradorBase(), eliminados: [] } };
+    const dir = materializarBorrador(ws, sesion);
+    assert.equal(dir, carpetaBorradorEstilo(ws, 'est_carpeta1'));
+    assert.ok(existsSync(join(dir, 'skills', 'viejo.md')));
+    assert.deepEqual(sesion.borrador.archivosExtra, []);
+    // the agent creates whatever structure it wants, including code and binaries
+    mkdirSync(join(dir, 'ejemplos', 'escenas'), { recursive: true });
+    writeFileSync(join(dir, 'ejemplos', 'escenas', 'apertura.tsx'), 'export const A = 1;');
+    mkdirSync(join(dir, 'checks'), { recursive: true });
+    writeFileSync(join(dir, 'checks', 'comprobar-color.mjs'), 'process.exit(0)');
+    writeFileSync(join(dir, 'paleta.bin'), Buffer.from([0, 255, 1]));
+    const leido = leerBorradorDesdeCarpeta(dir, sesion.borrador);
+    assert.ok(leido.archivos.includes('ejemplos/escenas/apertura.tsx'));
+    assert.ok(leido.archivos.includes('paleta.bin'));
+    assert.equal(leido.verificacion.containsCode, true);
+    assert.equal(leido.manifest.id, 'cine-noir');
+  });
+});
+
+test('promptArquitectoEstilos con carpeta pide construir en disco, sin límites, con las nativas solo como vara de nivel', () => {
+  const p = promptArquitectoEstilos({
+    mensaje: 'Cinematográfico',
+    borrador: { ...borradorBase(), archivos: ['manifest.json', 'SKILL.md', 'skills/color.md'] },
+    carpeta: '/ws/paquete',
+    catalogoNativo: '- video-flujo: 12 .md, ejemplos/ (31)'
+  });
+  assert.match(p, /\/ws\/paquete/);
+  assert.match(p, /skills\/color\.md/);
+  assert.match(p, /video-flujo: 12 \.md/);
+  assert.match(p, /no las copies/i);
+  assert.match(p, /código/);
 });

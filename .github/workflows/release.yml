@@ -115,6 +115,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      pull-requests: write
     steps:
       - uses: actions/checkout@v4
 
@@ -158,17 +159,29 @@ jobs:
             - Linux (AppImage): `chmod +x TRAMA-Studio-*.AppImage` and run it.
 
       # Keep the README download buttons and installer table on the release just published.
-      # Pushes made with GITHUB_TOKEN never start another workflow run.
+      # Pushes made with GITHUB_TOKEN never start another workflow run; if main requires a PR, open one automatically.
       - name: Point README downloads at this release
         if: steps.version.outputs.publish == 'true'
         env:
+          GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           git fetch origin main
-          git checkout -B readme-version origin/main
+          BRANCH="docs/readme-v$VERSION"
+          git checkout -B "$BRANCH" origin/main
           node scripts/actualizar-readme-version.mjs "$VERSION"
           if git diff --quiet README.md; then exit 0; fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -am "docs(readme): apuntar descargas a v$VERSION"
-          git push origin HEAD:main
+          git commit -am "docs(readme): apuntar descargas a v$VERSION [skip ci]"
+          if git push origin HEAD:main; then
+            exit 0
+          fi
+          git push --force-with-lease origin "HEAD:$BRANCH"
+          gh pr create --base main --head "$BRANCH" \
+            --title "docs(readme): apuntar descargas a v$VERSION" \
+            --body "Actualiza los enlaces de descarga del README para la release \`v$VERSION\`." \
+            || true
+          gh pr merge "$BRANCH" --squash --delete-branch \
+            || gh pr merge "$BRANCH" --squash --delete-branch --auto \
+            || true
