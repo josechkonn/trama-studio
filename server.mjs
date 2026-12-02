@@ -5055,13 +5055,15 @@ function clasificarIntencionDirector(topic = '', state = {}) {
 
   // 3. Intenciones explícitas sobre VIDEO / MONTAJE / RENDER (Etapa 4)
   const esMontajeExplicito = /aprobar voz|pasar al montaje|montaje de video|montaje de escenas|continuar a video|armar el video|construir el video/i.test(t);
+  const esQuejaSinCambios = /\b(?:no\s+(?:veo|se\s+ven|aparecen|aplic[oó]|cambi[oó]|hizo|hiciste)\b[\s\S]{0,30}\b(?:cambios?|ajustes?|nada|diferencia)|(?:aparece|sale|es|sigue\s+siendo)\s+el\s+mismo\s+video|el\s+mismo\s+video\s+sin\s+(?:los\s+)?cambios?)\b/i.test(t);
   // Once the video exists, any imperative change that is not about the script or the voice is a change to the video
   // («añadelo en cada escena», «rehaz el video con Bity», «Reajustar y exportar el video con las guías»): it is applied, not discussed.
-  const pideCambioVideoHecho = hasVideo && hasVoz && !pideCopyOPregunta && !pideSubirVoz && !pideGenerarOCambiarVoz
+  // Excludes complaints about unchanged renders and `tutorial-web` (which has no score-only patcher: the AI must edit tutorial.json / app first).
+  const pideCambioVideoHecho = hasVideo && hasVoz && style !== 'tutorial-web' && !esQuejaSinCambios && !pideCopyOPregunta && !pideSubirVoz && !pideGenerarOCambiarVoz
     && /\b(?:a[ñn]ad\w*|agreg\w*|suma\w*|sumar|pon|ponle|ponlo|poner|mete\w*|incluy\w*|incluir|quit\w*|saca\w*|elimin\w*|cambi\w*|modific\w*|ajust\w*|reajust\w*|rehaz\w*|rehac\w*|mueve\w*|mover|corrig\w*|arregl\w*|mejora\w*|integr\w*|coloca\w*|colocar)\b/i.test(t)
     && !/\b(?:gui[oó]n|locuci[oó]n|lo\s+que\s+dice|la\s+voz|narrador|locutor)\b/i.test(t);
-  const pideExportarVideo = !pideCambioVideoHecho && /\b(?:exportar|exporta|iniciar\s+exportaci[oó]n|renderizar|renderiza|descargar|descarga)\b[\s\S]{0,30}\b(?:el\s+)?(?:video|mp4|render)\b/i.test(t);
-  const pideEditarVideo = !esMontajeExplicito && (pideCambioVideoHecho || !pideExportarVideo && (
+  const pideExportarVideo = !pideCambioVideoHecho && !esQuejaSinCambios && /\b(?:exportar|exporta|iniciar\s+exportaci[oó]n|renderizar|renderiza|descargar|descarga)\b[\s\S]{0,30}\b(?:el\s+)?(?:video|mp4|render)\b/i.test(t);
+  const pideEditarVideo = !esMontajeExplicito && !esQuejaSinCambios && (pideCambioVideoHecho || !pideExportarVideo && (
     /\b(?:cambia\w*|modifica\w*|ajusta\w*|rehace\w*|rehacer|arregla\w*|mejora\w*|corrige\w*|actualiza\w*|edita\w*|ponle|quita\w*)\b[\s\S]{0,45}\b(?:el\s+video|del\s+video|al\s+video|la\s+animaci[oó]n|las\s+animaciones|el\s+montaje|el\s+render|la\s+composici[oó]n|los\s+efectos\s+visuales|el\s+fondo\s+del\s+video|la\s+c[aá]mara\s+del\s+video)\b/i.test(t)
     || /\b(?:en\s+el\s+video\s+(?:cambia|modifica|ajusta|pon|quita)|el\s+video\s+se\s+ve\s+mal|no\s+me\s+gusta\s+c[oó]mo\s+(?:qued[oó]|se\s+ve)\s+el\s+video)\b/i.test(t)
     || (etapaActual === 'video' && hasVoz && /\b(?:cambia\w*|modifica\w*|ajusta\w*|rehace\w*)\b[\s\S]{0,35}\b(?:el\s+fondo|la\s+c[aá]mara|la\s+animaci[oó]n|el\s+movimiento)\b/i.test(t))
@@ -6605,6 +6607,10 @@ async function generarConAcp(req,res,stream) {
         if (ctxMemChat?.texto) memoriaContexto = ctxMemChat.texto;
       } catch {}
       body.promptTimeoutMs = Math.max(Number(body.promptTimeoutMs) || 0, 15 * 60 * 1000);
+      if (body.style === 'tutorial-web' && !routeDecision.strictReadOnly) {
+        body.mcpExtra = [...(body.mcpExtra || []), ...mcpNavegador(cwd, body.format)];
+        body.promptTimeoutMs = Math.max(Number(body.promptTimeoutMs) || 0, 45 * 60 * 1000);
+      }
       const chatPrompt = buildFollowUpChatPrompt({
         topic: body.topic,
         style: body.style,
@@ -6652,13 +6658,31 @@ async function generarConAcp(req,res,stream) {
       if (validatedAction?.type === 'prepare_video' && !directorState.hasVoz) {
         validatedAction = null;
       }
+      // Si el agente editó guiones/tutorial.json, segments.json o guion.md en disco durante este turno,
+      // sincronizamos el estado del proyecto y devolvemos `data` para que la UI, la voz y el montaje usen el guion nuevo.
+      const enDisco = !routeDecision.strictReadOnly
+        ? leerGuionDeDisco(cwd, {
+            desde: started - 5000,
+            selectedVoice: body.selectedVoice || directorState.selectedVoice,
+            topic: body.topic
+          })
+        : null;
+      if (enDisco?.guion) {
+        const projectData = getProjectState(body.projectId);
+        projectData.guionData = enDisco.guion;
+        if (enDisco.voz) projectData.vozData = enDisco.voz;
+        if (enDisco.idea && !projectData.ideaData?.tema) projectData.ideaData = enDisco.idea;
+        if (validatedAction?.type === 'synthesize_voice') {
+          validatedAction = { ...validatedAction, forceRegen: true };
+        }
+      }
       const { limpio, opciones } = parseTramaOpciones(sinAccion);
       const result = {
         success: true,
         chatOnly: true,
         directorAction: validatedAction || undefined,
         source: isClaudeCodeModel(body.model) ? 'claude-code' : isCodexModel(body.model) ? 'codex-chatgpt' : usedDirectGemini ? 'gemini-api-direct' : 'antigravity-acp',
-        data: null,
+        data: enDisco || null,
         chatText: limpio || sinAccion || 'Aquí tienes la respuesta.',
         opciones,
         tokens: output?.tokens,

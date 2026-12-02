@@ -1,7 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
 import { registrarProduccion } from '../resources/motor/produccion.mjs';
 import { buildEdicionFlujoPrompt } from '../resources/motor/flujo/prompt.mjs';
+import { leerGuionDeDisco } from '../resources/motor/guion-en-disco.mjs';
 
 // A delivered motion-flujo project: script, voice and final video already exist.
 const entregado = {
@@ -87,4 +91,67 @@ test('the flujo edit prompt keeps the voice and applies only the requested chang
   assert.match(prompt, /"locucion"/);
   assert.match(prompt, /comprobar-partitura\.mjs guiones\/flujo\.json --formato vertical/);
   assert.match(prompt, /PERSONAJES\.md/);
+});
+
+test('complaints about unchanged video and tutorial-web edits route to AI chat (not blind re-render)', async () => {
+  const { clasificarIntencionDirector } = await import('../server.mjs');
+  const tutorialEntregado = { ...entregado, style: 'tutorial-web' };
+
+  for (const queja of [
+    'no veo los cambios, me aparece el mismo video',
+    'no aplicó los cambios, sigue siendo el mismo video',
+    'me aparece el mismo video sin los cambios'
+  ]) {
+    const rFlujo = clasificarIntencionDirector(queja, entregado);
+    assert.equal(rFlujo.intent, 'chat', `flujo: ${queja}`);
+    assert.equal(rFlujo.strictReadOnly, false, `flujo writable: ${queja}`);
+
+    const rTut = clasificarIntencionDirector(queja, tutorialEntregado);
+    assert.equal(rTut.intent, 'chat', `tutorial: ${queja}`);
+    assert.equal(rTut.strictReadOnly, false, `tutorial writable: ${queja}`);
+  }
+
+  for (const pedidoTut of [
+    'Créala tú en RestauBit y haz los cambios',
+    'Quita el inicio de sesión y arranca directo en Insumos',
+    'Usa Pan brioche y cambia la moneda a pesos colombianos'
+  ]) {
+    const r = clasificarIntencionDirector(pedidoTut, tutorialEntregado);
+    assert.equal(r.intent, 'chat', `tutorial edit: ${pedidoTut}`);
+    assert.equal(r.strictReadOnly, false, `tutorial edit writable: ${pedidoTut}`);
+  }
+});
+
+test('leerGuionDeDisco preserves tutorial.json metadata (sitio, portada, capitulo, url, pasos)', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'trama-tutorial-disco-'));
+  try {
+    mkdirSync(join(dir, 'guiones'), { recursive: true });
+    const tutorial = {
+      titulo: 'Cómo crear un insumo en RestauBit',
+      sitio: 'http://localhost:3000/insumos',
+      portada: { titulo: 'Crear Insumo', acento: '#FF5C64' },
+      escenas: [
+        {
+          numero: 1,
+          nombre: 'Nuevo insumo',
+          capitulo: 'Crear insumo',
+          url: 'http://localhost:3000/insumos',
+          locucion: 'Directo en Insumos haz clic en Nuevo insumo para registrar Pan brioche.',
+          pasos: [{ accion: 'clic', texto: 'Nuevo insumo', ancla: 'Nuevo insumo' }]
+        }
+      ]
+    };
+    writeFileSync(join(dir, 'guiones', 'tutorial.json'), JSON.stringify(tutorial, null, 2));
+    writeFileSync(join(dir, 'guiones', 'segments.json'), JSON.stringify([{ numero: 1, locucion: 'Directo en Insumos haz clic en Nuevo insumo para registrar Pan brioche.' }]));
+
+    const res = leerGuionDeDisco(dir, { desde: Date.now() - 5000, selectedVoice: 'Achird' });
+    assert.ok(res?.guion);
+    assert.equal(res.guion.sitio, 'http://localhost:3000/insumos');
+    assert.equal(res.guion.portada?.titulo, 'Crear Insumo');
+    assert.equal(res.guion.escenas[0].url, 'http://localhost:3000/insumos');
+    assert.equal(res.guion.escenas[0].capitulo, 'Crear insumo');
+    assert.equal(res.guion.escenas[0].pasos?.length, 1);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
