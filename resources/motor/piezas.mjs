@@ -77,7 +77,7 @@ export async function ffmpegCompleto(bin, { ejecutar = ejecutarPorDefecto } = {}
 
 /** Streams a URL to `destino`, verifying sha256. Writes to `<destino>.part` and renames only when valid. */
 const REINTENTABLES = new Set([429, 502, 503, 504]);
-const INTENTOS = 3;
+const INTENTOS = 5;
 const esperarMs = (ms) => new Promise((ok) => setTimeout(ok, ms));
 
 /** GET with retries on rate limits and transient server errors, honoring Retry-After (capped at 30 s). */
