@@ -52,8 +52,76 @@ async function atomic(path, value) {
  finally {await fs.rm(temp,{force:true});}
 }
 async function digestFile(path) {const sum=createHash('sha256');for await(const chunk of createReadStream(path))sum.update(chunk);return sum.digest('hex');}
+
+/**
+ * Cola FIFO de renders para permitir lanzar 3 o más proyectos a la vez sin rechazarlos con 409.
+ * Cada proyecto diferente entra en cola y arranca automáticamente al terminar el anterior;
+ * solo rechaza si se intenta renderizar el mismo proyecto dos veces a la vez.
+ */
+export function crearColaRender() {
+  let activo = null;
+  const pendientes = [];
+  const notificar = () => {
+    const total = pendientes.length;
+    pendientes.forEach((item, idx) => item.alCambiarPosicion?.(idx + 1, total));
+  };
+  const crearTurno = (dir) => {
+    const job = { dir, cancelled: false, committing: false, cancel: null };
+    let liberado = false;
+    const liberar = () => {
+      if (liberado) return;
+      liberado = true;
+      if (activo === job) activo = null;
+      const siguiente = pendientes.shift();
+      if (siguiente) {
+        notificar();
+        const turno = crearTurno(siguiente.dir);
+        activo = turno.job;
+        siguiente.resolver(turno);
+      }
+    };
+    return { job, liberar };
+  };
+  return {
+    ocupado: () => Boolean(activo),
+    tiene: (dir) => activo?.dir === dir || pendientes.some((p) => p.dir === dir),
+    tamanoCola: () => pendientes.length,
+    adquirir(dir, { alCambiarPosicion } = {}) {
+      if (activo?.dir === dir || pendientes.some((p) => p.dir === dir)) {
+        throw failure('Este proyecto ya tiene un render en curso o en cola.', 409);
+      }
+      if (!activo) {
+        const turno = crearTurno(dir);
+        activo = turno.job;
+        return Promise.resolve({ ...turno, encolado: false });
+      }
+      return new Promise((resolver, rechazar) => {
+        const entrada = { dir, resolver: (t) => resolver({ ...t, encolado: true }), rechazar, alCambiarPosicion };
+        pendientes.push(entrada);
+        notificar();
+      });
+    },
+    cancelar(dir) {
+      if (activo?.dir === dir) {
+        if (activo.committing) return { cancelled: false, tooLate: true };
+        activo.cancelled = true;
+        activo.cancel?.();
+        return { cancelled: true, tooLate: false };
+      }
+      const idx = pendientes.findIndex((p) => p.dir === dir);
+      if (idx >= 0) {
+        const [entrada] = pendientes.splice(idx, 1);
+        notificar();
+        entrada.rechazar(Object.assign(new Error('Render cancelado mientras estaba en cola.'), { cancelled: true }));
+        return { cancelled: true, tooLate: false };
+      }
+      return { cancelled: false, tooLate: false };
+    }
+  };
+}
+
 export function registrarProduccion(app,{workspaceRoot,runtimeRoot,motorDir,generateVisuals,editarPartitura=null,transcribe,obtenerGeminiApiKey=()=>null}) {
- const locks = new Set(); let rendering = null;
+ const locks = new Set(); const colaRender = crearColaRender();
  const rootFor = workspace => resolve(workspace || workspaceRoot());
  const dirFor = (id,workspace) => {
   if (typeof id!=='string' || !id || id.length>200) throw failure('ID de proyecto inválido.');
@@ -400,16 +468,59 @@ export function registrarProduccion(app,{workspaceRoot,runtimeRoot,motorDir,gene
    manifest.revision++;await writeProject(dir,manifest);res.json(result(manifest));
   });
  }));
- app.post('/api/video/projects/:id/cancel',route(async(req,res)=>{const dir=dirFor(req.params.id,req.body?.workspace);if(rendering?.dir===dir){if(rendering.committing){res.json({success:true,cancelled:false,tooLate:true});return;}rendering.cancelled=true;rendering.cancel?.();res.json({success:true,cancelled:true});}else res.json({success:true,cancelled:false});}));
+ app.post('/api/video/projects/:id/cancel',route(async(req,res)=>{const dir=dirFor(req.params.id,req.body?.workspace);const r=colaRender.cancelar(dir);res.json({success:true,...r});}));
  const render = route(async(req,res)=>{
   const dir=dirFor(req.params.id,req.body?.workspace);
-  {let previo=null;try{previo=await read(dir);}catch{}if(previo?.style==='tutorial-web'||previo?.style==='motion-flujo'||previo?.style==='cartoon-3d'){if(previo.production?.status!=='ready')throw failure('Composición incompleta: prepara el proyecto antes de renderizar.',409);}if(previo?.style==='tutorial-web'){if(rendering)throw failure('Ya hay un render en curso.',409);rendering={dir,cancel:null};try{return await tutorialWeb.render(req,res,{manifest:previo,dir});}finally{rendering=null;}}if(previo?.style==='motion-flujo'){if(rendering)throw failure('Ya hay un render en curso.',409);rendering={dir,cancel:null};try{return await flujo.render(req,res,{manifest:previo,dir});}finally{rendering=null;}}if(previo?.style==='cartoon-3d'){if(rendering)throw failure('Ya hay un render en curso.',409);rendering={dir,cancel:null};try{return await cartoon.render(req,res,{manifest:previo,dir});}finally{rendering=null;}}}
-  if(rendering)throw failure('Ya hay un render en curso.',409);
-  if(locks.has(dir))throw failure('El proyecto está ocupado.',409);
-  locks.add(dir);const job={dir,cancelled:false,cancel:null,controller:new AbortController()};rendering=job;
+  if(colaRender.tiene(dir))throw failure('Este proyecto ya tiene un render en curso o en cola.',409);
+  let previo=null;try{previo=await read(dir);}catch{}
+  const esEspecial=previo?.style==='tutorial-web'||previo?.style==='motion-flujo'||previo?.style==='cartoon-3d';
+  if(esEspecial&&previo.production?.status!=='ready')throw failure('Composición incompleta: prepara el proyecto antes de renderizar.',409);
+  if(!esEspecial&&locks.has(dir))throw failure('El proyecto está ocupado.',409);
+  const send=data=>{if(!res.destroyed)res.write(`data: ${JSON.stringify(data)}\n\n`);};
+  const abrirSse=()=>{if(!res.headersSent){res.setHeader('Content-Type','text/event-stream; charset=utf-8');res.setHeader('Cache-Control','no-cache, no-transform');res.flushHeaders?.();}};
+  let keepalive=null;
+  let encolado=false;
+  const alCerrarEnCola=()=>{if(!res.writableEnded)colaRender.cancelar(dir);};
+  if(colaRender.ocupado()){
+   encolado=true;
+   abrirSse();
+   send({type:'tool_start',tool:{id:'t_cola',name:'Cola de render',target:'Esperando turno automático para renderizar',status:'running'}});
+   keepalive=setInterval(()=>{if(!res.destroyed)res.write(': keepalive\n\n');},15000);
+   res.on('close',alCerrarEnCola);
+  }
+  let turno;
+  try{
+   turno=await colaRender.adquirir(dir,{
+    alCambiarPosicion:(pos,total)=>{
+     const msg=`En cola de render (turno ${pos} de ${total}) — comenzará automáticamente al terminar el video actual…`;
+     send({type:'tool_progress',toolId:'t_cola',message:msg});
+     send({type:'progress',stage:'cola',progress:0,position:pos,total,message:msg});
+    }
+   });
+  }catch(e){
+   if(keepalive)clearInterval(keepalive);
+   res.off('close',alCerrarEnCola);
+   if(res.headersSent){send({type:'error',message:e.message,cancelled:Boolean(e.cancelled)});res.end();return;}
+   throw e;
+  }
+  if(keepalive)clearInterval(keepalive);
+  res.off('close',alCerrarEnCola);
+  if(encolado){
+   send({type:'tool_complete',toolId:'t_cola',output:'Turno obtenido. Iniciando render del proyecto.'});
+  }
+  const {job,liberar}=turno;
+  if(esEspecial){
+   const onCancel=(fn)=>{job.cancel=fn;};
+   try{
+    if(previo?.style==='tutorial-web')return await tutorialWeb.render(req,res,{manifest:previo,dir,onCancel});
+    if(previo?.style==='motion-flujo')return await flujo.render(req,res,{manifest:previo,dir,onCancel});
+    if(previo?.style==='cartoon-3d')return await cartoon.render(req,res,{manifest:previo,dir,onCancel});
+   }finally{liberar();}
+  }
+  if(locks.has(dir)){liberar();throw failure('El proyecto está ocupado.',409);}
+  locks.add(dir);job.controller=new AbortController();
   const run=(bin,args,options={})=>exec(bin,args,{...options,env:{...process.env,PATH:ampliarPath(process.env.PATH),ELECTRON_RUN_AS_NODE:'1',...options.env},signal:job.controller.signal});
   let temp;
-  const send=data=>{if(!res.destroyed)res.write(`data: ${JSON.stringify(data)}\n\n`);};
   res.on('close',()=>{if(!res.writableEnded&&!job.committing){job.cancelled=true;job.cancel?.();}});
   try {
    const manifest=await read(dir);
@@ -727,10 +838,10 @@ export function registrarProduccion(app,{workspaceRoot,runtimeRoot,motorDir,gene
    send({type:'done',...data});res.end();
   }catch(e){if(temp&&existsSync(join(temp,'video.mp4'))){const failed=join(dir,`render-failed-${Date.now()}`);await fs.mkdir(failed);await fs.copyFile(join(temp,'video.mp4'),join(failed,'video.mp4'));await fs.writeFile(join(failed,'error.txt'),e.message);}
    if(res.headersSent){send({type:'error',message:e.message,cancelled:job.cancelled});res.end();}else throw e;}
-  finally{if(job.browser){await job.browser.close({silent:true}).catch(()=>{});job.browser=null;}if(temp)await fs.rm(temp,{recursive:true,force:true}).catch(()=>{});locks.delete(dir);if(rendering===job)rendering=null;}
+  finally{if(job.browser){await job.browser.close({silent:true}).catch(()=>{});job.browser=null;}if(temp)await fs.rm(temp,{recursive:true,force:true}).catch(()=>{});locks.delete(dir);liberar();}
  });
  app.post('/api/video/projects/:id/render',render);
  return {projectDirectory:dirFor,prepare,render,cancel(projectId,workspace){
-  if(rendering?.dir===dirFor(projectId,workspace)&&!rendering.committing){rendering.cancelled=true;rendering.cancel?.();return true;}return false;
+  return colaRender.cancelar(dirFor(projectId,workspace)).cancelled;
  }};
 }

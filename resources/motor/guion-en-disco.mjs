@@ -47,9 +47,9 @@ export function leerGuionDeDisco(cwd, { desde = 0, selectedVoice = 'Achird', top
   const g = (f) => join(cwd, 'guiones', f);
   const md = leer(g('guion.md'));
   const fuentes = [
-    { ruta: g('segments.json'), escenas: () => escenasDeJson(leerJson(g('segments.json'))) },
-    { ruta: g('flujo.json'), escenas: () => escenasDeJson(leerJson(g('flujo.json'))) },
     { ruta: g('tutorial.json'), escenas: () => escenasDeJson(leerJson(g('tutorial.json'))) },
+    { ruta: g('flujo.json'), escenas: () => escenasDeJson(leerJson(g('flujo.json'))) },
+    { ruta: g('segments.json'), escenas: () => escenasDeJson(leerJson(g('segments.json'))) },
     { ruta: g('guion.md'), escenas: () => escenasDeMarkdown(md) }
   ];
   let escenasBase = null;
@@ -62,8 +62,9 @@ export function leerGuionDeDisco(cwd, { desde = 0, selectedVoice = 'Achird', top
 
   // Los nombres y tiempos de guion.md completan lo que el JSON no trae.
   const delMd = escenasDeMarkdown(md);
+  const tutorialMeta = leerJson(g('tutorial.json')) || {};
   const extra = leerJson(g('flujo.json')) || {};
-  const titulo = (md?.match(/^#\s+(.+)$/m)?.[1] || extra.titulo || topic || 'Proyecto de video').replace(/[*_#]/g, '').trim();
+  const titulo = (md?.match(/^#\s+(.+)$/m)?.[1] || tutorialMeta.titulo || extra.titulo || topic || 'Proyecto de video').replace(/[*_#]/g, '').trim();
   let t = 0;
   const reloj = (s) => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(Math.round(s % 60)).padStart(2, '0')}`;
   const escenas = escenasBase.map((e, i) => {
@@ -98,7 +99,17 @@ export function leerGuionDeDisco(cwd, { desde = 0, selectedVoice = 'Achird', top
       fuentes: [],
       marcas: []
     },
-    guion: { titulo, duracionEstimada, palabrasTotales, ppm: 224, escenas, character: null, textoCompletoMd },
+    guion: {
+      titulo,
+      ...(tutorialMeta.sitio ? { sitio: tutorialMeta.sitio } : {}),
+      ...(tutorialMeta.portada ? { portada: tutorialMeta.portada } : {}),
+      duracionEstimada,
+      palabrasTotales,
+      ppm: 224,
+      escenas,
+      character: tutorialMeta.character || null,
+      textoCompletoMd
+    },
     voz: { textoFonetico: escenas.map((e) => e.locucion).join(' '), vozRecomendada: selectedVoice, lufsObjetivo: -16, ppm: 224 },
     respuestaChat: `🎬 **Guion recuperado de la carpeta del proyecto**\n\n**Título:** «${titulo}»\n**Hook:** «${escenas[0].locucion}»\n\n${escenas.length} escenas (~${duracionEstimada} s, ${palabrasTotales} palabras).`,
     opciones: [`Aprobar guion y generar locución con ${selectedVoice}`, 'Hacer el gancho de los primeros 3 segundos más directo'],

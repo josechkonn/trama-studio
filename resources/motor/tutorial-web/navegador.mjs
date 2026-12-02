@@ -342,10 +342,27 @@ export class Navegador {
     if (!marcados) return false
     await this.page.fill('[data-trama-login="usuario"]', c.usuario)
     await this.page.fill('[data-trama-login="clave"]', c.clave)
-    const envio = this.page.waitForNavigation({ timeout: 15000 }).catch(() => null)
     await this.page.press('[data-trama-login="clave"]', 'Enter')
-    await envio
-    await this.page.waitForLoadState('networkidle', { timeout: 8000 }).catch(() => {})
+    const limite = Date.now() + 12000
+    let clicEnviado = false
+    while (Date.now() < limite) {
+      await espera(350)
+      if (!(await this.pideLogin())) {
+        await this.page.waitForLoadState('networkidle', { timeout: 4000 }).catch(() => {})
+        return true
+      }
+      // En SPAs donde Enter no dispara el envío del formulario, pulsar el botón de envío como respaldo.
+      if (!clicEnviado && Date.now() > limite - 10200) {
+        clicEnviado = true
+        await this.page.evaluate(() => {
+          const clave = document.querySelector('[data-trama-login="clave"]')
+          const ambito = clave?.form || clave?.closest('section, article, main, [class*=card], [class*=Card]') || document
+          const btn = ambito.querySelector('button[type="submit"], input[type="submit"]') ||
+            [...ambito.querySelectorAll('button')].find((b) => /entrar|iniciar|acceder|login|sign in|ingresar/i.test(b.innerText || ''))
+          if (btn) btn.click()
+        }).catch(() => {})
+      }
+    }
     return !(await this.pideLogin())
   }
 

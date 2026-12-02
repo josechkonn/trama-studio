@@ -19,7 +19,7 @@ import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { chromium } from 'playwright-core'
 import { Navegador, LIENZOS, ACCIONES, cuadrosAVideo, limpiarCuadros, correr } from './navegador.mjs'
-import { leerCredenciales, sanearCredenciales, tieneMarcador } from './credenciales.mjs'
+import { leerCredenciales, leerCredencialesPorSitio, sanearCredenciales, tieneMarcador } from './credenciales.mjs'
 import { tokenize, normalizeWord, matchTokens, alignScenes, masterVideo, ffmpegBin } from '../medicion.mjs'
 import { mezclarSonido, resumirInforme } from '../sonido/motor.mjs'
 import { pintarMiniatura, tituloCorto } from '../miniatura.mjs'
@@ -322,22 +322,25 @@ export function crearTutorialWeb({ dirFor, transcribe, motorDir }) {
   const portadaScript = join(motorDir, 'portada.mjs')
   const hojaScript = join(motorDir, 'hoja.mjs')
 
-  /** Las escenas del guion con sus pasos: los del pedido o, si faltan, los de guiones/tutorial.json que dejó la IA. */
+  /** Las escenas del guion con sus pasos: prioriza guiones/tutorial.json en disco (que la IA edita al vuelo) y cae al pedido si no existe. */
   async function leerEscenas(body) {
-    let escenas = Array.isArray(body.guionEscenas) ? body.guionEscenas : []
+    const delPedido = Array.isArray(body.guionEscenas) ? body.guionEscenas : []
     let archivo = null
     for (const base of [body.researchPath, body.workspace].filter(Boolean)) {
       const p = join(base, 'guiones', 'tutorial.json')
       if (existsSync(p)) { try { archivo = JSON.parse(await fs.readFile(p, 'utf8')); break } catch {} }
     }
     const deArchivo = Array.isArray(archivo?.escenas) ? archivo.escenas : Array.isArray(archivo) ? archivo : []
-    if (!escenas.length) escenas = deArchivo
-    escenas = escenas.map((e, i) => {
-      const gemela = deArchivo.find((d) => d.numero === e.numero) || deArchivo[i] || {}
-      return { ...gemela, ...e, pasos: Array.isArray(e.pasos) && e.pasos.length ? e.pasos : (gemela.pasos || []), url: e.url || gemela.url }
-    })
+    let escenas = deArchivo.length ? deArchivo : delPedido
+    if (deArchivo.length && delPedido.length) {
+      escenas = deArchivo.map((d, i) => {
+        const pedido = delPedido.find((e) => e.numero === d.numero) || delPedido[i] || {}
+        return { ...pedido, ...d, pasos: Array.isArray(d.pasos) && d.pasos.length ? d.pasos : (pedido.pasos || []), url: d.url || pedido.url }
+      })
+    }
     // Las credenciales nunca van al guion ni se dicen en voz alta.
-    const credenciales = leerCredenciales(body.researchPath)
+    const primeraUrl = escenas.find((e) => e.url)?.url
+    const credenciales = leerCredenciales(body.researchPath) || (primeraUrl ? leerCredencialesPorSitio(primeraUrl) : null)
     if (credenciales?.clave && escenas.some((e) => String(e.locucion || '').includes(credenciales.clave))) {
       throw Object.assign(new Error('La locución dice la contraseña. Quítala del guion y vuelve a generar la voz.'), { status: 400 })
     }
@@ -465,8 +468,10 @@ export function crearTutorialWeb({ dirFor, transcribe, motorDir }) {
     const registro = []
     const fallos = []
     let sesionPerdida = false
-    // Si la escena ya empieza con un login a la vista (p. ej. uno fijo en la cabecera), ese login no indica nada.
-    const vigilarSesion = !muestraLogin(escena) && !(await nav.pideLogin())
+    // Si la escena ya empieza con un login a la vista (p. ej. uno fijo en la cabecera), solo se trata como bloqueo
+    // de sesión si además los pasos de la escena fallan mientras sigue apareciendo el login.
+    const enLoginAlInicio = !muestraLogin(escena) && await nav.pideLogin()
+    const vigilarSesion = !muestraLogin(escena) && !enLoginAlInicio
     // En los huecos del guion (la voz explica sin que haya una acción) el cursor apunta a lo que se nombra y se ve.
     const senalar = async (limite) => {
       if (!escena.palabras?.length || nav.zoom || cancelado()) return
@@ -490,8 +495,8 @@ export function crearTutorialWeb({ dirFor, transcribe, motorDir }) {
       } catch (e) {
         fallos.push(`paso ${j + 1} (${p.accion}): ${String(e.message).split('\n')[0].slice(0, 160)}`)
         registro.push({ paso: j, accion: p.accion, objetivo: p.t, error: true })
-        // Se perdió la sesión: el resto de la escena fallaría igual; se corta y se vuelve a grabar con sesión.
-        if (vigilarSesion && await nav.pideLogin()) { sesionPerdida = true; break }
+        // Se perdió la sesión (o la escena arrancó bloqueada en login): el resto de la escena fallaría igual.
+        if ((vigilarSesion || enLoginAlInicio) && await nav.pideLogin()) { sesionPerdida = true; break }
       }
     }
     // Una escena que no es la del login no puede acabar en un formulario de login: la sesión caducó a mitad.
@@ -527,14 +532,18 @@ export function crearTutorialWeb({ dirFor, transcribe, motorDir }) {
     return frames
   }
 
-  async function render(req, res, { manifest, dir }) {
+  async function render(req, res, { manifest, dir, onCancel } = {}) {
     if (ocupados.has(dir)) throw Object.assign(new Error('El tutorial ya se está grabando.'), { status: 409 })
     ocupados.add(dir)
-    res.setHeader('Content-Type', 'text/event-stream; charset=utf-8')
-    res.setHeader('Cache-Control', 'no-cache, no-transform')
-    res.flushHeaders?.()
+    if (!res.headersSent) {
+      res.setHeader('Content-Type', 'text/event-stream; charset=utf-8')
+      res.setHeader('Cache-Control', 'no-cache, no-transform')
+      res.flushHeaders?.()
+    }
     const send = (d) => { if (!res.destroyed) res.write(`data: ${JSON.stringify(d)}\n\n`) }
     const job = { cancelado: false }
+    const marcarCancelado = () => { job.cancelado = true }
+    if (typeof onCancel === 'function') onCancel(marcarCancelado)
     res.on('close', () => { if (!res.writableEnded) job.cancelado = true })
     const cancelado = () => job.cancelado
     const nav = new Navegador()
@@ -549,12 +558,13 @@ export function crearTutorialWeb({ dirFor, transcribe, motorDir }) {
       herramienta(send, 't_chrome', 'Chrome (navegador-trama)', `Grabación de ${manifest.escenas.length} escenas con cursor sincronizado`, { formato: manifest.format })
       send({ type: 'progress', stage: 'grabar', progress: 0.02 })
       await nav.abrir({ formato: manifest.format, visible: process.env.TRAMA_NAVEGADOR_OCULTO !== '1' })
-      const credenciales = leerCredenciales(manifest.researchPath)
+      const primeraUrl = manifest.escenas.find((e) => e.url)?.url
+      const credenciales = leerCredenciales(manifest.researchPath) || (primeraUrl ? leerCredencialesPorSitio(primeraUrl) : null)
       nav.usarCredenciales(credenciales)
       // Sesión lista antes de grabar: la cookie de sesión del ensayo no sobrevive a cerrar Chrome.
       let sesion = ''
       if (credenciales?.usuario && credenciales?.clave) {
-        const login = credenciales.sitio || manifest.escenas.find((e) => e.url && /admin|login|panel|dashboard|cuenta|account/i.test(e.url))?.url
+        const login = credenciales.sitio || manifest.escenas.find((e) => e.url && /admin|login|panel|dashboard|cuenta|account/i.test(e.url))?.url || primeraUrl
         if (login) {
           await nav.ir(login).catch(() => {})
           sesion = await nav.iniciarSesion().catch(() => false) ? ' Sesión iniciada con tus credenciales (sin grabar).' : ''
@@ -567,16 +577,17 @@ export function crearTutorialWeb({ dirFor, transcribe, motorDir }) {
         if (cancelado()) throw new Error('Grabación cancelada.')
         const id = `t_grabar_${escena.id}`
         herramienta(send, id, 'Grabar escena', `${escena.numero}. ${escena.titulo} (${escena.duracion.toFixed(1)} s, ${escena.pasos.length} acciones)`, { url: escena.url })
-        // Reintento: las escenas que ya quedaron grabadas en esta revisión no se vuelven a grabar.
+        // Reintento: solo se reaprovechan escenas que quedaron sin fallos; las que fallaron se vuelven a grabar.
         const hecha = { final: join(trabajo, `${escena.id}.mp4`), crudo: join(trabajo, `${escena.id}-crudo.mp4`), reg: join(trabajo, `${escena.id}-registro.json`) }
         if (existsSync(hecha.final) && existsSync(hecha.crudo) && existsSync(hecha.reg)) {
           try {
             const { registro, fallos = [] } = JSON.parse(await fs.readFile(hecha.reg, 'utf8'))
-            escenasListas.push({ ...escena, archivo: hecha.final, crudo: hecha.crudo, frames: Math.round(escena.duracion * FPS), registro })
-            if (fallos.length) todosFallos.push(...fallos.map((f) => `Escena ${escena.numero}: ${f}`))
-            terminada(send, id, 'Ya estaba grabada en el intento anterior: la reaprovecho.')
-            send({ type: 'progress', stage: 'grabar', progress: 0.05 + 0.65 * ((i + 1) / manifest.escenas.length) })
-            continue
+            if (!fallos.length) {
+              escenasListas.push({ ...escena, archivo: hecha.final, crudo: hecha.crudo, frames: Math.round(escena.duracion * FPS), registro })
+              terminada(send, id, 'Ya estaba grabada sin fallos en el intento anterior: la reaprovecho.')
+              send({ type: 'progress', stage: 'grabar', progress: 0.05 + 0.65 * ((i + 1) / manifest.escenas.length) })
+              continue
+            }
           } catch { /* registro roto: se graba otra vez */ }
         }
         const carpeta = join(trabajo, `${escena.id}-cuadros`)

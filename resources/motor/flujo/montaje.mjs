@@ -564,14 +564,17 @@ export function crearFlujo({ dirFor, transcribe, motorDir, runtime }) {
       return { success: true, manifest, projectDir: dir }
     } finally { ocupados.delete(dir) }
   }
-  async function render(req, res, { manifest, dir }) {
+  async function render(req, res, { manifest, dir, onCancel } = {}) {
     if (ocupados.has(dir)) throw Object.assign(new Error('El video ya se está renderizando.'), { status: 409 })
     ocupados.add(dir)
-    res.setHeader('Content-Type', 'text/event-stream; charset=utf-8')
-    res.setHeader('Cache-Control', 'no-cache, no-transform')
-    res.flushHeaders?.()
+    if (!res.headersSent) {
+      res.setHeader('Content-Type', 'text/event-stream; charset=utf-8')
+      res.setHeader('Cache-Control', 'no-cache, no-transform')
+      res.flushHeaders?.()
+    }
     const send = (d) => { if (!res.destroyed) res.write(`data: ${JSON.stringify(d)}\n\n`) }
     let cortado = false
+    if (typeof onCancel === 'function') onCancel(() => { cortado = true })
     res.on('close', () => { if (!res.writableEnded) cortado = true })
     try {
       if (manifest.audio && (!existsSync(manifest.audio.path) || await digest(manifest.audio.path) !== manifest.audio.sha256)) throw new Error('La voz cambió después de preparar el video. Vuelve a producirlo.')
