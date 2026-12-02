@@ -6,7 +6,7 @@
 //   node scripts/verificar-piezas.mjs [--runtime resources/video-runtime]
 
 import { execFile } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
@@ -25,10 +25,15 @@ const paso = (msg) => console.log(`[${((Date.now() - t0) / 1000).toFixed(1)}s] $
 
 try {
   paso(`ffmpeg for ${process.platform}-${process.arch}…`);
-  const ff = await instalarFfmpeg({ dir: join(base, 'bin'), env: {} });
+  const envFfmpeg = process.env.TRAMA_FFMPEG_BIN;
+  const envFfprobe = process.env.TRAMA_FFPROBE_BIN;
+  const yaPreparado = Boolean(envFfmpeg && envFfprobe && existsSync(envFfmpeg) && existsSync(envFfprobe));
+  const ff = yaPreparado
+    ? { ffmpeg: envFfmpeg, ffprobe: envFfprobe }
+    : await instalarFfmpeg({ dir: join(base, 'bin'), env: {} });
   const revision = await ffmpegCompleto(ff.ffmpeg);
   if (!revision.ok) throw new Error(`ffmpeg incomplete: ${revision.faltan.join(', ')}`);
-  paso(`ffmpeg OK: ${(await exec(ff.ffprobe, ['-version'])).stdout.split('\n')[0]}`);
+  paso(`ffmpeg OK${yaPreparado ? ' (reused from ci-preparar)' : ''}: ${(await exec(ff.ffprobe, ['-version'])).stdout.split('\n')[0]}`);
 
   paso('Python + nucleo…');
   const py = await asegurarPython({ grupos: ['nucleo'], actual: 'trama-sin-python', dir: join(base, 'python'), env: {} });
