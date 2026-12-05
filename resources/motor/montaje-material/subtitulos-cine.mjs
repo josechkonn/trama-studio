@@ -15,6 +15,13 @@
 // silhouette clip (from espacio-texto.py) on explicitly locked framings or true stills; the decorative word is also
 // clipped away from every reading row, so it never collides with readable text. Longer speech keeps the common
 // stack everywhere. `colocacion: franja` and `ninguno` keep their existing meaning.
+//
+// One deliberate exception is the rare glyph knockout (S9): on a short keyword, a locked silhouette shot and a real
+// collision between the depth word and a reading row, the decorative word is allowed to pass behind the spoken ink
+// and a thin halo — 1–3 px at 1080 — cuts it in exactly the shape of the front glyphs. The halo paints nothing by
+// itself: `documentosCine` emits the rear feed and that halo as a separate mask document, and the renderer uses the
+// halo as the alpha of the rear feed (see `grafoSubtitulosCine`), so what shows through it is the video itself —
+// never a stroke, never a cleared rectangle. Without an eligible event the graph is the single clean feed of today.
 import {
   cfg, COLOR_DE, ANCLA, estiloDeFrase, linea, tamano, encajar, anchoInk, ms, tiempoAss, escapar,
   limitar, composicionDePlano, titulosEnSilencio
@@ -86,6 +93,16 @@ const DESC = 0.32;         // …and below it
 const HUECO = 0.16;        // gap between two rows, as a fraction of the taller one's `\fs`
 const AIRE_EFECTO = 0.04;  // padding of a row's effect rectangle, in `\fs` units
 const MIN_TAM = 12;
+
+// The glyph knockout (S9) is rare and tightly bounded: a short keyword of a short phrase, a locked silhouette shot
+// and a real collision between the visible depth word and a reading row.
+const HALO_1080 = 2;      // thickness of the knockout halo at 1080, in pixels
+const HALO_MAX = 3;       // …never thicker than this at any frame size
+const CLAVE_PALABRA = 12; // the knocked-out keyword is a short word, in characters
+const CRUCE_MINIMO = 20;  // px² of genuine collision between the visible depth word and a reading row
+
+/** Thickness of the knockout halo: 1–3 px, scaled from the 1080 baseline. */
+export const haloRecorte = (alto) => limitar(Math.round(HALO_1080 * alto / 1080), 1, HALO_MAX);
 const AVANCE_DEFECTO = 0.72;
 const AVANCE_EM = {
   a: 0.68, b: 0.68, c: 0.607, d: 0.68, e: 0.62, f: 0.373, g: 0.68, h: 0.686, i: 0.308, j: 0.307,
@@ -135,6 +152,9 @@ function rectFila(l, tam, x, y, alinear) {
 
 /** The keyword row of a phrase (the accent line), else its first row. */
 const filaClave = (filas) => filas.find((f) => f.l.tipo === 'clave') || filas[0];
+
+const rectArea = (r) => Math.max(0, r.x1 - r.x0) * Math.max(0, r.y1 - r.y0);
+const rectSolape = (a, b) => ({ x0: Math.max(a.x0, b.x0), y0: Math.max(a.y0, b.y0), x1: Math.min(a.x1, b.x1), y1: Math.min(a.y1, b.y1) });
 
 const rectUnion = (rects) => rects.reduce((a, r) => (a ? { x0: Math.min(a.x0, r.x0), y0: Math.min(a.y0, r.y0), x1: Math.max(a.x1, r.x1), y1: Math.max(a.y1, r.y1) } : { ...r }), null);
 
@@ -250,13 +270,22 @@ function fila(ctx, f, { capa = 0, extra = '', color, fuente, colores, mayus, an 
   });
 }
 
-/** All reading rows on their own layers (shadow 2+2i, text 3+2i), plus the depth layer and the geometry below. */
+/** All reading rows on their own layers (shadow 2+2i, text 3+2i), plus the depth layer and the geometry below.
+ *
+ * Every reading row is recorded as it is painted (`ctx.legibles`), so the knockout mask and the reading track are
+ * built from the very same ink — its position, its size, its reveal — and never from a second layout.
+ */
 function eventosDeFilas(ctx, { detras = [], dibujos = [], ajuste, filas = ctx.filas } = {}) {
   const eventos = [...detras];
+  const legibles = [];
   filas.forEach((f, i) => {
     const o = (ajuste && ajuste(f, i)) || {};
-    eventos.push(...fila(ctx, f, { an: f.an, ...o, capa: 2 + i * 2 }));
+    const capa = 2 + i * 2;
+    const pintada = fila(ctx, f, { an: f.an, ...o, capa });
+    legibles.push({ f, o, capa, eventos: pintada });
+    eventos.push(...pintada);
   });
+  ctx.legibles = legibles;
   return [...eventos, ...dibujos.filter(Boolean)];
 }
 
@@ -279,19 +308,61 @@ function ajustar({ l, x, y, tam, ancho, alto, alinear = 'centro' }) {
   return { tam: t, x: limitar(x, Math.min(xMin, xMax), Math.max(xMin, xMax)), y: limitar(y, margenY + medio, alto - margenY - medio) };
 }
 
-/** A decorative giant word of the phrase, clipped by the silhouette and away from every reading row. It is drawn
- * large enough to reach past the subject, which is what makes the depth treatment visible at all. */
-function palabraDetras(ctx, { alpha = '' } = {}) {
+/** Where the decorative word of the depth treatment lands: its position, its size and its real ink box. */
+function sitioPalabraDetras(ctx) {
   const clave = filaClave(ctx.filas);
   const x = (ctx.comp.sujeto?.cx ?? 0.5) * ctx.ancho, y = (ctx.comp.sujeto?.cy ?? 0.5) * ctx.alto;
   const tam = Math.max(clave.tam, Math.round(ctx.sub.tamanos.gigante * ctx.u), Math.round(ctx.u * 0.4));
   const c = ajustar({ l: clave.l, x, y, tam, ancho: ctx.ancho, alto: ctx.alto });
-  const clip = iclipSilueta(ctx.comp.silueta || [], ctx.ancho, ctx.alto, ctx.filas.map((f) => f.rect));
+  return { clave, ...c, rect: rectFila(clave.l, c.tam, c.x, c.y, 'centro') };
+}
+
+/** A decorative giant word of the phrase, clipped by the silhouette. `excluir` drops it from the reading rows — the
+ * common case — and is empty only for the phrase whose rare knockout cuts it by shape instead of by rectangle. */
+function palabraDetras(ctx, { alpha = '', excluir = ctx.filas.map((f) => f.rect) } = {}) {
+  const sitio = sitioPalabraDetras(ctx);
+  const clip = iclipSilueta(ctx.comp.silueta || [], ctx.ancho, ctx.alto, excluir);
   return linea({
-    palabras: clave.l.palabras, desde: ctx.frase.inicio, hasta: ctx.frase.fin, x: c.x, y: c.y, an: 5, tam: c.tam,
-    fuente: clave.l.fuente, color: ctx.COLOR.acento, colores: clave.l.colores, mayus: clave.l.mayus, capa: 0,
+    palabras: sitio.clave.l.palabras, desde: ctx.frase.inicio, hasta: ctx.frase.fin, x: sitio.x, y: sitio.y, an: 5, tam: sitio.tam,
+    fuente: sitio.clave.l.fuente, color: ctx.COLOR.acento, colores: sitio.clave.l.colores, mayus: sitio.clave.l.mayus, capa: 0,
     extra: `${clip}${alpha}`, nombre: ctx.nombre, c: ctx.sub
   });
+}
+
+/**
+ * The rare intentional overlap (S9): the depth word is allowed to pass behind the spoken ink, and a thin glyph halo
+ * cuts it around the front glyphs so the reading never loses contrast. It is limited on purpose — only the depth
+ * treatment, only a short phrase with a single short keyword, only a locked silhouette shot, and only where the word
+ * really collides with a reading row. Everywhere else the rectangle exclusion stays exactly as it was.
+ *
+ * The depth word is painted outside the subject silhouette (`\iclip`), so the collision is measured on the ink that
+ * is really visible: the word's box minus the silhouette cells.
+ */
+function recorteElegible(ctx, eleccion) {
+  if (eleccion !== '01') return null;
+  if (!ctx.comp?.silueta?.length || !ctx.comp?.sujeto) return null;
+  if (ctx.frase.palabras.length > FRASE_CORTA) return null;
+  const sitio = sitioPalabraDetras(ctx);
+  if (sitio.clave.l.palabras.length !== 1 || String(sitio.clave.l.palabras[0].texto).length > CLAVE_PALABRA) return null;
+  const celdas = ctx.comp.silueta.map(([x0, y0, x1, y1]) => ({ x0: x0 * ctx.ancho, y0: y0 * ctx.alto, x1: x1 * ctx.ancho, y1: y1 * ctx.alto }));
+  let cruce = 0;
+  for (const f of ctx.filas) {
+    const comun = rectSolape(f.rect, sitio.rect);
+    let area = rectArea(comun);
+    if (!area) continue;
+    for (const celda of celdas) area -= rectArea(rectSolape(comun, celda));
+    cruce += Math.max(0, area);
+  }
+  if (cruce < CRUCE_MINIMO) return null;
+  return { halo: haloRecorte(ctx.alto), cruce, sitio };
+}
+
+/** One reading row as the knockout mask paints it: the same ink, in white, grown by the halo and with no shadow. */
+function filaMascara(ctx, { f, o, capa }, halo) {
+  const [, texto] = fila(ctx, f, {
+    ...o, capa, color: '&HFFFFFF&', colores: null, extra: `${o.extra || ''}\\bord${halo}\\3c&HFFFFFF&\\shd0`
+  });
+  return texto;
 }
 
 const PINTAR = {
@@ -374,9 +445,12 @@ const PINTAR = {
     return eventosDeFilas(ctx, { detras });
   },
 
-  // 01 behind the subject: a decorative keyword clipped by the real silhouette and by the reading rows, plus the
-  // readable phrase in front. The clipped word is a visual treatment; the reading always survives unobscured.
-  detras: (ctx) => (ctx.comp.silueta ? eventosDeFilas(ctx, { detras: palabraDetras(ctx) }) : eventosDeFilas(ctx)),
+  // 01 behind the subject: a decorative keyword clipped by the real silhouette, plus the readable phrase in front.
+  // The clipped word is a visual treatment; the reading always survives unobscured — by rectangle exclusion in the
+  // common case, and by the rare glyph halo when the word is allowed to cross the reading rows.
+  detras: (ctx) => (ctx.comp.silueta
+    ? eventosDeFilas(ctx, { detras: ctx.recorte ? [] : palabraDetras(ctx) })
+    : eventosDeFilas(ctx)),
 
   // 02 sandwich: the same clipped keyword plus a thin accent bar beside the reading block.
   sandwich: (ctx) => {
@@ -429,10 +503,13 @@ function sinCaja(l, color) {
 }
 
 /**
- * ASS events of one phrase, treated with the Cine style chosen for its shot. Mirrors eventosDeFrase's safe fallbacks
- * (too little room beside the head → wider side → lower band) but paints through the ten treatments.
+ * One phrase painted for a Cine render: its main-track events plus, when the rare glyph knockout applies, the layers
+ * that live on their own feeds — the rear ink (`retro`) and the thin halo mask (`mascara`) — and the foreground glyph
+ * events the readable track is made of (`lectura`, exactly as they were painted).
+ *
+ * Mirrors eventosDeFrase's safe fallbacks (too little room beside the head → wider side → lower band).
  */
-export function eventosDeFraseCine(frase, { indice = 0, composicion, ancho, alto, config = {}, estilo = null }) {
+export function escenaDeFraseCine(frase, { indice = 0, composicion, ancho, alto, config = {}, estilo = null }) {
   const sub = cfg('subtitulos', config);
   const COLOR = COLOR_DE(sub);
   const u = Math.min(ancho, alto);
@@ -463,7 +540,23 @@ export function eventosDeFraseCine(frase, { indice = 0, composicion, ancho, alto
     : comp.cajas[0], ancho, alto);
   const ctx = { frase, indice, comp, caja: cajaUnica, lineas, ancho, alto, u, sub, COLOR, nombre: `cine-${eleccion}` };
   ctx.filas = maquetarFilas(ctx);
-  return PINTAR_POR_ID[eleccion](ctx);
+  // The knockout decision comes before painting: the depth treatment must know whether its word may cross the rows.
+  ctx.recorte = recorteElegible(ctx, eleccion);
+  const eventos = PINTAR_POR_ID[eleccion](ctx);
+  const legibles = ctx.legibles || [];
+  return {
+    estilo: eleccion,
+    eventos,
+    lectura: legibles.map((r) => r.eventos.at(-1)),
+    retro: ctx.recorte ? palabraDetras(ctx, { excluir: [] }) : [],
+    mascara: ctx.recorte ? legibles.map((r) => filaMascara(ctx, r, ctx.recorte.halo)) : [],
+    recorte: ctx.recorte ? { halo: ctx.recorte.halo, cruce: Math.round(ctx.recorte.cruce) } : null
+  };
+}
+
+/** The ASS events of one phrase on the main track (the rear ink of a knocked-out phrase travels on its own feed). */
+export function eventosDeFraseCine(frase, opciones = {}) {
+  return escenaDeFraseCine(frase, opciones).eventos;
 }
 
 /** Silent script titles: same quiet layout, never an opaque box and never two titles on screen at once. */
@@ -476,25 +569,82 @@ function titulosCine(titulos, frases, sub) {
   return aceptados;
 }
 
-/** The whole .ass document for the Cine treatment: phrases through the ten treatments, script titles kept readable. */
-export function subtitulosAssCine({ frases, titulos = [], composiciones = [], ancho, alto, config = {} }) {
-  const sub = cfg('subtitulos', config);
+/** Every Cine phrase (and script title) painted for one render, in reading order. */
+function escenasCine({ frases, titulos = [], composiciones = [], ancho, alto, sub }) {
   const ninguno = !sub.activo || sub.colocacion === 'ninguno';
   const banda = sub.colocacion === 'franja' ? composicionDePlano(null, alto > ancho ? 'vertical' : 'horizontal') : null;
   const sitio = (plano) => banda || composiciones[plano];
-  const eventos = ninguno ? [] : frases.flatMap((f, indice) => eventosDeFraseCine(f, { indice, composicion: sitio(f.plano), ancho, alto, config: sub }));
+  const escenas = ninguno ? [] : frases.map((f, indice) => escenaDeFraseCine(f, { indice, composicion: sitio(f.plano), ancho, alto, config: sub }));
   (ninguno || sub.titulosGuion === 'nunca' ? [] : titulosCine(titulos, frases, sub)).forEach((t, k) => {
     const palabras = t.lineas.map((texto, i) => ({ texto, inicio: t.inicio + i * 0.12, fin: t.fin }));
     const frase = { palabras, inicio: t.inicio, fin: t.fin, final: false };
-    eventos.push(...eventosDeFraseCine(frase, { indice: k, composicion: sitio(t.plano), ancho, alto, config: sub, estilo: '03' }));
+    escenas.push(escenaDeFraseCine(frase, { indice: k, composicion: sitio(t.plano), ancho, alto, config: sub, estilo: '03' }));
   });
+  return escenas;
+}
+
+const CABECERA_ASS = (ancho, alto) => [
+  '[Script Info]', 'ScriptType: v4.00+', `PlayResX: ${ancho}`, `PlayResY: ${alto}`, 'WrapStyle: 2', 'ScaledBorderAndShadow: yes', '',
+  '[V4+ Styles]',
+  'Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding',
+  'Style: Base,Poppins SemiBold,80,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,0,0,5,0,0,0,1',
+  '', '[Events]', 'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text'
+];
+
+/**
+ * Every document a Cine render writes, from one single pass of the same painting:
+ *
+ *  - `principal` — the main track: reading rows, geometry and ghosts (never the rear ink of a knocked-out phrase).
+ *  - `trasero` — the rear ink of the knocked-out phrases, burned on its own feed over the clean video.
+ *  - `mascara` — the thin glyph halo of their spoken ink, as a white mask on black (the alpha of the rear feed).
+ *  - `lectura` — only the foreground glyphs, for auditing the reading (T6) without any decoration.
+ *
+ * `recortes` is how many phrases are knocked out: at 0 the render keeps the single clean feed and none of the extra
+ * documents is needed, so the common case stays exactly as it was.
+ */
+export function documentosCine({ frases, titulos = [], composiciones = [], ancho, alto, config = {} }) {
+  const sub = cfg('subtitulos', config);
+  const escenas = escenasCine({ frases, titulos, composiciones, ancho, alto, sub });
+  const documento = (eventos) => [...CABECERA_ASS(ancho, alto), ...eventos, ''].join('\n');
+  return {
+    principal: documento(escenas.flatMap((e) => e.eventos)),
+    trasero: documento(escenas.flatMap((e) => e.retro)),
+    mascara: documento(escenas.flatMap((e) => e.mascara)),
+    lectura: documento(escenas.flatMap((e) => e.lectura)),
+    recortes: escenas.filter((e) => e.recorte).length
+  };
+}
+
+/** The whole .ass document of the main Cine track: phrases through the ten treatments, titles kept readable. */
+export function subtitulosAssCine(opciones) {
+  return documentosCine(opciones).principal;
+}
+
+/**
+ * The FFmpeg filter graph of a Cine render, in the work folder (relative names, `fontsdir=fuentes`).
+ *
+ * Without an eligible knockout it is the single clean feed the render has always used. With one, the clean textured
+ * video is split: one feed burns the rear ink, a black feed renders only the thin glyph halo as a mask, and the rear
+ * feed is composited back with that mask as its alpha — so the halo is not painted, it is the clean video showing
+ * through, pixel for pixel. The mask is thresholded to pure black and white: a half-covered pixel would let rear ink
+ * and video blend instead of switching. The main document paints the spoken ink on top.
+ *
+ * `maskedmerge` would read as the natural filter, but it merges the chroma planes half and half whatever the mask says
+ * (observed on FFmpeg 9.1: a white mask still averages U/V), which would tint the rear ink; the alpha composite keeps
+ * the ink's own colour.
+ */
+export function grafoSubtitulosCine({
+  texturas = 'null', ancho, alto, fps, recortes = 0,
+  principal = 'subtitulos.ass', trasero = 'subtitulos-trasero.ass', mascara = 'subtitulos-mascara.ass'
+} = {}) {
+  if (!recortes) return `[0:v]${texturas},ass=${principal}:fontsdir=fuentes[v]`;
   return [
-    '[Script Info]', 'ScriptType: v4.00+', `PlayResX: ${ancho}`, `PlayResY: ${alto}`, 'WrapStyle: 2', 'ScaledBorderAndShadow: yes', '',
-    '[V4+ Styles]',
-    'Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding',
-    'Style: Base,Poppins SemiBold,80,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,0,0,5,0,0,0,1',
-    '',
-    '[Events]', 'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text',
-    ...eventos, ''
-  ].join('\n');
+    `[0:v]${texturas},format=yuv420p[rec_video]`,
+    '[rec_video]split=2[rec_bajo][rec_atras]',
+    `[rec_atras]ass=${trasero}:fontsdir=fuentes,format=yuva420p[rec_tinta]`,
+    `color=black:s=${ancho}x${alto}:r=${fps},ass=${mascara}:fontsdir=fuentes,format=gray,negate,lut=y='if(gt(val,127),255,0)'[rec_halo]`,
+    '[rec_tinta][rec_halo]alphamerge[rec_capa]',
+    '[rec_bajo][rec_capa]overlay=format=yuv420[rec_plano]',
+    `[rec_plano]ass=${principal}:fontsdir=fuentes[v]`
+  ].join(';');
 }

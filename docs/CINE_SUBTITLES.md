@@ -14,7 +14,7 @@ belong to, and the depth word of the silhouette treatments is clipped away from 
 
 | # | Treatment | What it does |
 |---|-----------|--------------|
-| 01 | Behind the subject | A decorative giant keyword clipped by the subject's **real silhouette** (`\iclip`) *and* by every reading row, plus the full phrase readable in the free box. |
+| 01 | Behind the subject | A decorative giant keyword clipped by the subject's **real silhouette** (`\iclip`) *and* by every reading row, plus the full phrase readable in the free box. On a short keyword that really crosses a row, the rectangle gives way to the **glyph knockout** (see below). |
 | 02 | Sandwich | The same clipped keyword (a little more transparent) plus one thin accent bar beside the reading block. |
 | 03 | Stack | The common baseline: crisp text on the shared soft shadow, no outline. |
 | 04 | Selection | A true selection frame: **one square at each corner** of the keyword's real glyphs — no edge dashes, no filled plate. |
@@ -56,6 +56,30 @@ effect was chosen:
 
 Readability is the invariant: the reading rows paint every spoken word exactly once, on its spoken frame; the clipped
 and echoed words are visual treatments on layers below them, and `colocacion: ninguno` still emits nothing.
+
+## El recorte por la forma del texto (S9)
+
+La referencia a veces pone un texto sobre otro: no los separa con una caja ni con un borde, sino con un **recorte que
+sigue la forma del texto que va por encima** («un borde invisible»). Eso es el knockout del tratamiento 01.
+
+- **Qué se ve.** La palabra decorativa gigante sigue detrás y conserva su color, pero un **halo fino — 1–3 px a 1080,
+  escalado con el cuadro** — la corta exactamente con la silueta de las letras habladas. Por ese halo se ve el video,
+  no un trazo ni un recorte cuadrado: no se pinta nada encima y no se borra ningún píxel del plano.
+- **Cuándo.** Es raro y acotado a propósito: solo el tratamiento 01, solo frases de tres palabras o menos, solo una
+  palabra clave suelta de 12 letras como mucho, solo en un plano bloqueado con silueta real, y solo si la palabra
+  decorativa **de verdad cruza** una fila de lectura (al menos 20 px² de tinta visible encima de ella). En cualquier
+  otro caso se mantiene la línea base: la palabra se recorta por rectángulo, fuera de todas las filas.
+- **Cómo se compone.** El plan de subtítulos emite cuatro documentos desde el **mismo pintado**: el principal (filas,
+  geometría, ecos), el trasero (la tinta decorativa sola), la máscara (el halo de las letras, en blanco sobre negro) y
+  la pista de lectura. El render separa el video limpio: una rama quema la tinta trasera, otra genera la máscara, y la
+  tinta trasera se compone con esa máscara como alfa (`alphamerge` + `overlay`, con la máscara umbralizada a blanco o
+  negro puro) antes de que el documento principal pinte las palabras. `maskedmerge` promediaría los planos de croma y
+  teñiría la tinta, por eso no se usa. Sin ningún evento elegible el grafo es el de siempre: una sola rama limpia.
+- **Nada antes de tiempo.** La máscara entra y sale con su palabra (misma animación de alfa), así que la tinta trasera
+  está entera donde todavía no se ha dicho nada.
+- **Pista de lectura.** Cada render de Cine deja `subtitulos-lectura.ass` junto al `video.mp4` de la entrega: solo los
+  glifos hablados, sin geometría, sin ecos y sin tinta trasera, para poder auditar la visibilidad (T6) sin adivinar qué
+  eventos son palabras. Es un archivo hermano: no añade campos al contrato del manifiesto.
 
 ## Labels and script titles
 

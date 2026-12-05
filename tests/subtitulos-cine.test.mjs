@@ -9,7 +9,8 @@ import { promisify } from 'node:util';
 import { kitPorDefecto, resolverKit, presetsIntegrados, validarPreset } from '../resources/motor/kit/catalogo.mjs';
 import { subtitulosAss, composicionDePlano, esTomaEstatica, anchoInk } from '../resources/motor/montaje-material/acabado.mjs';
 import {
-  ESTILOS_CINE, elegirEstiloCine, eventosDeFraseCine, subtitulosAssCine, iclipSilueta, usaCineAdaptativo
+  ESTILOS_CINE, elegirEstiloCine, eventosDeFraseCine, subtitulosAssCine, iclipSilueta, usaCineAdaptativo,
+  escenaDeFraseCine, documentosCine, grafoSubtitulosCine, haloRecorte
 } from '../resources/motor/montaje-material/subtitulos-cine.mjs';
 import { ffmpegBin } from '../resources/motor/medicion.mjs';
 
@@ -172,9 +173,13 @@ test('the treatment follows the shot: the lower band stays readable, depth needs
 });
 
 test('the behind-the-subject treatment clips in screen coordinates and keeps a readable, unobscured line', async () => {
-  // A short phrase on a locked shot: 01 paints a decorative clipped word behind the subject plus a readable line.
-  const frase = { palabras: [{ texto: 'luz', inicio: 0, fin: 0.25 }, { texto: 'y', inicio: 0.3, fin: 0.4 }, { texto: 'sombra', inicio: 0.6, fin: 0.9 }], inicio: 0, fin: 1.2, final: false };
-  const eventos = eventosDeFraseCine(frase, { indice: 0, composicion: compLateral, ancho: 1280, alto: 720, config: conCine() });
+  // A phrase with more than three words on a locked shot: 01 paints a decorative clipped word behind the subject plus a
+  // readable line, and the word is clipped away from every reading row (the rare knockout only takes short keywords).
+  const frase = {
+    palabras: [{ texto: 'luz', inicio: 0, fin: 0.25 }, { texto: 'y', inicio: 0.3, fin: 0.4 }, { texto: 'sombra', inicio: 0.6, fin: 0.9 }, { texto: 'quieta', inicio: 0.95, fin: 1.2 }],
+    inicio: 0, fin: 1.5, final: false
+  };
+  const eventos = eventosDeFraseCine(frase, { indice: 0, composicion: compLateral, ancho: 1280, alto: 720, config: conCine(), estilo: '01' });
   const todas = eventos.filter((l) => /^Dialogue: \d+,/.test(l)).join('\n');
   assert.match(todas, /,cine-01,/, 'the style marker travels in the Name field');
   // A decorative clipped word behind the subject…
@@ -186,7 +191,7 @@ test('the behind-the-subject treatment clips in screen coordinates and keeps a r
   const legibles = eventos.filter((l) => /,cine-01,/.test(l) && !/\\iclip\(/.test(l));
   assert.ok(legibles.length, 'a readable line exists outside the clip');
   const dicho = legibles.join('\n');
-  for (const palabra of ['luz', 'y', 'sombra']) assert.match(dicho, new RegExp(palabra), `the readable line carries «${palabra}»`);
+  for (const palabra of ['luz', 'y', 'sombra', 'quieta']) assert.match(dicho, new RegExp(palabra), `the readable line carries «${palabra}»`);
   assert.match(legibles.join('\n'), /\\t\(300,440,\\alpha&H00&\\blur0\)/, 'the second word reveals on its spoken frame');
 
   // The clip is SCREEN-ABSOLUTE: the silhouette rectangle is a hole at its own frame coordinates.
@@ -225,7 +230,7 @@ test('the behind-the-subject treatment clips in screen coordinates and keeps a r
     estable: true,
     sujeto: { cx: 0.5, cy: 0.5 }
   };
-  const visibles = eventosDeFraseCine(frase, { indice: 0, composicion: compTest, ancho: 1280, alto: 720, config: conCine() });
+  const visibles = eventosDeFraseCine(frase, { indice: 0, composicion: compTest, ancho: 1280, alto: 720, config: conCine(), estilo: '01' });
   assert.ok(visibles.some((l) => /\\iclip\(m /.test(l)), 'the decorative word is clipped by the silhouette');
   const { cuenta } = await render([cabecera(1280, 720), ...visibles].join('\n'), { en: 0.9 });
   assert.equal(cuenta(445, 100, 885, 620), 0, 'nothing is painted inside the silhouette (the mask is a real hole)');
@@ -602,5 +607,359 @@ test('every spoken word stays exactly once in the reading rows of every treatmen
     const filas = filasLegibles(eventosDeEstilo(estilo, comp, indice));
     const dicho = filas.flat().map(textoDelEvento).join(' ').toLowerCase();
     for (const w of ['luz', 'y', 'sombra']) assert.match(dicho, new RegExp(`\\b${w}\\b`), `style ${estilo} keeps «${w}»`);
+  }
+});
+
+// ── S9: the rare glyph knockout ───────────────────────────────────────────────────────────────────────────────────
+// A rear decorative word may pass behind the spoken ink, but never over it: a thin halo — 1–3 px at 1080 — cuts the
+// rear ink in exactly the shape of the front glyphs and lets the video itself show through. Nothing is painted there
+// and nothing of the video is cleared: the rear feed is a separate document, the halo is a mask, and the two are
+// composited before the main track paints the words.
+
+const ANCHO_RECORTE = 1920, ALTO_RECORTE = 1080, HALO_1080 = 2;
+/** A shot where the giant keyword really crosses a reading row: the subject column hides its middle, so the visible
+ *  ink on the right runs into the words. */
+const compRecorte = {
+  modo: 'lateral', cajas: [{ x0: 0.62, y0: 0.25, x1: 0.98, y1: 0.85, alinear: 'centro' }],
+  silueta: [[0.3, 0.05, 0.7, 0.95]], estable: true, sujeto: { cx: 0.5, cy: 0.5 }
+};
+/** «penumbra» is the keyword and the first word: its giant copy is already on screen while the rest reveals. */
+const fraseRecorte = {
+  palabras: [
+    { texto: 'penumbra', inicio: 0, fin: 0.3 }, { texto: 'de', inicio: 0.4, fin: 0.55 }, { texto: 'luz', inicio: 0.7, fin: 1.0 }
+  ], inicio: 0, fin: 1.6, final: false
+};
+const escenaRecorte = ({ frase = fraseRecorte, ...extra } = {}) => escenaDeFraseCine(frase, {
+  indice: 0, composicion: compRecorte, ancho: ANCHO_RECORTE, alto: ALTO_RECORTE, config: conCine(), estilo: '01', ...extra
+});
+const docsRecorte = (extra = {}) => documentosCine({
+  frases: [{ ...fraseRecorte, plano: 0 }], composiciones: [compRecorte], ancho: ANCHO_RECORTE, alto: ALTO_RECORTE, config: conCine(), ...extra
+});
+
+/** Pixel reader of one raw RGB frame: the four inks of this harness plus the controlled video colour. */
+function marcoRecorte(buffer, ancho, alto) {
+  const px = (x, y) => [...buffer.subarray((y * ancho + x) * 3, (y * ancho + x) * 3 + 3)];
+  const clase = (p) => {
+    const [r, g, b] = p;
+    if (b > 140 && r < 110 && g < 110) return 'video';
+    if (r > 200 && g > 200 && b > 200) return 'blanco';
+    if (r > 140 && g > 140 && b < 140) return 'tinta';
+    if (r < 60 && g < 60 && b < 60) return 'negro';
+    return 'otro';
+  };
+  const conjunto = (acepta) => {
+    const s = new Set();
+    for (let y = 0; y < alto; y++) for (let x = 0; x < ancho; x++) if (acepta(clase(px(x, y)))) s.add(y * ancho + x);
+    return s;
+  };
+  /** Chebyshev distance from a pixel to the nearest pixel of a set (`max + 1` when it is farther than `max`). */
+  const distancia = (x, y, set, max = 8) => {
+    for (let d = 0; d <= max; d++) for (let dy = -d; dy <= d; dy++) for (let dx = -d; dx <= d; dx++) {
+      if (Math.max(Math.abs(dx), Math.abs(dy)) !== d) continue;
+      if (set.has((y + dy) * ancho + (x + dx))) return d;
+    }
+    return max + 1;
+  };
+  return { px, clase, conjunto, distancia, ancho, alto };
+}
+
+/** Writes the four documents of a Cine render in a scratch folder and renders frames through the real graph. */
+async function tallerRecorte(docs, { ancho = ANCHO_RECORTE, alto = ALTO_RECORTE, duracion = 3 } = {}) {
+  const dir = await fs.mkdtemp(join(os.tmpdir(), 'cine-knock-'));
+  const documentos = {
+    'subtitulos.ass': docs.principal, 'subtitulos-trasero.ass': docs.trasero,
+    'subtitulos-mascara.ass': docs.mascara, 'lectura.ass': docs.lectura
+  };
+  for (const [nombre, contenido] of Object.entries(documentos)) await fs.writeFile(join(dir, nombre), contenido);
+  const frame = async (grafo, en) => {
+    const { stdout } = await exec(ffmpegBin(), [
+      '-v', 'error', '-f', 'lavfi', '-i', `color=c=0x0000FF:s=${ancho}x${alto}:d=${duracion}:r=25`,
+      '-ss', String(en), '-filter_complex', grafo, '-map', '[v]', '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'
+    ], { cwd: dir, encoding: 'buffer', maxBuffer: 96 * 1024 * 1024 });
+    return marcoRecorte(stdout, ancho, alto);
+  };
+  return { dir, frame, cerrar: () => fs.rm(dir, { recursive: true, force: true }) };
+}
+
+const TRASERO_SOLO = '[0:v]null,ass=subtitulos-trasero.ass:fontsdir=fuentes[v]';
+const PRINCIPAL_SOLO = '[0:v]null,ass=subtitulos.ass:fontsdir=fuentes[v]';
+const MASCARA_SOLA = `color=black:s=${ANCHO_RECORTE}x${ALTO_RECORTE}:r=25,ass=subtitulos-mascara.ass:fontsdir=fuentes,format=gray,lut=y='if(gt(val,127),255,0)'[v]`;
+
+test('the knockout halo is thin and scalable: 1–3 px, from the 1080 baseline', () => {
+  assert.equal(haloRecorte(1080), HALO_1080);
+  assert.equal(haloRecorte(720), 1);
+  assert.equal(haloRecorte(1080), 2);
+  assert.equal(haloRecorte(1920), 3, 'a vertical frame never gets a thicker halo than 3 px');
+});
+
+test('the knockout is rare: only the depth word of a short keyword that really crosses a reading row', () => {
+  const escena = escenaRecorte();
+  assert.equal(escena.estilo, '01');
+  assert.ok(escena.recorte, 'the eligible phrase is knocked out');
+  assert.equal(escena.recorte.halo, HALO_1080);
+  // The rear ink lives on its own feed: out of the main track, with the silhouette clip only (no row rectangles).
+  assert.ok(escena.retro.length >= 1, 'the rear word is emitted on its own feed');
+  assert.equal(escena.eventos.filter((l) => /\\iclip\(/.test(l)).length, 0, 'the main track carries no rear word');
+  const clipRetro = escena.retro.find((l) => /\\iclip\(/.test(l));
+  assert.equal(rectsDeClip(clipRetro), compRecorte.silueta.length, 'no rectangle exclusion: the halo does the cutting');
+  assert.equal(escena.mascara.length, filasLegibles(escena.eventos).length, 'one mask event per reading row');
+  for (const m of escena.mascara) {
+    assert.match(m, new RegExp(`\\\\bord${HALO_1080}\\\\3c&HFFFFFF&`), 'the mask is the glyph plus its thin halo');
+    assert.match(m, /\\c&HFFFFFF&/, 'the mask paints white, never a colour');
+    assert.doesNotMatch(m, /\\c&H3CF0E6&/, 'no ink colour leaks into the mask');
+  }
+  // A mask that ignored the reveal would cut the rear word before the words appear.
+  for (const m of escena.mascara) assert.match(m, /\\alpha&HFF&\\blur14\\t\(\d+,\d+,\\alpha&H00&/, 'the mask reveals with its word');
+
+  // Everything else keeps the clean T3 baseline: short keyword, single word, locked shot, real crossing.
+  const sinCruce = { ...compRecorte, silueta: [[0, 0, 1, 1]] };
+  assert.equal(escenaRecorte({ composicion: sinCruce }).recorte, null, 'a whole-frame silhouette hides the word: nothing to knock out');
+  assert.equal(escenaRecorte({ composicion: { ...compRecorte, silueta: null } }).recorte, null, 'no silhouette, no occlusion');
+  assert.equal(escenaRecorte({ estilo: '03' }).recorte, null, 'the common stack never knocks anything out');
+  const fraseLarga = { ...fraseRecorte, palabras: [...fraseRecorte.palabras, { texto: 'quieta', inicio: 1.1, fin: 1.4 }] };
+  assert.equal(escenaRecorte({ frase: fraseLarga }).recorte, null, 'longer speech keeps the quiet stack');
+  const claveLarga = { ...fraseRecorte, palabras: [{ texto: 'extraordinariamente', inicio: 0, fin: 0.5 }, { texto: 'de', inicio: 0.6, fin: 0.7 }, { texto: 'luz', inicio: 0.8, fin: 1 }] };
+  assert.equal(escenaRecorte({ frase: claveLarga }).recorte, null, 'only a short keyword may be knocked out');
+  // Without the knockout the depth word keeps the rectangle exclusion of T3.
+  const base = escenaRecorte({ composicion: { ...compRecorte, silueta: null } });
+  const conExclusion = escenaRecorte({ frase: fraseLarga });
+  const detras = conExclusion.eventos.find((l) => /\\iclip\(/.test(l));
+  assert.ok(detras, 'a non-eligible depth word stays on the main track');
+  assert.equal(rectsDeClip(detras), compRecorte.silueta.length + filasLegibles(conExclusion.eventos).length, 'the rear word is still clipped away from every reading row');
+  assert.ok(base.eventos.length > 0);
+});
+
+test('the Cine render splits into main, rear and mask documents plus a reading-only track', () => {
+  const docs = docsRecorte();
+  assert.equal(docs.recortes, 1);
+  const eventos = (doc) => doc.split('\n').filter(esEvento);
+  assert.equal(eventos(docs.principal).filter((l) => /\\iclip\(/.test(l)).length, 0, 'the main document carries no rear ink');
+  const retro = eventos(docs.trasero);
+  assert.ok(retro.length >= 1, 'the rear ink is its own document');
+  assert.ok(retro.every((l) => rectsDeClip(l) === compRecorte.silueta.length), 'the rear feed is only clipped by the silhouette');
+  assert.equal(eventos(docs.mascara).length, filasLegibles(eventos(docs.principal)).length, 'the mask follows the reading rows');
+  // The reading track: only foreground glyphs, no geometry, no ghosts, no rear ink.
+  const lectura = eventos(docs.lectura);
+  assert.ok(lectura.length >= 1);
+  assert.ok(lectura.every((l) => !/\\p1/.test(l) && capaDe(l) >= 2 && !/\\iclip\(/.test(l)), 'the reading track is only the words');
+  const dicho = lectura.map(textoDelEvento).join(' ');
+  for (const palabra of ['penumbra', 'de', 'luz']) assert.match(dicho, new RegExp(`\\b${palabra}\\b`));
+  assert.equal(lectura.some((l) => /cine-0[0-9]/.test(l) && capaDe(l) < 2), false);
+
+  // The graph: one clean feed when nothing is knocked out, the three feeds and the mask when something is.
+  const simple = grafoSubtitulosCine({ texturas: 'null', ancho: 1280, alto: 720, fps: 25, recortes: 0 });
+  assert.equal(simple, '[0:v]null,ass=subtitulos.ass:fontsdir=fuentes[v]', 'no eligible event, no extra graph');
+  const compuesto = grafoSubtitulosCine({ texturas: 'null', ancho: 1280, alto: 720, fps: 25, recortes: 1 });
+  assert.match(compuesto, /split=2/, 'the clean video feeds both the base and the rear ink');
+  assert.match(compuesto, /subtitulos-trasero\.ass/);
+  assert.match(compuesto, /color=black:s=1280x720/, 'the mask is rendered on black, so only its own ink counts');
+  assert.match(compuesto, /subtitulos-mascara\.ass/);
+  assert.match(compuesto, /lut=y='if\(gt\(val,127\),255,0\)'/, 'the mask is hard black or white: no blended pixels');
+  assert.match(compuesto, /\[rec_tinta\]\[rec_halo\]alphamerge|\[rec_capa\]/);
+  assert.ok(compuesto.indexOf('subtitulos-mascara.ass') < compuesto.indexOf('alphamerge'), 'the halo becomes the alpha of the rear feed');
+  assert.ok(compuesto.indexOf('subtitulos-trasero.ass') < compuesto.lastIndexOf('ass=subtitulos.ass'), 'the rear ink is composited before the words are painted');
+  assert.match(compuesto, /\[rec_plano\]ass=subtitulos\.ass:fontsdir=fuentes\[v\]$/, 'the main track paints last');
+
+  // A render where nothing collides keeps every document empty but the main one, which keeps the depth word.
+  // Here the depth treatment is chosen (locked shot, short phrase) but the subject column covers the words, so the
+  // word has nothing to cross: the T3 rectangle exclusion stays and no extra feed is built.
+  const compSinCruce = { ...compRecorte, silueta: [[0.6, 0.2, 1, 0.9]] };
+  const sinRecorte = documentosCine({ frases: [{ ...FRASE_CORTA, plano: 0 }], composiciones: [compSinCruce], ancho: ANCHO_RECORTE, alto: ALTO_RECORTE, config: conCine() });
+  assert.equal(sinRecorte.recortes, 0);
+  assert.equal(sinRecorte.trasero.split('\n').filter(esEvento).length, 0);
+  assert.equal(sinRecorte.mascara.split('\n').filter(esEvento).length, 0);
+  assert.match(sinRecorte.principal, /\\iclip\(m /, 'the depth word stays in the main track, clipped by rectangle');
+  assert.equal(sinRecorte.principal, subtitulosAssCine({ frases: [{ ...FRASE_CORTA, plano: 0 }], composiciones: [compSinCruce], ancho: ANCHO_RECORTE, alto: ALTO_RECORTE, config: conCine() }));
+});
+
+test('the knockout cuts the rear ink in the shape of the front glyphs and reveals the video through it', async () => {
+  const docs = docsRecorte();
+  assert.equal(docs.recortes, 1, 'the phrase really takes the knockout');
+  const taller = await tallerRecorte(docs);
+  try {
+    const grafo = grafoSubtitulosCine({ texturas: 'null', ancho: ANCHO_RECORTE, alto: ALTO_RECORTE, fps: 25, recortes: docs.recortes });
+    const compuesto = await taller.frame(grafo, 1.4);
+    const trasero = await taller.frame(TRASERO_SOLO, 1.4);
+    const frente = await taller.frame(PRINCIPAL_SOLO, 1.4);
+    const tinta = trasero.conjunto((c) => c === 'tinta');
+    const pintura = frente.conjunto((c) => c !== 'video');
+    assert.ok(tinta.size > 0, 'the rear word is really painted');
+    assert.ok(pintura.size > 0, 'the front ink is really painted');
+
+    // The words arrive untouched and the rear ink keeps its colour everywhere except the halo.
+    let frenteIgual = 0;
+    for (const k of pintura) { const x = k % ANCHO_RECORTE, y = (k - x) / ANCHO_RECORTE; if (compuesto.clase(compuesto.px(x, y)) === frente.clase(frente.px(x, y))) frenteIgual++; }
+    assert.ok(frenteIgual >= pintura.size * 0.98, `the front ink survives the composite (${frenteIgual}/${pintura.size})`);
+    let conservada = 0;
+    for (const k of tinta) { const x = k % ANCHO_RECORTE, y = (k - x) / ANCHO_RECORTE; if (compuesto.clase(compuesto.px(x, y)) === 'tinta') conservada++; }
+    assert.ok(conservada >= tinta.size * 0.9, `the rear ink is not erased (${conservada}/${tinta.size})`);
+
+    // The halo: rear ink replaced by the controlled video colour, inside it and nowhere else.
+    const cortes = [];
+    let negroFuera = 0;
+    for (const k of tinta) {
+      const x = k % ANCHO_RECORTE, y = (k - x) / ANCHO_RECORTE;
+      const c = compuesto.clase(compuesto.px(x, y));
+      const d = compuesto.distancia(x, y, pintura);
+      // Past the halo the rear ink keeps its colour: the knockout paints no stroke and no plate over it.
+      if (c === 'negro' && d > HALO_1080 + 1) negroFuera++;
+      if (c !== 'video') continue;
+      cortes.push([x, y, d]);
+    }
+    assert.equal(negroFuera, 0, 'the knockout paints no black over or beside the rear ink');
+    assert.ok(cortes.length > 0, 'the rear ink is really cut around the front ink');
+    const lejos = cortes.filter(([, , d]) => d > HALO_1080 + 1);
+    assert.equal(lejos.length, 0, `every cut pixel is inside the front glyph halo (${lejos.length} are far from the glyphs)`);
+    assert.ok(Math.max(...cortes.map(([, , d]) => d)) <= HALO_1080, 'the halo is a thin outline of the glyph');
+
+    // Glyph shape, not a rectangle: the rear ink shows again inside the front text's own box, away from the letters.
+    const xs = [...pintura].map((k) => k % ANCHO_RECORTE), ys = [...pintura].map((k) => (k - (k % ANCHO_RECORTE)) / ANCHO_RECORTE);
+    const caja = { x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) };
+    let dentro = 0;
+    for (const k of tinta) {
+      const x = k % ANCHO_RECORTE, y = (k - x) / ANCHO_RECORTE;
+      if (x < caja.x0 || x > caja.x1 || y < caja.y0 || y > caja.y1) continue;
+      if (compuesto.clase(compuesto.px(x, y)) !== 'tinta') continue;
+      if (compuesto.distancia(x, y, pintura, 4) <= HALO_1080 + 1) continue;
+      dentro++;
+    }
+    assert.ok(dentro > 0, 'the rear ink survives inside the front text box: the cut follows the glyphs, not the box');
+  } finally { await taller.cerrar(); }
+});
+
+test('nothing is cut before the front word is revealed', async () => {
+  const docs = docsRecorte();
+  const taller = await tallerRecorte(docs);
+  try {
+    const grafo = grafoSubtitulosCine({ texturas: 'null', ancho: ANCHO_RECORTE, alto: ALTO_RECORTE, fps: 25, recortes: docs.recortes });
+    // Before the reveal («de» starts at 0.4 s, «luz» at 0.7 s) only the keyword is on screen.
+    const compuesto = await taller.frame(grafo, 0.2);
+    const trasero = await taller.frame(TRASERO_SOLO, 0.2);
+    const frente = await taller.frame(PRINCIPAL_SOLO, 0.2);
+    const mascaraFutura = await taller.frame(MASCARA_SOLA, 1.4);
+    const tinta = trasero.conjunto((c) => c === 'tinta');
+    const pintura = frente.conjunto((c) => c !== 'video');
+    assert.ok(tinta.size > 0 && pintura.size > 0);
+    const cortes = [];
+    for (const k of tinta) {
+      const x = k % ANCHO_RECORTE, y = (k - x) / ANCHO_RECORTE;
+      if (compuesto.clase(compuesto.px(x, y)) !== 'video') continue;
+      cortes.push([x, y, compuesto.distancia(x, y, pintura)]);
+    }
+    assert.ok(cortes.length > 0, 'the halo already cuts around the word that is on screen');
+    assert.equal(cortes.filter(([, , d]) => d > HALO_1080 + 1).length, 0, 'and only around it');
+    // Where the mask will later be, the rear ink is still whole: the knockout waits for its word.
+    const haloFuturo = mascaraFutura.conjunto((c) => c === 'blanco');
+    let intacto = 0;
+    for (const k of haloFuturo) {
+      const x = k % ANCHO_RECORTE, y = (k - x) / ANCHO_RECORTE;
+      if (pintura.has(k)) continue; // the revealed keyword is already cut, as it should be
+      if (trasero.clase(trasero.px(x, y)) !== 'tinta') continue;
+      if (compuesto.clase(compuesto.px(x, y)) === 'tinta') intacto++;
+    }
+    assert.ok(intacto > 0, 'the rear ink is untouched under the words that have not been said yet');
+  } finally { await taller.cerrar(); }
+});
+
+// ── S9 in the renderer: the render really splits the feeds and publishes the reading track ────────────────────────
+
+/** A fake express response that collects the SSE events of the render. */
+function respuestaFalsa() {
+  const datos = [];
+  const res = {
+    headersSent: false, writableEnded: false, destroyed: false, datos,
+    setHeader() {}, flushHeaders() { this.headersSent = true; },
+    write(linea) { const m = /^data: (.*)\n\n$/.exec(linea); if (m) datos.push(JSON.parse(m[1])); return true; },
+    end() { this.writableEnded = true; }, on() { return this; }, off() { return this; }
+  };
+  return res;
+}
+
+test('the renderer burns the rear ink on its own feed and leaves the reading track beside the video', async () => {
+  const { crearMontajeMaterial } = await import('../resources/motor/montaje-material/montaje.mjs');
+  const base = kitPorDefecto();
+  const kit = {
+    ...base,
+    color: { ...base.color, activo: false },
+    transiciones: { ...base.transiciones, activo: false, empuje: { narrado: 0, imagen: 0, largo: 0 } },
+    subtitulos: { ...base.subtitulos, estiloCine: true }
+  };
+  const taller = await fs.mkdtemp(join(os.tmpdir(), 'cine-render-'));
+  const proyecto = join(taller, 'proyecto');
+  const research = join(taller, 'research');
+  try {
+    await fs.mkdir(join(proyecto), { recursive: true });
+    await fs.mkdir(join(research, 'material'), { recursive: true });
+    const audioPath = join(taller, 'voz.wav');
+    await exec(ffmpegBin(), ['-v', 'error', '-f', 'lavfi', '-i', 'sine=frequency=330:duration=2.2', '-c:a', 'pcm_s16le', audioPath]);
+    await exec(ffmpegBin(), ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=blue:s=320x240:d=3:r=25', '-pix_fmt', 'yuv420p', join(research, 'material', 'T01_a.mov')]);
+    await fs.writeFile(join(research, 'guion.md'), [
+      '| # | escena | t (s) | dur | fuente | movimiento | narración |',
+      '|---|---|---|---|---|---|---|',
+      '| 1 | E1 | 0 | 2,20 | rodaje-persona | plano fijo, trípode | «luz y sombra» |'
+    ].join('\n'));
+    await fs.writeFile(join(research, 'material', 'indice.md'), '| archivo | tipo | toma o fondo | planos | nota |\n|---|---|---|---|---|\n| T01_a.mov | rodaje | T01 | 1 | azul |\n');
+    // A locked shot with a real silhouette beside the words, so the giant keyword really crosses a reading row.
+    const analisis = {
+      cobertura: 0.3, caja: [0.36, 0.05, 0.64, 0.95], cabeza: [0.44, 0.05, 0.56, 0.28], centro: [0.5, 0.3],
+      silueta: [[0.3, 0.05, 0.7, 0.95]]
+    };
+    const motor = crearMontajeMaterial({
+      dirFor: () => proyecto,
+      transcribe: async () => [
+        { text: 'luz', start: 0.1, end: 0.3 }, { text: 'y', start: 0.35, end: 0.5 }, { text: 'sombra', start: 0.6, end: 1.1 }
+      ],
+      espacio: async () => [analisis],
+      kitDelEstilo: async () => kit
+    });
+    const cuerpo = { projectId: 'cine-recorte', title: 'Recorte', format: 'horizontal', estiloUsuarioId: 'cine-director', audioPath, researchPath: research };
+    const { manifest } = await motor.prepare(cuerpo, { onEvent: () => {} });
+    const res = respuestaFalsa();
+    await motor.render({}, res, { manifest, dir: proyecto, onCancel: () => {} });
+    const final = res.datos.find((d) => d.type === 'done' || d.type === 'error');
+    assert.equal(final?.type, 'done', final?.message);
+
+    // The readable track travels beside the video: only the words, nothing to interpret.
+    const lecturaPath = join(final.videoPath, '..', 'subtitulos-lectura.ass');
+    const lectura = await fs.readFile(lecturaPath, 'utf8');
+    const eventos = lectura.split('\n').filter(esEvento);
+    assert.ok(eventos.length >= 1, 'the reading track carries the words');
+    assert.match(lectura, /sombra/);
+    assert.ok(eventos.every((l) => !/\\p1/.test(l) && !/\\iclip\(/.test(l) && capaDe(l) >= 2), 'no geometry, no ghosts, no rear ink');
+
+    // And in the video itself the rear ink passes *behind* the words: it is still there inside the reading box, with
+    // the clean take (blue) showing through the thin halo that separates it from the glyphs.
+    const { stdout } = await exec(ffmpegBin(), ['-v', 'error', '-ss', '1.2', '-i', final.videoPath, '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'],
+      { encoding: 'buffer', maxBuffer: 32 * 1024 * 1024 });
+    const ancho = final.width, alto = final.height;
+    const px = (x, y) => [...stdout.subarray((y * ancho + x) * 3, (y * ancho + x) * 3 + 3)];
+    const clase = (p) => {
+      const [r, g, b] = p;
+      if (r > 170 && g > 170 && b < 150) return 'tinta';
+      if (r > 190 && g > 190 && b > 190) return 'blanco';
+      if (b > 120 && b > r + 60 && b > g + 60) return 'video';
+      if (r < 50 && g < 50 && b < 50) return 'negro';
+      return 'otro';
+    };
+    const blancos = [], tintas = [], videos = [];
+    for (let y = 0; y < alto; y += 2) for (let x = 0; x < ancho; x += 2) {
+      const c = clase(px(x, y));
+      if (c === 'blanco') blancos.push([x, y]);
+      else if (c === 'tinta') tintas.push([x, y]);
+      else if (c === 'video') videos.push([x, y]);
+    }
+    assert.ok(blancos.length > 0, 'the spoken words are painted');
+    assert.ok(tintas.length > 0, 'the accent ink (giant keyword and its reading row) is painted');
+    assert.ok(videos.length > 0, 'the take is behind everything');
+    const caja = {
+      x0: Math.min(...blancos.map(([x]) => x)), x1: Math.max(...blancos.map(([x]) => x)),
+      y0: Math.min(...blancos.map(([, y]) => y)), y1: Math.max(...blancos.map(([, y]) => y))
+    };
+    const tintaEnCaja = tintas.filter(([x, y]) => x >= caja.x0 - 2 && x <= caja.x1 + 2 && y >= caja.y0 - 2 && y <= caja.y1 + 2);
+    assert.ok(tintaEnCaja.length > 0, 'the rear ink survives inside the reading box: the cut follows the glyph shape');
+    const haloDeVideo = videos.filter(([x, y]) => blancos.some(([bx, by]) => Math.max(Math.abs(bx - x), Math.abs(by - y)) <= 8));
+    assert.ok(haloDeVideo.length > 0, 'the video shows through the halo around the glyphs');
+  } finally {
+    await fs.rm(taller, { recursive: true, force: true });
   }
 });

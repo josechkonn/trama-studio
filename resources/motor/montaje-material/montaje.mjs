@@ -20,7 +20,7 @@ import { estiloUsuarioParaManifest } from '../estilo-usuario-runtime.mjs';
 import { tieneCroma } from './croma.mjs';
 import { FPS, planosDeGuionTecnico, materialDeIndice, asignarMaterial, cronometrar, aplicarTramos, ritmoLegible } from './plan.mjs';
 import { paletasDeColor, filtroColor, filtroTexturas, transicionesDe, filtroPlano, frasesDe, tituloDeGuion, subtitulosAss, eventosSonido, composicionDePlano, esTomaEstatica } from './acabado.mjs';
-import { subtitulosAssCine, usaCineAdaptativo } from './subtitulos-cine.mjs';
+import { usaCineAdaptativo, documentosCine, grafoSubtitulosCine } from './subtitulos-cine.mjs';
 import { analizarEspacio } from './espacio.mjs';
 import { aplicarEdicion, recortarAlFin } from './edicion.mjs';
 import { mezclarSonido, leerPlan } from '../sonido/motor.mjs';
@@ -375,10 +375,17 @@ export function crearMontajeMaterial({ dirFor, transcribe, elegirTramos = null, 
       await fs.cp(FUENTES, join(trabajo, 'fuentes'), { recursive: true });
       // The adaptive Cine treatments are gated by the exact Cine style (an older kit without the flag still gets them).
       const cine = usaCineAdaptativo({ estiloId: manifest.estiloUsuario?.id, subtitulos: kit.subtitulos });
-      const ass = cine
-        ? subtitulosAssCine({ frases, titulos, composiciones, ancho, alto, config: kit.subtitulos })
-        : subtitulosAss({ frases, titulos, composiciones, ancho, alto, config: kit.subtitulos });
+      const docs = cine ? documentosCine({ frases, titulos, composiciones, ancho, alto, config: kit.subtitulos }) : null;
+      const ass = docs ? docs.principal : subtitulosAss({ frases, titulos, composiciones, ancho, alto, config: kit.subtitulos });
       await fs.writeFile(join(trabajo, 'subtitulos.ass'), ass);
+      // The rare glyph knockout needs the rear ink and its halo as their own feeds; with no eligible event the graph
+      // stays the single clean feed, so the common Cine output is byte for byte the one it was.
+      const recortes = docs?.recortes || 0;
+      if (recortes) {
+        await fs.writeFile(join(trabajo, 'subtitulos-trasero.ass'), docs.trasero);
+        await fs.writeFile(join(trabajo, 'subtitulos-mascara.ass'), docs.mascara);
+      }
+      const grafoSubtitulos = grafoSubtitulosCine({ texturas: filtroTexturas(kit.color), ancho, alto, fps: FPS, recortes });
 
       send({ type: 'progress', stage: 'join', progress: 0.74, message: 'Uniendo planos con textura y subtítulos' });
       const lista = join(trabajo, 'lista.txt');
@@ -386,7 +393,7 @@ export function crearMontajeMaterial({ dirFor, transcribe, elegirTramos = null, 
       const soloVideo = join(trabajo, 'video-solo.mp4');
       // Relative paths: the subtitle filter runs inside the work folder, so no path needs filter escaping.
       await exec(ffmpegBin(), ['-nostdin', '-v', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', 'lista.txt',
-        '-filter_complex', `[0:v]${filtroTexturas(kit.color)},ass=subtitulos.ass:fontsdir=fuentes[v]`, '-map', '[v]', '-an',
+        '-filter_complex', grafoSubtitulos, '-map', '[v]', '-an',
         '-c:v', 'libx264', '-preset', 'medium', '-crf', '18', '-pix_fmt', 'yuv420p', '-r', String(FPS),
         '-t', total.toFixed(3), soloVideo], { cwd: trabajo, signal: controller.signal, maxBuffer: 20 * 1024 * 1024 });
 
@@ -401,6 +408,9 @@ export function crearMontajeMaterial({ dirFor, transcribe, elegirTramos = null, 
       send({ type: 'progress', stage: 'master', progress: 0.92, message: 'Masterizando sonoridad' });
       const salidaDir = join(dir, `render-r${manifest.revision}-${Date.now()}`);
       await fs.mkdir(salidaDir, { recursive: true });
+      // The readable track travels beside the video (only the spoken ink, never geometry or decoration), so a later
+      // audit of the reading (T6) does not have to guess which events are words.
+      if (docs) await fs.writeFile(join(salidaDir, 'subtitulos-lectura.ass'), docs.lectura);
       const videoPath = join(salidaDir, 'video.mp4');
       const sonoridad = await masterVideo(crudo, videoPath, { lufs: -14, peak: -1.5, signal: controller.signal });
       const out = join(manifest.researchPath, 'out');
