@@ -18,6 +18,47 @@ ANCHO = 384
 COLUMNAS, FILAS = 6, 4
 
 
+def silueta_vec(sujeto, max_celdas: int = 48, filas_objetivo: int = 24) -> list:
+    """Bounded run rectangles of the subject mask, as fractions of the frame.
+
+    The montage uses these as a real vector occlusion (ASS \\iclip) for the «behind the subject» depth styles, so the
+    shape stays a faithful silhouette instead of a fake rectangle. Rows are sampled, horizontal runs are merged across
+    small gaps, and when there are still too many cells only the largest are kept: detail is bounded and deterministic.
+    """
+    alto, ancho = sujeto.shape
+    filas = max(1, min(filas_objetivo, alto))
+    celdas = []
+    for i in range(filas):
+        y0 = int(round(i * alto / filas))
+        y1 = int(round((i + 1) * alto / filas))
+        fila = sujeto[y0:y1].any(axis=0)
+        runs = []
+        x = 0
+        while x < ancho:
+            if not fila[x]:
+                x += 1
+                continue
+            x0 = x
+            while x < ancho and fila[x]:
+                x += 1
+            x1 = x
+            runs.append([x0, x1])
+        # Merge runs separated by a hair, so the mask's antialiasing does not spray tiny cells.
+        unidos = []
+        for x0, x1 in runs:
+            if unidos and x0 - unidos[-1][1] <= 3:
+                unidos[-1][1] = x1
+            else:
+                unidos.append([x0, x1])
+        for x0, x1 in unidos:
+            celdas.append([x0 / ancho, y0 / alto, x1 / ancho, y1 / alto])
+    if len(celdas) > max_celdas:
+        celdas.sort(key=lambda c: (c[2] - c[0]) * (c[3] - c[1]), reverse=True)
+        celdas = celdas[:max_celdas]
+    celdas.sort(key=lambda c: (c[1], c[0]))
+    return [[round(v, 3) for v in c] for c in celdas]
+
+
 def analizar(sesion, remove, ruta: str) -> dict:
     im = Image.open(ruta).convert("RGB")
     im.thumbnail((ANCHO, ANCHO * 2))
@@ -44,6 +85,7 @@ def analizar(sesion, remove, ruta: str) -> dict:
         "centro": [round(float(xs.mean()) / ancho, 3), round(float(ys.mean()) / alto, 3)],
         "cabeza": [round(hx0 / ancho, 3), round(y0 / alto, 3), round(hx1 / ancho, 3), round(hy1 / alto, 3)],
         "rejilla": rejilla,
+        "silueta": silueta_vec(sujeto),
     }
 
 

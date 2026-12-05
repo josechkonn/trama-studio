@@ -19,7 +19,8 @@ import { ffmpegBin, masterVideo } from '../medicion.mjs';
 import { estiloUsuarioParaManifest } from '../estilo-usuario-runtime.mjs';
 import { tieneCroma } from './croma.mjs';
 import { FPS, planosDeGuionTecnico, materialDeIndice, asignarMaterial, cronometrar, aplicarTramos, ritmoLegible } from './plan.mjs';
-import { paletasDeColor, filtroColor, filtroTexturas, transicionesDe, filtroPlano, frasesDe, tituloDeGuion, subtitulosAss, eventosSonido, composicionDePlano } from './acabado.mjs';
+import { paletasDeColor, filtroColor, filtroTexturas, transicionesDe, filtroPlano, frasesDe, tituloDeGuion, subtitulosAss, eventosSonido, composicionDePlano, esTomaEstatica } from './acabado.mjs';
+import { subtitulosAssCine, usaCineAdaptativo } from './subtitulos-cine.mjs';
 import { analizarEspacio } from './espacio.mjs';
 import { aplicarEdicion, recortarAlFin } from './edicion.mjs';
 import { mezclarSonido, leerPlan } from '../sonido/motor.mjs';
@@ -316,6 +317,9 @@ export function crearMontajeMaterial({ dirFor, transcribe, elegirTramos = null, 
       const usados = new Set();
       let reutilizados = 0;
       const tramos = [];
+      // A shot is only "stable" for a whole-shot silhouette when it is explicitly locked (or a true still) and its
+      // finishing adds no transform that would move the framing inside the shot.
+      const estaticas = [];
       for (const [i, p] of manifest.planos.entries()) {
         send({ type: 'progress', stage: 'shots', progress: redondear(0.05 + 0.6 * (i / manifest.planos.length), 2), message: `Plano ${p.numero}: ${p.archivo}` });
         const fuente = join(manifest.researchPath, 'material', p.archivo);
@@ -323,6 +327,7 @@ export function crearMontajeMaterial({ dirFor, transcribe, elegirTramos = null, 
         const imagen = IMAGENES.has(extname(fuente).toLowerCase());
         // Scene grade, then the cut transitions and the in-shot push-in (acabado.mjs).
         const acabado = [...filtroColor(paletas.get(p.escena), kit.color), ...filtroPlano({ duracion: p.duracion, entrada: transiciones[i], salida: transiciones[i + 1] || null, movimiento: p.movimiento, imagen, ancho, alto, config: kit.transiciones })];
+        estaticas.push(esTomaEstatica(p.movimiento, { imagen, transforma: acabado.some((f) => f.startsWith('scale=')) }));
         const args = imagen
           ? ['-loop', '1', '-t', dur, '-i', fuente, '-vf', [encuadre, ...acabado].join(','), '-an', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-pix_fmt', 'yuv420p', '-t', dur]
           // In-point chosen by the director (or just after the first frames); a short take holds its last frame.
@@ -352,7 +357,8 @@ export function crearMontajeMaterial({ dirFor, transcribe, elegirTramos = null, 
       });
       // Where the subject is in each shot (one frame from its middle), so the words go in the free space around it.
       send({ type: 'progress', stage: 'subtitles', progress: 0.7, message: 'Buscando el espacio libre de cada plano' });
-      let composiciones = manifest.planos.map(() => composicionDePlano(null, manifest.format));
+      const estatica = estaticas;
+      let composiciones = manifest.planos.map((_, i) => composicionDePlano(null, manifest.format, { estable: estatica[i] }));
       try {
         const frames = [];
         for (const [i, salida] of tramos.entries()) {
@@ -361,13 +367,18 @@ export function crearMontajeMaterial({ dirFor, transcribe, elegirTramos = null, 
           frames.push(frame);
         }
         const analisis = await espacio(frames, { signal: controller.signal });
-        composiciones = analisis.map((a) => composicionDePlano(a, manifest.format));
+        composiciones = analisis.map((a, i) => composicionDePlano(a, manifest.format, { estable: estatica[i] }));
       } catch (e) {
         if (controller.signal.aborted) throw e;
         manifest.avisos = [...(manifest.avisos || []), `subtítulos en la franja inferior: no pude analizar los planos (${e.message})`];
       }
       await fs.cp(FUENTES, join(trabajo, 'fuentes'), { recursive: true });
-      await fs.writeFile(join(trabajo, 'subtitulos.ass'), subtitulosAss({ frases, titulos, composiciones, ancho, alto, config: kit.subtitulos }));
+      // The adaptive Cine treatments are gated by the exact Cine style (an older kit without the flag still gets them).
+      const cine = usaCineAdaptativo({ estiloId: manifest.estiloUsuario?.id, subtitulos: kit.subtitulos });
+      const ass = cine
+        ? subtitulosAssCine({ frases, titulos, composiciones, ancho, alto, config: kit.subtitulos })
+        : subtitulosAss({ frases, titulos, composiciones, ancho, alto, config: kit.subtitulos });
+      await fs.writeFile(join(trabajo, 'subtitulos.ass'), ass);
 
       send({ type: 'progress', stage: 'join', progress: 0.74, message: 'Uniendo planos con textura y subtítulos' });
       const lista = join(trabajo, 'lista.txt');

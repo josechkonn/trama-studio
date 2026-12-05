@@ -4,6 +4,7 @@
   "descripcion": "Palabra por palabra en el espacio libre de cada plano, con palabra clave de acento, negaciones en rojo y etiquetas con caja (el acabado de cine-director).",
   "herramienta": "subtitulos",
   "valores": {
+    "estiloCine": true,
     "colocacion": "espacio",
     "colores": {
       "base": "#FFFFFF",

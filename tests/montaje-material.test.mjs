@@ -291,3 +291,27 @@ test('prepare stores the kit resolved from the style kit.json in the manifest; a
   assert.equal(sinKit.statusCode, 200, sinKit.value?.error);
   assert.deepEqual(sinKit.value.manifest.kit, kitPorDefecto());
 });
+
+test('the Cine subtitles are gated by the real manifest style id, and an older kit without the flag still gets them', async () => {
+  const {usaCineAdaptativo} = await import('../resources/motor/montaje-material/subtitulos-cine.mjs');
+  // The creator's Cine style: a kit resolved before the styleCine flag existed (no such key in the stored kit).
+  const cine = join(workspace, 'estilos-usuario', 'cine-director');
+  await fs.mkdir(cine, {recursive: true});
+  await fs.writeFile(join(cine, 'manifest.json'), JSON.stringify({schemaVersion: 1, id: 'cine-director', nombre: 'Cine audiovisual', motorBase: 'compositor', version: '1.0.0'}));
+  await fs.writeFile(join(cine, 'kit.json'), JSON.stringify({version: 1, herramientas: {subtitulos: {preset: 'cinetico-espacio'}}}));
+  // Another style using the same general cinematic preset must keep the old behaviour.
+  const otro = join(workspace, 'estilos-usuario', 'documental-preset');
+  await fs.mkdir(otro, {recursive: true});
+  await fs.writeFile(join(otro, 'manifest.json'), JSON.stringify({schemaVersion: 1, id: 'documental-preset', nombre: 'Documental', motorBase: 'compositor', version: '1.0.0'}));
+  await fs.writeFile(join(otro, 'kit.json'), JSON.stringify({version: 1, herramientas: {subtitulos: {preset: 'cinetico-espacio', estiloCine: true}}}));
+  const api = connect();
+  const pro = await api('/api/video/projects/prepare', {...cuerpo, projectId: 'montaje-cine', estiloUsuarioId: 'cine-director', audioPath, researchPath: research});
+  assert.equal(pro.statusCode, 200, pro.value?.error);
+  const manifiesto = pro.value.manifest;
+  assert.equal(manifiesto.estiloUsuario.id, 'cine-director');
+  assert.equal(usaCineAdaptativo({estiloId: manifiesto.estiloUsuario.id, subtitulos: manifiesto.kit.subtitulos}), true);
+  const doc = await api('/api/video/projects/prepare', {...cuerpo, projectId: 'montaje-doc', estiloUsuarioId: 'documental-preset', audioPath, researchPath: research});
+  assert.equal(doc.statusCode, 200, doc.value?.error);
+  assert.equal(doc.value.manifest.kit.subtitulos.estiloCine, true, 'the preset opts in…');
+  assert.equal(usaCineAdaptativo({estiloId: doc.value.manifest.estiloUsuario.id, subtitulos: doc.value.manifest.kit.subtitulos}), false, '…but only the Cine style uses it');
+});

@@ -287,5 +287,7 @@ test('a style kit.json can use a preset from the workspace library', async () =>
 test('the cine-director example kit is valid and resolves to today\'s behaviour', async () => {
   const ejemplo = JSON.parse(await fs.readFile(new URL('../resources/motor/kit/ejemplos/cine-director.kit.json', import.meta.url), 'utf8'));
   assert.equal(validarKit(ejemplo).valido, true, validarKit(ejemplo).problemas.join(' '));
-  assert.deepEqual(resolverKit(ejemplo), kitPorDefecto());
+  // The Cine subtitles preset is the only difference from the defaults: it opts into the adaptive treatments.
+  assert.deepEqual(resolverKit(ejemplo), { ...kitPorDefecto(), subtitulos: { ...kitPorDefecto().subtitulos, estiloCine: true } });
+  assert.equal(kitPorDefecto().subtitulos.estiloCine, false, 'a style without the preset keeps the standard behaviour');
 });

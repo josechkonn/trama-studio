@@ -10,7 +10,7 @@ import { kitPorDefecto } from '../kit/catalogo.mjs';
 // Every constant below is the default of a kit tool (kit/catalogo.mjs); each function takes that tool's `config`
 // (partial is fine) and falls back to today's values, so callers that pass nothing get the original behaviour.
 const POR_DEFECTO = kitPorDefecto();
-const cfg = (herramienta, config) => {
+export const cfg = (herramienta, config) => {
   const base = POR_DEFECTO[herramienta];
   const unir = (a, b) => Object.fromEntries(Object.entries(a).map(([k, v]) => [k, v && typeof v === 'object' && !Array.isArray(v) ? unir(v, b?.[k] || {}) : b?.[k] !== undefined ? b[k] : v]));
   return unir(base, config || {});
@@ -20,6 +20,25 @@ const aAss = (hex) => `&H${hex.slice(5, 7)}${hex.slice(3, 5)}${hex.slice(1, 3)}&
 
 const sinAcentos = (t) => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
 const r3 = (v) => Math.round(v * 1000) / 1000;
+
+/** A take whose framing does not move, so one sampled silhouette can safely occlude the words for the whole shot.
+ *
+ * Silence or «en mano quiet» is not evidence: the shot must name an explicitly locked framing (`plano fijo`,
+ * `trípode`, `static locked`…) or be a true still, and no in-shot transform (push-in, snap) may move the framing.
+ * Without frame tracking this is the only honest basis for a whole-shot mask.
+ */
+const MOVIMIENTO_ESTATICO = /\b(fij[oa]s?|estatic[oa]s?|tripode|lock(?:ed)?|still)\b/;
+const MOVIMIENTO_VIVO = /mano|hand|paneo|\bpan\b|dolly|zoom|push|pull|whip|travel|orbita|barrido|seguim/;
+export function esTomaEstatica(movimiento = '', { imagen = false, transforma = false } = {}) {
+  if (transforma) return false;
+  if (imagen) return true;
+  const mov = sinAcentos(movimiento);
+  return MOVIMIENTO_ESTATICO.test(mov) && !MOVIMIENTO_VIVO.test(mov);
+}
+
+// ───────────────────────── Colour ─────────────────────────
+
+
 
 // ───────────────────────── Colour ─────────────────────────
 
@@ -205,17 +224,17 @@ export function frasesDe(words, planos = [], config = {}) {
 
 const ANCHO_LETRA = 0.58; // average advance of Poppins bold, in em
 // Colours (ASS is BGR), fonts and size tiers (fractions of the frame's short side) come from the subtitles config.
-const COLOR_DE = (c) => ({ blanco: aAss(c.colores.base), acento: aAss(c.colores.acento), rojo: aAss(c.colores.negacion), negro: aAss(c.colores.cajaOscura) });
+export const COLOR_DE = (c) => ({ blanco: aAss(c.colores.base), acento: aAss(c.colores.acento), rojo: aAss(c.colores.negacion), negro: aAss(c.colores.cajaOscura) });
 const INTERLINEA = 0.95;
 
-const ms = (s) => Math.max(0, Math.round(s * 1000));
-const tiempoAss = (s) => {
+export const ms = (s) => Math.max(0, Math.round(s * 1000));
+export const tiempoAss = (s) => {
   const cs = Math.max(0, Math.round(s * 100));
   const h = Math.floor(cs / 360000), m = Math.floor((cs % 360000) / 6000), seg = Math.floor((cs % 6000) / 100), c = cs % 100;
   return `${h}:${String(m).padStart(2, '0')}:${String(seg).padStart(2, '0')}.${String(c).padStart(2, '0')}`;
 };
-const escapar = (t) => String(t).replace(/[{}\\]/g, '');
-const limitar = (v, a, b) => Math.min(b, Math.max(a, v));
+export const escapar = (t) => String(t).replace(/[{}\\]/g, '');
+export const limitar = (v, a, b) => Math.min(b, Math.max(a, v));
 
 /** The keyword of a phrase: a number first, else the longest non-connector word (≥ 5 letters); -1 if none. */
 export function claveDeFrase(frase) {
@@ -238,46 +257,51 @@ export function claveDeFrase(frase) {
  *  - abajo: the subject fills the frame → words in the lower band.
  * Boxes are fractions of the frame: { modo, cajas: [{x0, y0, x1, y1, alinear}] }.
  */
-export function composicionDePlano(analisis, formato = 'horizontal') {
+export function composicionDePlano(analisis, formato = 'horizontal', { estable = false } = {}) {
   const vertical = formato === 'vertical';
   const abajo = { modo: 'abajo', cajas: [{ x0: 0.08, y0: vertical ? 0.6 : 0.62, x1: 0.92, y1: vertical ? 0.78 : 0.9, alinear: 'centro' }] };
   // Without an analysis (segmentation unavailable) the lower band is the safe place: it never covers a face.
-  if (!analisis || analisis.error) return abajo;
+  if (!analisis || analisis.error) return { ...abajo, silueta: null, estable, sujeto: null };
   if (!analisis.caja || analisis.cobertura < 0.005) {
-    return { modo: 'libre', cajas: [{ x0: 0.1, y0: 0.3, x1: 0.9, y1: 0.72, alinear: 'centro' }] };
+    return { modo: 'libre', cajas: [{ x0: 0.1, y0: 0.3, x1: 0.9, y1: 0.72, alinear: 'centro' }], silueta: null, estable, sujeto: null };
   }
   const [x0, y0, x1, y1] = analisis.caja;
   const [hx0, hy0, hx1, hy1] = analisis.cabeza || analisis.caja;
   const cx = analisis.centro?.[0] ?? (x0 + x1) / 2;
   const cy = analisis.centro?.[1] ?? (y0 + y1) / 2;
+  const sujeto = { cx, cy, caja: [x0, y0, x1, y1] };
+  const silueta = Array.isArray(analisis.silueta) && analisis.silueta.length ? analisis.silueta : null;
+  let r;
   if (analisis.cobertura < 0.15 && y1 - y0 < 0.55) {
     // Small subject: the big words go over the half that is empty.
-    return cy > 0.5
+    r = cy > 0.5
       ? { modo: 'abierto', cajas: [{ x0: 0.1, y0: 0.1, x1: 0.9, y1: limitar(y0 - 0.02, 0.3, 0.5), alinear: 'centro' }] }
       : { modo: 'abierto', cajas: [{ x0: 0.1, y0: limitar(y1 + 0.02, 0.5, 0.7), x1: 0.9, y1: 0.9, alinear: 'centro' }] };
+  } else {
+    // Eye height: a little below the middle of the head box (which starts at the hair).
+    const yCabeza = limitar(hy0 + (hy1 - hy0) * 0.6, 0.3, 0.62);
+    const banda = (alto) => [limitar(yCabeza - alto / 2, 0.06, 0.9 - alto), limitar(yCabeza - alto / 2, 0.06, 0.9 - alto) + alto];
+    const izq = hx0 - 0.05, der = 1 - hx1 - 0.05;
+    if (cx > 0.36 && cx < 0.64 && izq >= 0.16 && der >= 0.16) {
+      const [b0, b1] = banda(0.36);
+      r = { modo: 'lados', cajas: [{ x0: 0.04, y0: b0, x1: hx0 - 0.03, y1: b1, alinear: 'derecha' }, { x0: hx1 + 0.03, y0: b0, x1: 0.96, y1: b1, alinear: 'izquierda' }] };
+    } else {
+      const libreIzq = x0, libreDer = 1 - x1;
+      const [b0, b1] = banda(0.5);
+      if (Math.max(libreIzq, libreDer) >= 0.28) {
+        r = libreIzq > libreDer
+          ? { modo: 'lateral', cajas: [{ x0: 0.05, y0: b0, x1: x0 - 0.03, y1: b1, alinear: 'centro' }] }
+          : { modo: 'lateral', cajas: [{ x0: x1 + 0.03, y0: b0, x1: 0.95, y1: b1, alinear: 'centro' }] };
+      } else if (Math.max(izq, der) >= 0.2) {
+        r = izq > der
+          ? { modo: 'lateral', cajas: [{ x0: 0.04, y0: b0, x1: hx0 - 0.03, y1: b1, alinear: 'centro' }] }
+          : { modo: 'lateral', cajas: [{ x0: hx1 + 0.03, y0: b0, x1: 0.96, y1: b1, alinear: 'centro' }] };
+      } else {
+        r = abajo;
+      }
+    }
   }
-  // Eye height: a little below the middle of the head box (which starts at the hair).
-  const yCabeza = limitar(hy0 + (hy1 - hy0) * 0.6, 0.3, 0.62);
-  const banda = (alto) => [limitar(yCabeza - alto / 2, 0.06, 0.9 - alto), limitar(yCabeza - alto / 2, 0.06, 0.9 - alto) + alto];
-  const izq = hx0 - 0.05, der = 1 - hx1 - 0.05;
-  if (cx > 0.36 && cx < 0.64 && izq >= 0.16 && der >= 0.16) {
-    const [b0, b1] = banda(0.36);
-    return { modo: 'lados', cajas: [{ x0: 0.04, y0: b0, x1: hx0 - 0.03, y1: b1, alinear: 'derecha' }, { x0: hx1 + 0.03, y0: b0, x1: 0.96, y1: b1, alinear: 'izquierda' }] };
-  }
-  const libreIzq = x0, libreDer = 1 - x1;
-  const [b0, b1] = banda(0.5);
-  if (Math.max(libreIzq, libreDer) >= 0.28) {
-    return libreIzq > libreDer
-      ? { modo: 'lateral', cajas: [{ x0: 0.05, y0: b0, x1: x0 - 0.03, y1: b1, alinear: 'centro' }] }
-      : { modo: 'lateral', cajas: [{ x0: x1 + 0.03, y0: b0, x1: 0.95, y1: b1, alinear: 'centro' }] };
-  }
-  // The subject spans the width: the side of the head with more room, else the lower band.
-  if (Math.max(izq, der) >= 0.2) {
-    return izq > der
-      ? { modo: 'lateral', cajas: [{ x0: 0.04, y0: b0, x1: hx0 - 0.03, y1: b1, alinear: 'centro' }] }
-      : { modo: 'lateral', cajas: [{ x0: hx1 + 0.03, y0: b0, x1: 0.96, y1: b1, alinear: 'centro' }] };
-  }
-  return abajo;
+  return { ...r, silueta, estable, sujeto };
 }
 
 /**
@@ -314,11 +338,24 @@ export function estiloDeFrase(frase, indice, modo, config = {}) {
   });
 }
 
+export function anchoInk(l, tam) {
+  const txt = l.palabras.map((w) => (l.mayus ? w.texto.toUpperCase() : w.texto)).join(' ');
+  let sum = 0;
+  for (const ch of txt) {
+    if (ch === ' ') sum += 0.26;
+    else if ('iljtrf.,!¡:;'.includes(ch)) sum += 0.32;
+    else if ('mwMW'.includes(ch)) sum += 0.64;
+    else if (ch >= 'A' && ch <= 'Z') sum += 0.54;
+    else sum += 0.46;
+  }
+  return sum * tam;
+}
+
 /**
  * One line of words revealed one by one. Two layers: a soft blurred shadow (layer 0) and the crisp text (layer 1)
  * whose words enter from blur to sharp on their spoken frame. `an` is the ASS anchor (4 left, 5 centre, 6 right).
  */
-function linea({ palabras, desde, hasta, x, y, an, tam, fuente, color, extra = '', colores = null, mayus = false, caja = null, c }) {
+export function linea({ palabras, desde, hasta, x, y, an, tam, fuente, color, extra = '', colores = null, mayus = false, caja = null, capa = 0, nombre = '', c }) {
   const COLOR = COLOR_DE(c);
   color = color || COLOR.blanco;
   const seco = c.entrada === 'corte';
@@ -336,27 +373,27 @@ function linea({ palabras, desde, hasta, x, y, an, tam, fuente, color, extra = '
     // A label: text on a filled box, slightly tilted (reference: «ventana», «ESTILO»). No separate shadow.
     const fondo = caja === 'acento' ? COLOR.acento : COLOR.negro;
     const tinta = caja === 'acento' ? COLOR.negro : COLOR.blanco;
-    return [`Dialogue: 1,${tiempoAss(desde)},${tiempoAss(hasta)},Caja,,0,0,0,,{${base}\\pos(${Math.round(x)},${Math.round(y)})\\bord${Math.round(tam * 0.16)}\\3c${fondo}\\c${tinta}\\frz${caja === 'acento' ? 2 : -3}${extra}}${texto(1)}`];
+    return [`Dialogue: ${capa + 1},${tiempoAss(desde)},${tiempoAss(hasta)},Caja,${nombre},0,0,0,,{${base}\\pos(${Math.round(x)},${Math.round(y)})\\bord${Math.round(tam * 0.16)}\\3c${fondo}\\c${tinta}\\frz${caja === 'acento' ? 2 : -3}${extra}}${texto(1)}`];
   }
   const sombra = Math.max(3, Math.round(tam * 0.04));
   return [
-    `Dialogue: 0,${tiempoAss(desde)},${tiempoAss(hasta)},Base,,0,0,0,,{${base}\\bord0\\pos(${Math.round(x + sombra)},${Math.round(y + sombra)})\\c&H000000&\\blur${Math.round(tam * 0.12)}${extra}}${texto(0)}`,
-    `Dialogue: 1,${tiempoAss(desde)},${tiempoAss(hasta)},Base,,0,0,0,,{${base}\\bord0\\pos(${Math.round(x)},${Math.round(y)})\\c${color}${extra}}${texto(1)}`
+    `Dialogue: ${capa},${tiempoAss(desde)},${tiempoAss(hasta)},Base,${nombre},0,0,0,,{${base}\\bord0\\pos(${Math.round(x + sombra)},${Math.round(y + sombra)})\\c&H000000&\\blur${Math.round(tam * 0.12)}${extra}}${texto(0)}`,
+    `Dialogue: ${capa + 1},${tiempoAss(desde)},${tiempoAss(hasta)},Base,${nombre},0,0,0,,{${base}\\bord0\\pos(${Math.round(x)},${Math.round(y)})\\c${color}${extra}}${texto(1)}`
   ];
 }
 
-const ANCLA = { izquierda: 4, centro: 5, derecha: 6 };
+export const ANCLA = { izquierda: 4, centro: 5, derecha: 6 };
 
 const anchoTexto = (l, tam) => l.palabras.map((w) => w.texto).join(' ').length * ANCHO_LETRA * tam;
 
 /** Pixel size of a line's tier, reduced (never below `reduccionMaxima`, 0.85 by default) only when it does not fit its box. */
-function tamano(l, anchoCaja, u, c) {
+export function tamano(l, anchoCaja, u, c) {
   const nominal = Math.round(c.tamanos[l.tier] * u);
   return Math.max(Math.round(nominal * c.reduccionMaxima), Math.min(nominal, Math.floor(anchoCaja / Math.max(1, anchoTexto(l, 1)))));
 }
 
 /** Lines that fit a box: a line too wide even reduced is split into its words; null when a single word cannot fit. */
-function encajar(lineas, anchoCaja, u, c) {
+export function encajar(lineas, anchoCaja, u, c) {
   const salida = [];
   for (const l of lineas) {
     const cabe = (x) => anchoTexto(x, Math.round(c.tamanos[x.tier] * u * c.reduccionMaxima)) <= anchoCaja * (x.caja ? 0.8 : 1);

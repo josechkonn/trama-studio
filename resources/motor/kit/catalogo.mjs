@@ -25,6 +25,7 @@ export const CATALOGO_KIT = {
     parametros: {
       activo: activo('Enciende o apaga los subtítulos.'),
       colocacion: opcion('espacio', ['espacio', 'franja', 'ninguno'], 'espacio: cada frase va al espacio libre de su plano (junto al sujeto); franja: siempre una banda inferior; ninguno: sin subtítulos.'),
+      estiloCine: bool(false, 'Activa los 10 tratamientos cinematográficos adaptativos (solo Cine audiovisual y su preset).'),
       colores: grupo('Colores en HEX (#RRGGBB).', {
         base: color('#FFFFFF', 'Texto normal.'),
         acento: color('#E6F03C', 'Palabra clave y números.'),
