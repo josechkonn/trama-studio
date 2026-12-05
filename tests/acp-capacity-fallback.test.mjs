@@ -230,3 +230,71 @@ test('runAcpSession tags error with MODEL_CAPACITY_EXHAUSTED when all fallbacks 
     await fs.rm(dir, { recursive: true, force: true });
   }
 });
+
+test('runAcpSession triggers graceful wrap-up steer when tool calls reach maxTurns', { skip: process.platform === 'win32' }, async () => {
+  const dir = await fs.mkdtemp(join(os.tmpdir(), 'trama-acp-maxturns-'));
+  const bin = join(dir, 'fake-acp-turns');
+  const script = `#!/usr/bin/env node
+let buf = '';
+let pendingPromptId = null;
+let promptCount = 0;
+const send = (m) => process.stdout.write(JSON.stringify(m) + '\\n');
+process.stdin.on('data', (d) => {
+  buf += d;
+  let i;
+  while ((i = buf.indexOf('\\n')) >= 0) {
+    const l = buf.slice(0, i);
+    buf = buf.slice(i + 1);
+    if (!l.trim()) continue;
+    const m = JSON.parse(l);
+    if (m.method === 'session/cancel' && pendingPromptId !== null) {
+      const id = pendingPromptId;
+      pendingPromptId = null;
+      send({ jsonrpc: '2.0', id, result: { stopReason: 'cancelled' } });
+      continue;
+    }
+    if (m.id === undefined) continue;
+    if (m.method === 'session/new') {
+      send({ jsonrpc: '2.0', id: m.id, result: { sessionId: 's-turns', configOptions: [] } });
+    } else if (m.method === 'session/prompt') {
+      promptCount++;
+      if (promptCount === 1) {
+        pendingPromptId = m.id;
+        for (let k = 1; k <= 3; k++) {
+          send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 's-turns', update: { sessionUpdate: 'tool_call', toolCallId: 'tc-' + k, title: 'Bash' } } });
+        }
+        setTimeout(() => {
+          if (pendingPromptId !== null) {
+            const id = pendingPromptId;
+            pendingPromptId = null;
+            send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 's-turns', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'NO_WRAPUP' } } } });
+            send({ jsonrpc: '2.0', id, result: { stopReason: 'end_turn' } });
+          }
+        }, 120);
+      } else {
+        const text = m.params?.prompt?.[0]?.text || '';
+        send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 's-turns', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'WRAPUP:' + (/límite de pasos/i.test(text) ? 'OK' : 'BAD') } } } });
+        send({ jsonrpc: '2.0', id: m.id, result: { stopReason: 'end_turn' } });
+      }
+    } else {
+      send({ jsonrpc: '2.0', id: m.id, result: {} });
+    }
+  }
+});
+`;
+  await fs.writeFile(bin, script, 'utf8');
+  await fs.chmod(bin, 0o755);
+  try {
+    const res = await runAcpSession({
+      cwd: dir,
+      binary: bin,
+      model: 'gemini-4-hydrogen',
+      effort: 'medium',
+      userPrompt: 'haz un video',
+      maxTurns: 3
+    });
+    assert.equal(res.chatText, 'WRAPUP:OK');
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});

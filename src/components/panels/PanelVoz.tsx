@@ -44,6 +44,7 @@ import {
   VoiceStudioVoiceItem,
   VoiceMode
 } from '../../types';
+import type { ModoVozCap } from '../../../resources/motor/interfaz/capacidades.mjs';
 
 interface PanelVozProps {
   darkMode: boolean;
@@ -71,6 +72,8 @@ interface PanelVozProps {
   ) => Promise<{ ok: boolean; error?: string } | void> | void;
   onOpenVozSettings?: () => void;
   isGenerating?: boolean;
+  /** Modos de voz que el estilo permite; por defecto todos. */
+  modosPermitidos?: ModoVozCap[];
 }
 
 const DEFAULT_FALLBACK_VOICES: AIStudioVoiceItem[] = [
@@ -148,16 +151,19 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
   onStartPipeline,
   onSynthesizeVoice,
   onOpenVozSettings,
-  isGenerating = false
+  isGenerating = false,
+  modosPermitidos = ['ai-studio', 'elevenlabs', 'voicestudio', 'custom-upload']
 }) => {
+  const permite = (modo: ModoVozCap) => modosPermitidos.includes(modo);
   const currentVoice = project.vozSeleccionada || 'Achird';
   const currentStyle = project.vozEstilo ?? STYLE_PRESETS[0].instruction;
   const currentSpeed = project.vozVelocidad ?? 1.0;
 
   // Modo de voz activo: 'ai-studio', 'elevenlabs' o 'custom-upload'
-  const [activeMode, setActiveMode] = useState<VoiceMode>(
-    project.vozOrigen || project.vozModo || 'ai-studio'
-  );
+  const [activeMode, setActiveMode] = useState<VoiceMode>(() => {
+    const inicial: VoiceMode = project.vozOrigen || project.vozModo || 'ai-studio';
+    return modosPermitidos.includes(inicial as ModoVozCap) ? inicial : (modosPermitidos[0] as VoiceMode);
+  });
 
   useEffect(() => {
     const modoProyecto = project.vozModo || project.vozOrigen;
@@ -1146,6 +1152,7 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
         {/* SELECTOR DE MODO SUPERIOR (APPLE PRO SEGMENTED TABS — 4 OPCIONES)     */}
         {/* ===================================================================== */}
         <div className="w-full max-w-full p-1.5 rounded-2xl bg-light-surface dark:bg-dark-base border border-slate-800/90 grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-1.5 min-w-0 overflow-hidden">
+          {permite('ai-studio') && (
           <button
             type="button"
             onClick={() => {
@@ -1180,7 +1187,9 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
               </p>
             </div>
           </button>
+          )}
 
+          {permite('elevenlabs') && (
           <button
             type="button"
             onClick={() => {
@@ -1230,7 +1239,9 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
               </p>
             </div>
           </button>
+          )}
 
+          {permite('voicestudio') && (
           <button
             type="button"
             onClick={() => {
@@ -1279,7 +1290,9 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
               </p>
             </div>
           </button>
+          )}
 
+          {permite('custom-upload') && (
           <button
             type="button"
             onClick={() => {
@@ -1314,6 +1327,7 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
               </p>
             </div>
           </button>
+          )}
         </div>
 
         {/* ALERTA INLINE DE ERROR EN SÍNTESIS (NUNCA FALLAR EN SILENCIO) */}

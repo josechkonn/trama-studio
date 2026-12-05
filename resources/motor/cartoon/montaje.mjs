@@ -19,6 +19,7 @@ import { promisify } from 'node:util'
 import os from 'node:os'
 import { ffmpegBin } from '../medicion.mjs'
 import { pintarMiniatura, tituloCorto } from '../miniatura.mjs'
+import { estiloUsuarioParaManifest } from '../estilo-usuario-runtime.mjs'
 import { AQUI, CHROME, COMPOSICION, FPS, alinearGuion, cargarHistoria, locucion, normalizarPalabras, prepararCarpeta, pythonConNumpy, resolverTiempo } from './proyecto.mjs'
 import { auditarHistoria } from './comprobar-historia.mjs'
 import { dividirSegmentosPorTope, firmaDirectorio, hashObjeto, renderIncremental } from '../render-incremental.mjs'
@@ -92,7 +93,7 @@ async function leerJson(path) { try { return JSON.parse(await fs.readFile(path, 
  * Prepara un corto en `dir`. `investigacion` es la carpeta del video (cartoon/, guiones/, sonido.json); `audio` la voz
  * aprobada (o null para una prueba: `words`/`total` estimados).
  */
-export async function prepararCartoon({ dir, investigacion, formato = 'vertical', audio = null, words = null, total = null, transcribe = null, runtime, titulo = null, prior = null, send = () => {}, signal } = {}) {
+export async function prepararCartoon({ dir, investigacion, formato = 'vertical', audio = null, words = null, total = null, transcribe = null, runtime, titulo = null, prior = null, estiloUsuario = null, send = () => {}, signal } = {}) {
   const fuente = join(investigacion, 'cartoon')
   if (!existsSync(join(fuente, 'story.ts'))) throw Object.assign(new Error('Falta el corto: cartoon/story.ts en la carpeta del video (la IA copia la plantilla y escribe la historia).'), { status: 400 })
   await fs.mkdir(join(investigacion, 'voz'), { recursive: true })
@@ -144,6 +145,7 @@ export async function prepararCartoon({ dir, investigacion, formato = 'vertical'
     production: { status: 'ready', engine: 'cartoon' }
   }
   if (prior?.render) manifest.render = prior.render
+  { const estilo = estiloUsuario ?? estiloUsuarioParaManifest(null, prior); if (estilo) manifest.estiloUsuario = estilo }
   await atomico(join(dir, 'manifest.json'), manifest)
   return { manifest, auditoria, historia: mod.historia, words, total }
 }
@@ -328,7 +330,7 @@ export function crearCartoon({ dirFor, transcribe, motorDir, runtime }) {
     try {
       let prior = null
       try { prior = JSON.parse(await fs.readFile(join(dir, 'manifest.json'), 'utf8')) } catch {}
-      const { manifest } = await prepararCartoon({ dir, investigacion, formato: body.format === 'horizontal' ? 'horizontal' : 'vertical', audio: body.audioPath, transcribe, runtime: runtime(), titulo: body.title, prior, send: onEvent, signal })
+      const { manifest } = await prepararCartoon({ dir, investigacion, formato: body.format === 'horizontal' ? 'horizontal' : 'vertical', audio: body.audioPath, transcribe, runtime: runtime(), titulo: body.title, prior, estiloUsuario: estiloUsuarioParaManifest(body, prior), send: onEvent, signal })
       return { success: true, manifest, projectDir: dir }
     } finally { ocupados.delete(dir) }
   }

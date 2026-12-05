@@ -12,6 +12,8 @@
 //   'ataque' → el arranque del sonido cae en el cuadro del evento (clics, pops, golpes)
 //   'pico'   → la parte más fuerte cae en el cuadro del evento (whoosh, swish, risers: el aire llega antes)
 
+import { createHash } from 'node:crypto'
+
 const KIT = (estilo, archivo) => ({ estilo, archivo })
 
 export const PERFILES = {
@@ -64,6 +66,26 @@ export const PERFILES = {
       pop: { describe: 'aparece un objeto o rótulo', busqueda: 'pop ui soft', alinear: 'ataque', maxDur: 0.6, vol: 0.3, kit: KIT('video-flujo', 'pop.wav'), kitOffset: 0 }
     },
     eventos: { camara: 'whoosh', aparece: 'pop' }
+  },
+
+  // Material montage (cine-director): measured on the creator's reference reel (124 BPM bed under the voice for 93 %
+  // of the video, dings on two key cuts) plus a soft whoosh on every defocus transition.
+  'cine-director': {
+    nombre: 'Cine de Director (montaje de material)',
+    montaje: 'motor',
+    musica: {
+      politica: 'recomendada',
+      criterio: 'Sí: una cama instrumental bajo la voz casi todo el video, que cierra con un evento. Pulso 120-175 BPM; Tensión sin pulso o ≤ 90 BPM con graves sostenidos; Contemplativo < 100 BPM, piano o pads.',
+      busqueda: 'cinematic instrumental sin voces acorde al modo: Pulso «upbeat cinematic electronic», Tensión «dark cinematic tension», Contemplativo «ambient piano calm»',
+      bajoVoz: -21, hueco: -12, huecoMin: 0.7, ataque: 0.08, liberacion: 0.5, retencion: 0.25, entrada: 0.8, salida: 1.5
+    },
+    efectos: {
+      whoosh: { describe: 'desenfoque entre tomas (salida y entrada borrosas)', busqueda: 'whoosh soft cinematic short', alinear: 'pico', maxDur: 1.5, vol: 0.28, kit: KIT('video-flujo', 'whoosh.wav'), kitOffset: 0.5 },
+      swish: { describe: 'whip pan entre tomas', busqueda: 'swish whip fast', alinear: 'pico', maxDur: 1.0, vol: 0.6, kit: KIT('video-flujo', 'swish.wav'), kitOffset: 0.24 },
+      golpe: { describe: 'flash o smash cut en un golpe', busqueda: 'cinematic hit impact short', alinear: 'ataque', maxDur: 1.5, vol: 0.55, kit: KIT('video-flujo', 'golpe.wav'), kitOffset: 0.01 },
+      ding: { describe: 'palabra clave gigante o etiqueta que entra', busqueda: 'ding bell ui short', alinear: 'ataque', maxDur: 0.8, vol: 0.3, kit: KIT('video-flujo', 'pop.wav'), kitOffset: 0 }
+    },
+    eventos: { transicion: 'whoosh', barrido: 'swish', golpe: 'golpe', clave: 'ding' }
   },
 
   'video-propio': {
@@ -126,4 +148,41 @@ SONIDO (MCP sonido-trama)
 ${buscar}
 4. Guarda la decisión con escribir_plan_sonido (música sí/no con su motivo, y el archivo de cada categoría elegida). Si devuelve errores, corrígelos.
 ${mezcla}`
+}
+
+const EFECTOS_DEL_KIT = ['whoosh', 'swish', 'golpe', 'ding']
+
+/**
+ * El perfil base con lo que el kit del estilo cambia: niveles y fundidos de la música (kit.musica) y qué efectos
+ * suenan y a qué volumen (kit.sfx). Un efecto apagado se quita del perfil; sin cambios devuelve el mismo perfil.
+ */
+export function perfilConKit(base, kit) {
+  if (!base || !kit) return base
+  const musica = { ...base.musica }
+  for (const k of ['bajoVoz', 'hueco', 'entrada', 'salida']) if (Number.isFinite(kit.musica?.[k])) musica[k] = kit.musica[k]
+  let efectos = base.efectos
+  if (kit.sfx) {
+    efectos = {}
+    for (const [id, def] of Object.entries(base.efectos)) {
+      const ajuste = kit.sfx.efectos?.[id]
+      if (!EFECTOS_DEL_KIT.includes(id)) { efectos[id] = def; continue }
+      if (kit.sfx.activo === false || ajuste?.activo === false) continue
+      efectos[id] = Number.isFinite(ajuste?.vol) ? { ...def, vol: ajuste.vol } : def
+    }
+  }
+  const derivado = { ...base, musica, efectos }
+  return JSON.stringify(derivado) === JSON.stringify(base) ? base : derivado
+}
+
+/**
+ * Registra (si hace falta) el perfil derivado del kit y devuelve su id, para los motores que buscan el perfil por id
+ * (`mezclarSonido({ estilo })`). Si el kit no cambia nada devuelve el id base: el comportamiento de siempre.
+ */
+export function idPerfilConKit(baseId, kit) {
+  const base = PERFILES[baseId]
+  const derivado = perfilConKit(base, kit)
+  if (derivado === base) return baseId
+  const id = `${baseId}+kit-${createHash('sha1').update(JSON.stringify(derivado)).digest('hex').slice(0, 10)}`
+  PERFILES[id] = derivado
+  return id
 }

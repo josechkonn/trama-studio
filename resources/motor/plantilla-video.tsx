@@ -7,6 +7,7 @@ import {World} from './world';
 import {FondoEscena} from './fondos-kit';
 import {normalizarFondo, fondoDesdeBgStyle} from './fondos-catalogo.mjs';
 import {posicionPersonaje} from './encuadre-escena.mjs';
+import {CapaComposicion, PostProcesadoGlobal} from './composicion/Compositor';
 // Fondos programados por la IA conectada (uno por escena). Si falta alguno se usa el respaldo del kit.
 import * as FondosIA from './Fondos';
 const fondosIA: Record<string, any> = (FondosIA as any).fondos || (FondosIA as any).default || {};
@@ -20,7 +21,7 @@ const modoAuditoria = (p: any): 'real' | 'solo-fondo' | 'escena' | 'blanco' | 'n
   return (desdeEntrada?.modo || p?.auditoria?.modo || 'real');
 };
 
-type Media = {path: string; type: 'image' | 'video'};
+type Media = {path: string; type: 'image' | 'video'; loop?: boolean};
 type Model3D = {type: 'generated' | 'glb'; elemento?: string; glbPath?: string};
 type CharacterData = {name?: string; defaultPose?: string; src?: string; poses?: Record<string, string>};
 type CharacterPlan = {poseChanges: {at:number;pose:string}[]; tooStatic:boolean; position:{x:number;y?:number;bottom:number;width:number;height:number}; moves?: {at:number;x:number;y:number;width:number;height:number;anchor?:string}[]};
@@ -29,14 +30,14 @@ type Scene = {
   x?: number; y?: number; scale?: number; textSize?: number; transition?: 'fade' | 'slide' | 'zoom' | 'parallax' | 'none';
   layout?: string; emphasis?: string[]; items?: string[]; stat?: {value: string; label?: string}; quote?: string;
   model3d?: Model3D; logo?: string; pose?: string; poseChanges?: {at:number;pose:string}[]; character?: CharacterData; characterPlan?: CharacterPlan; characterSpeaking?: boolean; speakingStyle?: 'calm'|'conversational'|'emphatic'; captionStyle?: 'editorial'|'impacto'|'susurro'|'dato'; captionHighlights?: {text:string;effect:'etiqueta'|'subrayado'|'brillo'|'temblor'}[];
-  showTitle?: boolean; bgStyle?: 'white' | 'paper' | 'grid' | 'minimal' | 'gradient' | 'none'; fondo?: any;
+  showTitle?: boolean; bgStyle?: 'white' | 'paper' | 'grid' | 'minimal' | 'gradient' | 'none'; fondo?: any; composicion?: any;
 };
 type Word = {text: string; start: number; end: number};
 type Props = {
   title: string; format: 'horizontal' | 'vertical'; fps: number; width: number; height: number; style?: string;
   audio: {path: string; duration: number}; music?: {path: string; volume: number}; scenes: Scene[]; words?: Word[];
   captions?: boolean; theme: {background: string; foreground: string; accent: string};
-  character?: CharacterData; voiceMotion?: {dbfs:number;level:number}[];
+  character?: CharacterData; voiceMotion?: {dbfs:number;level:number}[]; composicion?: any;
   // Solo para las comprobaciones de fondo: 'solo-fondo' (sin 3D, textos ni personaje), 'blanco'/'negro' (3D sobre color liso).
   auditoria?: {modo: 'real' | 'solo-fondo' | 'escena' | 'blanco' | 'negro' | 'centinela'};
 };
@@ -49,7 +50,7 @@ const clamp = {extrapolateLeft: 'clamp', extrapolateRight: 'clamp'} as const;
 const MediaFill = ({media, style = {}}: {media?: Media; style?: React.CSSProperties}) => {
   if (!media || !usable(media.path)) return null;
   const css: React.CSSProperties = {width: '100%', height: '100%', objectFit: 'cover', ...style};
-  return media.type === 'video' ? <Video src={staticFile(media.path)} loop muted style={css}/> : <Img src={staticFile(media.path)} style={css}/>;
+  return media.type === 'video' ? <Video src={staticFile(media.path)} loop={media.loop !== false} muted style={css}/> : <Img src={staticFile(media.path)} style={css}/>;
 };
 
 // (El fondo de cada escena lo dibuja el motor de fondos: src/fondos-kit.tsx + src/Fondos.tsx.)
@@ -604,7 +605,7 @@ function SceneView({scene, frames, index, p}: {scene: Scene; frames: number; ind
   const mostrarCapas = modo === 'real' || modo === 'centinela';
 
   const hasMedia = scene.media && usable(scene.media.path);
-  return <AbsoluteFill style={{backgroundColor: modo === 'centinela' ? CENTINELA : currentBg, color: currentFg, ...transitionStyle, fontFamily: 'Inter, Arial, sans-serif', overflow: 'hidden'}}>
+  const content = <AbsoluteFill style={{backgroundColor: modo === 'centinela' ? CENTINELA : currentBg, color: currentFg, ...transitionStyle, fontFamily: 'Inter, Arial, sans-serif', overflow: 'hidden'}}>
     {/* Fondo de la escena (motor de fondos) */}
     {modo === 'blanco' || modo === 'negro' ? null : hasMedia ? (
       <AbsoluteFill style={{transform: `scale(${1 + frame / Math.max(1, frames) * .06})`}}>
@@ -623,6 +624,10 @@ function SceneView({scene, frames, index, p}: {scene: Scene; frames: number; ind
     {/* Personaje / Presentador dinámico sincronizado */}
     {mostrarCapas ? <PersonajePresenter frame={frame} fps={p.fps} character={scene.character || p.character || (manifest as any).character} pose={scene.pose} plan={scene.characterPlan} vertical={vertical} voiceLevel={voiceLevel} speaking={scene.characterSpeaking===true} speakingStyle={scene.speakingStyle} /> : null}
   </AbsoluteFill>;
+  if (scene.composicion && (modo === 'real' || modo === 'centinela')) {
+    return <CapaComposicion composicion={scene.composicion} frames={frames} fps={p.fps} width={p.width} height={p.height}>{content}</CapaComposicion>;
+  }
+  return content;
 }
 
 /** Subtítulos virales cinéticos palabra a palabra estilo TikTok / Reels. */
@@ -748,12 +753,17 @@ const VideoProject = (p: Props) => {
   const frames = framesOf(p);
   let start = 0;
   const modo = modoAuditoria(p);
-  return <AbsoluteFill style={{backgroundColor: modo === 'centinela' ? CENTINELA : (p.theme?.background || '#F8FAFC'), overflow: 'hidden'}}>
+  const body = <>
     {p.scenes.map((scene, index) => {
       const from = start; start += frames[index];
       return <Sequence key={scene.id} name={scene.title || `Escena ${index + 1}`} from={from} durationInFrames={frames[index]}><SceneView scene={scene} frames={frames[index]} index={index} p={p}/></Sequence>;
     })}
     {p.words?.length && p.captions !== false && (modo === 'real' || modo === 'centinela') ? <Captions p={p}/> : null}
+  </>;
+  return <AbsoluteFill style={{backgroundColor: modo === 'centinela' ? CENTINELA : (p.theme?.background || '#F8FAFC'), overflow: 'hidden'}}>
+    {p.composicion && (modo === 'real' || modo === 'centinela')
+      ? <PostProcesadoGlobal composicion={p.composicion} frames={totalFrames(p)} fps={p.fps} width={p.width} height={p.height}>{body}</PostProcesadoGlobal>
+      : body}
     {usable(p.audio.path) ? <Audio src={staticFile(p.audio.path)}/> : null}
     {p.music && usable(p.music.path) ? <Audio src={staticFile(p.music.path)} volume={p.music.volume} loop/> : null}
   </AbsoluteFill>;

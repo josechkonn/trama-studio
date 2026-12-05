@@ -4,7 +4,7 @@ import { mkdtempSync, writeFileSync, readFileSync, chmodSync, rmSync, existsSync
 import { join } from 'node:path'
 import os from 'node:os'
 import express from 'express'
-import { registerClaudeCodeRoutes } from '../resources/motor/claude-engine.mjs'
+import { registerClaudeCodeRoutes, buildClaudeQueryOptions } from '../resources/motor/claude-engine.mjs'
 
 test('the Claude account status is read once and then served from cache (refresh=1 reads again)', { skip: process.platform === 'win32' }, async () => {
   const dir = mkdtempSync(join(os.tmpdir(), 'trama-claude-cache-'))
@@ -34,4 +34,32 @@ test('the Claude account status is read once and then served from cache (refresh
     if (antes === undefined) delete process.env.TRAMA_CLAUDE_BIN; else process.env.TRAMA_CLAUDE_BIN = antes
     rmSync(dir, { recursive: true, force: true })
   }
+})
+
+test('buildClaudeQueryOptions isolates SDK settings/MCPs and forwards maxTurns only when positive integer', () => {
+  const controller = new AbortController()
+  const base = buildClaudeQueryOptions({
+    cwd: '/tmp/ws',
+    modelId: 'claude-sonnet-4-6',
+    binary: '/usr/local/bin/claude',
+    effort: 'medium',
+    controller,
+    instructions: 'be brief',
+    mcpExtra: [],
+    maxTurns: 50
+  })
+  assert.deepEqual(base.settingSources, [])
+  assert.equal(base.strictMcpConfig, true)
+  assert.equal(base.maxTurns, 50)
+  assert.equal(base.effort, 'medium')
+  assert.equal(base.mcpServers, undefined)
+
+  const sinTope = buildClaudeQueryOptions({
+    cwd: '/tmp/ws',
+    modelId: 'claude-sonnet-4-6',
+    binary: '/usr/local/bin/claude',
+    controller,
+    maxTurns: 0
+  })
+  assert.equal('maxTurns' in sinTope, false)
 })

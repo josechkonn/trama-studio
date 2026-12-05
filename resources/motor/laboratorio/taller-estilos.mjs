@@ -10,9 +10,20 @@ import {
   SCHEMA_VERSION_ESTILO,
   esIdEstiloValido,
   slugEstilo,
+  INTERFAZ_INVALIDA,
+  leerInterfazDeSync,
+  leerPlanificacionDeSync,
+  leerComposicionDeSync,
+  leerHerramientasDeSync,
+  parsearInterfaz,
   validarManifiestoEstilo,
   verificarEstiloNativo
 } from '../estilos-paquete.mjs';
+import { resolverCapacidades, resumenCatalogoParaIA } from '../interfaz/capacidades.mjs';
+import { PLANIFICACION_POR_DEFECTO, validarPlanificacion } from '../plan-escenas/esquema.mjs';
+import { resumenComposicionParaIA } from '../composicion/esquema.mjs';
+import { resumenHerramientasParaIA } from '../herramientas-estilo.mjs';
+import { parametrosDesdeReaVideo, resumenParametrosParaArquitecto } from '../kit/rea-parametros.mjs';
 
 const idSeguro = (id) => /^[a-z0-9_-]{4,80}$/i.test(String(id || ''));
 const nuevoId = (prefijo) => `${prefijo}_${Date.now().toString(36)}_${randomUUID().slice(0, 6)}`;
@@ -46,7 +57,7 @@ function borradorInicial() {
     id: `mi-estilo-${Date.now().toString(36).slice(-4)}`,
     nombre: 'Nuevo Estilo Audiovisual',
     descripcion: 'Define el tono, ritmo, formato y reglas visuales conversando con la IA.',
-    motorBase: 'flujo',
+    motorBase: 'compositor',
     version: '1.0.0',
     icono: 'claqueta',
     containsCode: false,
@@ -79,8 +90,9 @@ Soporta vertical (9:16, 1080x1920) y horizontal (16:9, 1920x1080).
   return {
     manifest,
     skillMd,
-    archivosExtra: [],
-    verificacion: verificarEstiloNativo({ manifest, skillMd, archivos: ['manifest.json', 'SKILL.md'] })
+    archivosExtra: [{ ruta: 'planificacion.json', datos: JSON.stringify(PLANIFICACION_POR_DEFECTO, null, 2) }],
+    verificacion: verificarEstiloNativo({ manifest, skillMd, archivos: ['manifest.json', 'SKILL.md', 'planificacion.json'], planificacion: PLANIFICACION_POR_DEFECTO, estricto: true }),
+    planificacion: validarPlanificacion(PLANIFICACION_POR_DEFECTO, { archivos: ['manifest.json', 'SKILL.md', 'planificacion.json'] }).planificacion
   };
 }
 
@@ -127,6 +139,18 @@ export function obtenerReferenciasVideo(sesion) {
   return [];
 }
 
+/** Measured numbers + kit proposal for one analysis folder; a failure is reported in `parametrosError`, never thrown. */
+function parametrosDeReferencia(outDir, medir = parametrosDesdeReaVideo) {
+  if (!outDir) return {};
+  try {
+    const parametros = medir(outDir);
+    const parametrosTexto = resumenParametrosParaArquitecto(parametros);
+    return parametrosTexto ? { parametros, parametrosTexto } : {};
+  } catch (err) {
+    return { parametrosError: String(err?.message || err) };
+  }
+}
+
 export function combinarReferenciasVideo(existentes = [], nuevas = []) {
   const mapa = new Map();
   const orden = [];
@@ -152,7 +176,8 @@ export async function analizarReferenciasConSubagentes({
   analizarVideo,
   sintetizar,
   concurrencia = 3,
-  onProgreso = () => {}
+  onProgreso = () => {},
+  medirParametros = parametrosDesdeReaVideo
 } = {}) {
   if (typeof analizarVideo !== 'function') {
     throw new Error('Falta la función analizarVideo.');
@@ -193,6 +218,7 @@ export async function analizarReferenciasConSubagentes({
           outDir: String(analisis.outDir || ''),
           reportHtmlPath: String(analisis.reportHtmlPath || ''),
           videoMdResumen: String(resumenCrudo || '').slice(0, 24_000),
+          ...parametrosDeReferencia(analisis.outDir, medirParametros),
           desdeCache: Boolean(analisis.desdeCache),
           subagente,
           creada: new Date().toISOString()
@@ -231,6 +257,7 @@ export function crearSesionEstiloDesdeAnalisis(ws, analisis = {}) {
     outDir: String(analisis.outDir || ''),
     reportHtmlPath: String(analisis.reportHtmlPath || ''),
     videoMdResumen: String(analisis.videoMdResumen || '').slice(0, 24_000),
+    ...(analisis.parametros ? { parametros: analisis.parametros, parametrosTexto: String(analisis.parametrosTexto || '') } : parametrosDeReferencia(analisis.outDir)),
     creada: new Date().toISOString()
   };
   sesion.referenciaVideo = ref;
@@ -300,6 +327,8 @@ Crea, edita y borra archivos ahí con tus herramientas. No hay límite de archiv
 Puedes escribir código cuando el estilo lo pida: escenas o plantillas de ejemplo (.tsx/.ts para Remotion/Three.js), checks (.mjs/.py que el director ejecutará para comprobar ritmo, color, encuadre o audio), generadores de croquis, JSON de datos, recursos (SVG, paletas, tipografías que generes o descargues con licencia libre). El paquete quedará marcado como "contiene código".
 Cada check que crees debe salir con código 0 si pasa y distinto de 0 con un mensaje claro si falla, y declararse como sección { "tipo": "check", "archivo": "checks/…" } en la etapa donde se comprueba.
 Mantén manifest.json (etapas y secciones) y SKILL.md (índice y contrato del director) coherentes con lo que creas: toda sección con "archivo" debe apuntar a un archivo que exista.
+La interfaz del estudio (regla 10) NO se escribe a mano: escribe \`scripts/interfaz.mjs\` que construya el objeto y lo guarde en \`interfaz.json\` (JSON.stringify(obj, null, 2)); ejecútalo con \`node scripts/interfaz.mjs\` en esta carpeta${motorDir ? `; valida con \`node "${join(motorDir, 'interfaz', 'validar-cli.mjs')}" interfaz.json <motorBase>\` y corrige hasta que diga OK` : ' y revisa que interfaz.json cumpla las reglas del catálogo'}.
+La planificación de escenas (regla 11) también va en disco: escribe \`planificacion.json\` y los archivos de reglas que lista (luz, encuadre, técnica de cine, técnica de edición, guía de prompts) en esta carpeta; todas las rutas de "reglas" y "prompts.guia" deben existir. La verificación "Planificación de escenas" debe pasar.
 Al terminar responde con el JSON de abajo, pero en este modo "propuestaEstilo" es OPCIONAL: si ya escribiste manifest.json, SKILL.md y los archivos en disco, omítela (o mándala sin skillMd ni archivos) para no pisar tu propio trabajo. "respuesta" resume qué carpetas y archivos creaste y por qué.
 
 ### Vara de nivel: así de profundos son los estilos nativos de TRAMA (léelas para medir la profundidad; NO las copies: crea lo propio de este estilo)
@@ -345,12 +374,21 @@ export function materializarBorrador(ws, sesion) {
   return dir;
 }
 
+// planificacion.json (parsed, INTERFAZ_INVALIDA or null) -> validated with defaults against the draft file list, or null.
+const planificacionDeBorrador = (cruda, archivos) => (cruda && cruda !== INTERFAZ_INVALIDA ? validarPlanificacion(cruda, { archivos }).planificacion : null);
+
+const capacidadesDeBorrador = (manifest, interfaz) => resolverCapacidades({ motorBase: manifest?.motorBase, interfaz: interfaz === INTERFAZ_INVALIDA ? null : interfaz });
+
 export function leerBorradorDesdeCarpeta(dir, previo = {}) {
   let crudo = previo.manifest || {};
   try { crudo = JSON.parse(readFileSync(join(dir, 'manifest.json'), 'utf8')); } catch {}
   const val = validarManifiestoEstilo(crudo);
   const skillMd = existsSync(join(dir, 'SKILL.md')) ? readFileSync(join(dir, 'SKILL.md'), 'utf8') : String(previo.skillMd || '');
   const archivos = listarRelativos(dir);
+  const interfaz = leerInterfazDeSync(dir);
+  const planCruda = leerPlanificacionDeSync(dir);
+  const compCruda = leerComposicionDeSync(dir);
+  const herrCruda = leerHerramientasDeSync(dir);
   return {
     ...previo,
     manifest: val.manifest,
@@ -360,7 +398,9 @@ export function leerBorradorDesdeCarpeta(dir, previo = {}) {
     archivosExtra: previo.archivosExtra || [],
     eliminados: previo.eliminados || [],
     validacion: { valido: val.valido, problemas: val.problemas },
-    verificacion: verificarEstiloNativo({ manifest: val.manifest, skillMd, archivos })
+    verificacion: verificarEstiloNativo({ manifest: val.manifest, skillMd, archivos, interfaz, planificacion: planCruda, composicion: compCruda, herramientas: herrCruda, estricto: true }),
+    capacidades: capacidadesDeBorrador(val.manifest, interfaz),
+    planificacion: planificacionDeBorrador(planCruda, archivos)
   };
 }
 
@@ -386,13 +426,13 @@ export function promptArquitectoEstilos({ mensaje, borrador, historial = '', int
     : (referenciaVideo?.videoMdResumen ? [referenciaVideo] : []);
   let bloqueReferencia = '';
   if (refs.length === 1) {
-    bloqueReferencia = `\n## Análisis técnico del video de referencia (VIDEO.md, guardado en ${rutaReferenciaPaquete(refs[0])}/ dentro del paquete)\nAbstrae la FORMA (ritmo de cortes, empaque visual, subtítulos, paleta, audio/BPM, tipo de producción) y descarta el contenido o tema específico del video original:\n${refs[0].videoMdResumen}\n`;
+    bloqueReferencia = `\n## Análisis técnico del video de referencia (VIDEO.md, guardado en ${rutaReferenciaPaquete(refs[0])}/ dentro del paquete)\nAbstrae la FORMA (ritmo de cortes, empaque visual, subtítulos, paleta, audio/BPM, tipo de producción) y descarta el contenido o tema específico del video original:\n${refs[0].videoMdResumen}\n${refs[0].parametrosTexto ? `\n${refs[0].parametrosTexto}\n` : ''}`;
   } else if (refs.length > 1) {
     const limitePorVideo = Math.max(6_000, Math.min(20_000, Math.floor(60_000 / refs.length)));
     const partes = refs.map((r, i) => {
       const etiqueta = r.nombre || (r.videoPath ? basename(String(r.videoPath)) : `Video ${i + 1}`);
       const sufijoHash = r.hash ? ` (${r.hash})` : '';
-      return `### Video de referencia ${i + 1}: ${etiqueta}${sufijoHash} (guardado en ${rutaReferenciaPaquete(r)}/)\n${String(r.videoMdResumen).slice(0, limitePorVideo)}`;
+      return `### Video de referencia ${i + 1}: ${etiqueta}${sufijoHash} (guardado en ${rutaReferenciaPaquete(r)}/)\n${String(r.videoMdResumen).slice(0, limitePorVideo)}${r.parametrosTexto ? `\n\n${r.parametrosTexto}` : ''}`;
     });
     bloqueReferencia = `\n## Análisis técnico de ${refs.length} videos de referencia (VIDEO.md)\nCada video fue deconstruido por un subagente rea-video independiente. Abstrae y sintetiza la FORMA (ritmo de cortes, empaque visual, subtítulos, paleta, audio/BPM y combinaciones que pida el creador) y descarta el contenido o tema específico de los videos originales:\n\n${partes.join('\n\n')}\n`;
   }
@@ -433,10 +473,40 @@ ${mensaje}
 3. \`SKILL.md\` debe tener frontmatter YAML con \`name\` y \`description\`.
 4. Estructura distribuida según lo que pida el creador. Divide las reglas en skills especializadas dentro de carpetas (por ejemplo, para un estilo cinematográfico: skills/composicion.md, skills/color.md, skills/director.md, skills/camara.md, skills/sonido.md; recursos/ para paletas, tipografías, listas de assets o plantillas de croquis). Elige las carpetas y archivos que el estilo de verdad necesita; no hay lista fija.
 5. SKILL.md es el índice y el contrato del director: resume la identidad, enlaza cada skill y recurso por su ruta y dice en qué etapa se lee cada uno.
-6. Etapas abiertas: puedes añadir, quitar o reordenar etapas (cada una con fase de ${FASES_ETAPA.join('|')}) y dentro de cada etapa declarar "secciones" (contenedores) con nombre, tipo libre (reglas, recursos, croquis, checklist, referencia…), "archivo" del paquete que la gobierna y/o "instrucciones". Si el estilo necesita croquis (como video-propio), crea una etapa o sección de tipo "croquis" con las reglas de cada escena (plano, movimiento de cámara, sujeto, overlays, emoción, qué decir, qué hacer).
+6. Etapas fijas del estudio (máximo las 5 fases reales: ${FASES_ETAPA.join('|')}): NO inventes etapas extra sin panel propio en la interfaz. Usa solo las etapas nativas necesarias (Idea, Guion, Voz, Video, Entrega) y agrupa dentro de cada una sus "secciones" (reglas, recursos, croquis, checklist, referencia, check) apuntando a archivos reales del paquete. Si el estilo necesita croquis, agrega una sección de tipo "croquis" dentro de Idea o Guion.
 7. "archivos" crea o reemplaza archivos completos (Markdown o JSON, nunca código salvo petición explícita). "eliminarArchivos" quita los que sobran. No vuelvas a enviar archivos que no cambian.
 8. Si hay una decisión creativa con tradeoffs reales (ej. voz grabada vs TTS, ritmo rápido vs explicativo, 2D vs 3D), pon \`"sugerir_council": true\` y redacta \`"pregunta_council"\`.
 9. Responde en español claro, directo y sin relleno.
+10. INTERFAZ DEL ESTUDIO. Decide qué ve y qué puede elegir el usuario al producir con este estilo, definiéndolo en \`interfaz.json\` (en "archivos"; solo declara lo que difiere del motor base, el resto se hereda). Si es solo edición: \`etapas.idea:false, etapas.guion:false\`. Si solo se usa audio propio: \`voz.modos:["custom-upload"], voz.requerida:"obligatoria"\`. Si el estilo admite la voz grabada por el creador (custom-upload o voz de sus grabaciones), decide SIEMPRE \`voz.edicionGrabacion\` y dilo en tu respuesta: \`tal-cual\` (solo normalizar), \`limpiar\` (quitar ruido, pausas muertas, muletillas y repeticiones respetando los tiempos del guion) o \`editar-y-alinear\` (además la voz limpia manda la duración y cada plano se reajusta a su frase). Si el creador no lo dijo, pregúntaselo con esas tres opciones. Crea selects, toggles u otros campos propios (\`camposPropios\`) para las decisiones por las que este estilo de verdad varía (intensidad de cortes, paleta, ritmo…). No inventes campos ni claves fuera del catálogo.
+
+11. PLANIFICACIÓN DE ESCENAS Y TOMAS. Todo estilo trae SIEMPRE \`planificacion.json\` (en "archivos") más los archivos de reglas que lista, como mínimo: luz, encuadre (plano, ángulo, composición), técnica de cine, técnica de edición y una guía de prompts de generación (p. ej. skills/luz.md, skills/encuadre.md, skills/tecnica-cine.md, skills/tecnica-edicion.md, skills/prompts.md). Derívalos de la evidencia de este estilo (capas de rea-video, veredictos del council, lo que pidió el usuario): concretos y propios de este estilo, nunca teoría de cine genérica. Cada escena la planea su propio agente planificador, que lee SOLO estos archivos y nada más: deben bastarse solos (nada de "ver arriba" ni referencias a la conversación). Forma de \`planificacion.json\` (solo declara lo que difiere de los valores por defecto):
+{ "version": 1, "activa": true,
+  "dimensiones": ["encuadre","camara","luz","imagen","recursos","tecnicaCine","tecnicaEdicion"],   // subconjunto
+  "propias": [{ "id": "textura-grano", "descripcion": "qué debe decidir el planificador en cada toma" }],
+  "tomas": { "min": 1, "max": 6 },
+  "reglas": ["skills/luz.md", "skills/encuadre.md"],   // rutas que DEBEN existir en el paquete
+  "prompts": { "cuando": "necesario|siempre|nunca", "guia": "skills/prompts.md" },
+  "variacion": { "modo": "fija|por-video", "variantes": [{ "id": "sobria", "nombre": "Sobria", "descripcion": "…", "reglas": ["skills/variante-sobria.md"] }] } }
+"variacion.modo":"por-video" hace que el planificador reciba los últimos planes de este estilo y varíe dentro de las reglas. Si defines "variantes", añade también en interfaz.json un campo propio \`{ "id": "variante-plan", "tipo": "select", "etiqueta": "Variante de planificación", "opciones": [{ "valor": "<id de variante>", "etiqueta": "<nombre>" }…], "defecto": "<id>" }\` cuyos valores sean los ids de las variantes.
+
+${resumenCatalogoParaIA()}
+
+12. COMPOSICIÓN, KEYFRAMES, CÁMARA Y SHADERS (OPCIONAL / RECOMENDADO PARA ESTILOS VISUALES RICOS).
+${resumenComposicionParaIA()}
+
+13. ORQUESTACIÓN MODULAR DE HERRAMIENTAS (herramientas.json).
+${resumenHerramientasParaIA()}
+
+14. ENTRADAS DEL CREADOR Y VERIFICACIÓN (ENTRADAS DEL CREADOR Y VERIFICACIÓN).
+Todo estilo debe declarar en su SKILL.md y en la skill de arranque de su primera etapa: (0) que el primer mensaje al creador aclara el punto de partida: quién define el guion (la IA lo propone o el creador ya lo trae) y si ya hay material grabado o una idea previa, con el camino que sigue cada respuesta; (a) qué datos necesita pedir al creador antes de escribir cada documento, y en qué orden (una sola pregunta por turno); (b) que si el tema es personal o biográfico, la historia sale del testimonio del creador (hitos reales: cuándo, qué pasó, qué sintió) y nunca se inventa: se pide ese testimonio ANTES de preguntar por equipo, grabación o tomas; (c) que ningún documento posterior se pide ni se menciona mientras el anterior no exista en disco; (d) que antes de afirmar el estado de un entregable la IA abre el archivo y lo cita, y nunca dice que "revisó" algo que no abrió; (e) que cada etapa termina con el archivo "listo" escrito y su check en 0, o con una pregunta concreta sobre lo que falta.
+
+15. SELECTORES BAJO EL CHAT. Los selectores que el creador ve bajo el chat salen de \`interfaz.json\` (\`camposPropios\`, \`formatos\`, \`duracion\`), no del motor base. Todo decisión que tus reglas dejan al creador (modo o ritmo, punto de partida, rodaje solo o con ayuda, paleta, intensidad…) debe existir como campo propio con sus opciones tomadas de tus archivos de reglas y con el mismo vocabulario; si cambias una regla, actualiza el campo. Un estilo con reglas por modo pero sin selector de modo está incompleto.
+
+16. PANELES DEL PROCESO. Cada documento que el director escribe en una etapa (tratamiento, color, guion técnico, rodaje, tomas, índice de material…) debe poder verse en el estudio dentro de esa etapa. Declara cada documento como sección de tipo "plantilla" en su etapa del manifest (su archivo en el proyecto es el nombre de la plantilla, o el de su campo "listo" si va en otra ruta, p. ej. material/indice.md) y ordena las secciones en el orden en que deben escribirse: el estudio bloquea un documento hasta que el anterior esté listo. Luego enciende en \`interfaz.json\` los visores que ese estilo usa con \`paneles\`: paneles.progreso, paneles.documentos, paneles.guionTecnico (tabla con columnas escena/# y escala), paneles.narracion (el texto a decir completo, de una columna «narración» con las palabras entre «»), paneles.tomas (tabla con columna «toma», con croquis de encuadre y luz), paneles.fondos, paneles.color y paneles.material. Un estilo sin tablas de tomas no enciende paneles.tomas. Todo estilo que genere archivos (imágenes, tomas, audio, pruebas, video) enciende paneles.archivos, que los muestra todos en la pestaña Material sin que el director haga nada; y todo estilo cuyo director trabaje por pasos largos enciende paneles.mesa, el aglomerado donde el director publica tarjetas con el MCP mesa-trama (nota, checklist, progreso, tabla, archivo, enlace) para que el creador vea al instante lo que termina. Todo estilo donde el creador graba planos (rodaje, tomas, recorte sobre fondo) o donde importa explicar cómo se ve cada plano enciende paneles.referencias: su director escribe guiones/referencias.json y con el MCP referencias-plano dibuja una lámina por plano (encuadre a escala real, planta con distancia y cono de visión, alzado con altura de cámara) que el creador ve en la pestaña Referencias; sus skills de rodaje deben pedir que el plan de rodaje cite esas distancias. La ficha del plano muestra cómo se ve y la de cada toma cómo se graba (lámina de rodaje con «tomas» en referencias.json); si el motor del estilo puede generar imágenes, el director dibuja una ilustración por plano siguiendo el encuadre y la registra con registrar_ilustracion. Los objetos se dibujan como lo que son (manos con pose, teclado, ratón, monitor, portátil, móvil, papeles, cuaderno, taza, lámpara, escritorio, silla, libro); si los planos del estilo usan objetos que no están en ese catálogo (una claqueta, una guitarra, un producto), el estilo trae sus dibujos en referencias/objetos.json ({clase: {nombre, ingles, ancho, alto, fondo, apoyo}}) con referencias/<clase>.svg (de frente) y referencias/<clase>-arriba.svg (visto desde arriba), y el director los usa con «forma». Si el estilo es de dirección (cine, publicidad, documental, videoclip), define además su vocabulario de composición (primer término, marco dentro del marco, espacio negativo, a través de, reflejo, silueta, sujeto al borde, sobre el hombro, capas, cambio de foco, escala contrastada…) con un check que exija una idea de encuadre por plano, que no se repita en planos seguidos y una proporción mínima de planos con profundidad; sin eso los planos salen genéricos (persona centrada a la altura de los ojos). Un estilo que prometa «lo verás en el panel» debe tener el panel encendido. Escribe las tablas en markdown con una fila por plano o toma y columnas con nombres de la skill (encuadre, escala, ángulo, lente, luz, acción, narración) para que el croquis se dibuje.
+
+17. MATERIAL GRABADO Y MONTAJE. Si el estilo graba o genera material por plano (rodaje, capturas, planos IA o 3D), el video lo monta la app: lee el guion técnico (guion.md en la raíz, una fila por plano con columnas «#», «t (s)», «dur» y «narración» con las palabras entre «») y material/indice.md, una tabla con columnas \`archivo | tipo | toma o fondo | planos | nota\` donde «planos» dice qué planos cubre cada archivo (p. ej. «18, 24») y «tipo» es rodaje, captura pantalla, plano IA, 3d, fondo generado o recorte procesado. Cada plano necesita su archivo; un plano sin archivo detiene el montaje. Enciende paneles.material. Antes del render el director elige en qué segundo de cada toma empieza cada plano. Las reglas del estilo no pueden exigir recortar a la persona sobre un fondo generado: el recorte solo vale si la toma se grabó con pantalla verde (se comprueba con scripts/detectar-croma.mjs); sin croma la toma va con su fondo real, etalonada.
+
+OBLIGATORIO PARA PUBLICAR: el estilo no se puede publicar sin \`interfaz.json\` (puede ser \`{}\` si hereda todo del motor base, pero decide qué ve el usuario) ni sin \`reglas\` propias en \`planificacion.json\` (archivos reales de luz, encuadre, técnica de cine y de edición). Si falta algo, el verificador lo marca como error.
 
 Devuelve SOLO un JSON válido (sin texto fuera):
 {
@@ -533,10 +603,23 @@ export function aplicarPropuestaEstilo(sesion, propuesta) {
   const manifest = val.manifest;
   const skillMd = String(propuesta.skillMd || actual.skillMd || '');
   const { archivosExtra, eliminados } = fusionarArchivos(actual, propuesta);
+  const interfazPendiente = archivosExtra.find((a) => a.ruta === 'interfaz.json');
+  const interfaz = interfazPendiente ? parsearInterfaz(interfazPendiente.datos) : null;
+  const planPendiente = archivosExtra.find((a) => a.ruta === 'planificacion.json');
+  const planCruda = planPendiente ? parsearInterfaz(planPendiente.datos) : null;
+  const compPendiente = archivosExtra.find((a) => a.ruta === 'composicion.json');
+  const compCruda = compPendiente ? parsearInterfaz(compPendiente.datos) : null;
+  const herrPendiente = archivosExtra.find((a) => a.ruta === 'herramientas.json');
+  const herrCruda = herrPendiente ? parsearInterfaz(herrPendiente.datos) : null;
+  const archivosVerificados = ['manifest.json', 'SKILL.md', ...archivosExtra.map((a) => a.ruta)];
   const verificacion = verificarEstiloNativo({
     manifest,
     skillMd,
-    archivos: ['manifest.json', 'SKILL.md', ...archivosExtra.map((a) => a.ruta)]
+    archivos: archivosVerificados,
+    interfaz,
+    planificacion: planCruda,
+    composicion: compCruda,
+    herramientas: herrCruda
   });
 
   return {
@@ -548,7 +631,9 @@ export function aplicarPropuestaEstilo(sesion, propuesta) {
       archivosExtra,
       eliminados,
       validacion: { valido: val.valido, problemas: val.problemas },
-      verificacion
+      verificacion,
+      capacidades: capacidadesDeBorrador(manifest, interfaz),
+      planificacion: planificacionDeBorrador(planCruda, archivosVerificados)
     }
   };
 }

@@ -64,7 +64,7 @@ export const toClaudeModel = model => ({
 async function withControlSession(binary, fn) {
   let release;
   const idle = { async *[Symbol.asyncIterator]() { await new Promise(resolve => { release = resolve; }); } };
-  const session = query({ prompt: idle, options: { pathToClaudeCodeExecutable: binary, cwd: process.cwd() } });
+  const session = query({ prompt: idle, options: { pathToClaudeCodeExecutable: binary, cwd: process.cwd(), settingSources: [], strictMcpConfig: true } });
   const timer = setTimeout(() => session.close(), 45000);
   try { return await fn(session); }
   finally { clearTimeout(timer); release?.(); session.close(); }
@@ -119,7 +119,7 @@ export function registerClaudeCodeRoutes(app) {
   app.get('/api/claude-code/status', route(async req => {
     if (req.query?.refresh === '1') estado.invalidar('cuenta');
     const cuenta = await estado.leer('cuenta');
-    return { ...cuenta, live: cuenta.account ? [...liveLimits.values()] : [], login: loginState(), loginError };
+    return estadoClaudePorPlataforma({ ...cuenta, live: cuenta.account ? [...liveLimits.values()] : [], login: loginState(), loginError });
   }));
 
   app.post('/api/claude-code/login', route(async () => {
@@ -200,7 +200,44 @@ function inputQueue() {
 }
 const TOOL_OPERATIONS = { Bash: 'exec', Edit: 'edit', Write: 'edit', MultiEdit: 'edit', NotebookEdit: 'edit' };
 
-export async function runClaudeCodeSession({ cwd, model, effort, userPrompt, images = [], instructions = '', onEvent = () => {}, signal, onReady, validateResponse, onRateLimit = () => {}, mcpExtra = [], promptTimeoutMs = 0 }) {
+export function formatearErrorClaude(mensaje, plataforma = process.platform) {
+  const txt = String(mensaje || '');
+  if (plataforma === 'win32' && /sandbox\s+required\s+but\s+unavailable|windows\s+sandbox|failIfUnavailable/i.test(txt)) {
+    return 'Claude Code requiere su sandbox activo, pero en Windows todavía no está disponible (feature gate desactivado). Por seguridad TRAMA no desactiva el sandbox en silencio. Usa Antigravity, Codex o Cursor en Ajustes, o ejecuta Claude Code bajo WSL2.';
+  }
+  return txt;
+}
+
+const AVISO_WINDOWS = 'Claude Code todavía no tiene sandbox en Windows y TRAMA lo exige por seguridad. Usa Antigravity, Codex o Cursor, o ejecuta Claude Code bajo WSL2.';
+
+/** On Windows the engine offers no models (instead of failing mid-turn), with the reason for the studio to show. */
+export function estadoClaudePorPlataforma(cuenta, plataforma = process.platform) {
+  return plataforma === 'win32' ? { ...cuenta, models: [], noDisponible: AVISO_WINDOWS } : cuenta;
+}
+
+/** SDK isolation options: never inherit global user settings, hooks, or MCP servers into TRAMA runs. */
+export function buildClaudeQueryOptions({ cwd, modelId, binary, effort, controller, instructions = '', mcpExtra = [], maxTurns = null }) {
+  return {
+    cwd, model: modelId, pathToClaudeCodeExecutable: binary,
+    settingSources: [],
+    strictMcpConfig: true,
+    ...(['low', 'medium', 'high', 'xhigh', 'max'].includes(effort) ? { effort } : {}),
+    ...(Number.isInteger(maxTurns) && maxTurns > 0 ? { maxTurns } : {}),
+    abortController: controller, includePartialMessages: true,
+    systemPrompt: { type: 'preset', preset: 'claude_code', append: instructions },
+    // Mirrors the Codex setup: edits inside the workspace, sandboxed commands, never wait on a human.
+    permissionMode: 'acceptEdits',
+    sandbox: { enabled: true, autoAllowBashIfSandboxed: true, allowUnsandboxedCommands: false },
+    // MCP extra del estilo (p. ej. navegador-trama): sus herramientas quedan permitidas sin preguntar.
+    ...(mcpExtra.length ? {
+      mcpServers: Object.fromEntries(mcpExtra.map(m => [m.name, { type: 'stdio', command: m.command, args: m.args || [], env: m.env || {} }])),
+      allowedTools: mcpExtra.map(m => `mcp__${m.name}`)
+    } : {}),
+    canUseTool: async () => ({ behavior: 'deny', message: 'Esta solicitud requiere interacción no disponible en TRAMA.' })
+  };
+}
+
+export async function runClaudeCodeSession({ cwd, model, effort, userPrompt, images = [], instructions = '', onEvent = () => {}, signal, onReady, validateResponse, onRateLimit = () => {}, mcpExtra = [], promptTimeoutMs = 0, maxTurns = null }) {
   if (signal?.aborted) throw new Error('Turno cancelado');
   const binary = requireBinary();
   const auth = await readAuthStatus(binary);
@@ -213,20 +250,7 @@ export async function runClaudeCodeSession({ cwd, model, effort, userPrompt, ima
   const modelId = String(model || '').slice('claude-code:'.length);
   const session = query({
     prompt: input,
-    options: {
-      cwd, model: modelId, pathToClaudeCodeExecutable: binary,
-      ...(['low', 'medium', 'high', 'xhigh', 'max'].includes(effort) ? { effort } : {}), abortController: controller, includePartialMessages: true,
-      systemPrompt: { type: 'preset', preset: 'claude_code', append: instructions },
-      // Mirrors the Codex setup: edits inside the workspace, sandboxed commands, never wait on a human.
-      permissionMode: 'acceptEdits',
-      sandbox: { enabled: true, autoAllowBashIfSandboxed: true, allowUnsandboxedCommands: false },
-      // MCP extra del estilo (p. ej. navegador-trama): sus herramientas quedan permitidas sin preguntar.
-      ...(mcpExtra.length ? {
-        mcpServers: Object.fromEntries(mcpExtra.map(m => [m.name, { type: 'stdio', command: m.command, args: m.args || [], env: m.env || {} }])),
-        allowedTools: mcpExtra.map(m => `mcp__${m.name}`)
-      } : {}),
-      canUseTool: async () => ({ behavior: 'deny', message: 'Esta solicitud requiere interacción no disponible en TRAMA.' })
-    }
+    options: buildClaudeQueryOptions({ cwd, modelId, binary, effort, controller, instructions, mcpExtra, maxTurns })
   });
   let sessionId, thinking = '', toolSteps = 0, tokens, result, lastContext = null;
   const texts = [];
@@ -280,10 +304,14 @@ export async function runClaudeCodeSession({ cwd, model, effort, userPrompt, ima
     }
     if (signal?.aborted) throw new Error('Turno cancelado por el usuario');
     if (!result) throw new Error(controller.signal.aborted ? 'Claude Code superó el tiempo máximo del turno.' : 'Claude Code cerró la sesión sin respuesta.');
-    if (result.is_error) throw new Error(result.errors?.join(' ') || result.result || `Claude Code interrumpió el turno (${result.subtype}).`);
+    if (result.is_error) throw new Error(formatearErrorClaude(result.errors?.join(' ') || result.result || `Claude Code interrumpió el turno (${result.subtype}).`));
     const chatText = result.result || texts.join('\n\n');
     if (validateResponse && !validateResponse(chatText)) throw new Error('Claude no devolvió el formato requerido. Reintenta la generación.');
     return { sessionId, chatText, thinking, tokens, toolSteps, stopReason: result.stop_reason || 'end_turn' };
+  } catch (err) {
+    const msg = formatearErrorClaude(err?.message || err);
+    if (msg !== err?.message) throw new Error(msg);
+    throw err;
   } finally {
     clearTimeout(timer);
     signal?.removeEventListener('abort', abort);

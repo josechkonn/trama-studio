@@ -24,6 +24,7 @@ import os from 'node:os'
 import { ffmpegBin, masterVideo } from '../medicion.mjs'
 import { pintarMiniatura, tituloCorto } from '../miniatura.mjs'
 import { recortarSilencios } from '../tutorial-web/montaje.mjs'
+import { estiloUsuarioParaManifest } from '../estilo-usuario-runtime.mjs'
 import { FPS, anclarPartitura, auditarPartitura, normalizarPartitura } from './partitura.mjs'
 import { analizar, leerCuadros, medir } from './comprobar-movimiento.mjs'
 import { comprobarLayout } from './comprobar-layout.mjs'
@@ -209,7 +210,7 @@ async function prepararCarpeta(dir, motorDir, runtime) {
  * Prepara un proyecto Flujo en `dir`. `partituraJson` es lo que escribió la IA; `investigacion` su carpeta (recursos/,
  * flujo/componentes/); `audio` la voz aprobada (o null para una prueba sin voz, con `words`/`total` estimados).
  */
-export async function prepararFlujo({ dir, partituraJson, investigacion = null, formato = 'vertical', audio = null, words = null, total = null, transcribe = null, motorDir, runtime, titulo = null, prior = null, send = () => {}, signal } = {}) {
+export async function prepararFlujo({ dir, partituraJson, investigacion = null, formato = 'vertical', audio = null, words = null, total = null, transcribe = null, motorDir, runtime, titulo = null, prior = null, estiloUsuario = null, send = () => {}, signal } = {}) {
   await fs.mkdir(join(dir, 'voz'), { recursive: true })
   const { partitura: norm, errores, avisos } = normalizarPartitura(partituraJson, { formato })
   if (errores.length) throw Object.assign(new Error(`La partitura no está completa:\n- ${errores.slice(0, 12).join('\n- ')}`), { status: 400 })
@@ -264,6 +265,7 @@ export async function prepararFlujo({ dir, partituraJson, investigacion = null, 
     production: { status: 'ready', engine: 'flujo' }
   }
   if (prior?.render) manifest.render = prior.render
+  { const estilo = estiloUsuario ?? estiloUsuarioParaManifest(null, prior); if (estilo) manifest.estiloUsuario = estilo }
   await atomico(join(dir, 'manifest.json'), manifest)
   return { manifest, partitura: resuelta, auditoria }
 }
@@ -558,7 +560,7 @@ export function crearFlujo({ dirFor, transcribe, motorDir, runtime }) {
       try { prior = JSON.parse(await fs.readFile(join(dir, 'manifest.json'), 'utf8')) } catch {}
       const { manifest, auditoria } = await prepararFlujo({
         dir, partituraJson: await leerPartitura(body), investigacion: body.researchPath || null, formato: body.format, audio: body.audioPath,
-        transcribe, motorDir, runtime: runtime(), titulo: body.title, prior, send: onEvent, signal
+        transcribe, motorDir, runtime: runtime(), titulo: body.title, prior, estiloUsuario: estiloUsuarioParaManifest(body, prior), send: onEvent, signal
       })
       if (auditoria.errores.length) onEvent({ type: 'tool_progress', toolId: 't_anclar', message: `Con la voz real la partitura tiene ${auditoria.errores.length} problema(s): ${auditoria.errores.slice(0, 3).join(' · ')}` })
       return { success: true, manifest, projectDir: dir }

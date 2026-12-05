@@ -1,8 +1,13 @@
 // Paquetes portables de estilos audiovisuales (.trama-style) en espacio de usuario (<workspace>/estilos-usuario/<id>/).
 // Separa el contrato declarativo (verificado por el verificador nativo de TRAMA) de código/plantillas opcionales (containsCode).
-import { existsSync, promises as fs } from 'node:fs';
+import { existsSync, readFileSync, promises as fs } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { crearZip, extraerZip, validarRutaZip } from './estilos-zip.mjs';
+import { resolverCapacidades, validarInterfaz } from './interfaz/capacidades.mjs';
+import { validarPlanificacion } from './plan-escenas/esquema.mjs';
+import { validarComposicion } from './composicion/esquema.mjs';
+import { validarHerramientasEstilo } from './herramientas-estilo.mjs';
+import { validarKit, presetsDeWorkspace } from './kit/catalogo.mjs';
 
 export const CARPETA_ESTILOS_USUARIO = 'estilos-usuario';
 export const SCHEMA_VERSION_ESTILO = 1;
@@ -15,7 +20,8 @@ export const MOTORES_BASE = [
   'reel-collage',
   'tutorial-web',
   'video-propio',
-  'personalizado'
+  'personalizado',
+  'compositor'
 ];
 export const FASES_ETAPA = ['idea', 'guion', 'sonido', 'video', 'entrega'];
 
@@ -142,6 +148,7 @@ export function validarManifiestoEstilo(entrada = {}) {
     minRuntimeVersion: String(m.minRuntimeVersion || '1.0.0').trim(),
     etapas,
     reglas,
+    activo: typeof m.activo === 'boolean' ? m.activo : undefined,
     creado: m.creado,
     actualizado: m.actualizado
   };
@@ -150,7 +157,45 @@ export function validarManifiestoEstilo(entrada = {}) {
 }
 
 /** Verificador nativo de TRAMA: audita el paquete sin ejecutar código arbitrario de terceros. */
-export function verificarEstiloNativo({ manifest, skillMd = '', archivos = [] } = {}) {
+/** interfaz.json of a package: parsed object, null when absent, or INTERFAZ_INVALIDA when it is not valid JSON. */
+export const INTERFAZ_INVALIDA = '__invalido__';
+export function parsearInterfaz(texto) {
+  try { return JSON.parse(String(texto)); } catch { return INTERFAZ_INVALIDA; }
+}
+export function leerInterfazDeSync(dir) {
+  const ruta = join(dir, 'interfaz.json');
+  return existsSync(ruta) ? parsearInterfaz(readFileSync(ruta, 'utf8')) : null;
+}
+export async function leerInterfazDe(dir) {
+  return leerInterfazDeSync(dir);
+}
+/** planificacion.json of a package, same contract as interfaz.json: object, null when absent, INTERFAZ_INVALIDA on parse failure. */
+export function leerPlanificacionDeSync(dir) {
+  const ruta = join(dir, 'planificacion.json');
+  return existsSync(ruta) ? parsearInterfaz(readFileSync(ruta, 'utf8')) : null;
+}
+
+/** composicion.json of a package, same contract as interfaz.json: object, null when absent, INTERFAZ_INVALIDA on parse failure. */
+export function leerComposicionDeSync(dir) {
+  const ruta = join(dir, 'composicion.json');
+  return existsSync(ruta) ? parsearInterfaz(readFileSync(ruta, 'utf8')) : null;
+}
+
+/** herramientas.json of a package, same contract as interfaz.json: object, null when absent, INTERFAZ_INVALIDA on parse failure. */
+export function leerHerramientasDeSync(dir) {
+  const ruta = join(dir, 'herramientas.json');
+  return existsSync(ruta) ? parsearInterfaz(readFileSync(ruta, 'utf8')) : null;
+}
+
+/** kit.json of a package (engine tools and presets of the style), same contract as interfaz.json. */
+export function leerKitDeSync(dir) {
+  const ruta = join(dir, 'kit.json');
+  return existsSync(ruta) ? parsearInterfaz(readFileSync(ruta, 'utf8')) : null;
+}
+
+// `estricto`: styles being built in the Laboratorio must declare their interface and ship their own planning rules;
+// old and imported styles keep both files optional.
+export function verificarEstiloNativo({ manifest, skillMd = '', archivos = [], interfaz = null, planificacion = null, composicion = null, herramientas = null, kit = null, presetsKit = undefined, estricto = false } = {}) {
   const errores = [];
   const avisos = [];
   const checks = [];
@@ -195,6 +240,87 @@ export function verificarEstiloNativo({ manifest, skillMd = '', archivos = [] } 
     avisos.push('El estilo solo tiene SKILL.md: sus reglas no están distribuidas en skills ni recursos propios.');
   }
 
+  if (estricto && (interfaz === null || interfaz === undefined)) {
+    errores.push('Falta interfaz.json: el estilo debe declarar qué ve y qué elige el usuario al producir (puede ser {} si hereda todo del motor base).');
+  }
+  if (interfaz === null || interfaz === undefined) {
+    avisos.push('El estilo no define su interfaz (interfaz.json): hereda la del motor base.');
+    checks.push({ nombre: 'Interfaz del estudio', ok: true, detalle: 'Hereda la interfaz del motor base' });
+  } else if (interfaz === INTERFAZ_INVALIDA) {
+    errores.push('interfaz.json no es un JSON válido.');
+    checks.push({ nombre: 'Interfaz del estudio', ok: false, detalle: 'interfaz.json no es un JSON válido' });
+  } else {
+    const vi = validarInterfaz(interfaz, { motorBase: val.manifest.motorBase || manifest?.motorBase });
+    if (!vi.valido) errores.push(...vi.problemas.map((p) => `interfaz.json: ${p}`));
+    checks.push({
+      nombre: 'Interfaz del estudio',
+      ok: vi.valido,
+      detalle: vi.valido ? `Define ${Object.keys(vi.interfaz).join(', ') || 'nada'}; el resto lo hereda` : vi.problemas[0]
+    });
+  }
+
+  if (estricto && (planificacion === null || planificacion === undefined)) {
+    errores.push('Falta planificacion.json: cada estilo planifica sus escenas y tomas con sus propias reglas.');
+  }
+  if (planificacion === null || planificacion === undefined) {
+    checks.push({ nombre: 'Planificación de escenas', ok: true, detalle: 'Sin planificacion.json: se planifica con los valores por defecto' });
+  } else if (planificacion === INTERFAZ_INVALIDA) {
+    errores.push('planificacion.json no es un JSON válido.');
+    checks.push({ nombre: 'Planificación de escenas', ok: false, detalle: 'planificacion.json no es un JSON válido' });
+  } else {
+    const vp = validarPlanificacion(planificacion, { archivos: rutas });
+    if (!vp.valido) errores.push(...vp.problemas.map((p) => `planificacion.json: ${p}`));
+    if (estricto && vp.valido && !vp.planificacion.reglas.length) {
+      errores.push('planificacion.json no lista reglas propias (luz, encuadre, técnica de cine y de edición): sin ellas cada escena se planificaría de forma genérica.');
+    }
+    checks.push({
+      nombre: 'Planificación de escenas',
+      ok: vp.valido,
+      detalle: vp.valido ? `${vp.planificacion.dimensiones.length + vp.planificacion.propias.length} dimensiones · ${vp.planificacion.tomas.min}–${vp.planificacion.tomas.max} tomas por escena` : vp.problemas[0]
+    });
+  }
+
+  if (composicion === INTERFAZ_INVALIDA) {
+    errores.push('composicion.json no es un JSON válido.');
+    checks.push({ nombre: 'Composición y shaders', ok: false, detalle: 'composicion.json no es un JSON válido' });
+  } else if (composicion !== null && composicion !== undefined) {
+    const vc = validarComposicion(composicion, { archivos: rutas });
+    if (!vc.valido) errores.push(...vc.problemas.map((p) => `composicion.json: ${p}`));
+    checks.push({
+      nombre: 'Composición y shaders',
+      ok: vc.valido,
+      detalle: vc.valido
+        ? `${vc.composicion.preset ? `preset ${vc.composicion.preset} · ` : ''}${vc.composicion.shaders?.length || 0} shaders · ${vc.composicion.capas?.length || 0} capas`
+        : vc.problemas[0]
+    });
+  }
+
+  if (kit === INTERFAZ_INVALIDA) {
+    errores.push('kit.json no es un JSON válido.');
+    checks.push({ nombre: 'Kit de herramientas', ok: false, detalle: 'kit.json no es un JSON válido' });
+  } else if (kit !== null && kit !== undefined) {
+    const vk = validarKit(kit, presetsKit ? { presets: presetsKit } : undefined);
+    if (!vk.valido) errores.push(...vk.problemas.map((p) => `kit.json: ${p}`));
+    checks.push({
+      nombre: 'Kit de herramientas',
+      ok: vk.valido,
+      detalle: vk.valido ? `${Object.keys(kit.herramientas || {}).length} herramientas configuradas` : vk.problemas[0]
+    });
+  }
+
+  if (herramientas === INTERFAZ_INVALIDA) {
+    errores.push('herramientas.json no es un JSON válido.');
+    checks.push({ nombre: 'Herramientas del estilo', ok: false, detalle: 'herramientas.json no es un JSON válido' });
+  } else if (herramientas !== null && herramientas !== undefined) {
+    const vh = validarHerramientasEstilo(herramientas);
+    if (!vh.valido) errores.push(...vh.problemas.map((p) => `herramientas.json: ${p}`));
+    checks.push({
+      nombre: 'Herramientas del estilo',
+      ok: vh.valido,
+      detalle: vh.valido ? `${vh.herramientas.activas.length} herramientas activas` : vh.problemas[0]
+    });
+  }
+
   const containsCode = Boolean(manifest?.containsCode) || detectaCodigoEnRutas(rutas);
   if (containsCode) {
     avisos.push('Este estilo incluye código o plantillas personalizadas (containsCode: true). Al importarse pedirá confirmación explícita.');
@@ -236,6 +362,9 @@ export async function guardarEstiloUsuario(ws, { manifest, skillMd = '', archivo
   }
   const id = val.manifest.id;
   const dir = join(rutaEstilos(ws), id);
+  // Re-publishing keeps the style's current activation unless the manifest sets it.
+  const previo = await fs.readFile(join(dir, 'manifest.json'), 'utf8').then(JSON.parse).catch(() => null);
+  if (val.manifest.activo === undefined && typeof previo?.activo === 'boolean') val.manifest.activo = previo.activo;
   // A Laboratorio draft folder is the whole package: publishing mirrors it (binaries, code, any structure).
   if (origenDir) {
     await fs.rm(dir, { recursive: true, force: true });
@@ -274,9 +403,11 @@ export async function guardarEstiloUsuario(ws, { manifest, skillMd = '', archivo
   await fs.writeFile(join(dir, 'SKILL.md'), String(skillMd || ''), 'utf8');
   await fs.writeFile(join(dir, 'manifest.json'), JSON.stringify(finalManifest, null, 2), 'utf8');
 
-  const verificacion = verificarEstiloNativo({ manifest: finalManifest, skillMd, archivos: todasRutas });
+  const verificacion = verificarEstiloNativo({ manifest: finalManifest, skillMd, archivos: todasRutas, interfaz: await leerInterfazDe(dir), planificacion: leerPlanificacionDeSync(dir), composicion: leerComposicionDeSync(dir), herramientas: leerHerramientasDeSync(dir), kit: leerKitDeSync(dir) });
   return { manifest: finalManifest, skillMd: String(skillMd || ''), archivos: todasRutas, verificacion };
 }
+
+const capacidadesDe = (motorBase, interfaz) => resolverCapacidades({ motorBase, interfaz: interfaz === INTERFAZ_INVALIDA ? null : interfaz });
 
 export async function listarEstilosUsuario(ws) {
   const base = rutaEstilos(ws);
@@ -287,7 +418,8 @@ export async function listarEstilosUsuario(ws) {
     if (!esIdEstiloValido(n)) continue;
     try {
       const m = JSON.parse(await fs.readFile(join(base, n, 'manifest.json'), 'utf8'));
-      lista.push(m);
+      const interfaz = await leerInterfazDe(join(base, n));
+      lista.push({ ...m, activo: m.activo !== false, capacidades: capacidadesDe(m.motorBase, interfaz) });
     } catch {}
   }
   return lista.sort((a, b) => String(b.actualizado || '').localeCompare(String(a.actualizado || '')));
@@ -300,8 +432,31 @@ export async function leerEstiloUsuario(ws, id) {
   const manifest = JSON.parse(await fs.readFile(join(dir, 'manifest.json'), 'utf8'));
   const skillMd = existsSync(join(dir, 'SKILL.md')) ? await fs.readFile(join(dir, 'SKILL.md'), 'utf8') : '';
   const archivos = await listarArchivosRelativos(dir);
-  const verificacion = verificarEstiloNativo({ manifest, skillMd, archivos });
-  return { manifest, skillMd, archivos, verificacion };
+  const leida = await leerInterfazDe(dir);
+  const planCruda = leerPlanificacionDeSync(dir);
+  const compCruda = leerComposicionDeSync(dir);
+  const herrCruda = leerHerramientasDeSync(dir);
+  const kitCrudo = leerKitDeSync(dir);
+  const presetsKit = kitCrudo && kitCrudo !== INTERFAZ_INVALIDA ? await presetsDeWorkspace(ws) : undefined;
+  const verificacion = verificarEstiloNativo({ manifest, skillMd, archivos, interfaz: leida, planificacion: planCruda, composicion: compCruda, herramientas: herrCruda, kit: kitCrudo, presetsKit });
+  const interfaz = leida === INTERFAZ_INVALIDA ? null : leida;
+  const planificacion = planCruda && planCruda !== INTERFAZ_INVALIDA ? validarPlanificacion(planCruda, { archivos }).planificacion : null;
+  const composicion = compCruda && compCruda !== INTERFAZ_INVALIDA ? validarComposicion(compCruda, { archivos }).composicion : null;
+  const herramientas = herrCruda && herrCruda !== INTERFAZ_INVALIDA ? validarHerramientasEstilo(herrCruda).herramientas : null;
+  // An invalid kit.json is reported by `verificacion` and ignored at runtime: the style keeps today's behaviour.
+  const kit = kitCrudo && kitCrudo !== INTERFAZ_INVALIDA && validarKit(kitCrudo, { presets: presetsKit }).valido ? kitCrudo : null;
+  return { manifest, skillMd, archivos, verificacion, interfaz, capacidades: capacidadesDe(manifest.motorBase, interfaz), planificacion, composicion, herramientas, kit };
+}
+
+/** Activates/deactivates a saved style: rewrites only `activo` and `actualizado` in manifest.json. */
+export async function cambiarActivoEstilo(ws, id, activo) {
+  const archivo = join(rutaEstilos(ws), String(id));
+  if (!esIdEstiloValido(id) || !existsSync(join(archivo, 'manifest.json'))) {
+    throw Object.assign(new Error('Estilo no encontrado.'), { status: 404 });
+  }
+  const manifest = { ...JSON.parse(await fs.readFile(join(archivo, 'manifest.json'), 'utf8')), activo: Boolean(activo), actualizado: new Date().toISOString() };
+  await fs.writeFile(join(archivo, 'manifest.json'), JSON.stringify(manifest, null, 2), 'utf8');
+  return manifest;
 }
 
 export async function eliminarEstiloUsuario(ws, id) {

@@ -1,0 +1,33 @@
+{
+  "id": "cinetico-espacio",
+  "nombre": "Cinético en el espacio libre",
+  "descripcion": "Palabra por palabra en el espacio libre de cada plano, con palabra clave de acento, negaciones en rojo y etiquetas con caja (el acabado de cine-director).",
+  "herramienta": "subtitulos",
+  "valores": {
+    "colocacion": "espacio",
+    "colores": {
+      "base": "#FFFFFF",
+      "acento": "#E6F03C",
+      "negacion": "#E5322D",
+      "cajaOscura": "#141414"
+    },
+    "tamanos": {
+      "pequeno": 0.06,
+      "medio": 0.085,
+      "grande": 0.13,
+      "gigante": 0.2
+    },
+    "fuentes": {
+      "media": "Poppins SemiBold",
+      "fuerte": "Poppins ExtraBold",
+      "contraste": "Poppins Black Italic"
+    },
+    "maxPalabras": 4,
+    "fraseMinima": 0.8,
+    "reduccionMaxima": 0.85,
+    "etiquetas": true,
+    "entrada": "desenfoque",
+    "titulosGuion": "silencio",
+    "lecturaTitulo": 1.2
+  }
+}

@@ -235,5 +235,5 @@ test('el prompt de sonido refleja biblioteca libre activa/pausada y quién mezcl
 
 test('PERFILES solo expone estilos activos de TRAMA Studio', () => {
   const ids = Object.keys(PERFILES).sort()
-  assert.deepEqual(ids, ['explicativo-3d', 'motion-flujo', 'tutorial-web', 'video-propio'])
+  assert.deepEqual(ids, ['cine-director', 'explicativo-3d', 'motion-flujo', 'tutorial-web', 'video-propio'])
 })

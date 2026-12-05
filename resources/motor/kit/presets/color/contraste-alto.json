@@ -1,0 +1,15 @@
+{
+  "id": "contraste-alto",
+  "nombre": "Contraste alto",
+  "descripcion": "Negros profundos, luces plenas, color vivo y poco grano.",
+  "herramienta": "color",
+  "valores": {
+    "levantarNegros": 0,
+    "techoLuces": 1,
+    "saturacion": 1.05,
+    "contraste": 1.15,
+    "halacion": 0.1,
+    "vineta": true,
+    "grano": 4
+  }
+}

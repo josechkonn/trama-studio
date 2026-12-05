@@ -354,3 +354,154 @@ test('promptArquitectoEstilos con carpeta pide construir en disco, sin límites,
   assert.match(p, /no las copies/i);
   assert.match(p, /código/);
 });
+
+test('promptArquitectoEstilos incluye la regla INTERFAZ DEL ESTUDIO con el catálogo y, en modo constructor, el script interfaz.mjs', async () => {
+  const { resumenCatalogoParaIA } = await import('../resources/motor/interfaz/capacidades.mjs');
+  const base = { mensaje: 'Solo edición', borrador: borradorBase() };
+  const declarativo = promptArquitectoEstilos(base);
+  assert.match(declarativo, /INTERFAZ DEL ESTUDIO/);
+  assert.ok(declarativo.includes(resumenCatalogoParaIA()));
+  assert.match(declarativo, /interfaz\.json/);
+  const constructor = promptArquitectoEstilos({ ...base, carpeta: '/ws/paquete', motorDir: '/app/motor' });
+  assert.match(constructor, /scripts\/interfaz\.mjs/);
+  assert.match(constructor, /node scripts\/interfaz\.mjs/);
+  assert.match(constructor, /\/app\/motor\/interfaz\/validar-cli\.mjs/);
+});
+
+test('aplicarPropuestaEstilo acepta interfaz.json entre los archivos y lo verifica', () => {
+  const ok = aplicarPropuestaEstilo({ id: 'est_i1', borrador: borradorBase() }, {
+    motorBase: 'video-propio',
+    archivos: [{ ruta: 'interfaz.json', contenido: JSON.stringify({ etapas: { idea: false, guion: false } }) }]
+  });
+  assert.ok(ok.borrador.archivosExtra.some((a) => a.ruta === 'interfaz.json'));
+  assert.equal(ok.borrador.capacidades.etapas.idea, false);
+  const mal = aplicarPropuestaEstilo({ id: 'est_i2', borrador: borradorBase() }, {
+    archivos: [{ ruta: 'interfaz.json', contenido: JSON.stringify({ formatos: [] }) }]
+  });
+  assert.equal(mal.borrador.verificacion.valido, false);
+  assert.ok(mal.borrador.verificacion.checks.some((c) => c.nombre === 'Interfaz del estudio' && !c.ok));
+});
+
+test('un interfaz.json en la carpeta del borrador sobrevive materializar → releer y expone capacidades; uno inválido invalida la verificación', async () => {
+  const { materializarBorrador, leerBorradorDesdeCarpeta } = await import('../resources/motor/laboratorio/taller-estilos.mjs');
+  const { writeFileSync } = await import('node:fs');
+  await conTmp(async (ws) => {
+    const sesion = { id: 'est_interfaz1', borrador: { ...borradorBase(), eliminados: [] } };
+    const dir = materializarBorrador(ws, sesion);
+    const sinInterfaz = leerBorradorDesdeCarpeta(dir, sesion.borrador);
+    assert.equal(sinInterfaz.capacidades.etapas.idea, true);
+    writeFileSync(join(dir, 'interfaz.json'), JSON.stringify({ etapas: { idea: false, guion: false }, voz: { modos: ['custom-upload'], requerida: 'obligatoria' } }));
+    const leido = leerBorradorDesdeCarpeta(dir, sesion.borrador);
+    assert.equal(leido.capacidades.etapas.guion, false);
+    assert.deepEqual(leido.capacidades.voz.modos, ['custom-upload']);
+    const sobrevive = leerBorradorDesdeCarpeta(materializarBorrador(ws, { id: 'est_interfaz1', borrador: leido }), leido);
+    assert.equal(sobrevive.capacidades.voz.requerida, 'obligatoria');
+    writeFileSync(join(dir, 'interfaz.json'), JSON.stringify({ formatos: [] }));
+    const invalido = leerBorradorDesdeCarpeta(dir, sesion.borrador);
+    assert.equal(invalido.verificacion.valido, false);
+    assert.ok(invalido.verificacion.errores.some((e) => /interfaz\.json/.test(e)));
+    writeFileSync(join(dir, 'interfaz.json'), '{no es json');
+    const roto = leerBorradorDesdeCarpeta(dir, sesion.borrador);
+    assert.equal(roto.verificacion.valido, false);
+    assert.equal(roto.capacidades.etapas.idea, true);
+  });
+});
+
+test('promptArquitectoEstilos incluye la regla PLANIFICACIÓN DE ESCENAS Y TOMAS y, en modo constructor, planificacion.json', () => {
+  const base = { mensaje: 'Estilo noir', borrador: borradorBase() };
+  const declarativo = promptArquitectoEstilos(base);
+  assert.match(declarativo, /PLANIFICACIÓN DE ESCENAS Y TOMAS/);
+  assert.match(declarativo, /planificacion\.json/);
+  assert.match(declarativo, /variante-plan/);
+  const constructor = promptArquitectoEstilos({ ...base, carpeta: '/ws/paquete', motorDir: '/app/motor' });
+  assert.match(constructor, /escribe `planificacion\.json`/);
+});
+
+test('el borrador inicial trae un planificacion.json válido con los valores por defecto', async () => {
+  const { PLANIFICACION_POR_DEFECTO } = await import('../resources/motor/plan-escenas/esquema.mjs');
+  await conTmp((ws) => {
+    const sesion = crearSesionEstilo(ws, 'Planificado');
+    const extra = sesion.borrador.archivosExtra.find((a) => a.ruta === 'planificacion.json');
+    assert.ok(extra);
+    assert.deepEqual(JSON.parse(extra.datos), PLANIFICACION_POR_DEFECTO);
+    assert.equal(sesion.borrador.verificacion.checks.find((c) => c.nombre === 'Planificación de escenas').ok, true);
+    assert.deepEqual(sesion.borrador.planificacion, PLANIFICACION_POR_DEFECTO);
+  });
+});
+
+test('planificacion.json en la carpeta del borrador: reglas inexistentes invalidan; con el archivo presente es válido y se devuelve', async () => {
+  const { materializarBorrador, leerBorradorDesdeCarpeta } = await import('../resources/motor/laboratorio/taller-estilos.mjs');
+  const { writeFileSync, mkdirSync } = await import('node:fs');
+  await conTmp((ws) => {
+    const sesion = { id: 'est_plan1', borrador: { ...borradorBase(), eliminados: [] } };
+    const dir = materializarBorrador(ws, sesion);
+    writeFileSync(join(dir, 'planificacion.json'), JSON.stringify({ reglas: ['skills/luz.md'] }));
+    const falta = leerBorradorDesdeCarpeta(dir, sesion.borrador);
+    assert.equal(falta.verificacion.valido, false);
+    assert.ok(falta.verificacion.errores.some((e) => /skills\/luz\.md/.test(e)));
+    assert.equal(falta.planificacion, null);
+    mkdirSync(join(dir, 'skills'), { recursive: true });
+    writeFileSync(join(dir, 'skills', 'luz.md'), 'Luz dura lateral.');
+    writeFileSync(join(dir, 'interfaz.json'), '{}');
+    const ok = leerBorradorDesdeCarpeta(dir, sesion.borrador);
+    assert.equal(ok.verificacion.valido, true);
+    assert.deepEqual(ok.planificacion.reglas, ['skills/luz.md']);
+  });
+});
+
+test('un borrador nuevo no se puede publicar hasta que declare su interfaz y sus reglas de planificación', async () => {
+  const { materializarBorrador, leerBorradorDesdeCarpeta } = await import('../resources/motor/laboratorio/taller-estilos.mjs');
+  await conTmp((ws) => {
+    const sesion = crearSesionEstilo(ws, 'Estilo nuevo');
+    const inicial = sesion.borrador.verificacion;
+    assert.equal(inicial.valido, false);
+    assert.ok(inicial.errores.some((e) => /Falta interfaz\.json/.test(e)));
+    assert.ok(inicial.errores.some((e) => /reglas propias/.test(e)));
+    const dir = materializarBorrador(ws, sesion);
+    const releido = leerBorradorDesdeCarpeta(dir, sesion.borrador);
+    assert.equal(releido.verificacion.valido, false);
+    assert.ok(releido.verificacion.errores.some((e) => /reglas propias/.test(e)));
+  });
+});
+
+test('el prompt del arquitecto avisa de lo obligatorio para publicar', async () => {
+  const { promptArquitectoEstilos } = await import('../resources/motor/laboratorio/taller-estilos.mjs');
+  const prompt = promptArquitectoEstilos({ mensaje: 'Haz un estilo', borrador: { manifest: { id: 'x', nombre: 'X', motorBase: 'flujo', etapas: [] }, skillMd: '', archivos: [] } });
+  assert.match(prompt, /OBLIGATORIO PARA PUBLICAR/);
+  assert.match(prompt, /interfaz\.json/);
+  assert.match(prompt, /reglas/);
+});
+
+test('el arquitecto de estilos exige que todo estilo nuevo defina qué pide al creador y cómo verifica sus etapas', async () => {
+  const { promptArquitectoEstilos } = await import('../resources/motor/laboratorio/taller-estilos.mjs');
+  const p = promptArquitectoEstilos({ mensaje: 'hazme un estilo', borrador: { skillMd: '', archivos: [] } });
+  assert.match(p, /ENTRADAS DEL CREADOR Y VERIFICACIÓN/);
+  assert.match(p, /testimonio/i);
+  assert.match(p, /abre el archivo/i);
+  assert.match(p, /quién define el guion/i);
+  assert.match(p, /selectores bajo el chat/i);
+  assert.match(p, /PANELES DEL PROCESO/);
+  assert.match(p, /paneles\.tomas/);
+  assert.match(p, /paneles\.mesa/);
+  assert.match(p, /paneles\.archivos/);
+  assert.match(p, /paneles\.referencias/);
+  assert.match(p, /referencias\/objetos\.json/);
+  assert.match(p, /marco dentro del marco/);
+  assert.match(p, /registrar_ilustracion/);
+});
+
+test('promptArquitectoEstilos makes the architect decide how the creator\'s own voice recording is edited', () => {
+  const prompt = promptArquitectoEstilos({ mensaje: 'Un estilo con mi propia voz', borrador: { manifest: {}, skillMd: '' } });
+  assert.match(prompt, /voz\.edicionGrabacion/);
+  assert.match(prompt, /editar-y-alinear/);
+});
+
+test('the style architect makes recorded-material styles fit the app montage and the green-screen rule', async () => {
+  const { promptArquitectoEstilos } = await import('../resources/motor/laboratorio/taller-estilos.mjs');
+  const p = promptArquitectoEstilos({ mensaje: 'hazme un estilo de cine con rodaje', borrador: { skillMd: '', archivos: [] } });
+  assert.match(p, /MATERIAL GRABADO Y MONTAJE/);
+  assert.match(p, /material\/indice\.md/);
+  assert.match(p, /archivo \| tipo \| toma o fondo \| planos/);
+  assert.match(p, /pantalla verde/);
+  assert.match(p, /detectar-croma/);
+});

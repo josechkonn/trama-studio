@@ -1,0 +1,14 @@
+{
+  "id": "cortes-secos",
+  "nombre": "Cortes secos",
+  "descripcion": "Todos los cortes son secos y sin empuje.",
+  "herramienta": "transiciones",
+  "valores": {
+    "activo": false,
+    "empuje": {
+      "narrado": 0,
+      "imagen": 0,
+      "largo": 0
+    }
+  }
+}

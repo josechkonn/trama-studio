@@ -102,6 +102,29 @@ test('clasificarIntencionDirector con checkpointFlow: 2 paradas en todos los est
   });
   assert.equal(aprobarGuionLibre.intent, 'producir_libre');
 
+  const planRodaje = clasificarIntencionDirector('Aprobar guion y hacer plan de rodaje', {
+    checkpointFlow: true, style: 'personalizado', hasIdea: true, hasGuion: true, hasVideo: false
+  });
+  assert.notEqual(planRodaje.intent, 'generar_voz');
+  const conVoz = clasificarIntencionDirector('Aprobar guion y generar locución con Achird', {
+    checkpointFlow: true, style: 'personalizado', hasIdea: true, hasGuion: true, hasVideo: false
+  });
+  assert.equal(conVoz.intent, 'generar_voz');
+  const grabarYo = clasificarIntencionDirector('La voz en off la grabo yo', {
+    checkpointFlow: true, style: 'personalizado', hasIdea: true, hasGuion: true, hasVideo: false
+  });
+  assert.equal(grabarYo.intent, 'subir_voz');
+
+  const planRodajeLibre = clasificarIntencionDirector('Aprobar guion y hacer plan de rodaje', {
+    checkpointFlow: true, style: 'libre', hasIdea: true, hasGuion: true, hasVideo: false
+  });
+  assert.notEqual(planRodajeLibre.intent, 'producir_libre');
+  assert.notEqual(planRodajeLibre.intent, 'generar_voz');
+  const planRodajeCompositor = clasificarIntencionDirector('Aprobar guion y hacer plan de rodaje', {
+    checkpointFlow: true, style: 'compositor', hasIdea: true, hasGuion: true, hasVideo: false
+  });
+  assert.notEqual(planRodajeCompositor.intent, 'generar_voz');
+
   const editarGuionLibre = clasificarIntencionDirector('Cambia el hook de la escena 1 del guion', {
     checkpointFlow: true, style: 'libre', hasIdea: true, hasGuion: true, hasVideo: false
   });

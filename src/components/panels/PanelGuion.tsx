@@ -16,12 +16,15 @@ import {
   Loader2
 } from 'lucide-react';
 import { VideoProject, StudioPanelId } from '../../types';
+import { capacidadesNativas, type Capacidades } from '../../../resources/motor/interfaz/capacidades.mjs';
 import { EjemploVozEscenaPlayer } from '../EjemploVozEscenaPlayer';
 import { CroquisLightboxModal, CroquisLightboxData } from '../CroquisLightboxModal';
 
 interface PanelGuionProps {
   darkMode: boolean;
   project: VideoProject;
+  /** Capacidades del estilo del proyecto; por defecto las del estilo nativo. */
+  capacidades?: Capacidades;
   setProject?: React.Dispatch<React.SetStateAction<VideoProject>>;
   onNavigateToPanel: (panel: StudioPanelId) => void;
   onNavigateToChat: () => void;
@@ -33,6 +36,7 @@ interface PanelGuionProps {
 }
 
 export const PanelGuion: React.FC<PanelGuionProps> = ({
+  capacidades,
   darkMode,
   project,
   setProject,
@@ -44,6 +48,8 @@ export const PanelGuion: React.FC<PanelGuionProps> = ({
   generandoEjemploVoz = false,
   errorEjemploVoz = null
 }) => {
+  const cap = capacidades || capacidadesNativas(project.estilo);
+  const esEdicion = cap.modo === 'edicion' || cap.voz?.origen === 'grabacion' || Boolean(project.videoPropio?.croquis?.length);
   const [viewMode, setViewMode] = useState<'cards' | 'raw'>('cards');
   const [copied, setCopied] = useState(false);
   const [copiedScript, setCopiedScript] = useState(false);
@@ -144,7 +150,7 @@ export const PanelGuion: React.FC<PanelGuionProps> = ({
               </>
             )}
 
-            {project.estilo === 'video-propio' ? (
+            {esEdicion ? (
               <button
                 onClick={() => {
                   onNavigateToChat();
@@ -305,7 +311,7 @@ export const PanelGuion: React.FC<PanelGuionProps> = ({
             </div>
 
             {/* Storyboard monocromático completo y ejemplo de voz guía cuando el estilo es Video Propio */}
-            {project.estilo === 'video-propio' && (
+            {esEdicion && (
               <div className={`p-4 rounded-2xl border space-y-3 ${
                 darkMode ? 'bg-slate-900/60 border-slate-800' : 'bg-white border-zinc-200'
               }`}>
@@ -447,7 +453,7 @@ export const PanelGuion: React.FC<PanelGuionProps> = ({
                         <div className="flex items-center justify-between text-xs font-bold text-slate-400 ">
                           <span className="flex items-center space-x-1.5">
                             <Volume2 className="w-3.5 h-3.5 text-amber-400" />
-                            <span>{project.estilo === 'video-propio' ? 'Qué decir en cámara' : 'Locución en Off'}</span>
+                            <span>{esEdicion ? 'Qué decir en cámara' : 'Locución en Off'}</span>
                           </span>
                           <span className="text-[11px] font-mono tabular-nums font-normal text-slate-500">
                             {escena.palabras || Math.round(escena.locucion.split(' ').length)} palabras
@@ -456,7 +462,7 @@ export const PanelGuion: React.FC<PanelGuionProps> = ({
                         <p className="text-xs md:text-sm text-slate-200 leading-relaxed italic bg-slate-800/30 p-3 rounded-xl border border-slate-800/50">
                           «{escena.locucion}»
                         </p>
-                        {project.estilo === 'video-propio' && (() => {
+                        {esEdicion && (() => {
                           const croqEsc = project.videoPropio?.croquis?.find((c) => Number(c.numero) === Number(escena.numero));
                           const audioUrl = escena.audioEjemploUrl || croqEsc?.audioEjemploUrl;
                           const emocion = escena.emocion || croqEsc?.emocion;
@@ -481,7 +487,7 @@ export const PanelGuion: React.FC<PanelGuionProps> = ({
                       <div className={`min-w-0 space-y-1.5 ${escena.croquisUrl ? 'pt-3 border-t border-slate-800/60' : ''}`}>
                         <div className="text-xs font-bold text-slate-400 flex items-center space-x-1.5">
                           <Camera className="w-3.5 h-3.5 text-emerald-400" />
-                          <span>{project.estilo === 'video-propio' ? 'Qué hacer & Edición' : 'Dirección Visual & Cámara'}</span>
+                          <span>{esEdicion ? 'Qué hacer & Edición' : 'Dirección Visual & Cámara'}</span>
                         </div>
                         <p className="text-xs md:text-sm text-slate-300 leading-relaxed bg-slate-800/30 p-3 rounded-xl border border-slate-800/50">
                           {escena.direccionVisual}

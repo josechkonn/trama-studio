@@ -10,15 +10,16 @@ import {promisify} from 'node:util';
 import {registrarProduccion} from '../resources/motor/produccion.mjs';
 import {alignScenes, measureLoudness} from '../resources/motor/medicion.mjs';
 import {heuristicPlan} from '../resources/motor/visual.mjs';
+import {authorVisuals} from '../resources/motor/autor-visual.mjs';
 
 const exec = promisify(execFile);
 const runtime = resolve('resources/video-runtime');
 let temporary, workspace, audioPath, imagePath, api;
 
-function connect(root = workspace) {
+function connect(root = workspace, extra = {}) {
   const routes = new Map();
   const app = Object.fromEntries(['get','post','put'].map(method => [method, (path, fn) => routes.set(`${method} ${path}`, fn)]));
-  registrarProduccion(app, {workspaceRoot: () => root, runtimeRoot: () => runtime, transcribe: async()=>{throw new Error('Fixture sinusoidal sin habla');}});
+  registrarProduccion(app, {workspaceRoot: () => root, runtimeRoot: () => runtime, transcribe: async()=>{throw new Error('Fixture sinusoidal sin habla');}, ...extra});
   return async (method, path, body = {}, params = {}, query = {}) => {
     const handler = routes.get(`${method} ${path}`);
     assert.ok(handler, `registered route ${method} ${path}`);
@@ -339,6 +340,28 @@ test('research snapshots are project-specific and reject another script', async 
  assert.equal(wrong.value.success,false);assert.match(wrong.value.error,/otro guion/);
 });
 
+test('research validation uses the root technical script instead of empty or stale segments', async () => {
+ const research=join(temporary,'technical-research');
+ await fs.mkdir(join(research,'guiones'),{recursive:true});
+ await fs.mkdir(join(research,'fuentes'),{recursive:true});
+ await fs.writeFile(join(research,'guion.md'),'# Technical script\n\n| Plano | Narración | Duración |\n| --- | --- | --- |\n| 1 | «La investigación corresponde a este episodio.» | 1 s |\n');
+ await fs.writeFile(join(research,'fuentes/dossier.md'),'Preserved source');
+ const scenes=[{locucion:'La investigación corresponde a este episodio.'}];
+ const oldScenes=[{locucion:'Este es el guion anterior.'}];
+ for (const [label,segments] of [['empty',[]],['stale',oldScenes]]) {
+  await fs.writeFile(join(research,'guiones/segments.json'),JSON.stringify(segments));
+  const prepared=await prepare(`technical-${label}`,{researchPath:research,guionEscenas:scenes});
+  assert.equal(prepared.statusCode,200,prepared.value?.error);
+  const artifact=prepared.value.manifest.inputs.find(x=>x.source.endsWith('dossier.md'));
+  assert.ok(artifact.sha256);
+  assert.equal(await fs.readFile(join(prepared.value.projectDir,artifact.path),'utf8'),'Preserved source');
+  // The app may hold an older draft than the director's root script: the root script wins.
+  const stale=await prepare(`technical-stale-app-${label}`,{researchPath:research,guionEscenas:oldScenes});
+  assert.equal(stale.statusCode,200,stale.value?.error);
+  assert.deepEqual(stale.value.manifest.scenes.map(s=>s.text),['La investigación corresponde a este episodio.']);
+ }
+});
+
 test('a transcript from another script stops production instead of hiding the mismatch', async () => {
  const api=registrarProduccion({get(){},post(){},put(){}},{workspaceRoot:()=>workspace,runtimeRoot:()=>runtime,transcribe:async()=>[{text:'incompatible',start:0,end:.8}]});
  await assert.rejects(()=>api.prepare({projectId:'mismatch',audioPath,guionEscenas:[{locucion:'Texto aprobado completamente distinto.'}]}),/coincide/);
@@ -359,4 +382,116 @@ test('a retry reuses the transcription of the same approved voice', async () => 
  await assert.rejects(()=>api.prepare(body),/cortada/);
  await assert.rejects(()=>api.prepare(body),/cortada/);
  assert.equal(calls,1);
+});
+
+test('el manifest persiste el estilo del creador y lo conserva al regenerar', async () => {
+  const first = await prepare('estilo-usuario-project', {estiloUsuarioId: 'cine-noir', camposEstilo: {'intensidad-cortes': 'frenetica'}});
+  assert.equal(first.statusCode, 200, first.value?.error);
+  assert.deepEqual(first.value.manifest.estiloUsuario, {id: 'cine-noir', campos: {'intensidad-cortes': 'frenetica'}});
+  const sinEstilo = await prepare('estilo-usuario-project', {regenerate: true});
+  assert.equal(sinEstilo.statusCode, 200, sinEstilo.value?.error);
+  assert.deepEqual(sinEstilo.value.manifest.estiloUsuario, {id: 'cine-noir', campos: {'intensidad-cortes': 'frenetica'}});
+  const otro = await prepare('estilo-usuario-project', {regenerate: true, estiloUsuarioId: 'otro', camposEstilo: {}});
+  assert.deepEqual(otro.value.manifest.estiloUsuario, {id: 'otro', campos: {}});
+});
+
+test('un proyecto sin estilo del creador no escribe estiloUsuario y los manifests viejos siguen legibles', async () => {
+  const res = await prepare('estilo-nativo-project');
+  assert.equal(res.statusCode, 200);
+  assert.equal('estiloUsuario' in res.value.manifest, false);
+  const loaded = await api('get', '/api/video/projects/:id', {}, {id: 'estilo-nativo-project'});
+  assert.equal(loaded.statusCode, 200);
+});
+
+test('prepare toma el estilo del estado del proyecto cuando la petición no lo trae', async () => {
+  const estado = {'estado-project': {id: 'del-estado', campos: {tono: 'serio'}}};
+  const conEstado = connect(workspace, {estiloDeProyecto: id => estado[id] || null});
+  const body = {projectId: 'estado-project', title: 'Estado', format: 'horizontal', style: 'el-diff', audioPath, guionEscenas: [{nombre: 'Escena', locucion: 'Esta voz corresponde a la escena.'}]};
+  const res = await conEstado('post', '/api/video/projects/prepare', body);
+  assert.deepEqual(res.value.manifest.estiloUsuario, {id: 'del-estado', campos: {tono: 'serio'}});
+  const propio = await conEstado('post', '/api/video/projects/prepare', {...body, regenerate: true, estiloUsuarioId: 'pedido', camposEstilo: {a: 1}});
+  assert.deepEqual(propio.value.manifest.estiloUsuario, {id: 'pedido', campos: {a: 1}});
+});
+
+async function promptDeAutoria(estiloSeccion) {
+  const dir = await fs.mkdtemp(join(temporary, 'autoria-'));
+  for (const file of ['manifest.json','src/index.tsx','src/world.tsx','src/cinematografia.mjs','src/encuadre-escena.mjs','src/coreografia.tsx','src/fondos-kit.tsx','src/fondos-catalogo.mjs']) {
+    await fs.mkdir(join(dir, file, '..'), {recursive: true});
+    await fs.writeFile(join(dir, file), '{}');
+  }
+  const prompts = [];
+  const manifest = {fps: 30, scenes: [{id: 's1', title: 'Uno', duration: 1, model3d: true}], words: []};
+  await authorVisuals({dir, manifest, body: {}, estiloSeccion, run: async ({prompt}) => { prompts.push(prompt); throw new Error('detenido-por-la-prueba'); }}).catch(error => assert.match(error.message, /detenido-por-la-prueba/));
+  return prompts[0];
+}
+
+test('authorVisuals empieza con la sección del estilo cuando se la dan y no cambia sin ella', async () => {
+  const seccion = '\n\nESTILO DEL CREADOR (PRIORIDAD): «Cine Noir»\nControles: intensidad frenetica\n';
+  const con = await promptDeAutoria(seccion);
+  assert.ok(con.startsWith('ESTILO DEL CREADOR (PRIORIDAD): «Cine Noir»'), con.slice(0, 80));
+  assert.ok(con.indexOf('Cine Noir') < con.indexOf('Construye los escenarios REALES'));
+  assert.match(con, /REGLAS DURAS DEL MOTOR/);
+  const sin = await promptDeAutoria('');
+  const sinArg = await promptDeAutoria(undefined);
+  assert.ok(sin.startsWith('Construye los escenarios REALES'));
+  assert.equal(sin.replace(/autoria-[^/\s]+/g, 'D'), sinArg.replace(/autoria-[^/\s]+/g, 'D'));
+  assert.equal(con.replace(/autoria-[^/\s]+/g, 'D').endsWith(sin.replace(/autoria-[^/\s]+/g, 'D')), true);
+});
+
+test('authorVisuals carries the ponytail and autoria-eficiente efficiency rules', async () => {
+  const prompt = await promptDeAutoria('');
+  assert.match(prompt, /TRABAJO EFICIENTE \(skill autoria-eficiente/);
+  assert.match(prompt, /PONYTAIL/);
+  assert.match(prompt, /Never cut/);
+});
+
+// ── Planificación de escenas (T13): el planificador corre antes de la autoría visual y solo con estilo del creador ──
+const cuerpoConModelo3d = (id, extra = {}) => ({
+  projectId: id, title: 'Plan', format: 'horizontal', style: 'el-diff', audioPath,
+  guionEscenas: [{nombre: 'Escena', locucion: 'Esta voz corresponde a la escena.', model3d: {type: 'mesh', path: 'x.glb'}}],
+  ...extra
+});
+
+test('Remotion: con estilo del creador el planificador corre antes de generateVisuals y la autoría recibe los planes', async () => {
+  const orden = [];
+  let planesVistos;
+  let manifestPlanificado;
+  const conPlanes = connect(workspace, {
+    planificar: async ({manifest, dirProyecto}) => { orden.push('planificar'); manifestPlanificado = manifest; return {dirPlanes: join(dirProyecto, 'planes'), total: 1, ok: 1, reutilizadas: 0, fallidas: []}; },
+    generateVisuals: async ({planes}) => { orden.push('generateVisuals'); planesVistos = planes; }
+  });
+  const res = await conPlanes('post', '/api/video/projects/prepare', cuerpoConModelo3d('plan-remotion', {estiloUsuarioId: 'cine-noir', camposEstilo: {}}));
+  assert.equal(res.statusCode, 200, res.value?.error);
+  assert.deepEqual(orden, ['planificar', 'generateVisuals']);
+  assert.equal(manifestPlanificado.scenes.length, 1);
+  assert.equal(manifestPlanificado.estiloUsuario.id, 'cine-noir');
+  assert.equal(planesVistos.dirPlanes, join(res.value.projectDir, 'planes'));
+});
+
+test('Remotion: un estilo nativo o sin escenas 3D nunca llama al planificador', async () => {
+  let llamadas = 0;
+  const conPlanes = connect(workspace, {planificar: async () => { llamadas++; return null; }, generateVisuals: async () => {}});
+  assert.equal((await conPlanes('post', '/api/video/projects/prepare', cuerpoConModelo3d('plan-nativo'))).statusCode, 200);
+  const sinModelo = {projectId: 'plan-sin-3d', title: 'Plan', format: 'horizontal', style: 'el-diff', audioPath, estiloUsuarioId: 'cine-noir', guionEscenas: [{nombre: 'Escena', locucion: 'Esta voz corresponde a la escena.'}]};
+  assert.equal((await conPlanes('post', '/api/video/projects/prepare', sinModelo)).statusCode, 200);
+  assert.equal(llamadas, 0);
+});
+
+test('Remotion: si el planificador falla la produccion sigue y la autoría no recibe planes', async () => {
+  let planesVistos = 'sin-llamar';
+  const conPlanes = connect(workspace, {
+    planificar: async () => { throw new Error('IA caida'); },
+    generateVisuals: async ({planes}) => { planesVistos = planes; }
+  });
+  const res = await conPlanes('post', '/api/video/projects/prepare', cuerpoConModelo3d('plan-falla', {estiloUsuarioId: 'cine-noir'}));
+  assert.equal(res.statusCode, 200, res.value?.error);
+  assert.equal(planesVistos ?? null, null);
+  assert.equal(res.value.manifest.production.status, 'ready');
+});
+
+test('authorVisuals incluye la ruta de los planes cuando el estilo trae la sección de planes', async () => {
+  const {seccionPlanEscenas} = await import('../resources/motor/plan-escenas/integracion.mjs');
+  const prompt = await promptDeAutoria(`\n\nESTILO DEL CREADOR: «Cine Noir»\n${seccionPlanEscenas('/proyecto/planes')}`);
+  assert.match(prompt, /\/proyecto\/planes\/indice\.json/);
+  assert.match(prompt, /escena-NN\.json/);
 });

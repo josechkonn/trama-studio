@@ -157,6 +157,21 @@ function mcpArchivosPc(cwd) {
   } catch { return []; }
 }
 
+/** MCP `compositor-trama`: control atómico de capas, keyframes, cámara, color grading y shaders GLSL. */
+function mcpCompositor(cwd) {
+  try {
+    let script = fileURLToPath(new URL('./composicion-mcp.mjs', import.meta.url));
+    if (script.includes('app.asar' + '/') && !script.includes('app.asar.unpacked')) script = script.replace('app.asar' + '/', 'app.asar.unpacked/');
+    if (!existsSync(script)) return [];
+    return [{
+      name: 'compositor-trama',
+      command: process.execPath,
+      args: [script],
+      env: [{ name: 'ELECTRON_RUN_AS_NODE', value: '1' }, { name: 'TRAMA_PROYECTO', value: String(cwd) }]
+    }];
+  } catch { return []; }
+}
+
 /** MCP extra del estilo ({name, command, args, env:{}}) en el formato de ACP (env como lista). */
 function mcpAcp(lista = []) {
   return lista.map(m => ({ name: m.name, command: m.command, args: m.args || [], env: Object.entries(m.env || {}).map(([name, value]) => ({ name, value: String(value) })) }));
@@ -624,6 +639,7 @@ export async function runAcpSession({
   keepOpen = false,
   reanudar = null,
   mcpExtra = [],
+  maxTurns = null,
   capacityRetryDelayMs = 2000
 }) {
   if(signal?.aborted)throw new Error('Turno cancelado');
@@ -634,6 +650,8 @@ export async function runAcpSession({
     let sessionId = null;
     let turnCount = 0;
     let toolStepCount = 0;
+    let wrapUpSent = false;
+    let hardStopSent = false;
     let accumulatedThinking = '';
     let accumulatedText = '';
     let tokens;
@@ -698,6 +716,18 @@ export async function runAcpSession({
           switch (u.sessionUpdate) {
             case 'tool_call': {
               toolStepCount++;
+              if (Number.isInteger(maxTurns) && maxTurns > 0 && sessionId) {
+                if (!wrapUpSent && toolStepCount >= maxTurns) {
+                  wrapUpSent = true;
+                  corrections.push(
+                    `Has alcanzado el límite de pasos (${maxTurns}). No hagas más pruebas ni ediciones innecesarias: asegúrate de dejar la entrega final lista y responde ahora en el formato pedido.`
+                  );
+                  rpc?.notify('session/cancel', { sessionId });
+                } else if (wrapUpSent && !hardStopSent && toolStepCount >= maxTurns + 10) {
+                  hardStopSent = true;
+                  rpc?.notify('session/cancel', { sessionId });
+                }
+              }
               const h = normalizarHerramienta(u);
               onEvent({
                 type: 'tool_start',
@@ -823,13 +853,13 @@ export async function runAcpSession({
         let sessionRes = null, reanudada = false;
         if (reanudar?.sessionId) {
           try {
-            sessionRes = await rpc.request('session/load', { sessionId: reanudar.sessionId, cwd, mcpServers: [...mcpArchivosPc(cwd), ...mcpAcp(mcpExtra)] }, 180000);
+            sessionRes = await rpc.request('session/load', { sessionId: reanudar.sessionId, cwd, mcpServers: [...mcpArchivosPc(cwd), ...mcpCompositor(cwd), ...mcpAcp(mcpExtra)] }, 180000);
             reanudada = true;
           } catch (error) {
             console.warn(`[ACP] No se pudo retomar la sesión ${reanudar.sessionId}; se abre una nueva:`, error.message);
           }
         }
-        if (!sessionRes) sessionRes = await rpc.request('session/new', { cwd, mcpServers: [...mcpArchivosPc(cwd), ...mcpAcp(mcpExtra)] }, 120000);
+        if (!sessionRes) sessionRes = await rpc.request('session/new', { cwd, mcpServers: [...mcpArchivosPc(cwd), ...mcpCompositor(cwd), ...mcpAcp(mcpExtra)] }, 120000);
         sessionId = reanudada ? reanudar.sessionId : sessionRes.sessionId;
         onReady?.({rpc,sessionId,steer(text){
           if(isEnded)throw new Error('La sesión ya terminó.');
@@ -939,7 +969,7 @@ export async function runAcpSession({
 
         // Un turno sobre la sesión abierta; con keepOpen se repite sobre el mismo contexto (lo ya leído no se vuelve a leer).
         const turno = async (texto, imgs, plazo) => {
-        accumulatedText = ''; accumulatedThinking = ''; quotaError = null; capacityError = null; toolStepCount = 0; tokens = undefined;
+        accumulatedText = ''; accumulatedThinking = ''; quotaError = null; capacityError = null; toolStepCount = 0; wrapUpSent = false; hardStopSent = false; tokens = undefined;
         const promptBlocks = [
           { type: 'text', text: texto },
           ...imgs.map(img => ({

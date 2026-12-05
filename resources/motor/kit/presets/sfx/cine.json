@@ -1,0 +1,27 @@
+{
+  "id": "cine",
+  "nombre": "Cine",
+  "descripcion": "Whoosh en desenfoques, swish en barridos, golpe en flashes y ding en palabras clave.",
+  "herramienta": "sfx",
+  "valores": {
+    "efectos": {
+      "whoosh": {
+        "activo": true,
+        "vol": 0.28
+      },
+      "swish": {
+        "activo": true,
+        "vol": 0.6
+      },
+      "golpe": {
+        "activo": true,
+        "vol": 0.55
+      },
+      "ding": {
+        "activo": true,
+        "vol": 0.3
+      }
+    },
+    "separacionDing": 4
+  }
+}

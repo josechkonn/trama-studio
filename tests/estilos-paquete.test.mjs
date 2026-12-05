@@ -15,7 +15,8 @@ import {
   verificarEstiloNativo,
   exportarEstiloZip,
   inspeccionarEstiloZip,
-  importarEstiloZip
+  importarEstiloZip,
+  cambiarActivoEstilo
 } from '../resources/motor/estilos-paquete.mjs';
 
 function conTmp(fn) {
@@ -227,4 +228,123 @@ test('guardarEstiloUsuario desde una carpeta replica el paquete completo (binari
     assert.equal(existsSync(join(dest, 'skills', 'viejo.md')), false);
     assert.ok(res.archivos.includes('modelos/camara.glb'));
   });
+});
+
+test('interfaz.json: el verificador la valida y lectura/listado exponen las capacidades resueltas', async () => {
+  const base = { manifest: manifiestoValido(), skillMd: skillValido };
+  const sinInterfaz = verificarEstiloNativo({ ...base, archivos: ['manifest.json', 'SKILL.md'], interfaz: null });
+  assert.equal(sinInterfaz.valido, true);
+  assert.ok(sinInterfaz.checks.some((c) => c.nombre === 'Interfaz del estudio' && c.ok));
+  assert.ok(sinInterfaz.avisos.some((a) => /interfaz\.json/.test(a)));
+
+  const rota = verificarEstiloNativo({ ...base, archivos: ['manifest.json', 'SKILL.md', 'interfaz.json'], interfaz: '__invalido__' });
+  assert.equal(rota.valido, false);
+  assert.ok(rota.errores.some((e) => /JSON válido/.test(e)));
+
+  const invalida = verificarEstiloNativo({ ...base, archivos: ['manifest.json', 'SKILL.md', 'interfaz.json'], interfaz: { formatos: [] } });
+  assert.equal(invalida.valido, false);
+  assert.ok(invalida.checks.some((c) => c.nombre === 'Interfaz del estudio' && !c.ok));
+
+  const valida = verificarEstiloNativo({ ...base, archivos: ['manifest.json', 'SKILL.md', 'interfaz.json'], interfaz: { formatos: ['vertical'] } });
+  assert.equal(valida.valido, true, valida.errores.join(' | '));
+
+  await conTmp(async (ws) => {
+    await guardarEstiloUsuario(ws, {
+      ...base,
+      archivosExtra: [{ ruta: 'interfaz.json', datos: JSON.stringify({ etapas: { idea: false }, formatos: ['vertical'] }) }]
+    });
+    const leido = await leerEstiloUsuario(ws, 'documental-oscuro');
+    assert.deepEqual(leido.interfaz, { etapas: { idea: false }, formatos: ['vertical'] });
+    assert.equal(leido.capacidades.etapas.idea, false);
+    assert.deepEqual(leido.capacidades.formatos, ['vertical']);
+    assert.equal(leido.verificacion.valido, true);
+    const [item] = await listarEstilosUsuario(ws);
+    assert.equal(item.capacidades.etapas.idea, false);
+    assert.equal(item.capacidades.palabrasPorSegundo, 3.7);
+  });
+
+  await conTmp(async (ws) => {
+    await guardarEstiloUsuario(ws, { ...base, archivosExtra: [{ ruta: 'interfaz.json', datos: '{ roto' }] }).catch(() => {});
+    const leido = await leerEstiloUsuario(ws, 'documental-oscuro');
+    assert.equal(leido.interfaz, null);
+    assert.equal(leido.verificacion.valido, false);
+    assert.deepEqual(leido.capacidades.formatos, ['vertical', 'horizontal']);
+  });
+});
+
+test('planificacion.json: el verificador la valida y leerEstiloUsuario la devuelve con valores por defecto', async () => {
+  const base = { manifest: manifiestoValido(), skillMd: skillValido };
+  const sin = verificarEstiloNativo({ ...base, archivos: ['manifest.json', 'SKILL.md'], planificacion: null });
+  assert.ok(sin.checks.some((c) => c.nombre === 'Planificación de escenas' && c.ok));
+  const mala = verificarEstiloNativo({ ...base, archivos: ['manifest.json', 'SKILL.md', 'planificacion.json'], planificacion: { tomas: { min: 4, max: 1 } } });
+  assert.equal(mala.valido, false);
+  const rota = verificarEstiloNativo({ ...base, archivos: ['manifest.json', 'SKILL.md', 'planificacion.json'], planificacion: '__invalido__' });
+  assert.equal(rota.valido, false);
+
+  await conTmp(async (ws) => {
+    await guardarEstiloUsuario(ws, { ...base, archivosExtra: [
+      { ruta: 'skills/luz.md', datos: '# Luz' },
+      { ruta: 'planificacion.json', datos: JSON.stringify({ reglas: ['skills/luz.md'], tomas: { min: 2, max: 3 } }) }
+    ] });
+    const leido = await leerEstiloUsuario(ws, 'documental-oscuro');
+    assert.equal(leido.verificacion.valido, true, leido.verificacion.errores.join(' | '));
+    assert.equal(leido.planificacion.activa, true);
+    assert.deepEqual(leido.planificacion.tomas, { min: 2, max: 3 });
+    assert.deepEqual(leido.planificacion.reglas, ['skills/luz.md']);
+  });
+  await conTmp(async (ws) => {
+    await guardarEstiloUsuario(ws, base);
+    assert.equal((await leerEstiloUsuario(ws, 'documental-oscuro')).planificacion, null);
+  });
+});
+
+test('activo: ausente lista como true, cambiarActivoEstilo persiste, sobrevive a re-publicar y al zip', async () => {
+  await conTmp(async (ws) => {
+    await guardarEstiloUsuario(ws, { manifest: manifiestoValido(), skillMd: skillValido });
+    assert.equal((await listarEstilosUsuario(ws))[0].activo, true);
+
+    const m = await cambiarActivoEstilo(ws, 'documental-oscuro', false);
+    assert.equal(m.activo, false);
+    assert.equal((await listarEstilosUsuario(ws))[0].activo, false);
+    assert.equal((await leerEstiloUsuario(ws, 'documental-oscuro')).manifest.activo, false);
+
+    await guardarEstiloUsuario(ws, { manifest: manifiestoValido({ nombre: 'Otro nombre' }), skillMd: skillValido });
+    assert.equal((await leerEstiloUsuario(ws, 'documental-oscuro')).manifest.activo, false);
+
+    await conTmp(async (ws2) => {
+      const zip = await exportarEstiloZip(ws, 'documental-oscuro');
+      await importarEstiloZip(ws2, zip);
+      assert.equal((await leerEstiloUsuario(ws2, 'documental-oscuro')).manifest.activo, false);
+    });
+
+    await assert.rejects(() => cambiarActivoEstilo(ws, 'no-existe', true), (e) => e.status === 404);
+    await assert.rejects(() => cambiarActivoEstilo(ws, '../x', true), (e) => e.status === 404 || e.status === 400);
+  });
+});
+
+test('validarManifiestoEstilo conserva activo booleano y sigue descartando otros campos desconocidos', () => {
+  const v = validarManifiestoEstilo({ ...manifiestoValido(), activo: false, raro: 1 });
+  assert.equal(v.manifest.activo, false);
+  assert.equal('raro' in v.manifest, false);
+  assert.equal(validarManifiestoEstilo({ ...manifiestoValido(), activo: 'si' }).manifest.activo, undefined);
+});
+
+test('verificarEstiloNativo estricto (estilos nuevos del Laboratorio) exige interfaz.json y reglas propias de planificación', () => {
+  const base = { manifest: manifiestoValido(), skillMd: skillValido };
+  const archivos = ['manifest.json', 'SKILL.md', 'planificacion.json', 'skills/luz.md'];
+  // Without the flag (old or imported styles) the files stay optional.
+  assert.equal(verificarEstiloNativo({ ...base, archivos: ['manifest.json', 'SKILL.md'] }).valido, true);
+
+  const vacio = verificarEstiloNativo({ ...base, archivos: ['manifest.json', 'SKILL.md'], estricto: true });
+  assert.equal(vacio.valido, false);
+  assert.ok(vacio.errores.some((e) => /Falta interfaz\.json/.test(e)));
+  assert.ok(vacio.errores.some((e) => /Falta planificacion\.json/.test(e)));
+
+  const sinReglas = verificarEstiloNativo({ ...base, archivos, interfaz: {}, planificacion: { tomas: { min: 1, max: 4 } }, estricto: true });
+  assert.equal(sinReglas.valido, false);
+  assert.ok(sinReglas.errores.some((e) => /reglas propias/.test(e)));
+  assert.equal(sinReglas.errores.some((e) => /Falta (interfaz|planificacion)/.test(e)), false);
+
+  const completo = verificarEstiloNativo({ ...base, archivos, interfaz: {}, planificacion: { reglas: ['skills/luz.md'] }, estricto: true });
+  assert.equal(completo.valido, true, completo.errores.join(' | '));
 });

@@ -6,6 +6,7 @@ import {useCurrentFrame, getInputProps} from 'remotion';
 import {PMREMGenerator} from 'three';
 import {RoomEnvironment} from 'three/examples/jsm/environments/RoomEnvironment.js';
 import {createCameraPlan, sampleCamera} from './cinematografia.mjs';
+import {evaluarPropiedades} from './composicion/keyframes.mjs';
 import {separarEtiquetas, posicionPersonaje, zonaSubtitulos} from './encuadre-escena.mjs';
 import {SceneObjects} from './Escenarios';
 
@@ -173,12 +174,17 @@ function FittedObjects({scene, frame, fps}: any) {
   const size=encuadre.getSize(new Vector3()),center=encuadre.getCenter(new Vector3());
   if(![...size.toArray(),...center.toArray()].every(Number.isFinite))throw new Error('Geometría 3D no finita.');
   const cam=camera as PerspectiveCamera;
+  const compCam=scene?.composicion?.camara ? evaluarPropiedades(scene.composicion.camara, frame/fps) : null;
+  if(compCam && typeof compCam.fov==='number' && Number.isFinite(compCam.fov)) {
+   cam.fov = Math.max(15, Math.min(120, compCam.fov));
+  }
   // Frame-zero reference bounds keep the lens independent of animated geometry.
   const radius=size.length()/2;
   const vertical=cam.fov*Math.PI/360;
   const halfAngle=Math.min(vertical,Math.atan(Math.tan(vertical)*cam.aspect));
   const motion=sampleCamera(plan,frame/fps);
-  const distanciaBase=Math.max(.1,radius/Math.sin(halfAngle))*motion.distance;
+  const compZoom=(compCam && typeof compCam.zoom==='number' && compCam.zoom>0) ? Math.max(0.2, Math.min(5, compCam.zoom)) : 1;
+  const distanciaBase=Math.max(.1,radius/Math.sin(halfAngle))*motion.distance/compZoom;
   // Lo que importa en este golpe: la pieza `target` del plan de cámara (lo decide la IA) o, sin ella, el objeto completo.
   // Entre dos objetivos se mezcla su caja, así el encuadre nunca salta.
   const cajaDe=(name:string|null)=>{
@@ -193,7 +199,11 @@ function FittedObjects({scene, frame, fps}: any) {
   const focoFrom=cajaFrom||encuadre,focoTo=cajaTo||encuadre;
   const foco=new Box3(focoFrom.min.clone().lerp(focoTo.min,motion.mix),focoFrom.max.clone().lerp(focoTo.max,motion.mix));
   const target=foco.getCenter(new Vector3()).add(new Vector3(motion.targetX*radius,motion.targetY*radius,0));
-  const dir=new Vector3(Math.sin(motion.yaw)*Math.cos(motion.pitch),Math.sin(motion.pitch),Math.cos(motion.yaw)*Math.cos(motion.pitch));
+  const rotYaw = Array.isArray(compCam?.rotacion) && Number.isFinite(compCam.rotacion[1]) ? compCam.rotacion[1] * Math.PI / 180 : 0;
+  const rotPitch = Array.isArray(compCam?.rotacion) && Number.isFinite(compCam.rotacion[0]) ? compCam.rotacion[0] * Math.PI / 180 : 0;
+  const yawTotal = motion.yaw + rotYaw;
+  const pitchTotal = motion.pitch + rotPitch;
+  const dir=new Vector3(Math.sin(yawTotal)*Math.cos(pitchTotal),Math.sin(pitchTotal),Math.cos(yawTotal)*Math.cos(pitchTotal));
   const esquinasFoco=[];
   for(const x of [foco.min.x,foco.max.x])for(const y of [foco.min.y,foco.max.y])for(const z of [foco.min.z,foco.max.z])esquinasFoco.push(new Vector3(x,y,z));
   const colocar=(d:number)=>{

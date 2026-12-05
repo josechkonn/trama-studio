@@ -7,6 +7,7 @@ import {
   FlaskConical, Plus, Send, Loader2, Trash2, Landmark, Mic, Image as ImageIcon, Film, Star, Paperclip, X,
   BookmarkCheck, ChevronDown, ChevronRight, Sparkles, Orbit, Undo2, FileText, Check, Cpu, RotateCcw, RefreshCw, BarChart3,
 } from 'lucide-react';
+import { ActividadIA, type EntradaActividad } from './ActividadIA';
 import { FormattedChatMessage } from '../FormattedChatMessage';
 import { BarraYouTube } from '../YouTubePanel';
 import { FEATURE_FLAGS } from '../../featureFlags';
@@ -30,7 +31,7 @@ interface Mensaje {
   error?: boolean; reintento?: { tipo: 'mensaje' | 'council'; texto: string };
   council?: { asesores: Asesor[]; revisiones: string[]; mapaAnonimo: { letra: string; nombre: string }[]; fallidos?: string[]; veredicto: Veredicto; vaultId?: string };
 }
-interface Trabajo { tipo: 'mensaje' | 'council'; fase: string; mensaje?: string; listos: string[]; modelo?: string; desde: string }
+interface Trabajo { tipo: 'mensaje' | 'council'; fase: string; mensaje?: string; listos: string[]; modelo?: string; desde: string; actividad?: EntradaActividad[] }
 interface Conversacion { id: string; titulo: string; creada: string; actualizada: string; mensajes: Mensaje[]; trabajo?: Trabajo | null; demosEnCurso?: string[] }
 interface ResumenConv { id: string; titulo: string; actualizada: string; mensajes: number; trabajando?: boolean }
 interface ItemVault { id: string; tipo: TipoDemo | 'council'; titulo: string; descripcion?: string; archivo: string; creado: string; favorito?: boolean; parametros?: Record<string, any>; analisis?: string; resumen?: string; conversacionId?: string; demo?: Demo }
@@ -301,10 +302,10 @@ export const Laboratorio: React.FC<{
         setConv((c) => (c?.id === id ? conversacion : c));
         if (!conversacion.trabajo && !conversacion.demosEnCurso?.length) cargarListas();
       } catch {}
-    }, 1500);
+    }, trabajo ? 800 : 1500);
     return () => window.clearInterval(t);
   }, [conv?.id, Boolean(trabajo), demosServidor, cargarListas]);
-  useEffect(() => { finRef.current?.scrollIntoView({ behavior: 'smooth' }); }, [conv?.mensajes.length, trabajo?.fase, trabajo?.listos.length]);
+  useEffect(() => { finRef.current?.scrollIntoView({ behavior: 'smooth' }); }, [conv?.mensajes.length, trabajo?.fase, trabajo?.listos.length, trabajo?.actividad?.length]);
 
   const nueva = async () => {
     const { conversacion } = await pedir<{ conversacion: Conversacion }>(`${API}/conversaciones`, { method: 'POST', body: '{}' });
@@ -514,10 +515,15 @@ export const Laboratorio: React.FC<{
               </div>
             );
           })()}
-          {trabajo?.tipo === 'mensaje' ? <div className="flex items-center gap-2 text-[12px] text-slate-400"><Loader2 className="w-3.5 h-3.5 animate-spin" /> {trabajo.mensaje || 'Revisando tus métricas y pensando…'} <span className="text-slate-600">Puedes cambiar de pestaña: sigue trabajando.</span></div> : null}
+          {trabajo?.tipo === 'mensaje' ? (
+            <div className="max-w-[88%] space-y-1">
+              <ActividadIA trabajo={{ ...trabajo, mensaje: trabajo.mensaje || 'Revisando tus métricas y pensando…' }} />
+              <p className="text-[11px] text-slate-600">Puedes cambiar de pestaña: sigue trabajando.</p>
+            </div>
+          ) : null}
           {trabajo?.tipo === 'council' ? (
             <div className="rounded-lg bg-slate-900/70 p-3 space-y-2 max-w-[88%]">
-              <div className="flex items-center gap-2 text-[13px] font-medium text-slate-200"><Loader2 className="w-3.5 h-3.5 animate-spin" /> {trabajo.mensaje}</div>
+              <ActividadIA trabajo={trabajo} className="!p-0 !bg-transparent" />
               <p className="text-[12px] text-slate-500">
                 {['El Contrario', 'Primeros Principios', 'El Expansionista', 'El Espectador', 'El Ejecutor'].map((n, i) => (
                   <span key={n} className={trabajo.listos.includes(n) ? 'text-slate-200' : ''}>{i ? ' · ' : ''}{trabajo.listos.includes(n) ? '✓ ' : ''}{n}</span>

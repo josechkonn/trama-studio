@@ -41,9 +41,9 @@ export function findModelsDir() {
   return null;
 }
 
-export function runProcess(bin, args, input, {cwd, timeout = 15 * 60 * 1000, onProgress, signal} = {}) {
+export function runProcess(bin, args, input, {cwd, env, timeout = 15 * 60 * 1000, onProgress, signal} = {}) {
   return new Promise((resolvePromise, reject) => {
-    const child = spawn(bin, args, {cwd, stdio: ['pipe', 'pipe', 'pipe']});
+    const child = spawn(bin, args, {cwd, ...(env ? {env} : {}), stdio: ['pipe', 'pipe', 'pipe']});
     let out = '', err = '';
     const timer = setTimeout(() => child.kill('SIGKILL'), timeout);
     const abort = () => child.kill('SIGKILL');
@@ -73,12 +73,21 @@ export function runProcess(bin, args, input, {cwd, timeout = 15 * 60 * 1000, onP
 /**
  * Crea el transcriptor: `(audioPath) => [{text,start,end}]` en segundos desde el principio del archivo.
  * `procesosDir` es resources/python/procesos (transcribir.py y sus módulos).
+ * `motor: 'whisper'` (un estilo con voz.transcripcion = whisper) transcribe siempre con Whisper large-v3-turbo y su
+ * alineador; la primera vez instala torch + whisperx y baja el modelo. Sin motor, transcribir.py elige (Parakeet en CPU).
  */
 export function crearTranscriptor({procesosDir}) {
-  const transcribe = async (audioPath, {onProgress, signal, terminos = [], cifrasEnLetra = false} = {}) => {
+  const transcribe = async (audioPath, {onProgress, signal, terminos = [], cifrasEnLetra = false, motor = null} = {}) => {
     let pythons = findTranscriptionPython();
     let models = findModelsDir();
-    if (!pythons.length || !models) {
+    let env = null;
+    if (motor === 'whisper') {
+      const {asegurarWhisper} = await import('./python-piezas.mjs');
+      const listo = await asegurarWhisper({procesosDir, modelos: models || undefined});
+      pythons = [listo.python];
+      models = listo.modelos;
+      env = {...process.env, TRAMA_MOTOR: 'whisper'};
+    } else if (!pythons.length || !models) {
       // First use on this PC: install Python + onnx_asr and the Parakeet model (once).
       const {asegurarTranscripcion} = await import('./python-piezas.mjs');
       const listo = await asegurarTranscripcion({procesosDir});
@@ -93,7 +102,7 @@ export function crearTranscriptor({procesosDir}) {
       let lastError;
       for (const bin of pythons) {
         try {
-          const out = await runProcess(bin, ['-E', '-s', '-B', '-X', 'utf8', 'transcribir.py'], request, {cwd: procesosDir, onProgress, signal});
+          const out = await runProcess(bin, ['-E', '-s', '-B', '-X', 'utf8', 'transcribir.py'], request, {cwd: procesosDir, env, onProgress, signal, ...(motor === 'whisper' ? {timeout: 40 * 60 * 1000} : {})});
           const data = JSON.parse(out);
           const words = (data.words || []).filter(w => w && typeof w.text === 'string' && Number.isFinite(w.start) && Number.isFinite(w.end));
           if (!words.length) throw new Error('La transcripción no devolvió palabras.');

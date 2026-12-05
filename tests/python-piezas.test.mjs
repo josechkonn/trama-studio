@@ -19,6 +19,7 @@ import {
   gruposParaModulos,
   estadoPython,
   asegurarTranscripcion,
+  asegurarWhisper,
   estadoTranscripcion
 } from '../resources/motor/python-piezas.mjs'
 
@@ -92,7 +93,7 @@ test('asegurarTranscripcion reuses a Python with onnx_asr and only checks the Pa
   assert.deepEqual(r, { python: '/trama/python3', modelos: '/data/modelos' })
   assert.equal(llamadas.length, 1)
   assert.equal(llamadas[0].bin, '/trama/python3')
-  assert.match(llamadas[0].args.at(-1), /m\.PARAKEET\b/)
+  assert.equal(llamadas[0].opciones.env.TRAMA_MODELOS_BAJAR, 'PARAKEET', 'only the Parakeet model is checked')
   assert.match(llamadas[0].args.at(-1), /\.installed\(d\)/)
   assert.match(llamadas[0].args.at(-1), /\.download\(d\)/)
   assert.equal(llamadas[0].opciones.cwd, '/app/procesos', 'imports modelos_transcripcion from the processes folder')
@@ -225,4 +226,19 @@ test('instalarPython downloads, verifies and extracts the build into dir/python'
     srv.close()
     rmSync(dir, { recursive: true, force: true })
   }
+})
+
+test('asegurarWhisper installs torch + whisperx in TRAMA Python and fetches Whisper and the Spanish aligner', async () => {
+  const pedidos = []
+  const llamadas = []
+  const r = await asegurarWhisper({
+    procesosDir: '/app/procesos', modelos: '/data/modelos',
+    asegurarPy: async (o) => { pedidos.push(o.grupos); return { python: '/trama/python3' } },
+    ejecutar: async (bin, args, opciones) => { llamadas.push({ bin, args, opciones }); return { stdout: 'listo\n' } }
+  })
+  assert.deepEqual(pedidos, [['transcripcion', 'alineador']])
+  assert.deepEqual(r, { python: '/trama/python3', modelos: '/data/modelos' })
+  assert.equal(llamadas[0].bin, '/trama/python3')
+  assert.equal(llamadas[0].opciones.env.TRAMA_MODELOS_BAJAR, 'WHISPER,aligner:voxpopuli-es')
+  assert.match(llamadas[0].args.at(-1), /\.download\(d\)/)
 })
