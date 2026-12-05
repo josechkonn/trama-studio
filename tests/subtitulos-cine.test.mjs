@@ -285,3 +285,40 @@ test('every one of the ten treatments renders text with libass and stays inside 
     assert.equal(bordes, 0, `style ${esperado} does not bleed off the frame`);
   }
 });
+
+const textoDelEvento = (l) => l.slice(l.indexOf('}') + 1).replace(/\{[^}]*\}/g, '').trim();
+
+test('beside a centred subject every line fits the side it is painted in and never crosses into the head', () => {
+  // The head occupies 0.32..0.68 of the frame: each side is 371 px wide, so a line wider than that must be split.
+  const lados = { modo: 'lados', cajas: [{ x0: 0.03, y0: 0.2, x1: 0.32, y1: 0.56, alinear: 'derecha' }, { x0: 0.68, y0: 0.2, x1: 0.97, y1: 0.56, alinear: 'izquierda' }], silueta: null, estable: false, sujeto: null };
+  const frase = { palabras: [{ texto: 'varias', inicio: 0, fin: 0.2 }, { texto: 'ideas', inicio: 0.2, fin: 0.4 }, { texto: 'nuevas', inicio: 0.4, fin: 0.7 }], inicio: 0, fin: 1.2, final: false };
+  const eventos = eventosDeFraseCine(frase, { indice: 2, composicion: lados, ancho: 1280, alto: 720, config: conCine() });
+  const lineas = eventos.filter((l) => /^Dialogue: [13579],/.test(l) && !/\\p1/.test(l));
+  assert.ok(lineas.length >= 2, 'the phrase is painted');
+  let dicho = '';
+  for (const l of lineas) {
+    const an = Number(l.match(/\\an(\d)/)[1]);
+    const x = Number(l.match(/\\pos\((-?\d+),/)[1]);
+    const tam = Number(l.match(/\\fs(\d+)/)[1]);
+    const texto = textoDelEvento(l);
+    dicho += ` ${texto}`;
+    const ink = anchoInk({ palabras: texto.split(' ').map((t) => ({ texto: t })), mayus: false }, tam);
+    const [ini, fin] = an === 6 ? [x - ink, x] : an === 4 ? [x, x + ink] : [x - ink / 2, x + ink / 2];
+    const dentro = (ini >= 38 && fin <= 410) || (ini >= 870 && fin <= 1242);
+    assert.ok(dentro, `line «${texto}» fits a side box and keeps clear of the head (${Math.round(ini)}..${Math.round(fin)})`);
+  }
+  for (const palabra of ['varias', 'ideas', 'nuevas']) assert.match(dicho, new RegExp(palabra), `«${palabra}» is still on screen`);
+});
+
+test('an accent label keeps its fill: the common stack outline never overrides a boxed read', async () => {
+  const frase = { palabras: [{ texto: 'cerca', inicio: 0, fin: 0.2 }, { texto: 'de', inicio: 0.2, fin: 0.3 }, { texto: 'ventana', inicio: 0.3, fin: 0.6 }], inicio: 0, fin: 1.2, final: true };
+  const eventos = eventosDeFraseCine(frase, { indice: 1, composicion: composicionDePlano(null), ancho: 1280, alto: 720, config: conCine() });
+  const etiqueta = eventos.filter((l) => /,Caja,cine-03,/.test(l));
+  assert.equal(etiqueta.length, 1, 'the closing keyword is painted as a label');
+  assert.match(etiqueta[0], /\\3c&H3CF0E6&/, 'the accent box keeps its accent fill');
+  assert.doesNotMatch(etiqueta[0], /\\3c&H141414&/, 'the dark text outline does not repaint the box');
+  const { px } = await render([cabecera(1280, 720), ...eventos].join('\n'), { en: 1 });
+  let acento = 0;
+  for (let y = 440; y < 720; y += 2) for (let x = 0; x < 1280; x += 2) { const [r, g, b] = px(x, y); if (r > 200 && g > 200 && b < 120) acento++; }
+  assert.ok(acento > 50, `the accent label is visibly filled (${acento} accent pixels)`);
+});

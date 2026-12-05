@@ -165,16 +165,23 @@ export function eventosDeFraseCine(frase, { indice = 0, composicion, ancho, alto
   const u = Math.min(ancho, alto);
   let comp = composicion || composicionDePlano(null);
   let lineas = estiloDeFrase(frase, indice, comp.modo, sub);
-  if (comp.modo === 'lados' && comp.cajas.some((c) => !encajar(lineas, (c.x1 - c.x0) * ancho, u, sub))) {
-    const ancha = [...comp.cajas].sort((a, b) => (b.x1 - b.x0) - (a.x1 - a.x0))[0];
-    comp = { ...comp, modo: 'lateral', cajas: [{ ...ancha, alinear: 'centro' }] };
-    lineas = estiloDeFrase(frase, indice, comp.modo, sub);
+  const lado = (c) => (c.x1 - c.x0) * ancho;
+  // Fit against the box that will actually hold the words (the wider side when the subject splits the frame):
+  // the split result is kept, and only when not even a single word fits does the layout move elsewhere.
+  let destino = comp.cajas.length > 1 ? [...comp.cajas].sort((a, b) => lado(b) - lado(a))[0] : comp.cajas[0];
+  let encajadas = encajar(lineas, lado(destino), u, sub);
+  if (!encajadas) {
+    if (comp.modo === 'lados') {
+      comp = { ...comp, modo: 'lateral', cajas: [{ ...destino, alinear: 'centro' }] };
+      lineas = estiloDeFrase(frase, indice, comp.modo, sub);
+      destino = comp.cajas[0];
+    }
+    encajadas = encajar(lineas, lado(destino), u, sub);
   }
-  let encajadas = comp.modo === 'lados' ? lineas : encajar(lineas, (comp.cajas[0].x1 - comp.cajas[0].x0) * ancho, u, sub);
   if (!encajadas) {
     comp = composicionDePlano(null, alto > ancho ? 'vertical' : 'horizontal', { estable: comp.estable });
     lineas = estiloDeFrase(frase, indice, comp.modo, sub);
-    encajadas = encajar(lineas, (comp.cajas[0].x1 - comp.cajas[0].x0) * ancho, u, sub) || lineas;
+    encajadas = encajar(lineas, lado(comp.cajas[0]), u, sub) || lineas;
   }
   lineas = encajadas;
   const estilo = elegirEstiloCine({ frase, indice, comp });
@@ -217,7 +224,7 @@ const PINTAR = {
     pintar: (l, x, y, i, tam, capa) => linea({
       palabras: l.palabras, desde: ctx.frase.inicio, hasta: ctx.frase.fin, x, y, an: ANCLA[ctx.caja.alinear], tam,
       fuente: l.fuente, color: l.color, colores: l.colores, mayus: l.mayus, caja: l.caja, capa,
-      extra: `\\bord${Math.round(tam * 0.18)}\\3c${ctx.COLOR.negro}`, nombre: 'cine-03', c: ctx.sub
+      extra: l.caja ? '' : `\\bord${Math.round(tam * 0.18)}\\3c${ctx.COLOR.negro}`, nombre: 'cine-03', c: ctx.sub
     })
   }),
 
@@ -352,7 +359,7 @@ const PINTAR = {
       pintar: (l, x2, y2, i, tam, capa) => linea({
         palabras: l.palabras, desde: ctx.frase.inicio, hasta: ctx.frase.fin, x: x2, y: y2, an: ANCLA[ctx.caja.alinear], tam,
         fuente: l.fuente, color: l.color, colores: l.colores, mayus: l.mayus, caja: l.caja, capa,
-        extra: `\\bord${Math.round(tam * 0.14)}\\3c${ctx.COLOR.negro}`, nombre: 'cine-01', c: ctx.sub
+        extra: l.caja ? '' : `\\bord${Math.round(tam * 0.14)}\\3c${ctx.COLOR.negro}`, nombre: 'cine-01', c: ctx.sub
       })
     });
     return [...detras, ...legible];
