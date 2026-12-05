@@ -224,7 +224,7 @@ test('perfilConKit: music levels and effects follow the kit; the default kit lea
   const id = idPerfilConKit('cine-director', k);
   assert.notEqual(id, 'cine-director');
   assert.equal(perfilDe(id).musica.bajoVoz, -25);
-  assert.equal(perfilDe('cine-director').musica.bajoVoz, -21);
+  assert.equal(perfilDe('cine-director').musica.bajoVoz, -13);
 });
 
 test('musica-auto: busquedas override the queries of the mode', async () => {

@@ -201,12 +201,30 @@ export function colocar(eventos, sonidos, estilo) {
   return salida.filter((e) => e.t >= 0)
 }
 
+/** Limita el RMS y pico de un efecto para que ningún archivo suene estridente frente a los demás. */
+function nivelarEfecto(m) {
+  let sumSq = 0, peak = 0
+  for (let i = 0; i < m.length; i++) {
+    const a = Math.abs(m[i])
+    sumSq += m[i] * m[i]
+    if (a > peak) peak = a
+  }
+  const rms = Math.sqrt(sumSq / Math.max(1, m.length))
+  const maxRms = 0.126 // -18 dBFS
+  const maxPeak = 0.708 // -3 dBFS
+  const gain = Math.min(1, rms > maxRms ? maxRms / rms : 1, peak > maxPeak ? maxPeak / peak : 1)
+  if (gain >= 0.99) return m
+  const out = new Float32Array(m.length)
+  for (let i = 0; i < m.length; i++) out[i] = m[i] * gain
+  return out
+}
+
 /** La pista de efectos (mono 48 kHz, WAV 16 bits). Corta cada efecto a su duración máxima con un fundido. */
 export async function pistaEfectos(eventos, total, salida, { sonidos = {} } = {}) {
   const pista = new Float32Array(Math.ceil((total + 1) * SR))
   const cache = new Map()
   for (const e of eventos) {
-    if (!cache.has(e.archivo)) cache.set(e.archivo, await decodificar(e.archivo, { sr: SR }))
+    if (!cache.has(e.archivo)) cache.set(e.archivo, nivelarEfecto(await decodificar(e.archivo, { sr: SR })))
     const m = cache.get(e.archivo)
     const max = Math.min(m.length, Math.round((sonidos[e.categoria]?.maxDur || 30) * SR))
     const cola = Math.min(max, Math.round(0.05 * SR))

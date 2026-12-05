@@ -77,7 +77,7 @@ export const PERFILES = {
       politica: 'recomendada',
       criterio: 'Sí: una cama instrumental acorde a la emoción y velocidad del video, entrando directo en su tramo más energético (inicio > 0 si la intro es lenta). Pulso 120-175 BPM (fast jazz, electro-swing, upbeat electronic); Tensión sin pulso o ≤ 90 BPM; Contemplativo < 100 BPM.',
       busqueda: 'música sin copyright en YouTube acorde a la emoción y ritmo del video: Pulso ágil/creador «fast upbeat jazz» o «upbeat modern electronic», Tensión «dark cinematic tension», Contemplativo «ambient piano calm»',
-      bajoVoz: -21, hueco: -12, huecoMin: 0.7, ataque: 0.08, liberacion: 0.5, retencion: 0.25, entrada: 0.8, salida: 1.5
+      bajoVoz: -13, hueco: -6, huecoMin: 0.45, ataque: 0.06, liberacion: 0.35, retencion: 0.18, entrada: 0.6, salida: 1.5
     },
     efectos: {
       whoosh: { describe: 'desenfoque entre tomas (salida y entrada borrosas)', busqueda: 'whoosh soft cinematic short', alinear: 'pico', maxDur: 1.5, vol: 0.42, kit: KIT('video-flujo', 'whoosh.wav'), kitOffset: 0.5 },

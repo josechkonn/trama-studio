@@ -99,9 +99,9 @@ export const CATALOGO_KIT = {
         tension: lista(['dark cinematic tension', 'suspense drone', 'dark ambient'], 'Modo Tensión.'),
         contemplativo: lista(['ambient piano calm', 'soft ambient piano', 'calm ambient'], 'Modo Contemplativo.')
       }),
-      bajoVoz: num(-21, -40, -6, 'dB de la música bajo la voz mientras habla.'),
-      hueco: num(-12, -30, 0, 'dB de la música en los silencios.'),
-      entrada: num(0.8, 0, 5, 'Segundos de fundido de entrada.'),
+      bajoVoz: num(-13, -40, -6, 'dB de la música bajo la voz mientras habla.'),
+      hueco: num(-6, -30, 0, 'dB de la música en los silencios.'),
+      entrada: num(0.6, 0, 5, 'Segundos de fundido de entrada.'),
       salida: num(1.5, 0, 8, 'Segundos de fundido de salida.')
     }
   },
@@ -109,7 +109,7 @@ export const CATALOGO_KIT = {
     descripcion: 'Efectos de sonido sobre las transiciones y las palabras clave.',
     parametros: {
       activo: activo('Apagado, sin efectos.'),
-      efectos: grupo('Cada efecto: encendido y volumen.', Object.fromEntries([['whoosh', 0.28, 'Desenfoques.'], ['swish', 0.6, 'Barridos.'], ['golpe', 0.55, 'Flashes.'], ['ding', 0.3, 'Palabra clave.']]
+      efectos: grupo('Cada efecto: encendido y volumen.', Object.fromEntries([['whoosh', 0.42, 'Desenfoques.'], ['swish', 0.6, 'Barridos.'], ['golpe', 0.55, 'Flashes.'], ['ding', 0.45, 'Palabra clave.']]
         .map(([id, vol, d]) => [id, grupo(d, { activo: activo('Enciende o apaga este efecto.'), vol: num(vol, 0, 1.5, 'Volumen del efecto.') })]))),
       separacionDing: num(4, 0.5, 30, 'Segundos mínimos entre dos dings.')
     }
