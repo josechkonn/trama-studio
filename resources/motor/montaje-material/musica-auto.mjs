@@ -3,6 +3,7 @@
 import fs from 'node:fs/promises';
 import { join, extname } from 'node:path';
 import { decodificar, rutaPlan } from '../sonido/motor.mjs';
+import { descargarAudioYoutube, esUrlYoutube } from '../sonido/youtube-musica.mjs';
 
 export const BUSQUEDAS = {
   pulso: ['upbeat cinematic electronic', 'energetic indie electronic', 'upbeat electronic'],
@@ -25,7 +26,7 @@ export function ordenarCandidatos(resultados, duracion) {
  * `busquedas` ({ pulso: [...], ... }) overrides the queries of BUSQUEDAS per mode (kit musica.busquedas).
  * Leaves the plan with `musica.usar: true` and returns it, or throws when nothing usable was found.
  */
-export async function elegirMusicaLibre({ researchPath, modo = 'pulso', duracion, buscarMusica, busquedas = null, fetchImpl = globalThis.fetch, signal } = {}) {
+export async function elegirMusicaLibre({ researchPath, modo = 'pulso', duracion, buscarMusica, busquedas = null, fetchImpl = globalThis.fetch, descargarYoutube = descargarAudioYoutube, signal } = {}) {
   const intentos = [];
   for (const query of busquedas?.[modo]?.length ? busquedas[modo] : BUSQUEDAS[modo] || BUSQUEDAS.pulso) {
     let res;
@@ -34,18 +35,25 @@ export async function elegirMusicaLibre({ researchPath, modo = 'pulso', duracion
       if (signal?.aborted) throw new Error('Cancelado.');
       if (!/^https:\/\//i.test(pista.url)) continue;
       try {
-        const r = await fetchImpl(pista.url, { headers: { 'User-Agent': 'TRAMA-Studio/1.0 (Open Audio Library)' }, signal: signal || AbortSignal.timeout(180000) });
-        if (!r.ok) throw new Error(`respondió ${r.status}`);
-        const tipo = (r.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
-        if (tipo && !tipo.startsWith('audio/') && !tipo.endsWith('octet-stream')) throw new Error(`no es audio (${tipo})`);
-        const buf = Buffer.from(await r.arrayBuffer());
-        if (buf.length > MAX_BYTES) throw new Error('demasiado grande');
-        const deUrl = extname(new URL(pista.url).pathname).toLowerCase();
         const carpeta = join(researchPath, 'sonido', 'musica');
         await fs.mkdir(carpeta, { recursive: true });
-        const nombre = `${nombreSeguro(pista.titulo)}${EXT[tipo] || (/^\.(mp3|wav|m4a|ogg|flac)$/.test(deUrl) ? deUrl : '.mp3')}`;
-        const destino = join(carpeta, nombre);
-        await fs.writeFile(destino, buf);
+        let nombre, destino;
+        if (esUrlYoutube(pista.url)) {
+          nombre = `${nombreSeguro(pista.titulo)}.mp3`;
+          destino = join(carpeta, nombre);
+          await descargarYoutube(pista.url, destino, { signal });
+        } else {
+          const r = await fetchImpl(pista.url, { headers: { 'User-Agent': 'TRAMA-Studio/1.0 (Open Audio Library)' }, signal: signal || AbortSignal.timeout(180000) });
+          if (!r.ok) throw new Error(`respondió ${r.status}`);
+          const tipo = (r.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+          if (tipo && !tipo.startsWith('audio/') && !tipo.endsWith('octet-stream')) throw new Error(`no es audio (${tipo})`);
+          const buf = Buffer.from(await r.arrayBuffer());
+          if (buf.length > MAX_BYTES) throw new Error('demasiado grande');
+          const deUrl = extname(new URL(pista.url).pathname).toLowerCase();
+          nombre = `${nombreSeguro(pista.titulo)}${EXT[tipo] || (/^\.(mp3|wav|m4a|ogg|flac)$/.test(deUrl) ? deUrl : '.mp3')}`;
+          destino = join(carpeta, nombre);
+          await fs.writeFile(destino, buf);
+        }
         try {
           if ((await decodificar(destino, { dur: 10 })).length < 800) throw new Error('vacío');
         } catch {

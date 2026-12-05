@@ -41,6 +41,7 @@ import {
   limpiarJsonDeChat
 } from './resources/motor/director-fases.mjs';
 import { crearConfigSonidoLibre, mcpSonido, OPENVERSE_WEB_URL, ClienteAudioLibre } from './resources/motor/sonido/catalogo-libre.mjs';
+import { buscarMusicaYoutube } from './resources/motor/sonido/youtube-musica.mjs';
 import { elegirMusicaLibre } from './resources/motor/montaje-material/musica-auto.mjs';
 import { PERFILES, perfilDe, instruccionesSonido } from './resources/motor/sonido/perfiles.mjs';
 import { leerCredenciales, sanearCredenciales } from './resources/motor/tutorial-web/credenciales.mjs';
@@ -384,7 +385,14 @@ const produccion = registrarProduccion(app, {
   elegirMusica: async ({ researchPath, modo, duracion, signal, busquedas }) => {
     if (!configSonidoLibre.activo()) throw new Error('la biblioteca libre de sonido está en pausa (Opciones → Sonido)');
     const cliente = new ClienteAudioLibre({ licencia: configSonidoLibre.licenciaActual() });
-    return elegirMusicaLibre({ researchPath, modo, duracion, signal, busquedas, buscarMusica: (q) => cliente.buscarMusica(q, { limite: 10 }) });
+    const buscarMusica = async (q) => {
+      try {
+        const yt = await buscarMusicaYoutube(q, { limite: 8, signal });
+        if (yt?.resultados?.length) return yt;
+      } catch {}
+      return cliente.buscarMusica(q, { limite: 10 });
+    };
+    return elegirMusicaLibre({ researchPath, modo, duracion, signal, busquedas, buscarMusica });
   },
   estiloDeProyecto: (projectId) => {
     const estado = projectsState.get(String(projectId || '').trim());

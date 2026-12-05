@@ -13,6 +13,7 @@ import { promises as fs, existsSync } from 'node:fs'
 import { join, resolve, relative, extname, isAbsolute } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { ClienteAudioLibre } from './catalogo-libre.mjs'
+import { buscarMusicaYoutube, descargarAudioYoutube, esUrlYoutube } from './youtube-musica.mjs'
 import { describirPerfil, perfilDe } from './perfiles.mjs'
 import { decodificar, medirEfecto, rutaPlan, validarPlan, leerPlan } from './motor.mjs'
 
@@ -42,14 +43,8 @@ const dentro = (p) => PROYECTO && !relative(PROYECTO, resolve(p)).startsWith('..
 
 function exigirProyecto() { if (!PROYECTO) throw new Error('Este MCP no tiene carpeta de proyecto.') }
 
-/** Escribe el audio en sonido/<musica|efectos>/ y comprueba que se puede decodificar. */
-async function guardarBytes(buf, { tipo, nombre, ext }) {
-  exigirProyecto()
-  if (buf.length > MAX_BYTES) throw new Error('El archivo es demasiado grande.')
-  const carpeta = join(PROYECTO, 'sonido', tipo === 'musica' ? 'musica' : 'efectos')
-  await fs.mkdir(carpeta, { recursive: true })
-  const destino = join(carpeta, `${nombreSeguro(nombre)}${ext || '.mp3'}`)
-  await fs.writeFile(destino, buf)
+/** Comprueba que el archivo descargado se pueda decodificar y devuelve sus medidas. */
+async function verificarArchivoAudio(destino, tipo) {
   let medida
   try {
     const pcm = await decodificar(destino, { dur: tipo === 'musica' ? 30 : 10 })
@@ -62,8 +57,27 @@ async function guardarBytes(buf, { tipo, nombre, ext }) {
   return { destino, medida }
 }
 
+/** Escribe el audio en sonido/<musica|efectos>/ y comprueba que se puede decodificar. */
+async function guardarBytes(buf, { tipo, nombre, ext }) {
+  exigirProyecto()
+  if (buf.length > MAX_BYTES) throw new Error('El archivo es demasiado grande.')
+  const carpeta = join(PROYECTO, 'sonido', tipo === 'musica' ? 'musica' : 'efectos')
+  await fs.mkdir(carpeta, { recursive: true })
+  const destino = join(carpeta, `${nombreSeguro(nombre)}${ext || '.mp3'}`)
+  await fs.writeFile(destino, buf)
+  return verificarArchivoAudio(destino, tipo)
+}
+
 async function bajar(url, opciones) {
   if (!/^https:\/\//i.test(url)) throw new Error('Solo se descargan direcciones https.')
+  if (esUrlYoutube(url)) {
+    exigirProyecto()
+    const carpeta = join(PROYECTO, 'sonido', opciones.tipo === 'musica' ? 'musica' : 'efectos')
+    await fs.mkdir(carpeta, { recursive: true })
+    const destino = join(carpeta, `${nombreSeguro(opciones.nombre)}.mp3`)
+    await descargarAudioYoutube(url, destino)
+    return verificarArchivoAudio(destino, opciones.tipo)
+  }
   const r = await fetch(url, {
     headers: { 'User-Agent': 'TRAMA-Studio/1.0 (Open Audio Library)' },
     signal: AbortSignal.timeout(180000)
@@ -131,14 +145,15 @@ const HERRAMIENTAS_BASE = [
 const HERRAMIENTAS_CATALOGO = [
   {
     name: 'buscar_musica',
-    description: 'Busca música libre de derechos y sin copyright en Openverse (Jamendo + Freesound + Wikimedia Commons, 100% gratis). Usa palabras clave cortas en inglés como "ambient electronic", "lofi chill", "corporate upbeat", "cinematic piano". Devuelve título, autor, licencia, duración y URL directa para descargar.',
+    description: 'Busca música sin copyright en YouTube (NCS, Audio Library, etc., vía yt-dlp) con respaldo en Openverse. Usa palabras clave en inglés que describan la vibra real del video (p. ej. "upbeat modern tech storytelling", "lofi chill", "driving electronic pulse", "cinematic inspiring"). Devuelve título, canal, duración y URL lista para descargar_sonido.',
     inputSchema: {
       type: 'object',
       required: ['consulta'],
       properties: {
-        consulta: { type: 'string', description: 'palabras clave en inglés (1–3 palabras funcionan mejor)' },
+        consulta: { type: 'string', description: 'palabras clave en inglés de la vibra/género (p. ej. "upbeat tech creator")' },
         limite: { type: 'number', description: 'cantidad de resultados (1–20, por defecto 8)' },
-        pagina: { type: 'number', description: 'página de resultados (por defecto 1)' }
+        pagina: { type: 'number', description: 'página de resultados en Openverse (por defecto 1)' },
+        fuente: { type: 'string', enum: ['youtube', 'openverse', 'ambas'], description: 'fuente a consultar (por defecto "youtube", con respaldo en Openverse si no hay resultados)' }
       }
     }
   },
@@ -187,10 +202,21 @@ PLAN ACTUAL: ${plan ? JSON.stringify(plan) : 'ninguno'}
 YA DESCARGADO: ${biblioteca.length ? biblioteca.join(', ') : 'nada'}`)
   },
 
-  async buscar_musica({ consulta, limite, pagina }) {
+  async buscar_musica({ consulta, limite, pagina, fuente = 'youtube' }) {
     if (!catalogo) throw new Error('La biblioteca libre de sonido está en pausa. El usuario puede activarla en Opciones → Sonido.')
-    const res = await catalogo.buscarMusica(consulta, { limite, pagina })
-    return texto(formatearResultados('musica', res))
+    let ytRes = { total: 0, resultados: [] }
+    if (fuente === 'youtube' || fuente === 'ambas') {
+      try { ytRes = await buscarMusicaYoutube(consulta, { limite }) } catch {}
+    }
+    if (fuente === 'youtube' && ytRes.resultados.length) {
+      return texto(formatearResultados('musica', ytRes))
+    }
+    const ovRes = await catalogo.buscarMusica(consulta, { limite, pagina })
+    if (fuente === 'ambas' && ytRes.resultados.length) {
+      const combinados = [...ytRes.resultados, ...ovRes.resultados]
+      return texto(formatearResultados('musica', { total: ytRes.total + ovRes.total, resultados: combinados }))
+    }
+    return texto(formatearResultados('musica', ovRes))
   },
 
   async buscar_efectos({ consulta, limite, pagina }) {
