@@ -99,9 +99,9 @@ export const CATALOGO_KIT = {
         tension: lista(['dark cinematic tension', 'suspense drone', 'dark ambient'], 'Modo Tensión.'),
         contemplativo: lista(['ambient piano calm', 'soft ambient piano', 'calm ambient'], 'Modo Contemplativo.')
       }),
-      bajoVoz: num(-14, -40, -6, 'dB de la música bajo la voz mientras habla.'),
-      hueco: num(-3, -30, 0, 'dB de la música en los silencios.'),
-      entrada: num(0.5, 0, 5, 'Segundos de fundido de entrada.'),
+      bajoVoz: num(-9, -40, -6, 'dB de la música bajo la voz mientras habla.'),
+      hueco: num(-1, -30, 0, 'dB de la música en los silencios.'),
+      entrada: num(0.4, 0, 5, 'Segundos de fundido de entrada.'),
       salida: num(1.5, 0, 8, 'Segundos de fundido de salida.')
     }
   },

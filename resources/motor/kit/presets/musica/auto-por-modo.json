@@ -22,9 +22,9 @@
         "calm ambient"
       ]
     },
-    "bajoVoz": -14,
-    "hueco": -3,
-    "entrada": 0.5,
+    "bajoVoz": -9,
+    "hueco": -1,
+    "entrada": 0.4,
     "salida": 1.5
   }
 }

@@ -321,11 +321,12 @@ export async function mezclarMusica({ voz, musica, inicio = 0, total, perfil, sa
   for (let i = 0; i < n; i++) { const a = lineal[i], b = lineal[Math.min(n - 1, i + 1)]; for (let j = 0; j < k; j++) env[i * k + j] = a + (b - a) * j / k }
   const envArchivo = `${salida}.env.f32`
   await fs.writeFile(envArchivo, Buffer.from(env.buffer))
+  const eqMusica = perfil.musica.realceBajos ? ',equalizer=f=80:width_type=o:width=1.2:g=5,equalizer=f=2800:width_type=o:width=1.4:g=-2' : ''
   try {
     await exec(ffmpegBin(), ['-nostdin', '-v', 'error', '-y',
       '-stream_loop', '-1', ...(inicio ? ['-ss', String(inicio)] : []), '-i', musica,
       '-f', 'f32le', '-ar', '1000', '-ac', '1', '-i', envArchivo,
-      '-filter_complex', `[0:a]${await aEstereo(musica)},atrim=0:${total.toFixed(3)},asetpts=N/SR/TB[m];[1:a]aresample=${SR},aformat=sample_fmts=flt,pan=stereo|c0=c0|c1=c0,apad[e];[m][e]amultiply,atrim=0:${total.toFixed(3)}[o]`,
+      '-filter_complex', `[0:a]${await aEstereo(musica)}${eqMusica},atrim=0:${total.toFixed(3)},asetpts=N/SR/TB[m];[1:a]aresample=${SR},aformat=sample_fmts=flt,pan=stereo|c0=c0|c1=c0,apad[e];[m][e]amultiply,atrim=0:${total.toFixed(3)}[o]`,
       '-map', '[o]', '-c:a', 'pcm_s24le', '-t', total.toFixed(3), salida], { maxBuffer: 64 * 1024 * 1024 })
   } finally { await fs.rm(envArchivo, { force: true }) }
   return { archivo: salida, gBase: r1(gBase), vozRef: r1(vozRef), musicaRef: r1(musicaRef) }
