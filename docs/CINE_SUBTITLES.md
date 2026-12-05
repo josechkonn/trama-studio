@@ -67,8 +67,11 @@ sigue la forma del texto que va por encima** («un borde invisible»). Eso es el
   no un trazo ni un recorte cuadrado: no se pinta nada encima y no se borra ningún píxel del plano.
 - **Cuándo.** Es raro y acotado a propósito: solo el tratamiento 01, solo frases de tres palabras o menos, solo una
   palabra clave suelta de 12 letras como mucho, solo en un plano bloqueado con silueta real, y solo si la palabra
-  decorativa **de verdad cruza** una fila de lectura (al menos 20 px² de tinta visible encima de ella). En cualquier
-  otro caso se mantiene la línea base: la palabra se recorta por rectángulo, fuera de todas las filas.
+  decorativa **de verdad cruza** una fila de lectura. Como los rectángulos de texto y de fila son geometría conservadora
+  (métricas de caja tipográfica, no píxeles exactos renderizados), se exige un mínimo de cruce escalado con el cuadro
+  (1800 px² a 1080p, mínimo 20 px²) y al menos un 8 % del área de las filas para ignorar roces despreciables donde los
+  glifos no llegarían a tocarse. En cualquier otro caso se mantiene la línea base: la palabra se recorta por rectángulo,
+  fuera de todas las filas.
 - **Cómo se compone.** El plan de subtítulos emite cuatro documentos desde el **mismo pintado**: el principal (filas,
   geometría, ecos), el trasero (la tinta decorativa sola), la máscara (el halo de las letras, en blanco sobre negro) y
   la pista de lectura. El render separa el video limpio: una rama quema la tinta trasera, otra genera la máscara, y la
@@ -91,10 +94,13 @@ emitted at the same instant as another title or as a spoken phrase.
 ## Where the silhouette comes from
 
 `resources/python/procesos/espacio-texto.py` segments the subject with rembg and returns, per sampled frame, `cobertura`,
-`caja`, `centro`, `cabeza`, `rejilla` and `silueta`: a bounded set of run rectangles of the mask (at most 48 cells), in
-fractions of the frame. `composicionDePlano` carries `silueta`/`estable`/`sujeto` through only when the shot is stable
-(explicitly locked or a still, and no in-shot transform), so a single sampled mask is never assumed to track a moving
-subject for the whole shot.
+`caja`, `centro`, `cabeza`, `rejilla`, `fondo` (a 6×6 grid of `[mean_luma, p90_luma, edge_share]` in `[0, 1]`) and
+`silueta`: a bounded set of run rectangles of the mask (at most 48 cells), in fractions of the frame.
+`composicionDePlano` carries `silueta`/`estable`/`sujeto` through only when the shot is stable (explicitly locked or a
+still, and no in-shot transform), so a single sampled mask is never assumed to track a moving subject for the whole
+shot. In Cine renders, `montaje.mjs` forwards `fondo` to `subtitulos-cine.mjs` so that if the chosen composition box
+sits over a bright, visually busy area (high luminance and edge density) and a clean lower band exists, the stack moves
+and scales cleanly into that lower region without adding black strokes or opaque plates; ordinary shots stay untouched.
 
 ## Opt-in and gating
 

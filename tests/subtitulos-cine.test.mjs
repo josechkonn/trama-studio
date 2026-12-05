@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { kitPorDefecto, resolverKit, presetsIntegrados, validarPreset } from '../resources/motor/kit/catalogo.mjs';
-import { subtitulosAss, composicionDePlano, esTomaEstatica, anchoInk } from '../resources/motor/montaje-material/acabado.mjs';
+import { subtitulosAss, composicionDePlano, esTomaEstatica, anchoInk, frasesDe } from '../resources/motor/montaje-material/acabado.mjs';
 import {
   ESTILOS_CINE, elegirEstiloCine, eventosDeFraseCine, subtitulosAssCine, iclipSilueta, usaCineAdaptativo,
   escenaDeFraseCine, documentosCine, grafoSubtitulosCine, haloRecorte
@@ -962,4 +962,158 @@ test('the renderer burns the rear ink on its own feed and leaves the reading tra
   } finally {
     await fs.rm(taller, { recursive: true, force: true });
   }
+});
+
+// ── T5/T3 adjustments: visual contrast preference & negligible 640×360 knockout contact ─────────────────────────
+
+test('Cine avoids a bright/busy region when a clean lower band exists, while sparse ordinary shots stay put', async () => {
+  const frase = {
+    palabras: [
+      { texto: 'desde', inicio: 0.1, fin: 0.35 },
+      { texto: 'un', inicio: 0.4, fin: 0.55 },
+      { texto: 'solo', inicio: 0.6, fin: 0.8 },
+      { texto: 'escritorio', inicio: 0.85, fin: 1.4 }
+    ],
+    inicio: 0.1, fin: 1.9, final: false
+  };
+  const rejillaDensaArriba = [
+    [[0.12, 0.25, 0.04], [0.42, 0.84, 0.24], [0.51, 0.89, 0.31], [0.50, 0.87, 0.29], [0.39, 0.78, 0.22], [0.10, 0.22, 0.03]],
+    [[0.18, 0.35, 0.06], [0.48, 0.86, 0.28], [0.56, 0.91, 0.33], [0.55, 0.88, 0.30], [0.44, 0.82, 0.25], [0.14, 0.28, 0.05]],
+    [[0.15, 0.30, 0.05], [0.46, 0.84, 0.26], [0.58, 0.90, 0.32], [0.57, 0.89, 0.30], [0.43, 0.80, 0.24], [0.12, 0.25, 0.04]],
+    [[0.10, 0.22, 0.03], [0.35, 0.72, 0.18], [0.52, 0.85, 0.27], [0.53, 0.84, 0.26], [0.36, 0.74, 0.19], [0.09, 0.20, 0.02]],
+    [[0.04, 0.08, 0.00], [0.09, 0.16, 0.01], [0.28, 0.52, 0.09], [0.29, 0.54, 0.09], [0.08, 0.15, 0.01], [0.04, 0.07, 0.00]],
+    [[0.03, 0.06, 0.00], [0.06, 0.12, 0.00], [0.18, 0.38, 0.04], [0.19, 0.40, 0.04], [0.06, 0.11, 0.00], [0.03, 0.06, 0.00]]
+  ];
+  const rejillaOrdinaria = Array.from({ length: 6 }, () => Array.from({ length: 6 }, () => [0.24, 0.44, 0.04]));
+
+  const compAbiertoDenso = {
+    modo: 'abierto', cajas: [{ x0: 0.1, y0: 0.1, x1: 0.9, y1: 0.5, alinear: 'centro' }],
+    silueta: null, estable: false, sujeto: { cx: 0.5, cy: 0.72, caja: [0.42, 0.65, 0.58, 0.96] },
+    fondo: rejillaDensaArriba
+  };
+  const movida = escenaDeFraseCine(frase, { indice: 0, composicion: compAbiertoDenso, ancho: 1920, alto: 1080, config: conCine() });
+  assert.equal(movida.estilo, '03', 'falls back to the quiet readable stack');
+  assert.doesNotMatch(movida.eventos.join('\n'), /,Caja,|Style: Caja,|\\bord(?!0\b)\d+/, 'no opaque box or thick stroke');
+  const posicionesY = movida.lectura.map((l) => Number(l.match(/\\pos\(-?\d+,(-?\d+)\)/)?.[1] || 0));
+  assert.ok(posicionesY.every((y) => y >= 1080 * 0.65), `moved stack to clean lower region (ys=${posicionesY.join(',')})`);
+
+  // Sparse ordinary shot keeps its original composition box and treatment unchanged.
+  const compOrdinario = { ...compAbiertoDenso, fondo: rejillaOrdinaria };
+  const ordinaria = escenaDeFraseCine(frase, { indice: 0, composicion: compOrdinario, ancho: 1920, alto: 1080, config: conCine() });
+  assert.equal(ordinaria.estilo, '03', 'ordinary 4-word phrase keeps stack in upper box');
+  const posOrdinariaY = ordinaria.lectura.map((l) => Number(l.match(/\\pos\(-?\d+,(-?\d+)\)/)?.[1] || 0));
+  assert.ok(posOrdinariaY.every((y) => y <= 1080 * 0.55), `ordinary shot stays in its upper box (ys=${posOrdinariaY.join(',')})`);
+
+  // Short phrase in ordinary open shot keeps '04'; in dense upper shot moves to '03' lower band.
+  const fraseCorta = { palabras: frase.palabras.slice(0, 3), inicio: 0.1, fin: 1.2, final: false };
+  assert.equal(escenaDeFraseCine(fraseCorta, { indice: 0, composicion: compOrdinario, ancho: 1920, alto: 1080, config: conCine() }).estilo, '04');
+  const cortaMovida = escenaDeFraseCine(fraseCorta, { indice: 0, composicion: compAbiertoDenso, ancho: 1920, alto: 1080, config: conCine() });
+  assert.equal(cortaMovida.estilo, '03');
+  const ysCorta = cortaMovida.lectura.map((l) => Number(l.match(/\\pos\(-?\d+,(-?\d+)\)/)?.[1] || 0));
+  assert.ok(ysCorta.every((y) => y >= 1080 * 0.65), `short dense upper phrase moves down too (ys=${ysCorta.join(',')})`);
+
+  // Non-Cine path (acabado.mjs) ignores fondo and stays untouched.
+  const estandar = subtitulosAss({ frases: [{ ...frase, plano: 0 }], composiciones: [compAbiertoDenso], ancho: 1920, alto: 1080 });
+  assert.doesNotMatch(estandar, /cine-\d\d/);
+  const yEstandar = [...estandar.matchAll(/\\pos\(-?\d+,(-?\d+)\)/g)].map((m) => Number(m[1]));
+  assert.ok(yEstandar.every((y) => y <= 1080 * 0.55), 'standard non-Cine placement does not move');
+
+  // Render proof: bright high-frequency upper half + dark lower half rendered through Cine + espacio-texto.py grid.
+  const taller = await fs.mkdtemp(join(os.tmpdir(), 'cine-contraste-'));
+  try {
+    const { crearMontajeMaterial } = await import('../resources/motor/montaje-material/montaje.mjs');
+    const base = kitPorDefecto();
+    const kit = {
+      ...base,
+      color: { ...base.color, activo: false },
+      transiciones: { ...base.transiciones, activo: false, empuje: { narrado: 0, imagen: 0, largo: 0 } },
+      subtitulos: { ...base.subtitulos, estiloCine: true }
+    };
+    const proyecto = join(taller, 'proyecto');
+    const research = join(taller, 'research');
+    await fs.mkdir(proyecto, { recursive: true });
+    await fs.mkdir(join(research, 'material'), { recursive: true });
+    const audioPath = join(taller, 'voz.wav');
+    await exec(ffmpegBin(), ['-v', 'error', '-f', 'lavfi', '-i', 'sine=frequency=330:duration=2.0', '-c:a', 'pcm_s16le', audioPath]);
+    // Bright busy checkerboard upper 62% + clean dark lower 38%.
+    await exec(ffmpegBin(), [
+      '-v', 'error', '-f', 'lavfi',
+      '-i', 'nullsrc=s=640x360:d=2.2:r=25,geq=lum=\'if(lt(Y,225),if(eq(mod(floor(X/10)+floor(Y/10),2),0),240,95),20)\':cb=128:cr=128',
+      '-pix_fmt', 'yuv420p', join(research, 'material', 'T01_a.mp4')
+    ]);
+    await fs.writeFile(join(research, 'guion.md'), [
+      '| # | escena | t (s) | dur | fuente | movimiento | narración |',
+      '|---|---|---|---|---|---|---|',
+      '| 1 | E1 | 0 | 2,00 | rodaje-persona | plano fijo | «desde un solo escritorio» |'
+    ].join('\n'));
+    await fs.writeFile(join(research, 'material', 'indice.md'), '| archivo | tipo | toma o fondo | planos | nota |\n|---|---|---|---|---|\n| T01_a.mp4 | rodaje | T01 | 1 | collage |\n');
+    // Extract mid-frame and compute real rejilla_fondo via espacio-texto.py (without needing rembg network/model).
+    const midFrame = join(taller, 'mid.jpg');
+    await exec(ffmpegBin(), ['-v', 'error', '-ss', '1.0', '-i', join(research, 'material', 'T01_a.mp4'), '-frames:v', '1', midFrame]);
+    const pyScript = [
+      'import importlib.util, json, sys',
+      'from PIL import Image',
+      'spec = importlib.util.spec_from_file_location("espacio_texto", "resources/python/procesos/espacio-texto.py")',
+      'mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod)',
+      `im = Image.open(${JSON.stringify(midFrame)}).convert("RGB"); im.thumbnail((mod.ANCHO, mod.ANCHO * 2))`,
+      'print(json.dumps(mod.rejilla_fondo(im)))'
+    ].join('; ');
+    const { stdout: fondoJson } = await exec('python3', ['-c', pyScript]);
+    const fondoReal = JSON.parse(fondoJson.trim());
+    assert.equal(fondoReal.length, 6);
+    assert.equal(fondoReal[0].length, 6);
+
+    const motor = crearMontajeMaterial({
+      dirFor: () => proyecto,
+      transcribe: async () => [
+        { text: 'desde', start: 0.1, end: 0.3 }, { text: 'un', start: 0.35, end: 0.5 },
+        { text: 'solo', start: 0.55, end: 0.75 }, { text: 'escritorio', start: 0.8, end: 1.3 }
+      ],
+      espacio: async () => [{ cobertura: 0.0, caja: null, centro: null, cabeza: null, rejilla: [], fondo: fondoReal }],
+      kitDelEstilo: async () => kit
+    });
+    const { manifest } = await motor.prepare({ projectId: 'cine-contraste', title: 'Contraste', format: 'horizontal', estiloUsuarioId: 'cine-director', audioPath, researchPath: research }, { onEvent: () => {} });
+    const res = respuestaFalsa();
+    await motor.render({}, res, { manifest, dir: proyecto, onCancel: () => {} });
+    const done = res.datos.find((d) => d.type === 'done' || d.type === 'error');
+    assert.equal(done?.type, 'done', done?.message);
+    const lecturaAss = await fs.readFile(join(done.videoPath, '..', 'subtitulos-lectura.ass'), 'utf8');
+    const ysRender = [...lecturaAss.matchAll(/\\pos\(-?\d+,(-?\d+)\)/g)].map((m) => Number(m[1]));
+    assert.ok(ysRender.length >= 2 && ysRender.every((y) => y >= 1080 * 0.65), `real frame grid moved text to dark lower area (ys=${ysRender.join(',')})`);
+    const { stdout: qaOut } = await exec('node', [
+      'resources/skills/cine-director/scripts/comprobar-subtitulos.mjs',
+      done.videoPath, '--muestras', '4'
+    ]);
+    const qa = JSON.parse(qaOut);
+    assert.equal(qa.veredicto, 'ok', `QA visibility audit passes after relocation: ${qa.mensaje}`);
+  } finally {
+    await fs.rm(taller, { recursive: true, force: true });
+  }
+});
+
+test('recorteElegible ignores negligible 640x360 bounding-box overlap when glyphs do not intersect', () => {
+  const analisis = {
+    cobertura: 0.216, caja: [0.28, 0.16, 0.61, 0.92], cabeza: [0.40, 0.16, 0.58, 0.39],
+    centro: [0.445, 0.55], silueta: [[0.28, 0.39, 0.61, 0.92], [0.40, 0.16, 0.58, 0.39]]
+  };
+  const comp = composicionDePlano(analisis, 'horizontal', { estable: true });
+  const frase = frasesDe(
+    [{ text: 'horizonte', start: 0, end: 0.3 }, { text: 'y', start: 0.36, end: 0.63 }, { text: 'mar', start: 0.72, end: 1.18 }],
+    [{ inicio: 0, duracion: 2 }]
+  )[0];
+  const cfg640 = conCine({ tamanos: { pequeno: 0.06, medio: 0.085, grande: 0.13, gigante: 0.2 } });
+  const esc = escenaDeFraseCine(frase, { indice: 0, composicion: comp, ancho: 640, alto: 360, config: cfg640 });
+  assert.equal(esc.estilo, '01');
+  assert.equal(esc.recorte, null, 'negligible conservative overlap does not trigger multi-feed knockout');
+  const detras = esc.eventos.find((l) => /\\iclip\(/.test(l));
+  assert.ok(detras, 'keeps standard rectangle exclusion on main track');
+
+  // Even with smaller reading size yielding ~55px conservative overlap, knockout stays off.
+  const cfgMenor = conCine({ tamanos: { pequeno: 0.06, medio: 0.08, grande: 0.12, gigante: 0.18 } });
+  const escMenor = escenaDeFraseCine(frase, { indice: 0, composicion: comp, ancho: 640, alto: 360, config: cfgMenor });
+  assert.equal(escMenor.recorte, null, 'small ~32-55px estimated overlap stays ineligible');
+
+  // Genuine positive knockout still triggers cleanly at both 1080p and 360p.
+  assert.ok(escenaRecorte().recorte, 'positive 1080p knockout still triggers');
+  assert.ok(escenaDeFraseCine(fraseRecorte, { indice: 0, composicion: compRecorte, ancho: 640, alto: 360, config: conCine(), estilo: '01' }).recorte, 'positive 360p knockout still triggers');
 });

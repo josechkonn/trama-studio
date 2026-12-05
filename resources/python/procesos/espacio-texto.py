@@ -5,8 +5,9 @@ Where the subject is in each frame, so the montage can place the words in the fr
 
 Segments the main subject (person or object) with rembg `isnet-general-use` and answers, per frame, in fractions of
 the frame: `cobertura` (share of the frame the subject covers), `caja` [x0, y0, x1, y1] of the subject, `centro`
-[x, y] of its mass, `cabeza` [x0, y0, x1, y1] (the top part of the subject: a head when it is a person) and `rejilla`
-(6 columns × 4 rows, subject share per cell). An empty mask gives cobertura 0 and no box.
+[x, y] of its mass, `cabeza` [x0, y0, x1, y1] (the top part of the subject: a head when it is a person), `rejilla`
+(6 columns × 4 rows, subject share per cell) and `fondo` (6 columns × 6 rows, `[mean_luma, p90_luma, edge_share]`
+in `[0, 1]` from the frame). An empty mask gives cobertura 0 and no box.
 """
 import json
 import sys
@@ -16,6 +17,34 @@ from PIL import Image
 
 ANCHO = 384
 COLUMNAS, FILAS = 6, 4
+COLUMNAS_FONDO, FILAS_FONDO = 6, 6
+
+
+def rejilla_fondo(im) -> list:
+    """6x6 luminance and local-texture summary per cell: [mean_luma, p90_luma, edge_share] in [0, 1]."""
+    luma = np.asarray(im.convert("L"), dtype=np.float32) / 255.0
+    alto, ancho = luma.shape
+    gx = np.abs(np.diff(luma, axis=1, prepend=luma[:, :1]))
+    gy = np.abs(np.diff(luma, axis=0, prepend=luma[:1, :]))
+    grad = np.maximum(gx, gy)
+    filas = []
+    for f in range(FILAS_FONDO):
+        y0, y1 = f * alto // FILAS_FONDO, (f + 1) * alto // FILAS_FONDO
+        fila = []
+        for c in range(COLUMNAS_FONDO):
+            x0, x1 = c * ancho // COLUMNAS_FONDO, (c + 1) * ancho // COLUMNAS_FONDO
+            parche = luma[y0:y1, x0:x1]
+            gparche = grad[y0:y1, x0:x1]
+            if parche.size == 0:
+                fila.append([0.0, 0.0, 0.0])
+                continue
+            fila.append([
+                round(float(parche.mean()), 3),
+                round(float(np.percentile(parche, 90)), 3),
+                round(float((gparche > 0.08).mean()), 3),
+            ])
+        filas.append(fila)
+    return filas
 
 
 def silueta_vec(sujeto, max_celdas: int = 48, filas_objetivo: int = 24) -> list:
@@ -62,6 +91,7 @@ def silueta_vec(sujeto, max_celdas: int = 48, filas_objetivo: int = 24) -> list:
 def analizar(sesion, remove, ruta: str) -> dict:
     im = Image.open(ruta).convert("RGB")
     im.thumbnail((ANCHO, ANCHO * 2))
+    fondo = rejilla_fondo(im)
     mascara = np.asarray(remove(im, session=sesion, only_mask=True, post_process_mask=True), dtype=np.float32) / 255.0
     sujeto = mascara > 0.5
     alto, ancho = sujeto.shape
@@ -69,7 +99,7 @@ def analizar(sesion, remove, ruta: str) -> dict:
     rejilla = [[round(float(sujeto[f * alto // FILAS:(f + 1) * alto // FILAS, c * ancho // COLUMNAS:(c + 1) * ancho // COLUMNAS].mean()), 3)
                 for c in range(COLUMNAS)] for f in range(FILAS)]
     if cobertura < 0.005:
-        return {"cobertura": 0.0, "caja": None, "centro": None, "cabeza": None, "rejilla": rejilla}
+        return {"cobertura": 0.0, "caja": None, "centro": None, "cabeza": None, "rejilla": rejilla, "fondo": fondo}
     filas = np.where(sujeto.any(axis=1))[0]
     cols = np.where(sujeto.any(axis=0))[0]
     y0, y1, x0, x1 = int(filas[0]), int(filas[-1]) + 1, int(cols[0]), int(cols[-1]) + 1
@@ -85,6 +115,7 @@ def analizar(sesion, remove, ruta: str) -> dict:
         "centro": [round(float(xs.mean()) / ancho, 3), round(float(ys.mean()) / alto, 3)],
         "cabeza": [round(hx0 / ancho, 3), round(y0 / alto, 3), round(hx1 / ancho, 3), round(hy1 / alto, 3)],
         "rejilla": rejilla,
+        "fondo": fondo,
         "silueta": silueta_vec(sujeto),
     }
 

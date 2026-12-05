@@ -357,6 +357,7 @@ export function crearMontajeMaterial({ dirFor, transcribe, elegirTramos = null, 
       });
       // Where the subject is in each shot (one frame from its middle), so the words go in the free space around it.
       send({ type: 'progress', stage: 'subtitles', progress: 0.7, message: 'Buscando el espacio libre de cada plano' });
+      const cine = usaCineAdaptativo({ estiloId: manifest.estiloUsuario?.id, subtitulos: kit.subtitulos });
       const estatica = estaticas;
       let composiciones = manifest.planos.map((_, i) => composicionDePlano(null, manifest.format, { estable: estatica[i] }));
       try {
@@ -367,14 +368,16 @@ export function crearMontajeMaterial({ dirFor, transcribe, elegirTramos = null, 
           frames.push(frame);
         }
         const analisis = await espacio(frames, { signal: controller.signal });
-        composiciones = analisis.map((a, i) => composicionDePlano(a, manifest.format, { estable: estatica[i] }));
+        composiciones = analisis.map((a, i) => {
+          const comp = composicionDePlano(a, manifest.format, { estable: estatica[i] });
+          return cine && Array.isArray(a?.fondo) ? { ...comp, fondo: a.fondo } : comp;
+        });
       } catch (e) {
         if (controller.signal.aborted) throw e;
         manifest.avisos = [...(manifest.avisos || []), `subtítulos en la franja inferior: no pude analizar los planos (${e.message})`];
       }
       await fs.cp(FUENTES, join(trabajo, 'fuentes'), { recursive: true });
       // The adaptive Cine treatments are gated by the exact Cine style (an older kit without the flag still gets them).
-      const cine = usaCineAdaptativo({ estiloId: manifest.estiloUsuario?.id, subtitulos: kit.subtitulos });
       const docs = cine ? documentosCine({ frases, titulos, composiciones, ancho, alto, config: kit.subtitulos }) : null;
       const ass = docs ? docs.principal : subtitulosAss({ frases, titulos, composiciones, ancho, alto, config: kit.subtitulos });
       await fs.writeFile(join(trabajo, 'subtitulos.ass'), ass);

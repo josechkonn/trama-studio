@@ -99,7 +99,11 @@ const MIN_TAM = 12;
 const HALO_1080 = 2;      // thickness of the knockout halo at 1080, in pixels
 const HALO_MAX = 3;       // …never thicker than this at any frame size
 const CLAVE_PALABRA = 12; // the knocked-out keyword is a short word, in characters
-const CRUCE_MINIMO = 20;  // px² of genuine collision between the visible depth word and a reading row
+const CRUCE_MINIMO = 20;  // hard pixel floor for tiny frames
+const CRUCE_BASE_1080 = 1800; // scale-aware overlap floor at 1080p: conservative layout boxes, not exact pixels
+const CRUCE_FRACCION_FILAS = 0.08; // minimum share of the phrase's reading-row boxes to avoid negligible grazing
+const UMBRAL_RIESGO_FONDO = 0.30;  // bright + high-frequency region where light subtitles lose contrast
+const MARGEN_MEJORA_FONDO = 0.18;  // require a real contrast gain before relocating an ordinary shot
 
 /** Thickness of the knockout halo: 1–3 px, scaled from the 1080 baseline. */
 export const haloRecorte = (alto) => limitar(Math.round(HALO_1080 * alto / 1080), 1, HALO_MAX);
@@ -336,7 +340,9 @@ function palabraDetras(ctx, { alpha = '', excluir = ctx.filas.map((f) => f.rect)
  * really collides with a reading row. Everywhere else the rectangle exclusion stays exactly as it was.
  *
  * The depth word is painted outside the subject silhouette (`\iclip`), so the collision is measured on the ink that
- * is really visible: the word's box minus the silhouette cells.
+ * is really visible: the word's box minus the silhouette cells. Both `f.rect` and `sitio.rect` are conservative
+ * layout geometry (`ASC`/`DESC`/`anchoVisual`), not exact rendered glyph pixels, so a scale-aware overlap floor and
+ * a reading-row area fraction filter out negligible estimated contact that would not actually intersect on screen.
  */
 function recorteElegible(ctx, eleccion) {
   if (eleccion !== '01') return null;
@@ -346,14 +352,17 @@ function recorteElegible(ctx, eleccion) {
   if (sitio.clave.l.palabras.length !== 1 || String(sitio.clave.l.palabras[0].texto).length > CLAVE_PALABRA) return null;
   const celdas = ctx.comp.silueta.map(([x0, y0, x1, y1]) => ({ x0: x0 * ctx.ancho, y0: y0 * ctx.alto, x1: x1 * ctx.ancho, y1: y1 * ctx.alto }));
   let cruce = 0;
+  let areaFilas = 0;
   for (const f of ctx.filas) {
+    areaFilas += rectArea(f.rect);
     const comun = rectSolape(f.rect, sitio.rect);
     let area = rectArea(comun);
     if (!area) continue;
     for (const celda of celdas) area -= rectArea(rectSolape(comun, celda));
     cruce += Math.max(0, area);
   }
-  if (cruce < CRUCE_MINIMO) return null;
+  const pisoEscala = Math.max(CRUCE_MINIMO, Math.round(CRUCE_BASE_1080 * (ctx.u / 1080) ** 2));
+  if (cruce < pisoEscala || (areaFilas > 0 && cruce < areaFilas * CRUCE_FRACCION_FILAS)) return null;
   return { halo: haloRecorte(ctx.alto), cruce, sitio };
 }
 
@@ -502,6 +511,41 @@ function sinCaja(l, color) {
   return l.caja ? { ...l, caja: null, color } : l;
 }
 
+/** Area-weighted [mean, p90, edge] contrast risk of light subtitles inside a normalized box. */
+function riesgoCajaFondo(box, fondo) {
+  const filas = fondo.length, cols = fondo[0].length;
+  let peso = 0, sMedia = 0, sP90 = 0, sTex = 0;
+  for (let f = 0; f < filas; f++) {
+    const ry0 = f / filas, ry1 = (f + 1) / filas;
+    const oy = Math.max(0, Math.min(box.y1, ry1) - Math.max(box.y0, ry0));
+    if (!oy) continue;
+    for (let c = 0; c < cols; c++) {
+      const cx0 = c / cols, cx1 = (c + 1) / cols;
+      const ox = Math.max(0, Math.min(box.x1, cx1) - Math.max(box.x0, cx0));
+      if (!ox) continue;
+      const cel = fondo[f][c];
+      if (!Array.isArray(cel) || cel.length < 3) continue;
+      const w = ox * oy;
+      sMedia += w * cel[0]; sP90 += w * cel[1]; sTex += w * cel[2];
+      peso += w;
+    }
+  }
+  if (!peso) return 0;
+  const media = sMedia / peso, p90 = sP90 / peso, tex = sTex / peso;
+  return Math.max(0, media - 0.30) + Math.max(0, p90 - 0.62) * 1.1 + Math.max(0, tex - 0.10) * 1.5;
+}
+
+function riesgoVisualCaja(caja, fondo) {
+  if (!Array.isArray(fondo) || !fondo.length || !Array.isArray(fondo[0])) return 0;
+  let riesgo = riesgoCajaFondo(caja, fondo);
+  // Centered wide boxes sit in the middle of the frame; dark side margins must not mask a busy centre.
+  if (caja.alinear === 'centro' && caja.x1 - caja.x0 > 0.5) {
+    const dx = (caja.x1 - caja.x0) * 0.2;
+    riesgo = Math.max(riesgo, riesgoCajaFondo({ ...caja, x0: caja.x0 + dx, x1: caja.x1 - dx }, fondo));
+  }
+  return riesgo;
+}
+
 /**
  * One phrase painted for a Cine render: its main-track events plus, when the rare glyph knockout applies, the layers
  * that live on their own feeds — the rear ink (`retro`) and the thin halo mask (`mascara`) — and the foreground glyph
@@ -531,13 +575,43 @@ export function escenaDeFraseCine(frase, { indice = 0, composicion, ancho, alto,
   if (!encajadas) {
     comp = composicionDePlano(null, alto > ancho ? 'vertical' : 'horizontal', { estable: comp.estable });
     lineas = estiloDeFrase(frase, indice, comp.modo, sub);
-    encajadas = encajar(lineas, lado(comp.cajas[0]), u, sub) || lineas;
+    destino = comp.cajas[0];
+    encajadas = encajar(lineas, lado(destino), u, sub) || lineas;
+  }
+  // Content-derived contrast guard (Cine only): when the sampled luminance/texture grid shows the chosen box is
+  // bright and visually busy, prefer a clean lower region and the quiet readable stack instead of painting strokes.
+  const riesgoActual = !estilo ? riesgoVisualCaja(destino, comp.fondo) : 0;
+  if (riesgoActual >= UMBRAL_RIESGO_FONDO) {
+    const vertical = alto > ancho;
+    const candidatas = [
+      ...comp.cajas.filter((c) => c !== destino).map((c) => ({ caja: c, modo: comp.modo })),
+      ...[
+        { x0: 0.08, y0: vertical ? 0.66 : 0.76, x1: 0.92, y1: vertical ? 0.84 : 0.955, alinear: 'centro' },
+        { x0: 0.08, y0: vertical ? 0.60 : 0.62, x1: 0.92, y1: vertical ? 0.78 : 0.90, alinear: 'centro' },
+        { x0: 0.05, y0: vertical ? 0.64 : 0.68, x1: 0.44, y1: vertical ? 0.84 : 0.94, alinear: 'centro' },
+        { x0: 0.56, y0: vertical ? 0.64 : 0.68, x1: 0.95, y1: vertical ? 0.84 : 0.94, alinear: 'centro' }
+      ].map((caja) => ({ caja, modo: 'abajo' }))
+    ];
+    let mejor = null;
+    for (const op of candidatas) {
+      const r = riesgoVisualCaja(op.caja, comp.fondo);
+      if (r > riesgoActual - MARGEN_MEJORA_FONDO) continue;
+      const linOp = estiloDeFrase(frase, indice, op.modo, sub);
+      const encOp = encajar(linOp, lado(op.caja), u, sub);
+      if (!encOp) continue;
+      if (r < 0.12) { mejor = { ...op, lineas: linOp, encajadas: encOp, r }; break; }
+      if (!mejor || r < mejor.r) mejor = { ...op, lineas: linOp, encajadas: encOp, r };
+    }
+    if (mejor) {
+      comp = { ...comp, modo: mejor.modo, cajas: [mejor.caja] };
+      destino = mejor.caja;
+      lineas = mejor.lineas;
+      encajadas = mejor.encajadas;
+    }
   }
   lineas = encajadas.map((l) => sinCaja(l, COLOR.acento));
   const eleccion = estilo || elegirEstiloCine({ frase, indice, comp });
-  const cajaUnica = px(comp.cajas.length > 1
-    ? [...comp.cajas].sort((a, b) => (b.x1 - b.x0) - (a.x1 - a.x0))[0]
-    : comp.cajas[0], ancho, alto);
+  const cajaUnica = px(destino, ancho, alto);
   const ctx = { frase, indice, comp, caja: cajaUnica, lineas, ancho, alto, u, sub, COLOR, nombre: `cine-${eleccion}` };
   ctx.filas = maquetarFilas(ctx);
   // The knockout decision comes before painting: the depth treatment must know whether its word may cross the rows.
