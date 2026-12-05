@@ -210,8 +210,8 @@ function nivelarEfecto(m) {
     if (a > peak) peak = a
   }
   const rms = Math.sqrt(sumSq / Math.max(1, m.length))
-  const maxRms = 0.126 // -18 dBFS
-  const maxPeak = 0.708 // -3 dBFS
+  const maxRms = 0.251 // -12 dBFS
+  const maxPeak = 0.891 // -1 dBFS
   const gain = Math.min(1, rms > maxRms ? maxRms / rms : 1, peak > maxPeak ? maxPeak / peak : 1)
   if (gain >= 0.99) return m
   const out = new Float32Array(m.length)

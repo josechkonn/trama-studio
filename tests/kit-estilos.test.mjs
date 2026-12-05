@@ -219,12 +219,12 @@ test('perfilConKit: music levels and effects follow the kit; the default kit lea
   assert.equal(p.musica.bajoVoz, -25);
   assert.equal(p.efectos.whoosh, undefined);
   assert.equal(p.efectos.ding.vol, 0.1);
-  assert.equal(p.efectos.golpe.vol, 0.55);
+  assert.equal(p.efectos.golpe.vol, 0.75);
   assert.deepEqual(Object.keys(perfilConKit(base, resolverKit(kit({ sfx: { activo: false } }))).efectos), []);
   const id = idPerfilConKit('cine-director', k);
   assert.notEqual(id, 'cine-director');
   assert.equal(perfilDe(id).musica.bajoVoz, -25);
-  assert.equal(perfilDe('cine-director').musica.bajoVoz, -13);
+  assert.equal(perfilDe('cine-director').musica.bajoVoz, -14);
 });
 
 test('musica-auto: busquedas override the queries of the mode', async () => {

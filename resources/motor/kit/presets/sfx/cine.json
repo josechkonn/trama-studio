@@ -7,19 +7,19 @@
     "efectos": {
       "whoosh": {
         "activo": true,
-        "vol": 0.42
+        "vol": 0.65
       },
       "swish": {
         "activo": true,
-        "vol": 0.6
+        "vol": 0.78
       },
       "golpe": {
         "activo": true,
-        "vol": 0.55
+        "vol": 0.75
       },
       "ding": {
         "activo": true,
-        "vol": 0.45
+        "vol": 0.62
       }
     },
     "separacionDing": 4
