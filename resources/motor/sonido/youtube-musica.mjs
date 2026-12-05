@@ -91,3 +91,46 @@ export async function descargarAudioYoutube(url, destinoMp3, { ytDlpBin = resolv
   await execFileImpl(ytDlpBin, args, { timeout: 180000, maxBuffer: 10 * 1024 * 1024, signal });
   return `${baseSinExt}.mp3`;
 }
+
+/**
+ * Analiza la energía RMS segundo a segundo de una pista PCM y devuelve el segundo de inicio
+ * (`inicioSugerido`) que entra directo en el tramo más energético/dinámico sin quedar corto.
+ */
+export function encontrarMejorTramoMusica(pcm, { sr = 8000, duracionVideo = 35 } = {}) {
+  const totalSeg = Math.floor((pcm?.length || 0) / sr);
+  if (totalSeg < 4) return { inicioSugerido: 0, energiaPicoTramoDb: -90, tramosTop: [] };
+  const rmsSeg = new Float64Array(totalSeg);
+  for (let s = 0; s < totalSeg; s++) {
+    let suma = 0;
+    const base = s * sr;
+    for (let i = 0; i < sr; i++) { const v = pcm[base + i]; suma += v * v; }
+    rmsSeg[s] = Math.sqrt(suma / sr);
+  }
+  const toDb = (r) => Math.round(20 * Math.log10(Math.max(r, 1e-9)) * 10) / 10;
+  const ventana = Math.min(Math.max(5, Math.round(duracionVideo || 35)), totalSeg);
+  const maxInicio = Math.max(0, totalSeg - ventana);
+  if (maxInicio < 2) {
+    const media = rmsSeg.reduce((a, b) => a + b, 0) / totalSeg;
+    return { inicioSugerido: 0, energiaPicoTramoDb: toDb(media), tramosTop: [{ inicio: 0, energiaDb: toDb(media) }] };
+  }
+  const candidatos = [];
+  for (let s = 0; s <= maxInicio; s++) {
+    let sumaW = 0;
+    for (let k = 0; k < ventana; k++) sumaW += rmsSeg[s + k];
+    const mediaW = sumaW / ventana;
+    const entradaLen = Math.min(4, ventana);
+    let sumaE = 0;
+    for (let k = 0; k < entradaLen; k++) sumaE += rmsSeg[s + k];
+    const mediaE = sumaE / entradaLen;
+    candidatos.push({ inicio: s, puntaje: 0.65 * mediaW + 0.35 * mediaE, energiaDb: toDb(mediaW) });
+  }
+  candidatos.sort((a, b) => b.puntaje - a.puntaje);
+  const tramosTop = [];
+  for (const c of candidatos) {
+    if (tramosTop.every((t) => Math.abs(t.inicio - c.inicio) >= 8)) {
+      tramosTop.push({ inicio: c.inicio, energiaDb: c.energiaDb });
+      if (tramosTop.length >= 3) break;
+    }
+  }
+  return { inicioSugerido: tramosTop[0]?.inicio ?? 0, energiaPicoTramoDb: tramosTop[0]?.energiaDb ?? -90, tramosTop };
+}

@@ -5,7 +5,8 @@ import {
   normalizarConsultaYoutube,
   parsearResultadosYoutube,
   buscarMusicaYoutube,
-  descargarAudioYoutube
+  descargarAudioYoutube,
+  encontrarMejorTramoMusica
 } from '../resources/motor/sonido/youtube-musica.mjs';
 
 test('esUrlYoutube reconoce URLs válidas de YouTube y rechaza otras', () => {
@@ -89,4 +90,23 @@ test('descargarAudioYoutube valida URL y ejecuta yt-dlp con extracción mp3', as
   assert.ok(calledArgs.includes('mp3'));
   assert.ok(calledArgs.includes('--ffmpeg-location'));
   assert.ok(calledArgs.includes('/usr/local/bin'));
+});
+
+test('encontrarMejorTramoMusica elige el tramo más energético y evita intros lentas', () => {
+  const sr = 8000;
+  const totalSeg = 60;
+  const pcm = new Float32Array(totalSeg * sr);
+  for (let s = 0; s < totalSeg; s++) {
+    const amp = s < 20 ? 0.02 : s < 50 ? 0.45 : 0.08;
+    for (let i = 0; i < sr; i++) {
+      pcm[s * sr + i] = amp * Math.sin((2 * Math.PI * 440 * i) / sr);
+    }
+  }
+
+  const res = encontrarMejorTramoMusica(pcm, { sr, duracionVideo: 25 });
+  assert.ok(res.inicioSugerido >= 19 && res.inicioSugerido <= 25, `esperaba inicio ~20s, llegó ${res.inicioSugerido}`);
+  assert.ok(res.energiaPicoTramoDb > -20);
+
+  const corta = encontrarMejorTramoMusica(new Float32Array(10 * sr), { sr, duracionVideo: 30 });
+  assert.equal(corta.inicioSugerido, 0);
 });

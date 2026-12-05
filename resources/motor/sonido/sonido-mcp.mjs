@@ -13,7 +13,7 @@ import { promises as fs, existsSync } from 'node:fs'
 import { join, resolve, relative, extname, isAbsolute } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { ClienteAudioLibre } from './catalogo-libre.mjs'
-import { buscarMusicaYoutube, descargarAudioYoutube, esUrlYoutube } from './youtube-musica.mjs'
+import { buscarMusicaYoutube, descargarAudioYoutube, esUrlYoutube, encontrarMejorTramoMusica } from './youtube-musica.mjs'
 import { describirPerfil, perfilDe } from './perfiles.mjs'
 import { decodificar, medirEfecto, rutaPlan, validarPlan, leerPlan } from './motor.mjs'
 
@@ -45,16 +45,17 @@ function exigirProyecto() { if (!PROYECTO) throw new Error('Este MCP no tiene ca
 
 /** Comprueba que el archivo descargado se pueda decodificar y devuelve sus medidas. */
 async function verificarArchivoAudio(destino, tipo) {
-  let medida
+  let medida, tramo = null
   try {
-    const pcm = await decodificar(destino, { dur: tipo === 'musica' ? 30 : 10 })
+    const pcm = await decodificar(destino, { dur: tipo === 'musica' ? 180 : 10 })
     if (pcm.length < 800) throw new Error('vacío')
     medida = medirEfecto(pcm)
+    if (tipo === 'musica') tramo = encontrarMejorTramoMusica(pcm, { duracionVideo: 40 })
   } catch {
     await fs.rm(destino, { force: true })
     throw new Error('Lo descargado no es un audio que se pueda leer.')
   }
-  return { destino, medida }
+  return { destino, medida, tramo }
 }
 
 /** Escribe el audio en sonido/<musica|efectos>/ y comprueba que se puede decodificar. */
@@ -236,11 +237,14 @@ YA DESCARGADO: ${biblioteca.length ? biblioteca.join(', ') : 'nada'}`)
     return texto(informarArchivo(await bajar(String(url), { tipo, nombre }), tipo))
   },
 
-  async medir_audio({ archivo }) {
+  async medir_audio({ archivo, duracionVideo = 40 }) {
     exigirProyecto()
     const p = isAbsolute(archivo) ? archivo : resolve(PROYECTO, archivo)
     if (!dentro(p) || !existsSync(p)) throw new Error('El archivo no existe dentro del proyecto.')
-    return texto(informarArchivo({ destino: p, medida: medirEfecto(await decodificar(p, { dur: 60 })) }))
+    const esMusica = /sonido[\\/]musica/i.test(p)
+    const pcm = await decodificar(p, { dur: esMusica ? 180 : 60 })
+    const tramo = esMusica ? encontrarMejorTramoMusica(pcm, { duracionVideo }) : null
+    return texto(informarArchivo({ destino: p, medida: medirEfecto(pcm), tramo }, esMusica ? 'musica' : 'efecto'))
   },
 
   async escribir_plan_sonido({ plan }) {
@@ -263,9 +267,12 @@ YA DESCARGADO: ${biblioteca.length ? biblioteca.join(', ') : 'nada'}`)
   }
 }
 
-function informarArchivo({ destino, medida }, tipo) {
+function informarArchivo({ destino, medida, tramo = null }, tipo) {
   const rel = PROYECTO ? relative(PROYECTO, destino) : destino
-  return `✔ ${rel}\nDuración ${medida.dur} s · arranca a los ${medida.ataque} s · golpe más fuerte a los ${medida.pico} s · pico ${medida.nivelPico} dBFS${medida.silencioso ? ' · ⚠ EN SILENCIO' : ''}${tipo === 'efecto' && medida.ataque > 0.25 ? '\n⚠ Tarda en sonar; el motor lo adelanta, pero prefiere efectos que arranquen al instante.' : ''}`
+  const lineaTramo = tramo?.tramosTop?.length
+    ? `\nTramo más energético (${tramo.tramosTop[0].energiaDb} dBFS): usa inicio=${tramo.inicioSugerido} s en escribir_plan_sonido para entrar directo en el ritmo (alternativas: ${tramo.tramosTop.slice(1).map((t) => `${t.inicio} s`).join(', ') || 'ninguna'}).`
+    : ''
+  return `✔ ${rel}\nDuración ${medida.dur} s · arranca a los ${medida.ataque} s · golpe más fuerte a los ${medida.pico} s · pico ${medida.nivelPico} dBFS${medida.silencioso ? ' · ⚠ EN SILENCIO' : ''}${lineaTramo}${tipo === 'efecto' && medida.ataque > 0.25 ? '\n⚠ Tarda en sonar; el motor lo adelanta, pero prefiere efectos que arranquen al instante.' : ''}`
 }
 
 function responder(id, result) { process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id, result }) + '\n') }

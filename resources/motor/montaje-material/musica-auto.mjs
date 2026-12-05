@@ -3,7 +3,7 @@
 import fs from 'node:fs/promises';
 import { join, extname } from 'node:path';
 import { decodificar, rutaPlan } from '../sonido/motor.mjs';
-import { descargarAudioYoutube, esUrlYoutube } from '../sonido/youtube-musica.mjs';
+import { descargarAudioYoutube, esUrlYoutube, encontrarMejorTramoMusica } from '../sonido/youtube-musica.mjs';
 
 export const BUSQUEDAS = {
   pulso: ['upbeat cinematic electronic', 'energetic indie electronic', 'upbeat electronic'],
@@ -54,15 +54,18 @@ export async function elegirMusicaLibre({ researchPath, modo = 'pulso', duracion
           destino = join(carpeta, nombre);
           await fs.writeFile(destino, buf);
         }
+        let inicioMusica = 0;
         try {
-          if ((await decodificar(destino, { dur: 10 })).length < 800) throw new Error('vacío');
+          const pcm = await decodificar(destino, { dur: 180 });
+          if (pcm.length < 800) throw new Error('vacío');
+          inicioMusica = encontrarMejorTramoMusica(pcm, { duracionVideo: duracion }).inicioSugerido;
         } catch {
           await fs.rm(destino, { force: true });
           throw new Error('no se puede leer como audio');
         }
         const plan = {
           estilo: 'cine-director',
-          musica: { usar: true, motivo: `Cama automática del modo ${modo} (búsqueda «${query}»).`, archivo: join('sonido', 'musica', nombre), titulo: pista.titulo || null, fuenteId: pista.id || null, licencia: pista.licencia || null, autor: pista.autor || null, inicio: 0 },
+          musica: { usar: true, motivo: `Cama automática del modo ${modo} (búsqueda «${query}»).`, archivo: join('sonido', 'musica', nombre), titulo: pista.titulo || null, fuenteId: pista.id || null, licencia: pista.licencia || null, autor: pista.autor || null, inicio: inicioMusica },
           efectos: {}
         };
         await fs.writeFile(rutaPlan(researchPath), JSON.stringify(plan, null, 2));

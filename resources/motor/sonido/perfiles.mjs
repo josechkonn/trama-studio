@@ -75,15 +75,15 @@ export const PERFILES = {
     montaje: 'motor',
     musica: {
       politica: 'recomendada',
-      criterio: 'Sí: una cama instrumental bajo la voz casi todo el video, que cierra con un evento. Pulso 120-175 BPM; Tensión sin pulso o ≤ 90 BPM con graves sostenidos; Contemplativo < 100 BPM, piano o pads.',
-      busqueda: 'cinematic instrumental sin voces acorde al modo: Pulso «upbeat cinematic electronic», Tensión «dark cinematic tension», Contemplativo «ambient piano calm»',
+      criterio: 'Sí: una cama instrumental acorde a la emoción y velocidad del video, entrando directo en su tramo más energético (inicio > 0 si la intro es lenta). Pulso 120-175 BPM (fast jazz, electro-swing, upbeat electronic); Tensión sin pulso o ≤ 90 BPM; Contemplativo < 100 BPM.',
+      busqueda: 'música sin copyright en YouTube acorde a la emoción y ritmo del video: Pulso ágil/creador «fast upbeat jazz» o «upbeat modern electronic», Tensión «dark cinematic tension», Contemplativo «ambient piano calm»',
       bajoVoz: -21, hueco: -12, huecoMin: 0.7, ataque: 0.08, liberacion: 0.5, retencion: 0.25, entrada: 0.8, salida: 1.5
     },
     efectos: {
-      whoosh: { describe: 'desenfoque entre tomas (salida y entrada borrosas)', busqueda: 'whoosh soft cinematic short', alinear: 'pico', maxDur: 1.5, vol: 0.28, kit: KIT('video-flujo', 'whoosh.wav'), kitOffset: 0.5 },
+      whoosh: { describe: 'desenfoque entre tomas (salida y entrada borrosas)', busqueda: 'whoosh soft cinematic short', alinear: 'pico', maxDur: 1.5, vol: 0.42, kit: KIT('video-flujo', 'whoosh.wav'), kitOffset: 0.5 },
       swish: { describe: 'whip pan entre tomas', busqueda: 'swish whip fast', alinear: 'pico', maxDur: 1.0, vol: 0.6, kit: KIT('video-flujo', 'swish.wav'), kitOffset: 0.24 },
       golpe: { describe: 'flash o smash cut en un golpe', busqueda: 'cinematic hit impact short', alinear: 'ataque', maxDur: 1.5, vol: 0.55, kit: KIT('video-flujo', 'golpe.wav'), kitOffset: 0.01 },
-      ding: { describe: 'palabra clave gigante o etiqueta que entra', busqueda: 'ding bell ui short', alinear: 'ataque', maxDur: 0.8, vol: 0.3, kit: KIT('video-flujo', 'pop.wav'), kitOffset: 0 }
+      ding: { describe: 'palabra clave gigante o etiqueta que entra', busqueda: 'ding bell ui short', alinear: 'ataque', maxDur: 0.8, vol: 0.45, kit: KIT('video-flujo', 'pop.wav'), kitOffset: 0 }
     },
     eventos: { transicion: 'whoosh', barrido: 'swish', golpe: 'golpe', clave: 'ding' }
   },
