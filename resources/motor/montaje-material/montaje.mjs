@@ -370,7 +370,16 @@ export function crearMontajeMaterial({ dirFor, transcribe, elegirTramos = null, 
         const analisis = await espacio(frames, { signal: controller.signal });
         composiciones = analisis.map((a, i) => {
           const comp = composicionDePlano(a, manifest.format, { estable: estatica[i] });
-          return cine && Array.isArray(a?.fondo) ? { ...comp, fondo: a.fondo } : comp;
+          if (!cine) return comp;
+          const plano = manifest.planos[i] || {};
+          return {
+            ...comp,
+            ...(Array.isArray(a?.fondo) ? { fondo: a.fondo } : {}),
+            ...(Number.isFinite(a?.cobertura) ? { cobertura: a.cobertura } : {}),
+            ...(plano.fuente ? { fuente: plano.fuente } : {}),
+            ...(plano.tipo ? { tipo: plano.tipo } : {}),
+            ...(IMAGENES.has(extname(plano.archivo || '').toLowerCase()) ? { imagen: true } : {})
+          };
         });
       } catch (e) {
         if (controller.signal.aborted) throw e;

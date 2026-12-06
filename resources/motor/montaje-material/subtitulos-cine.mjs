@@ -58,20 +58,48 @@ export function usaCineAdaptativo({ estiloId = null, subtitulos = null } = {}) {
  * (03) is the fallback everywhere and the only treatment for longer speech; the loud ones are reserved for short
  * phrases, and the lower band (colocacion: franja) never gets one at all.
  */
+const esPersonaComp = (comp) => Boolean(comp?.fuente && /persona/i.test(comp.fuente));
+const esObjetoMeta = (comp) => Boolean(
+  (comp?.fuente && /objeto/i.test(comp.fuente))
+  || (comp?.imagen && !esPersonaComp(comp))
+);
+const areaSiluetaComp = (comp) => (comp?.silueta || [])
+  .reduce((s, [x0, y0, x1, y1]) => s + Math.max(0, x1 - x0) * Math.max(0, y1 - y0), 0);
+const anchoSiluetaComp = (comp) => {
+  if (!comp?.silueta?.length) return 0;
+  const x0 = Math.min(...comp.silueta.map((c) => c[0]));
+  const x1 = Math.max(...comp.silueta.map((c) => c[2]));
+  return Math.max(0, x1 - x0);
+};
+const esObjetoEstrechoCandidato = (comp) => {
+  if (!comp?.estable || !comp?.silueta?.length || esPersonaComp(comp)) return false;
+  const area = Number.isFinite(comp.cobertura) ? comp.cobertura : areaSiluetaComp(comp);
+  const anchoS = anchoSiluetaComp(comp);
+  return area > 0 && area <= 0.25 && anchoS > 0 && anchoS <= 0.26;
+};
+
 export function elegirEstiloCine({ frase, indice = 0, comp = composicionDePlano(null) }) {
   const corta = frase.palabras.length <= FRASE_CORTA;
-  const profundidad = Boolean(comp.estable && comp.silueta && comp.sujeto && (comp.modo === 'lados' || comp.modo === 'lateral'));
+  const objeto = esObjetoMeta(comp);
+  const profundidad = Boolean(
+    comp.estable && comp.silueta && comp.sujeto
+    && (comp.modo === 'lados' || comp.modo === 'lateral')
+    && (!objeto || esObjetoEstrechoCandidato(comp))
+  );
   const abierto = comp.modo === 'abierto' || comp.modo === 'libre';
   const lados = comp.modo === 'lados';
 
   // Readability first: the lower band and any phrase longer than three words keep the common stack.
   if (comp.modo === 'abajo' || !corta) return '03';
+  // Real object or still B-roll: occasional behind-object on narrow stable objects, else clear stack.
+  if (objeto && corta && indice % 2 === 0) return esObjetoEstrechoCandidato(comp) ? '01' : '03';
   // Depth only on short, locked, silhouetted shots; the rarest treatments.
   if (profundidad && corta && indice % 5 === 0) return '01';
   if (profundidad && corta && indice % 7 === 3) return '02';
   // Around a centred subject, the words orbit it now and then.
   if (lados && corta && indice % 4 === 1) return '10';
-  // Big open shots: the selection frame or the echo.
+  // Big open shots: occasional editorial stack, selection frame or echo.
+  if (abierto && corta && !esPersonaComp(comp) && indice % 4 === 2) return '03';
   if (abierto) return indice % 3 === 0 ? '04' : '09';
   // Lateral / sides: the common stack and its accents.
   if (indice % 3 === 0) return '03';
@@ -90,7 +118,8 @@ const EM = 0.57;
 const AIRE_LATERAL = 0.08; // side bearings of the first and last glyph, in em
 const ASC = 0.42;          // conservative ink height above the anchor, in `\fs` units
 const DESC = 0.32;         // …and below it
-const HUECO = 0.16;        // gap between two rows, as a fraction of the taller one's `\fs`
+const HUECO = 0.07;        // compact gap between two related rows, as a fraction of the taller one's `\fs`
+const HUECO_EDITORIAL = 0.045; // tighter vertical gap for large bold editorial stacks
 const AIRE_EFECTO = 0.04;  // padding of a row's effect rectangle, in `\fs` units
 const MIN_TAM = 12;
 
@@ -146,12 +175,29 @@ export function areaSegura(caja, ancho, alto) {
 
 const tamDe = (l, caja, u, sub) => tamano(l, (caja.x1 - caja.x0) * (l.caja ? 0.8 : 1), u, sub);
 
+const TIENE_ACENTO_MAYUS = /[ÁÉÍÓÚÜÑ]/;
+const TIENE_ACENTO_MINUS = /[áéíóúüñ]/;
+const TIENE_ASC_ALTA = /[A-Z0-9bdfhklt¡¿!?]/;
+const TIENE_DESC = /[gjpqy,;()_]/;
+
+/** Actual ascender/descender share of one line's glyphs, keeping full accent/descender headroom without empty air. */
+function extremosLinea(l) {
+  const txt = l.palabras.map((w) => (l.mayus ? w.texto.toUpperCase() : w.texto)).join(' ');
+  const asc = TIENE_ACENTO_MAYUS.test(txt) ? ASC
+    : TIENE_ACENTO_MINUS.test(txt) ? 0.35
+      : TIENE_ASC_ALTA.test(txt) ? 0.32
+        : 0.28;
+  const desc = TIENE_DESC.test(txt) ? 0.31 : 0.17;
+  return { asc, desc };
+}
+
 /** The effect rectangle of one row: its real ink, padded, so geometry is placed on the row it belongs to. */
 function rectFila(l, tam, x, y, alinear) {
   const ancho = anchoVisual(l, tam);
   const aire = tam * AIRE_EFECTO;
+  const { asc, desc } = extremosLinea(l);
   const x0 = alinear === 'izquierda' ? x : alinear === 'derecha' ? x - ancho : x - ancho / 2;
-  return { x0: x0 - aire, x1: x0 + ancho + aire, y0: y - ASC * tam, y1: y + DESC * tam };
+  return { x0: x0 - aire, x1: x0 + ancho + aire, y0: y - asc * tam, y1: y + desc * tam };
 }
 
 /** The keyword row of a phrase (the accent line), else its first row. */
@@ -167,7 +213,7 @@ const rectUnion = (rects) => rects.reduce((a, r) => (a ? { x0: Math.min(a.x0, r.
  * taller of them (so a giant keyword never touches the line above), and the whole stack shrinks as one unit when it
  * does not fit. Rows are returned with their real ink box, which every effect reuses.
  */
-export function maquetarFilas({ lineas, caja, u, sub, ancho, alto }) {
+export function maquetarFilas({ lineas, caja, u, sub, ancho, alto, hueco = HUECO }) {
   const area = areaSegura(caja, ancho, alto);
   const anchoArea = area.x1 - area.x0, altoArea = area.y1 - area.y0;
   // The shared fitter measures with `anchoInk`; the same conservative ink is kept inside the box horizontally.
@@ -175,8 +221,9 @@ export function maquetarFilas({ lineas, caja, u, sub, ancho, alto }) {
     const ink = Math.max(anchoInk(lineas[i], t), anchoVisual(lineas[i], t));
     return ink > anchoArea && t > MIN_TAM ? Math.max(MIN_TAM, Math.floor(t * anchoArea / ink)) : t;
   });
-  const alturas = () => tams.map((t) => (ASC + DESC) * t);
-  const huecos = () => tams.slice(0, -1).map((t, i) => Math.max(4, Math.round(HUECO * Math.max(t, tams[i + 1]))));
+  const ext = lineas.map(extremosLinea);
+  const alturas = () => tams.map((t, i) => (ext[i].asc + ext[i].desc) * t);
+  const huecos = () => tams.slice(0, -1).map((t, i) => Math.max(4, Math.round(hueco * Math.max(t, tams[i + 1]))));
   const total = () => alturas().reduce((s, h) => s + h, 0) + huecos().reduce((s, h) => s + h, 0);
   // Shrink as a unit (never a single row on its own): the stack keeps its proportions and its gaps.
   for (let intento = 0; intento < 80 && total() > altoArea && tams.some((t) => t > MIN_TAM); intento++) {
@@ -187,7 +234,7 @@ export function maquetarFilas({ lineas, caja, u, sub, ancho, alto }) {
   let cursor = area.y0 + Math.max(0, (altoArea - total()) / 2);
   const filas = lineas.map((l, i) => {
     const tam = tams[i];
-    const y = cursor + ASC * tam;
+    const y = cursor + ext[i].asc * tam;
     cursor += alturasFinal[i] + (huecosFinal[i] ?? 0);
     const ink = Math.max(anchoVisual(l, tam), anchoInk(l, tam));
     const alinear = caja.alinear;
@@ -242,15 +289,36 @@ export function figura({ rects, desde, hasta, color, capa = 30, nombre = '', anc
   return `Dialogue: ${capa},${tiempoAss(desde)},${tiempoAss(hasta)},Base,${nombre},0,0,0,,{\\an7\\pos(0,0)\\bord0\\c${color}\\alpha${alpha}${extra}\\fad(0,90)\\p1}${acotado.map((r) => dibujoRect(...r)).join(' ')}{\\p0}`;
 }
 
-/** The true selection: one square at each corner of the row's glyphs, and nothing else (no edge dashes). */
+/** The true selection: a thin lightly dashed rectangle around the keyword's glyphs with one luminous square on each corner. */
 function marcoSeleccion({ fila, desde, hasta, color, nombre, ancho, alto }) {
   const { rect, tam } = fila;
-  const lado = Math.max(6, Math.round(tam * 0.10));
-  const libre = Math.max(3, Math.min(fila.huecoArriba, fila.huecoAbajo) - lado / 2 - 1);
-  const margen = Math.max(4, Math.min(Math.round(tam * 0.12), libre));
+  const disponible = Math.max(4, Math.min(fila.huecoArriba, fila.huecoAbajo) - 1);
+  const lado = Math.max(6, Math.min(Math.round(tam * 0.09), Math.max(8, Math.floor(disponible * 1.35))));
+  const medioLado = lado / 2;
+  const libre = Math.max(2, disponible - medioLado);
+  const margen = Math.max(2, Math.min(Math.round(tam * 0.11), libre));
   const x0 = rect.x0 - margen, y0 = rect.y0 - margen, x1 = rect.x1 + margen, y1 = rect.y1 + margen;
-  const rects = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map(([cx, cy]) => [cx - lado / 2, cy - lado / 2, cx + lado / 2, cy + lado / 2]);
-  return figura({ rects, desde, hasta, color, nombre, ancho, alto });
+  const esquinas = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map(([cx, cy]) => [
+    cx - medioLado, cy - medioLado, cx + medioLado, cy + medioLado
+  ]);
+  const g = Math.max(2, Math.round(tam * 0.018));
+  const mg = g / 2;
+  const seg = Math.max(8, Math.round(tam * 0.09));
+  const gap = Math.max(7, Math.round(tam * 0.08));
+  const paso = seg + gap;
+  const guiones = [];
+  for (let x = x0 + medioLado + gap * 0.6; x < x1 - medioLado - gap * 0.6; x += paso) {
+    const xe = Math.min(x1 - medioLado - gap * 0.6, x + seg);
+    if (xe - x >= 3) guiones.push([x, y0 - mg, xe, y0 + mg], [x, y1 - mg, xe, y1 + mg]);
+  }
+  for (let y = y0 + medioLado + gap * 0.6; y < y1 - medioLado - gap * 0.6; y += paso) {
+    const ye = Math.min(y1 - medioLado - gap * 0.6, y + seg);
+    if (ye - y >= 3) guiones.push([x0 - mg, y, x0 + mg, ye], [x1 - mg, y, x1 + mg, ye]);
+  }
+  return [
+    figura({ rects: guiones, desde, hasta, color, capa: 29, nombre, ancho, alto, alpha: '&H28&' }),
+    figura({ rects: esquinas, desde, hasta, color, capa: 30, nombre, ancho, alto, alpha: '&H00&' })
+  ].filter(Boolean);
 }
 
 /** A ghost copy: each word stays hidden and fades in on its own spoken frame, never before it is said. */
@@ -262,16 +330,46 @@ function lineaFantasma({ palabras, desde, hasta, x, y, an, tam, fuente, color, a
   return `Dialogue: ${capa},${tiempoAss(desde)},${tiempoAss(hasta)},Base,${nombre},0,0,0,,{\\an${an}\\fn${fuente}\\fs${tam}\\fsp${-Math.round(tam * 0.04)}\\pos(${Math.round(x)},${Math.round(y)})\\bord0\\c${color}\\blur${blur}${extra}\\fad(0,90)}${txt}`;
 }
 
+const ESTILOS_SUBIDA = new Set(['01', '03', '05', '07']);
+
+function elegibleSubida(ctx, eleccion) {
+  if (ctx.sub?.entrada === 'corte' || ctx.editorial) return false;
+  const modo = ctx.comp?.modo;
+  if (modo !== 'lateral' && modo !== 'abierto' && modo !== 'libre') return false;
+  if (!ESTILOS_SUBIDA.has(eleccion)) return false;
+  if (eleccion === '03') return ctx.indice % 2 === 1;
+  return true;
+}
+
+function subidaDeFila(ctx, f, i, filas) {
+  if (!ctx.animarSubida) return null;
+  const maxAbajo = i === filas.length - 1
+    ? Math.max(0, ctx.alto - 6 - Math.ceil(f.rect.y1))
+    : Math.max(0, Math.floor(f.huecoAbajo) - 1);
+  const dy = Math.min(Math.round(f.tam * 0.24), maxAbajo);
+  if (dy < 4) return null;
+  const o0 = ms(f.l.palabras[0].inicio - ctx.frase.inicio);
+  return { dy, o0, dur: 220 };
+}
+
+/** Applies Cine-local soft-rise \\move as the first position tag (so ASS honors it and never keeps a preceding \\pos). */
+function aplicarSubida(eventos, subida) {
+  if (!subida || !subida.dy) return eventos;
+  return eventos.map((ev) => ev.replace(/\\pos\((-?\d+),(-?\d+)\)/, (_, x, y) => (
+    `\\move(${x},${Number(y) + subida.dy},${x},${y},${subida.o0},${subida.o0 + subida.dur})`
+  )));
+}
+
 /** One reading row: the shared painter's soft shadow plus crisp text, never a glyph outline. */
-function fila(ctx, f, { capa = 0, extra = '', color, fuente, colores, mayus, an } = {}) {
-  return linea({
+function fila(ctx, f, { capa = 0, extra = '', color, fuente, colores, mayus, an, subida = null } = {}) {
+  return aplicarSubida(linea({
     palabras: f.l.palabras, desde: ctx.frase.inicio, hasta: ctx.frase.fin,
     x: f.x, y: f.y, an: an ?? ANCLA[ctx.caja.alinear], tam: f.tam,
     fuente: fuente || f.l.fuente, color: color || f.l.color,
     colores: colores === undefined ? f.l.colores : colores,
     mayus: mayus === undefined ? f.l.mayus : mayus,
     capa, extra, nombre: ctx.nombre, c: ctx.sub
-  });
+  }), subida);
 }
 
 /** All reading rows on their own layers (shadow 2+2i, text 3+2i), plus the depth layer and the geometry below.
@@ -283,7 +381,8 @@ function eventosDeFilas(ctx, { detras = [], dibujos = [], ajuste, filas = ctx.fi
   const eventos = [...detras];
   const legibles = [];
   filas.forEach((f, i) => {
-    const o = (ajuste && ajuste(f, i)) || {};
+    const subida = subidaDeFila(ctx, f, i, filas);
+    const o = { ...(subida ? { subida } : {}), ...((ajuste && ajuste(f, i)) || {}) };
     const capa = 2 + i * 2;
     const pintada = fila(ctx, f, { an: f.an, ...o, capa });
     legibles.push({ f, o, capa, eventos: pintada });
@@ -376,13 +475,15 @@ function filaMascara(ctx, { f, o, capa }, halo) {
 
 const PINTAR = {
   // 03 stack: the clean baseline — crisp text on the shared soft shadow, no outline.
-  pila: (ctx) => eventosDeFilas(ctx),
+  pila: (ctx) => eventosDeFilas(ctx, {
+    ajuste: ctx.editorial?.clip ? () => ({ extra: ctx.editorial.clip }) : undefined
+  }),
 
-  // 04 selection: a true selection frame, one square at each corner of the keyword glyphs.
+  // 04 selection: a thin lightly dashed rectangle outside the keyword glyphs with four luminous corner squares.
   seleccion: (ctx) => {
     const clave = filaClave(ctx.filas);
     return eventosDeFilas(ctx, {
-      dibujos: [marcoSeleccion({ fila: clave, desde: ctx.frase.inicio, hasta: ctx.frase.fin, color: ctx.COLOR.acento, nombre: ctx.nombre, ancho: ctx.ancho, alto: ctx.alto })]
+      dibujos: marcoSeleccion({ fila: clave, desde: ctx.frase.inicio, hasta: ctx.frase.fin, color: ctx.COLOR.acento, nombre: ctx.nombre, ancho: ctx.ancho, alto: ctx.alto })
     });
   },
 
@@ -398,7 +499,7 @@ const PINTAR = {
   // 06 cards: two hairlines above and below the keyword row, in the gaps the layout leaves for them.
   tarjetas: (ctx) => {
     const clave = filaClave(ctx.filas);
-    const grosor = Math.max(2, Math.round(clave.tam * 0.035));
+    const grosor = Math.max(2, Math.round(clave.tam * 0.03));
     const huecoArriba = Math.min(Math.round(clave.tam * 0.10), clave.huecoArriba - grosor - 1);
     const huecoAbajo = Math.min(Math.round(clave.tam * 0.10), clave.huecoAbajo - grosor - 1);
     const medio = (clave.rect.x1 - clave.rect.x0) / 2 * 0.86;
@@ -423,7 +524,8 @@ const PINTAR = {
     const clave = filaClave(ctx.filas);
     const grosor = Math.max(3, Math.round(clave.tam * 0.035));
     const margen = Math.max(5, Math.round(clave.tam * 0.11));
-    const extra = Math.max(2, Math.min(Math.round(clave.tam * 0.08), Math.min(clave.huecoArriba, clave.huecoAbajo) / 2 - 1));
+    const aire = Math.min(clave.huecoArriba, clave.huecoAbajo);
+    const extra = aire >= 4 ? Math.max(2, Math.min(Math.round(clave.tam * 0.08), aire / 2 - 1)) : Math.max(0, aire - 1);
     const alto = (clave.rect.y1 - clave.rect.y0) + extra * 2;
     const cy = (clave.rect.y0 + clave.rect.y1) / 2;
     const x0 = clave.rect.x0 - margen, x1 = clave.rect.x1 + margen;
@@ -441,7 +543,9 @@ const PINTAR = {
   // 09 echo: ghosts clipped to their own row band, so they never reach the line above or below.
   eco: (ctx) => {
     const clave = filaClave(ctx.filas);
-    const clip = `\\clip(0,${Math.round(limitar(clave.rect.y0 - clave.tam * 0.10, 0, ctx.alto))},${Math.round(ctx.ancho)},${Math.round(limitar(clave.rect.y1 + clave.tam * 0.10, 0, ctx.alto))})`;
+    const padArriba = Math.max(0, Math.min(clave.tam * 0.10, clave.huecoArriba - 1));
+    const padAbajo = Math.max(0, Math.min(clave.tam * 0.10, clave.huecoAbajo - 1));
+    const clip = `\\clip(0,${Math.round(limitar(clave.rect.y0 - padArriba, 0, ctx.alto))},${Math.round(ctx.ancho)},${Math.round(limitar(clave.rect.y1 + padAbajo, 0, ctx.alto))})`;
     const ecos = [
       { dx: -0.10, escala: 0.92, color: ctx.COLOR.acento, alpha: '&H70&', blur: 8 },
       { dx: 0.16, escala: 0.84, color: ctx.COLOR.blanco, alpha: '&HA0&', blur: 14 }
@@ -454,12 +558,16 @@ const PINTAR = {
     return eventosDeFilas(ctx, { detras });
   },
 
-  // 01 behind the subject: a decorative keyword clipped by the real silhouette, plus the readable phrase in front.
-  // The clipped word is a visual treatment; the reading always survives unobscured — by rectangle exclusion in the
-  // common case, and by the rare glyph halo when the word is allowed to cross the reading rows.
-  detras: (ctx) => (ctx.comp.silueta
-    ? eventosDeFilas(ctx, { detras: ctx.recorte ? [] : palabraDetras(ctx) })
-    : eventosDeFilas(ctx)),
+  // 01 behind the subject: either an editorial compact stack clipped behind a narrow stable object, or a decorative
+  // keyword clipped by the real silhouette plus the readable phrase in front.
+  detras: (ctx) => {
+    if (ctx.editorial?.clip) {
+      return eventosDeFilas(ctx, { ajuste: () => ({ extra: ctx.editorial.clip }) });
+    }
+    return ctx.comp.silueta
+      ? eventosDeFilas(ctx, { detras: ctx.recorte ? [] : palabraDetras(ctx) })
+      : eventosDeFilas(ctx);
+  },
 
   // 02 sandwich: the same clipped keyword plus a thin accent bar beside the reading block.
   sandwich: (ctx) => {
@@ -487,8 +595,9 @@ const PINTAR = {
       const s = sitios[i % sitios.length];
       const ancho = anchoVisual(f.l, f.tam);
       const ink = Math.max(ancho, anchoInk(f.l, f.tam));
+      const ext = extremosLinea(f.l);
       const x = limitar(cx + s.dx * ctx.ancho, ink / 2 + 2, ctx.ancho - ink / 2 - 2);
-      const y = limitar(cy + s.dy * ctx.alto, (ASC + DESC) * f.tam + 2, ctx.alto - DESC * f.tam - 2);
+      const y = limitar(cy + s.dy * ctx.alto, (ext.asc + ext.desc) * f.tam + 2, ctx.alto - ext.desc * f.tam - 2);
       return { ...f, x, y, an: 5, rect: rectFila(f.l, f.tam, x, y, 'centro') };
     });
     const cabe = propuestas.every((f) => f.rect.x0 >= 1 && f.rect.x1 <= ctx.ancho - 1 && f.rect.y0 >= 1 && f.rect.y1 <= ctx.alto - 1);
@@ -553,11 +662,126 @@ function riesgoVisualCaja(caja, fondo) {
  *
  * Mirrors eventosDeFrase's safe fallbacks (too little room beside the head → wider side → lower band).
  */
+function solapeObjetoEditorial(filas, comp, ancho, alto) {
+  if (!comp?.silueta?.length || !filas.length) return false;
+  const celdas = comp.silueta.map(([x0, y0, x1, y1]) => ({
+    x0: x0 * ancho, y0: y0 * alto, x1: x1 * ancho, y1: y1 * alto
+  }));
+  let areaFilas = 0, cruceTotal = 0, maxFraccionFila = 0, maxAnchoCruce = 0;
+  for (const f of filas) {
+    const areaF = rectArea(f.rect);
+    if (!areaF) continue;
+    areaFilas += areaF;
+    let cruceFila = 0, anchoCruceFila = 0;
+    for (const celda of celdas) {
+      const sol = rectSolape(f.rect, celda);
+      const a = rectArea(sol);
+      if (!a) continue;
+      cruceFila += a;
+      anchoCruceFila = Math.max(anchoCruceFila, Math.min(f.rect.x1, celda.x1) - Math.max(f.rect.x0, celda.x0));
+    }
+    cruceTotal += cruceFila;
+    maxFraccionFila = Math.max(maxFraccionFila, cruceFila / areaF);
+    maxAnchoCruce = Math.max(maxAnchoCruce, anchoCruceFila / ancho);
+  }
+  return cruceTotal > 0 && areaFilas > 0 && cruceTotal / areaFilas <= 0.25 && maxFraccionFila <= 0.35 && maxAnchoCruce <= 0.24;
+}
+
+function lineasEditorialesDe(frase, sub, COLOR) {
+  const k = estiloDeFrase(frase, 0, 'libre', sub).findIndex((l) => l.tipo === 'clave');
+  const palabras = frase.palabras;
+  if (palabras.length < 2 || palabras.length > FRASE_CORTA) return null;
+  const baseLineas = estiloDeFrase(frase, 0, 'libre', sub);
+  if (baseLineas.some((l) => l.colores?.length)) return null;
+  let claveIdx = -1;
+  if (k >= 0) {
+    const wClave = baseLineas[k].palabras[0];
+    claveIdx = palabras.indexOf(wClave);
+  }
+  if (claveIdx < 0) return null;
+  const antes = palabras.slice(0, claveIdx);
+  const despues = palabras.slice(claveIdx + 1);
+  const grupos = [];
+  if (antes.length === 2 && despues.length === 0) {
+    grupos.push({ palabras: [antes[0]], tipo: 'linea' }, { palabras: [antes[1]], tipo: 'linea' });
+  } else if (antes.length) {
+    grupos.push({ palabras: antes, tipo: 'linea' });
+  }
+  grupos.push({ palabras: [palabras[claveIdx]], tipo: 'clave' });
+  if (despues.length === 2 && antes.length === 0) {
+    grupos.push({ palabras: [despues[0]], tipo: 'linea' }, { palabras: [despues[1]], tipo: 'linea' });
+  } else if (despues.length) {
+    grupos.push({ palabras: despues, tipo: 'linea' });
+  }
+  if (grupos.length < 2 || grupos.length > 3) return null;
+  return grupos.map((g) => ({
+    ...g,
+    tier: 'gigante',
+    fuente: sub.fuentes.fuerte,
+    color: g.tipo === 'clave' ? COLOR.acento : COLOR.blanco
+  }));
+}
+
+function planEditorialCine({ frase, indice, comp, ancho, alto, u, sub, COLOR, estilo }) {
+  if (estilo || comp.modo === 'abajo') return null;
+  if (frase.palabras.length < 2 || frase.palabras.length > FRASE_CORTA) return null;
+  const objeto = esObjetoMeta(comp);
+  const abierto = comp.modo === 'abierto' || comp.modo === 'libre';
+  const detrasObjeto = objeto && esObjetoEstrechoCandidato(comp) && indice % 2 === 0;
+  const editorialClaro = !objeto && !esPersonaComp(comp) && abierto && indice % 4 === 2;
+  if (!detrasObjeto && !editorialClaro) return null;
+  const lineas = lineasEditorialesDe(frase, sub, COLOR);
+  if (!lineas) return null;
+  const vertical = alto > ancho;
+  const cajaNorm = { x0: 0.06, y0: vertical ? 0.22 : 0.14, x1: 0.94, y1: vertical ? 0.78 : 0.86, alinear: 'centro' };
+  if (riesgoVisualCaja(cajaNorm, comp.fondo) >= UMBRAL_RIESGO_FONDO) return null;
+  const caja = px(cajaNorm, ancho, alto);
+  const filas = maquetarFilas({ lineas, caja, u, sub, ancho, alto, hueco: HUECO_EDITORIAL });
+  if (filas.some((f) => f.tam < Math.round(sub.tamanos.grande * u * 0.85))) return null;
+  if (detrasObjeto) {
+    if (!solapeObjetoEditorial(filas, comp, ancho, alto)) return null;
+    return {
+      eleccion: '01',
+      comp: { ...comp, modo: 'libre', cajas: [cajaNorm] },
+      caja,
+      lineas,
+      filas,
+      clip: iclipSilueta(comp.silueta, ancho, alto, [])
+    };
+  }
+  return {
+    eleccion: '03',
+    comp: { ...comp, modo: 'libre', cajas: [cajaNorm] },
+    caja,
+    lineas,
+    filas,
+    clip: null
+  };
+}
+
 export function escenaDeFraseCine(frase, { indice = 0, composicion, ancho, alto, config = {}, estilo = null }) {
   const sub = cfg('subtitulos', config);
   const COLOR = COLOR_DE(sub);
   const u = Math.min(ancho, alto);
   let comp = composicion || composicionDePlano(null);
+  const editorial = planEditorialCine({ frase, indice, comp, ancho, alto, u, sub, COLOR, estilo });
+  if (editorial) {
+    const eleccion = editorial.eleccion;
+    const ctx = {
+      frase, indice, comp: editorial.comp, caja: editorial.caja, lineas: editorial.lineas, filas: editorial.filas,
+      ancho, alto, u, sub, COLOR, nombre: `cine-${eleccion}`, editorial, recorte: null, animarSubida: false
+    };
+    const eventos = PINTAR_POR_ID[eleccion](ctx);
+    const legibles = ctx.legibles || [];
+    return {
+      estilo: eleccion,
+      eventos,
+      lectura: legibles.map((r) => r.eventos.at(-1)),
+      retro: [],
+      mascara: [],
+      recorte: null
+    };
+  }
   let lineas = estiloDeFrase(frase, indice, comp.modo, sub);
   const lado = (c) => (c.x1 - c.x0) * ancho;
   // Fit against the box that will actually hold the words (the wider side when the subject splits the frame):
@@ -614,6 +838,7 @@ export function escenaDeFraseCine(frase, { indice = 0, composicion, ancho, alto,
   const cajaUnica = px(destino, ancho, alto);
   const ctx = { frase, indice, comp, caja: cajaUnica, lineas, ancho, alto, u, sub, COLOR, nombre: `cine-${eleccion}` };
   ctx.filas = maquetarFilas(ctx);
+  ctx.animarSubida = elegibleSubida(ctx, eleccion);
   // The knockout decision comes before painting: the depth treatment must know whether its word may cross the rows.
   ctx.recorte = recorteElegible(ctx, eleccion);
   const eventos = PINTAR_POR_ID[eleccion](ctx);

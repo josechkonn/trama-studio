@@ -495,37 +495,45 @@ test('no Cine treatment strokes a glyph outline any more', () => {
   }
 });
 
-test('the selection treatment puts one square at each corner of the real keyword glyphs', async () => {
+test('the selection treatment puts one square at each corner and a thin dashed rectangle outside the keyword glyphs', async () => {
   const frase = { palabras: [{ texto: 'la', inicio: 0, fin: 0.2 }, { texto: 'penumbra', inicio: 0.3, fin: 0.7 }], inicio: 0, fin: 1.2, final: false };
   const eventos = eventosDeFraseCine(frase, { indice: 0, composicion: abiertoDe, ancho: 1280, alto: 720, config: conCine() });
   assert.equal(elegirEstiloCine({ frase, indice: 0, comp: abiertoDe }), '04');
   const dibujos = eventos.filter(esDibujo);
-  assert.equal(dibujos.length, 1, 'one vector drawing carries the selection');
-  assert.equal(trazos(dibujos[0]), 4, 'exactly four squares, one per corner: no dashes along the edges');
+  assert.ok(dibujos.length >= 1, 'vector drawing carries the selection');
+  assert.ok(dibujos.reduce((s, d) => s + trazos(d), 0) > 4, 'four corner squares plus dashed edge segments');
   const filas = filasLegibles(eventos);
   const clave = filas.find((f) => f.some((l) => /penumbra/.test(textoDelEvento(l))));
   assert.ok(clave, 'the keyword row exists');
   const tinta = await tintaDe(clave);
   assert.ok(tinta, 'the keyword is painted');
   const tam = Number(clave.find((l) => /penumbra/.test(l)).match(/\\fs(\d+)/)[1]);
-  const solo = await render([cabecera(1280, 720), dibujos[0]].join('\n'), { en: 1.1 });
+  const solo = await render([cabecera(1280, 720), ...dibujos].join('\n'), { en: 1.1 });
   const marco = solo.cajaDe(solo.esAcento);
   assert.ok(marco, 'the selection is painted');
   assert.ok(marco.x0 < tinta.x0 && marco.x1 > tinta.x1 && marco.y0 < tinta.y0 && marco.y1 > tinta.y1, 'the frame brackets the glyphs from outside');
-  for (const [cx, cy] of [[tinta.x0, tinta.y0], [tinta.x1, tinta.y0], [tinta.x1, tinta.y1], [tinta.x0, tinta.y1]]) {
+  assert.equal(invasion(solo, tinta, solo.esAcento), 0, 'clear interior: no accent paint over the glyphs');
+  // Four luminous corner squares at the outer corners.
+  for (const [cx, cy] of [[marco.x0 + 4, marco.y0 + 4], [marco.x1 - 4, marco.y0 + 4], [marco.x1 - 4, marco.y1 - 4], [marco.x0 + 4, marco.y1 - 4]]) {
     const cuadro = solo.cajaDe(solo.esAcento, {
-      x0: cx - tam * 0.45, y0: cy - tam * 0.45, x1: cx + tam * 0.45, y1: cy + tam * 0.45
+      x0: cx - tam * 0.14, y0: cy - tam * 0.14, x1: cx + tam * 0.14, y1: cy + tam * 0.14
     });
-    assert.ok(cuadro, `a square sits at the glyph corner (${cx}, ${cy})`);
-    const centro = { x0: (cuadro.x0 + cuadro.x1) / 2, y0: (cuadro.y0 + cuadro.y1) / 2, x1: (cuadro.x0 + cuadro.x1) / 2, y1: (cuadro.y0 + cuadro.y1) / 2 };
-    assert.ok(Math.hypot(centro.x0 - cx, centro.y0 - cy) <= tam * 0.42, `the square is aligned with its corner (${cx}, ${cy})`);
-    assert.ok(!intersecta(cuadro, tinta, 1), 'the square stays outside the glyph itself');
+    assert.ok(cuadro, `a corner square sits at (${cx}, ${cy})`);
+    assert.ok(!intersecta(cuadro, tinta, 1), 'the corner square stays outside the glyph itself');
   }
+  // Dashed edges along top, bottom, left, right (present AND visibly segmented with real gaps, not solid).
   const medioX = Math.round((marco.x0 + marco.x1) / 2), medioY = Math.round((marco.y0 + marco.y1) / 2);
-  assert.equal(solo.cajaDe(solo.esAcento, { x0: medioX - 22, y0: marco.y0 - 1, x1: medioX + 22, y1: marco.y0 + 8 }), null, 'no dash between the top corners');
-  assert.equal(solo.cajaDe(solo.esAcento, { x0: medioX - 22, y0: marco.y1 - 8, x1: medioX + 22, y1: marco.y1 + 1 }), null, 'no dash between the bottom corners');
-  assert.equal(solo.cajaDe(solo.esAcento, { x0: marco.x0 - 1, y0: medioY - 22, x1: marco.x0 + 8, y1: medioY + 22 }), null, 'no dash between the left corners');
-  assert.equal(solo.cajaDe(solo.esAcento, { x0: marco.x1 - 8, y0: medioY - 22, x1: marco.x1 + 1, y1: medioY + 22 }), null, 'no dash between the right corners');
+  assert.ok(solo.cajaDe(solo.esAcento, { x0: medioX - 30, y0: marco.y0 - 1, x1: medioX + 30, y1: marco.y0 + 10 }), 'top dashed edge is painted');
+  assert.ok(solo.cajaDe(solo.esAcento, { x0: medioX - 30, y0: marco.y1 - 10, x1: medioX + 30, y1: marco.y1 + 1 }), 'bottom dashed edge is painted');
+  assert.ok(solo.cajaDe(solo.esAcento, { x0: marco.x0 - 1, y0: medioY - 30, x1: marco.x0 + 10, y1: medioY + 30 }), 'left dashed edge is painted');
+  assert.ok(solo.cajaDe(solo.esAcento, { x0: marco.x1 - 10, y0: medioY - 30, x1: marco.x1 + 1, y1: medioY + 30 }), 'right dashed edge is painted');
+  const yBorde = marco.y0 + 6;
+  let transiciones = 0, previo = false;
+  for (let x = marco.x0 + 20; x <= marco.x1 - 20; x++) {
+    const hay = solo.esAcento(x, yBorde) || solo.esAcento(x, yBorde + 1);
+    if (hay !== previo) { transiciones++; previo = hay; }
+  }
+  assert.ok(transiciones >= 6, `top edge is lightly dashed with multiple segments and gaps (transitions=${transiciones})`);
 });
 
 test('card and window geometry follows the chosen row, not the centre of the box', async () => {
@@ -1116,4 +1124,227 @@ test('recorteElegible ignores negligible 640x360 bounding-box overlap when glyph
   // Genuine positive knockout still triggers cleanly at both 1080p and 360p.
   assert.ok(escenaRecorte().recorte, 'positive 1080p knockout still triggers');
   assert.ok(escenaDeFraseCine(fraseRecorte, { indice: 0, composicion: compRecorte, ancho: 640, alto: 360, config: conCine(), estilo: '01' }).recorte, 'positive 360p knockout still triggers');
+});
+
+// ── S11–S14: compact stack, dashed selection with corner handles, selective rise & behind-object ─────────────────
+
+test('S11: related rows stack as a compact block with visibly less air yet no glyph overlap and accent size kept', async () => {
+  const frase = {
+    palabras: [
+      { texto: 'primero', inicio: 0, fin: 0.25 },
+      { texto: 'con', inicio: 0.25, fin: 0.45 },
+      { texto: 'estilos', inicio: 0.45, fin: 0.7 },
+      { texto: 'cerrados', inicio: 0.75, fin: 1.2 }
+    ],
+    inicio: 0, fin: 1.8, final: false
+  };
+  const cajaAncha = { modo: 'lateral', cajas: [{ x0: 0.05, y0: 0.18, x1: 0.75, y1: 0.85, alinear: 'centro' }], silueta: null, estable: false, sujeto: null };
+  const ass = subtitulosAssCine({ frases: [{ ...frase, plano: 0 }], composiciones: [cajaAncha], ancho: 1920, alto: 1080, config: conCine() });
+  const filas = filasLegibles(ass.split('\n').filter(esEvento));
+  assert.equal(filas.length, 2, 'white phrase row + yellow keyword row');
+  const tamBlanco = Number(filas[0][0].match(/\\fs(\d+)/)[1]);
+  const tamAcento = Number(filas[1][0].match(/\\fs(\d+)/)[1]);
+  assert.ok(tamAcento >= 180 && tamAcento > tamBlanco * 1.4, `accent keyword keeps its large tier (${tamAcento} vs ${tamBlanco})`);
+  const r0 = await tintaDe(filas[0], { ancho: 1920, alto: 1080, en: 1.4 });
+  const r1 = await tintaDe(filas[1], { ancho: 1920, alto: 1080, en: 1.4 });
+  assert.ok(r0 && r1, 'both rows paint');
+  const huecoReal = r1.y0 - r0.y1;
+  assert.ok(huecoReal >= 4, `rows remain strictly separated (${huecoReal} px)`);
+  assert.ok(huecoReal <= 28, `related block is compact without excessive air (${huecoReal} px)`);
+});
+
+test('S12: yellow ESTILO selection renders four corner squares, thin dashed frame and clear interior', async () => {
+  const frase = { palabras: [{ texto: 'ESTILO', inicio: 0.1, fin: 0.8 }], inicio: 0, fin: 1.4, final: false };
+  const doc = subtitulosAssCine({ frases: [{ ...frase, plano: 0 }], composiciones: [abiertoDe], ancho: 1280, alto: 720, config: conCine() });
+  const eventos = doc.split('\n').filter(esEvento);
+  const dibujos = eventos.filter(esDibujo);
+  assert.ok(dibujos.length >= 1);
+  const tinta = await tintaDe(filasLegibles(eventos)[0], { ancho: 1280, alto: 720, en: 1.0 });
+  const solo = await render([cabecera(1280, 720), ...dibujos].join('\n'), { en: 1.0 });
+  const marco = solo.cajaDe(solo.esAcento);
+  assert.ok(tinta && marco);
+  assert.ok(marco.x0 < tinta.x0 && marco.x1 > tinta.x1 && marco.y0 < tinta.y0 && marco.y1 > tinta.y1);
+  assert.equal(invasion(solo, tinta, solo.esAcento), 0, 'interior over ESTILO stays clear');
+  assert.equal(solo.cuenta(0, 0, 1280, 720, solo.esOscuro), 0, 'no opaque box or thick dark outline');
+  const medioX = Math.round((marco.x0 + marco.x1) / 2);
+  let cambios = 0, previo = false;
+  for (let x = marco.x0 + 18; x <= marco.x1 - 18; x++) {
+    const hay = solo.esAcento(x, marco.y0 + 5) || solo.esAcento(x, marco.y0 + 6);
+    if (hay !== previo) { cambios++; previo = hay; }
+  }
+  assert.ok(cambios >= 6, `dashed rectangle edge present around ESTILO (transitions=${cambios})`);
+  assert.ok(solo.cajaDe(solo.esAcento, { x0: medioX - 24, y0: marco.y1 - 10, x1: medioX + 24, y1: marco.y1 + 1 }), 'bottom dashed edge present');
+});
+
+test('S13: soft rise fades in from below on selected fitting compositions, aligns lectura/mask and leaves plain cases intact', async () => {
+  const frase = { palabras: [{ texto: 'sube', inicio: 0, fin: 0.4 }, { texto: 'suave', inicio: 0.5, fin: 1.0 }], inicio: 0, fin: 1.6, final: false };
+  const lateral = { modo: 'lateral', cajas: [{ x0: 0.08, y0: 0.2, x1: 0.58, y1: 0.8, alinear: 'centro' }], silueta: null, estable: false, sujeto: null };
+  // Selected fitting composition (indice 2, lateral, estilo 07) animates with Cine-local \move as first tag.
+  const animado = escenaDeFraseCine(frase, { indice: 2, composicion: lateral, ancho: 1280, alto: 720, config: conCine() });
+  const fila0 = filasLegibles(animado.eventos)[0];
+  assert.match(fila0[0], /\\move\(/, 'selected composition rises with ASS \\move');
+  assert.ok(!/\\pos\([^)]*\).*\\move\(/.test(fila0[0]), 'ASS \\move is first (no preceding \\pos)');
+  assert.equal(animado.lectura[0], fila0.at(-1), 'audit lectura matches the exact animated foreground event');
+  const temprano = await render([cabecera(1280, 720), ...fila0].join('\n'), { en: 0.08 });
+  const asentado = await render([cabecera(1280, 720), ...fila0].join('\n'), { en: 0.45 });
+  const cTemprano = temprano.caja();
+  const cAsentado = asentado.caja();
+  assert.ok(cTemprano && cAsentado, 'row renders both early during rise and after settling');
+  assert.ok(cTemprano.y0 > cAsentado.y0 + 3, `early position sits below settled position (${cTemprano.y0} vs ${cAsentado.y0})`);
+  // Multi-row stack: rising row never grazes the next row.
+  const todasTemprano = await render([cabecera(1280, 720), ...animado.eventos].join('\n'), { en: 0.08 });
+  const fila1Asentada = await tintaDe(filasLegibles(animado.eventos)[1], { ancho: 1280, alto: 720, en: 1.1 });
+  assert.equal(invasion(todasTemprano, fila1Asentada, (x, y) => !todasTemprano.esFondo(x, y)), 0, 'rising first row never grazes adjacent row');
+
+  // Knockout mask (01) receives the exact same \move as reading and principal.
+  const knock = escenaRecorte();
+  const moveFrente = knock.lectura[0].match(/\\move\([^)]+\)/)?.[0];
+  assert.ok(moveFrente, 'knockout foreground row uses \\move');
+  assert.equal(knock.mascara[0].match(/\\move\([^)]+\)/)?.[0], moveFrente, 'knockout mask shares exact \\move tag');
+
+  // Plain cases remain static (\pos, no \move): franja, hard cuts (entrada: corte), and non-selected indices.
+  const franja = subtitulosAssCine({ frases: [{ ...frase, plano: 0 }], composiciones: [lateral], ancho: 1280, alto: 720, config: conCine({ colocacion: 'franja' }) });
+  assert.doesNotMatch(franja, /\\move\(/, 'franja keeps static placement');
+  const corte = subtitulosAssCine({ frases: [{ ...frase, plano: 0 }], composiciones: [lateral], ancho: 1280, alto: 720, config: conCine({ entrada: 'corte' }) });
+  assert.doesNotMatch(corte, /\\move\(/, 'hard-cut entrada keeps static placement');
+  const llano = escenaDeFraseCine(frase, { indice: 0, composicion: { ...lateral, silueta: null }, ancho: 1280, alto: 720, config: conCine() });
+  assert.doesNotMatch(llano.eventos.join('\n'), /\\move\(/, 'plain non-selected phrase keeps static \\pos');
+});
+
+test('S14: editorial compact stack behind narrow stable object clips only the narrow stencil while keeping words legible and falls back safely', async () => {
+  const frase = {
+    palabras: [
+      { texto: 'Enciende', inicio: 0, fin: 0.3 },
+      { texto: 'cualquier', inicio: 0.35, fin: 0.7 },
+      { texto: 'lámpara', inicio: 0.75, fin: 1.2 }
+    ],
+    inicio: 0, fin: 1.6, final: false
+  };
+  // Narrow lamp-post stencil in center (6% wide) with rodaje-objeto metadata -> composicionDePlano sees 'lados'.
+  const compLampara = {
+    ...composicionDePlano({
+      cobertura: 0.06,
+      caja: [0.47, 0.05, 0.53, 0.95],
+      cabeza: [0.47, 0.05, 0.53, 0.35],
+      centro: [0.5, 0.5],
+      silueta: [[0.47, 0.05, 0.53, 0.95]]
+    }, 'horizontal', { estable: true }),
+    cobertura: 0.06,
+    fuente: 'rodaje-objeto'
+  };
+  const doc = subtitulosAssCine({ frases: [{ ...frase, plano: 0 }], composiciones: [compLampara], ancho: 1920, alto: 1080, config: conCine() });
+  const eventos = doc.split('\n').filter(esEvento);
+  const filas = filasLegibles(eventos);
+  assert.equal(filas.length, 3, 'Enciende / cualquier / lámpara stacked in three editorial rows');
+  assert.ok(filas.every((f) => /\\iclip\(m /.test(f[0])), 'narrow stable object applies \\iclip stencil');
+  assert.ok(filas.every((f) => Number(f[0].match(/\\fs(\d+)/)[1]) >= 170), 'editorial stack uses huge frame-filling sizes');
+  const p = await render(doc, { ancho: 1920, alto: 1080, en: 1.35 });
+  // Inside the narrow central stencil (x = 918..1002): 0 ink pixels (occluded by lamp post).
+  assert.equal(p.cuenta(918, 80, 1002, 1000), 0, 'narrow central foreground stencil occludes behind-object ink');
+  // Both left and right sides of the text remain crisp and legible.
+  assert.ok(p.cuenta(300, 100, 880, 980, p.esBlanco) > 500, 'white editorial text remains legible left of stencil');
+  assert.ok(p.cuenta(1040, 100, 1620, 980, p.esAcento) > 200 || p.cuenta(300, 100, 880, 980, p.esAcento) > 200, 'yellow keyword remains legible across stencil');
+  assert.ok(p.cuenta(1040, 100, 1620, 980) > 500, 'right side of editorial stack remains visible');
+
+  // Fallbacks: motion (!estable), uncertain (!silueta), wide object, and franja/ninguno must NOT behind-object clip.
+  const enMovimiento = subtitulosAssCine({ frases: [{ ...frase, plano: 0 }], composiciones: [{ ...compLampara, estable: false }], ancho: 1920, alto: 1080, config: conCine() });
+  assert.doesNotMatch(enMovimiento, /\\iclip\(/, 'motion shot falls back to clear text without occlusion');
+
+  const incierto = subtitulosAssCine({ frases: [{ ...frase, plano: 0 }], composiciones: [{ ...compLampara, silueta: null }], ancho: 1920, alto: 1080, config: conCine() });
+  assert.doesNotMatch(incierto, /\\iclip\(/, 'uncertain shot without silhouette falls back to clear text');
+
+  const compAncho = {
+    ...composicionDePlano({
+      cobertura: 0.48,
+      caja: [0.25, 0.05, 0.75, 0.95],
+      cabeza: [0.28, 0.05, 0.72, 0.35],
+      centro: [0.5, 0.5],
+      silueta: [[0.25, 0.05, 0.75, 0.95]]
+    }, 'horizontal', { estable: true }),
+    cobertura: 0.48,
+    fuente: 'rodaje-objeto'
+  };
+  const anchoRes = subtitulosAssCine({ frases: [{ ...frase, plano: 0 }], composiciones: [compAncho], ancho: 1920, alto: 1080, config: conCine() });
+  assert.doesNotMatch(anchoRes, /\\iclip\(/, 'wide object falls back to clear text without occlusion');
+
+  const enFranja = subtitulosAssCine({ frases: [{ ...frase, plano: 0 }], composiciones: [compLampara], ancho: 1920, alto: 1080, config: conCine({ colocacion: 'franja' }) });
+  assert.doesNotMatch(enFranja, /\\iclip\(/, 'franja disables behind-object editorial');
+  const apagado = subtitulosAssCine({ frases: [{ ...frase, plano: 0 }], composiciones: [compLampara], ancho: 1920, alto: 1080, config: conCine({ colocacion: 'ninguno' }) });
+  assert.equal(apagado.split('\n').filter(esEvento).length, 0, 'ninguno emits nothing');
+
+  // Bold editorial variant remains occasional across multiple open/object shots (never forced on every shot).
+  const compAbiertoObjeto = { ...compLampara, modo: 'abierto', cajas: [{ x0: 0.1, y0: 0.1, x1: 0.9, y1: 0.5, alinear: 'centro' }] };
+  const estilos = Array.from({ length: 8 }, (_, indice) => elegirEstiloCine({ frase, indice, comp: compAbiertoObjeto }));
+  assert.ok(estilos.some((e) => e !== '01') && estilos.some((e) => e === '01'), `editorial behind-object is occasional (${estilos.join(',')})`);
+});
+
+test('S14 end-to-end: montaje.mjs forwards rodaje-objeto metadata for narrow object occlusion and passes Cine visibility audit', async () => {
+  const { crearMontajeMaterial } = await import('../resources/motor/montaje-material/montaje.mjs');
+  const base = kitPorDefecto();
+  const kit = {
+    ...base,
+    color: { ...base.color, activo: false },
+    transiciones: { ...base.transiciones, activo: false, empuje: { narrado: 0, imagen: 0, largo: 0 } },
+    subtitulos: { ...base.subtitulos, estiloCine: true }
+  };
+  const taller = await fs.mkdtemp(join(os.tmpdir(), 'cine-obj-'));
+  const proyecto = join(taller, 'proyecto');
+  const research = join(taller, 'research');
+  try {
+    await fs.mkdir(proyecto, { recursive: true });
+    await fs.mkdir(join(research, 'material'), { recursive: true });
+    const audioPath = join(taller, 'voz.wav');
+    await exec(ffmpegBin(), ['-v', 'error', '-f', 'lavfi', '-i', 'sine=frequency=330:duration=2.0', '-c:a', 'pcm_s16le', audioPath]);
+    // Dark background with a narrow central red lamp post (x = 0.47..0.53 -> 301..339 at 640px).
+    await exec(ffmpegBin(), [
+      '-v', 'error', '-f', 'lavfi',
+      '-i', 'color=c=0x141414:s=640x360:d=2.2:r=25,drawbox=x=301:y=18:w=38:h=324:color=0xB02020:t=fill',
+      '-pix_fmt', 'yuv420p', join(research, 'material', 'L01.mp4')
+    ]);
+    await fs.writeFile(join(research, 'guion.md'), [
+      '| # | escena | t (s) | dur | fuente | movimiento | narración |',
+      '|---|---|---|---|---|---|---|',
+      '| 1 | E1 | 0 | 2,00 | rodaje-objeto | plano fijo, trípode | «Enciende cualquier lámpara» |'
+    ].join('\n'));
+    await fs.writeFile(join(research, 'material', 'indice.md'), '| archivo | tipo | toma o fondo | planos | nota |\n|---|---|---|---|---|\n| L01.mp4 | rodaje | L01 | 1 | lámpara |\n');
+    const analisis = {
+      cobertura: 0.06,
+      caja: [0.47, 0.05, 0.53, 0.95],
+      cabeza: [0.47, 0.05, 0.53, 0.35],
+      centro: [0.5, 0.5],
+      silueta: [[0.47, 0.05, 0.53, 0.95]],
+      fondo: Array.from({ length: 6 }, () => Array.from({ length: 6 }, () => [0.09, 0.14, 0.02]))
+    };
+    const motor = crearMontajeMaterial({
+      dirFor: () => proyecto,
+      transcribe: async () => [
+        { text: 'Enciende', start: 0.1, end: 0.35 },
+        { text: 'cualquier', start: 0.4, end: 0.7 },
+        { text: 'lámpara', start: 0.75, end: 1.25 }
+      ],
+      espacio: async () => [analisis],
+      kitDelEstilo: async () => kit
+    });
+    const { manifest } = await motor.prepare({ projectId: 'cine-objeto', title: 'Objeto', format: 'horizontal', estiloUsuarioId: 'cine-director', audioPath, researchPath: research }, { onEvent: () => {} });
+    const res = respuestaFalsa();
+    await motor.render({}, res, { manifest, dir: proyecto, onCancel: () => {} });
+    const done = res.datos.find((d) => d.type === 'done' || d.type === 'error');
+    assert.equal(done?.type, 'done', done?.message);
+    const lectura = await fs.readFile(join(done.videoPath, '..', 'subtitulos-lectura.ass'), 'utf8');
+    assert.match(lectura, /\\iclip\(m /, 'reading track carries narrow foreground stencil');
+    // Verify the red post at center (x = 918..1002) stays red (no white/yellow text painted over the post).
+    const { stdout } = await exec(ffmpegBin(), ['-v', 'error', '-ss', '1.4', '-i', done.videoPath, '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'],
+      { encoding: 'buffer', maxBuffer: 32 * 1024 * 1024 });
+    let blancoEnPoste = 0;
+    for (let y = 100; y < 980; y += 2) for (let x = 918; x <= 1002; x += 2) {
+      const i = (y * 1920 + x) * 3;
+      if (stdout[i] > 200 && stdout[i + 1] > 200 && stdout[i + 2] > 200) blancoEnPoste++;
+    }
+    assert.equal(blancoEnPoste, 0, 'narrow red lamp post occludes the text behind it');
+    const { stdout: qaOut } = await exec('node', ['resources/skills/cine-director/scripts/comprobar-subtitulos.mjs', done.videoPath, '--muestras', '4']);
+    const qa = JSON.parse(qaOut);
+    assert.equal(qa.veredicto, 'ok', `QA visibility audit passes: ${qa.mensaje}`);
+  } finally {
+    await fs.rm(taller, { recursive: true, force: true });
+  }
 });

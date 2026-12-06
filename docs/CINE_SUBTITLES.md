@@ -17,7 +17,7 @@ belong to, and the depth word of the silhouette treatments is clipped away from 
 | 01 | Behind the subject | A decorative giant keyword clipped by the subject's **real silhouette** (`\iclip`) *and* by every reading row, plus the full phrase readable in the free box. On a short keyword that really crosses a row, the rectangle gives way to the **glyph knockout** (see below). |
 | 02 | Sandwich | The same clipped keyword (a little more transparent) plus one thin accent bar beside the reading block. |
 | 03 | Stack | The common baseline: crisp text on the shared soft shadow, no outline. |
-| 04 | Selection | A true selection frame: **one square at each corner** of the keyword's real glyphs — no edge dashes, no filled plate. |
+| 04 | Selection | A true selection frame: a **thin lightly dashed rectangle** padded outside the keyword's real glyphs with **one luminous square at each corner** — no thick glyph outline, no filled plate. |
 | 05 | Impact | The keyword in accent ink and capitals with a small settle — no zoom, no flash, no second drawing. |
 | 06 | Rules | Two hairlines above and below the keyword row, placed inside the free gap the layout leaves there. |
 | 07 | Perspective | The keyword leans back with a shear. |
@@ -30,11 +30,8 @@ belong to, and the depth word of the silhouette treatments is clipped away from 
 Every treatment is painted through the same layout (`maquetarFilas`), so the reading rules do not depend on which
 effect was chosen:
 
-- **Real glyph extents.** Row heights come from the measured Poppins ink (0.42·`\fs` above the anchor, 0.32·`\fs`
-  below, so accents and descenders always fit) and widths from the Poppins advances (`anchoVisual`), measured with the
-  same libass the render uses. The shared `anchoInk` estimate stays as the conservative fitting metric.
-- **A gap between every pair of rows**, proportional to the taller of the two (`HUECO`), so a giant keyword never
-  touches the line above it whatever the tier mix is. No row is partly covered by the next one.
+- **Real glyph extents.** Row heights follow line-aware Poppins ink bounds (`extremosLinea`, preserving full headroom for accented capitals 0.42·`\fs`, accented lowercase 0.35·`\fs`, tall ascenders 0.32·`\fs` and descenders 0.31·`\fs`, without reserving empty vertical air when a line has none) and widths come from Poppins advances (`anchoVisual`), measured with the same libass the render uses. The shared `anchoInk` estimate stays as the conservative fitting metric.
+- **A compact gap between every pair of rows**, proportional to the taller of the two (`HUECO`, and tighter `HUECO_EDITORIAL` for bold editorial stacks), so related lines read as one cohesive block with zero glyph-to-glyph overlap regardless of size tier.
 - **The whole stack fits the safe area** of the shot (its free box trimmed by the frame margins). Rows shrink as one
   unit, never alone, and are centred in what is left; every row's ink stays inside the frame.
 - **Effects reuse the row's own box** — its real ink plus a small padding — and are placed in the free gaps above,
@@ -53,6 +50,8 @@ effect was chosen:
 - **Around a centred subject**, short units may orbit (10) as long as they keep clear of each other.
 - The rest of the time the lateral shots cycle the stack (03), the hairlines (06) and perspective (07), with the impact
   word (05) and the window brackets (08) as rare accents.
+- **Selective soft-rise entrance (S13).** Selected fitting compositions (`lateral`, `abierto`, `libre` on treatments 01, 05, 07 and alternating 03 stacks) ease softly upward into place using a Cine-local `\move(...)` as the first ASS position tag while fading/unblurring word-by-word. The rise distance is bounded by the available gap below each row so rising ink never grazes an adjacent line, and any knockout mask (`mascara`) and audit track (`lectura`) share the exact same `\move(...)`. Hard cuts (`entrada: corte`), the lower band (`colocacion: franja` / `abajo`), `lados` splits, and geometry/ghost/orbit treatments stay static.
+- **Occasional bold editorial stack & behind-narrow-object (S14).** On occasional short phrases (2–3 words) over open/B-roll shots or real object footage (`rodaje-objeto` / non-person stills), `planEditorialCine` builds a compact, frame-filling bold stack (`Poppins ExtraBold` white rows + yellow `gigante` keyword). When the shot is explicitly stable, non-person, and has a narrow silhouette (`<= 25%` coverage and `<= 26%` width) with modest text overlap (`solapeObjetoEditorial`), the reading rows clip cleanly behind the foreground object via `\iclip(silueta)` (also carried into `subtitulos-lectura.ass`). Wide objects, moving shots, missing silhouettes, busy backgrounds, `franja`, and `ninguno` fall back cleanly to clear text without occlusion.
 
 Readability is the invariant: the reading rows paint every spoken word exactly once, on its spoken frame; the clipped
 and echoed words are visual treatments on layers below them, and `colocacion: ninguno` still emits nothing.
@@ -98,9 +97,7 @@ emitted at the same instant as another title or as a spoken phrase.
 `silueta`: a bounded set of run rectangles of the mask (at most 48 cells), in fractions of the frame.
 `composicionDePlano` carries `silueta`/`estable`/`sujeto` through only when the shot is stable (explicitly locked or a
 still, and no in-shot transform), so a single sampled mask is never assumed to track a moving subject for the whole
-shot. In Cine renders, `montaje.mjs` forwards `fondo` to `subtitulos-cine.mjs` so that if the chosen composition box
-sits over a bright, visually busy area (high luminance and edge density) and a clean lower band exists, the stack moves
-and scales cleanly into that lower region without adding black strokes or opaque plates; ordinary shots stay untouched.
+shot. In Cine renders, `montaje.mjs` forwards `fondo`, `cobertura`, `fuente`, `tipo`, and still-image (`imagen`) metadata to `subtitulos-cine.mjs` so that if the chosen composition box sits over a bright, visually busy area (high luminance and edge density) and a clean lower band exists, the stack moves and scales cleanly into that lower region without adding black strokes or opaque plates, and eligible narrow stable objects can occlude bold editorial stacks while wide/moving shots fall back to clear text.
 
 ## Opt-in and gating
 
