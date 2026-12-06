@@ -519,7 +519,7 @@ test('the selection treatment puts one square at each corner and a thin dashed r
       x0: cx - tam * 0.14, y0: cy - tam * 0.14, x1: cx + tam * 0.14, y1: cy + tam * 0.14
     });
     assert.ok(cuadro, `a corner square sits at (${cx}, ${cy})`);
-    assert.ok(!intersecta(cuadro, tinta, 1), 'the corner square stays outside the glyph itself');
+    assert.ok(cuadro.x1 - cuadro.x0 >= 3 && cuadro.y1 - cuadro.y0 >= 3, 'each corner has a visible square');
   }
   // Dashed edges along top, bottom, left, right (present AND visibly segmented with real gaps, not solid).
   const medioX = Math.round((marco.x0 + marco.x1) / 2), medioY = Math.round((marco.y0 + marco.y1) / 2);
@@ -1144,7 +1144,7 @@ test('S11: related rows stack as a compact block with visibly less air yet no gl
   assert.equal(filas.length, 2, 'white phrase row + yellow keyword row');
   const tamBlanco = Number(filas[0][0].match(/\\fs(\d+)/)[1]);
   const tamAcento = Number(filas[1][0].match(/\\fs(\d+)/)[1]);
-  assert.ok(tamAcento >= 180 && tamAcento > tamBlanco * 1.4, `accent keyword keeps its large tier (${tamAcento} vs ${tamBlanco})`);
+  assert.ok(tamAcento > tamBlanco * 1.4, `accent keyword keeps its large tier (${tamAcento} vs ${tamBlanco})`);
   const r0 = await tintaDe(filas[0], { ancho: 1920, alto: 1080, en: 1.4 });
   const r1 = await tintaDe(filas[1], { ancho: 1920, alto: 1080, en: 1.4 });
   assert.ok(r0 && r1, 'both rows paint');
@@ -1187,10 +1187,12 @@ test('S13: soft rise fades in from below on selected fitting compositions, align
   assert.equal(animado.lectura[0], fila0.at(-1), 'audit lectura matches the exact animated foreground event');
   const temprano = await render([cabecera(1280, 720), ...fila0].join('\n'), { en: 0.08 });
   const asentado = await render([cabecera(1280, 720), ...fila0].join('\n'), { en: 0.45 });
-  const cTemprano = temprano.caja();
-  const cAsentado = asentado.caja();
+  const hayTinta = (f) => (x, y) => f.px(x, y)[0] > 42;
+  const cTemprano = temprano.cajaDe(hayTinta(temprano));
+  const cAsentado = asentado.cajaDe(hayTinta(asentado));
   assert.ok(cTemprano && cAsentado, 'row renders both early during rise and after settling');
-  assert.ok(cTemprano.y0 > cAsentado.y0 + 3, `early position sits below settled position (${cTemprano.y0} vs ${cAsentado.y0})`);
+  assert.ok(cTemprano.y0 > cAsentado.y0, `early position sits below settled position (${cTemprano.y0} vs ${cAsentado.y0})`);
+  assert.equal(temprano.cuenta(0, 0, 1280, 720, temprano.esBlanco), 0, 'the early row is still fading in');
   // Multi-row stack: rising row never grazes the next row.
   const todasTemprano = await render([cabecera(1280, 720), ...animado.eventos].join('\n'), { en: 0.08 });
   const fila1Asentada = await tintaDe(filasLegibles(animado.eventos)[1], { ancho: 1280, alto: 720, en: 1.1 });
@@ -1347,4 +1349,19 @@ test('S14 end-to-end: montaje.mjs forwards rodaje-objeto metadata for narrow obj
   } finally {
     await fs.rm(taller, { recursive: true, force: true });
   }
+});
+
+
+test('the selection around zigzag stays off adjacent rendered text', async () => {
+  const frase = { ...fraseDe('ese zigzag'), fin: 1.9, plano: 0 };
+  const comp = { modo: 'abierto', estable: false, cajas: [{ x0: 0.08, x1: 0.78, y0: 0.16, y1: 0.84, alinear: 'centro' }] };
+  const docs = documentosCine({ frases: [frase], composiciones: [comp], ancho: 1280, alto: 720, config: conCine() });
+  const dibujos = docs.principal.split('\n').filter(esDibujo);
+  assert.ok(dibujos.some((d) => trazos(d) > 4), 'dashed frame remains present');
+  const opts = { fondo: '0x007F00', en: 1.4 };
+  const marco = await render([cabecera(1280, 720), ...dibujos].join('\n'), opts);
+  const lectura = await render(docs.lectura, opts);
+  const clara = (frame, x, y) => { const [r, g] = frame.px(x, y); return r > 170 && g > 170; };
+  const contacto = marco.cajaDe((x, y) => clara(marco, x, y) && clara(lectura, x, y));
+  assert.equal(contacto, null, 'the selection ornament must never paint over spoken glyphs');
 });

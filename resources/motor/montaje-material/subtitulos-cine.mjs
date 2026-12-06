@@ -837,7 +837,8 @@ export function escenaDeFraseCine(frase, { indice = 0, composicion, ancho, alto,
   const eleccion = estilo || elegirEstiloCine({ frase, indice, comp });
   const cajaUnica = px(destino, ancho, alto);
   const ctx = { frase, indice, comp, caja: cajaUnica, lineas, ancho, alto, u, sub, COLOR, nombre: `cine-${eleccion}` };
-  ctx.filas = maquetarFilas(ctx);
+  // Reserve additional leading for the dashed frame and handles, not for ordinary compact stacks.
+  ctx.filas = maquetarFilas(eleccion === '04' ? { ...ctx, hueco: 0.16 } : ctx);
   ctx.animarSubida = elegibleSubida(ctx, eleccion);
   // The knockout decision comes before painting: the depth treatment must know whether its word may cross the rows.
   ctx.recorte = recorteElegible(ctx, eleccion);
