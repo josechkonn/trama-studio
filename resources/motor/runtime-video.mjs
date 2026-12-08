@@ -37,9 +37,49 @@ function listar(raiz) {
   return archivos
 }
 
+// Packages with one native build per platform: npm installs only the host's, so a runtime packed on macOS for
+// Windows would carry macOS binaries ("You installed esbuild for another platform").
+const NATIVOS = [
+  { padre: 'esbuild', prefijo: '@esbuild/' },
+  { padre: '@remotion/renderer', prefijo: '@remotion/compositor-' },
+  { padre: '@rspack/binding', prefijo: '@rspack/binding-' }
+]
+const ETIQUETA_PLATAFORMA = /^(darwin|win32|linux|android|freebsd|openbsd|netbsd|sunos|aix|wasm32|openharmony)-/
+const esDelDestino = (etiqueta, plataforma, arch) =>
+  etiqueta.startsWith(`${plataforma}-${arch}`) && !(plataforma === 'linux' && etiqueta.includes('musl'))
+
+/** The native packages `plataforma`-`arch` needs, read from the installed packages' optionalDependencies. */
+export function nativosDelRuntime(origen, plataforma, arch) {
+  const nativos = []
+  for (const { padre, prefijo } of NATIVOS) {
+    const ruta = join(origen, 'node_modules', ...padre.split('/'), 'package.json')
+    if (!existsSync(ruta)) continue
+    const opcionales = JSON.parse(readFileSync(ruta, 'utf8')).optionalDependencies || {}
+    for (const [nombre, version] of Object.entries(opcionales)) {
+      if (nombre.startsWith(prefijo) && esDelDestino(nombre.slice(prefijo.length), plataforma, arch)) nativos.push({ nombre, version })
+    }
+  }
+  return nativos
+}
+
+/** True for a file inside another platform's native package (`node_modules/@esbuild/darwin-arm64/...`). */
+function esNativoAjeno(rel, plataforma, arch) {
+  for (const { prefijo } of NATIVOS) {
+    const inicio = `node_modules/${prefijo}`
+    if (!rel.startsWith(inicio)) continue
+    const etiqueta = rel.slice(inicio.length).split('/')[0]
+    return ETIQUETA_PLATAFORMA.test(etiqueta) && !esDelDestino(etiqueta, plataforma, arch)
+  }
+  return false
+}
+
 /** Packs `origen` (package.json + node_modules) into `<destinoDir>/<archivo>` and writes the manifest next to it. */
 export async function empaquetarRuntime({ origen, destinoDir, plataforma = process.platform, arch = process.arch }) {
-  const archivos = listar(origen)
+  const faltan = nativosDelRuntime(origen, plataforma, arch)
+    .filter(n => !existsSync(join(origen, 'node_modules', ...n.nombre.split('/'))))
+    .map(n => n.nombre)
+  if (faltan.length) throw new Error(`Faltan los binarios de ${plataforma}-${arch} del motor de video: ${faltan.join(', ')}.`)
+  const archivos = listar(origen).filter(rel => !esNativoAjeno(rel, plataforma, arch))
   mkdirSync(destinoDir, { recursive: true })
   const temporal = join(destinoDir, `video-runtime-${plataforma}-${arch}.trpk.gz.parcial`)
   const hash = createHash('sha256')
