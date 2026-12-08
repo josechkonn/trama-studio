@@ -87,7 +87,7 @@ import { generarEjemplosVozCroquis } from './resources/motor/video-propio/ejempl
 import { crearTranscriptor } from './resources/motor/medicion.mjs';
 import { registrarLaboratorio } from './resources/motor/laboratorio/rutas.mjs';
 import cors from 'cors';
-import { existsSync, createReadStream, createWriteStream, statSync, readFileSync, readdirSync, writeFileSync, realpathSync, mkdirSync } from 'node:fs';
+import { existsSync, createReadStream, createWriteStream, statSync, readFileSync, readdirSync, writeFileSync, realpathSync, mkdirSync, renameSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import { pipeline } from 'node:stream/promises';
 import { exec, execFile, spawn } from 'node:child_process';
@@ -109,7 +109,7 @@ import { crearCacheEstados } from './resources/motor/cache-estados.mjs';
 import { crearRuntimeVideo } from './resources/motor/runtime-video.mjs';
 import { asegurarPython, asegurarTranscripcion, estadoPython, estadoTranscripcion } from './resources/motor/python-piezas.mjs';
 import { asegurarReaVideo, estadoReaVideo } from './resources/motor/rea-video.mjs';
-import { abrir, appDataDir, workspaceDir, prepararPath, exportarBinarios, resolverPython, pythonDeVenv } from './resources/motor/plataforma.mjs';
+import { abrir, tipoEnlaceCarpeta, appDataDir, workspaceDir, prepararPath, exportarBinarios, prepararAtajosAgente, resolverPython, pythonDeVenv } from './resources/motor/plataforma.mjs';
 
 const execFileAsync = promisify(execFile);
 
@@ -121,6 +121,8 @@ const FEATURE_FLAGS = {
 // Usual tool folders of each OS (Homebrew, ~/.local/bin, the app's bundled bin dir) go before the system PATH.
 prepararPath();
 exportarBinarios();
+// `node` / `python3` for the agents' shells when the machine lacks them (Windows without Node).
+try { prepararAtajosAgente(); } catch (err) { console.warn('[atajos] could not prepare agent shims:', err.message); }
 // Hardware profile (cores, RAM, working GPU encoders): cached per machine, so startup stays fast.
 prepararPerfil().catch((err) => console.warn('[hardware] detection failed, using software profile:', err.message));
 
@@ -6692,7 +6694,7 @@ async function generarConAcp(req,res,stream) {
       return;
     }
     const scripts = resolveExternalPath('scripts');
-    if (existsSync(scripts) && !existsSync(join(cwd, 'scripts'))) await fs.symlink(scripts, join(cwd, 'scripts'), 'dir');
+    if (existsSync(scripts) && !existsSync(join(cwd, 'scripts'))) await fs.symlink(scripts, join(cwd, 'scripts'), tipoEnlaceCarpeta());
     if (existsSync(join(workspace, 'marca.json'))) await fs.copyFile(join(workspace, 'marca.json'), join(cwd, 'marca.json'));
     let realNews = Array.isArray(body.realNews) && body.realNews.length > 0 ? body.realNews : [];
     const esTutorialWeb = body.style === 'tutorial-web';

@@ -10,13 +10,21 @@
  */
 
 import { execFile, execFileSync } from 'node:child_process';
-import { existsSync, readdirSync, realpathSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
 export const APP_NAME = 'TRAMA Studio';
 /** Version of TRAMA's own downloadable Python (python-piezas.mjs installs it). */
 export const VERSION_PYTHON = '3.12.16';
+
+/**
+ * Type for fs.symlink when linking a folder. Windows only lets admins (or Developer Mode) create symlinks
+ * (EPERM otherwise); a junction needs no privileges and works the same for an absolute local folder.
+ */
+export function tipoEnlaceCarpeta(c) {
+  return ctx(c).platform === 'win32' ? 'junction' : 'dir';
+}
 
 function ctx(c = {}) {
   return {
@@ -157,6 +165,51 @@ export function exportarBinarios(c) {
   // Python scripts print UTF-8 (✔, ✘, accents); Windows consoles default to cp1252 and would crash.
   if (env.PYTHONUTF8 === undefined) env.PYTHONUTF8 = '1';
   return env;
+}
+
+function nodeEnPath(c, ignorar) {
+  const { platform, env, existe } = ctx(c);
+  const p = rutas(platform);
+  return String(env.PATH || '').split(p.delimiter)
+    .filter(d => d && d !== ignorar)
+    .some(d => existe(p.join(d, nombreEjecutable('node', platform))));
+}
+
+/**
+ * Command shims for the AI agent's shell. The studio's instructions run `node …` and `python3 …`:
+ * without Node installed, `node` runs the app's own Electron as Node; on Windows, where Python is
+ * only `python` (or the Store stub), `python3` points to the resolved Python.
+ * Returns { fileName: content }.
+ */
+export function atajosAgente(c, { nodo = process.execPath, python = resolverPython(c), dir = '' } = {}) {
+  const { platform } = ctx(c);
+  const atajos = {};
+  if (!nodeEnPath(c, dir)) {
+    atajos.node = `#!/bin/sh\nELECTRON_RUN_AS_NODE=1 exec "${nodo}" "$@"\n`;
+    if (platform === 'win32') atajos['node.cmd'] = `@echo off\r\nset ELECTRON_RUN_AS_NODE=1\r\n"${nodo}" %*\r\n`;
+  }
+  if (platform === 'win32' && rutas(platform).isAbsolute(python)) {
+    atajos.python3 = `#!/bin/sh\nexec "${python}" "$@"\n`;
+    atajos['python3.cmd'] = `@"${python}" %*\r\n`;
+  }
+  return atajos;
+}
+
+/** Writes the agent shims into <appData>/atajos, removes stale ones and puts that folder first in PATH. */
+export function prepararAtajosAgente(c, opciones = {}) {
+  const { platform, env } = ctx(c);
+  const dir = opciones.dir || rutas(platform).join(appDataDir(c), 'atajos');
+  const atajos = atajosAgente(c, { ...opciones, dir });
+  mkdirSync(dir, { recursive: true });
+  for (const nombre of ['node', 'node.cmd', 'python3', 'python3.cmd']) {
+    const destino = path.join(dir, nombre);
+    if (atajos[nombre] === undefined) rmSync(destino, { force: true });
+    else writeFileSync(destino, atajos[nombre], { mode: 0o755 });
+  }
+  const sep = rutas(platform).delimiter;
+  const actuales = String(env.PATH || '').split(sep).filter(d => d && d !== dir);
+  env.PATH = [dir, ...actuales].join(sep);
+  return dir;
 }
 
 /** Mounted disks (macOS /Volumes/*); empty elsewhere. */

@@ -194,3 +194,92 @@ test('while a new runtime is not ready yet (offline after an update) the previou
     rmSync(base, { recursive: true, force: true })
   }
 })
+
+function conNativos(dir, instalados) {
+  const nm = join(dir, 'node_modules')
+  const padre = (nombre, opcionales) => {
+    mkdirSync(join(nm, ...nombre.split('/')), { recursive: true })
+    writeFileSync(join(nm, ...nombre.split('/'), 'package.json'), JSON.stringify({ name: nombre, optionalDependencies: opcionales }))
+  }
+  padre('esbuild', { '@esbuild/darwin-arm64': '0.28.2', '@esbuild/win32-x64': '0.28.2', '@esbuild/win32-arm64': '0.28.2' })
+  padre('@remotion/renderer', { '@remotion/compositor-darwin-arm64': '4.0.540', '@remotion/compositor-win32-x64-msvc': '4.0.540', '@remotion/compositor-linux-x64-gnu': '4.0.540', '@remotion/compositor-linux-x64-musl': '4.0.540' })
+  padre('@rspack/binding', { '@rspack/binding-darwin-arm64': '1.5.0', '@rspack/binding-win32-x64-msvc': '1.5.0' })
+  for (const p of instalados) {
+    mkdirSync(join(nm, ...p.split('/')), { recursive: true })
+    writeFileSync(join(nm, ...p.split('/'), 'bin'), 'nativo')
+  }
+}
+
+test('nativosDelRuntime names the native packages a platform needs, with their versions', async () => {
+  const { nativosDelRuntime } = await import('../resources/motor/runtime-video.mjs')
+  const dir = tmp('nativos')
+  try {
+    conNativos(dir, [])
+    assert.deepEqual(nativosDelRuntime(dir, 'win32', 'x64'), [
+      { nombre: '@remotion/compositor-win32-x64-msvc', version: '4.0.540', ruta: 'node_modules/@remotion/compositor-win32-x64-msvc' },
+      { nombre: '@rspack/binding-win32-x64-msvc', version: '1.5.0', ruta: 'node_modules/@rspack/binding-win32-x64-msvc' },
+      { nombre: '@esbuild/win32-x64', version: '0.28.2', ruta: 'node_modules/@esbuild/win32-x64' }
+    ])
+    assert.deepEqual(nativosDelRuntime(dir, 'linux', 'x64').map(n => n.nombre), ['@remotion/compositor-linux-x64-gnu'])
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('empaquetarRuntime for another platform leaves out the host natives and keeps the target ones', async () => {
+  const base = tmp('cruzado')
+  try {
+    const origen = join(base, 'rt')
+    runtimeDePrueba(origen)
+    conNativos(origen, ['@esbuild/darwin-arm64', '@esbuild/win32-x64', '@remotion/compositor-darwin-arm64', '@remotion/compositor-win32-x64-msvc', '@rspack/binding-darwin-arm64', '@rspack/binding-win32-x64-msvc'])
+    const m = await empaquetarRuntime({ origen, destinoDir: join(base, 'out'), plataforma: 'win32', arch: 'x64' })
+    const destino = join(base, 'x')
+    await extraerRuntime({ archivo: join(base, 'out', m.archivo), destino })
+    const nm = join(destino, 'node_modules')
+    assert.ok(existsSync(join(nm, '@esbuild', 'win32-x64', 'bin')))
+    assert.ok(existsSync(join(nm, '@remotion', 'compositor-win32-x64-msvc', 'bin')))
+    assert.ok(existsSync(join(nm, '@rspack', 'binding-win32-x64-msvc', 'bin')))
+    assert.ok(!existsSync(join(nm, '@esbuild', 'darwin-arm64')))
+    assert.ok(!existsSync(join(nm, '@remotion', 'compositor-darwin-arm64')))
+    assert.ok(!existsSync(join(nm, '@rspack', 'binding-darwin-arm64')))
+    assert.ok(existsSync(join(nm, 'remotion', 'dist', 'index.js')))
+  } finally { rmSync(base, { recursive: true, force: true }) }
+})
+
+test('empaquetarRuntime refuses to pack a runtime that lacks the target platform natives', async () => {
+  const base = tmp('sin-nativo')
+  try {
+    const origen = join(base, 'rt')
+    runtimeDePrueba(origen)
+    conNativos(origen, ['@esbuild/darwin-arm64', '@remotion/compositor-darwin-arm64', '@rspack/binding-darwin-arm64'])
+    await assert.rejects(
+      empaquetarRuntime({ origen, destinoDir: join(base, 'out'), plataforma: 'win32', arch: 'x64' }),
+      /node_modules\/@remotion\/compositor-win32-x64-msvc, node_modules\/@rspack\/binding-win32-x64-msvc, node_modules\/@esbuild\/win32-x64/
+    )
+    assert.ok(!existsSync(join(base, 'out', 'video-runtime.json')))
+  } finally { rmSync(base, { recursive: true, force: true }) }
+})
+
+test('a nested esbuild (one per dependency) gets its own native package next to it, at its own version', async () => {
+  const { nativosDelRuntime } = await import('../resources/motor/runtime-video.mjs')
+  const base = tmp('anidado')
+  try {
+    const origen = join(base, 'rt')
+    runtimeDePrueba(origen)
+    conNativos(origen, ['@esbuild/darwin-arm64', '@esbuild/win32-x64', '@remotion/compositor-win32-x64-msvc', '@rspack/binding-win32-x64-msvc'])
+    const anidado = join(origen, 'node_modules', '@remotion', 'bundler', 'node_modules')
+    mkdirSync(join(anidado, 'esbuild'), { recursive: true })
+    writeFileSync(join(anidado, 'esbuild', 'package.json'), JSON.stringify({ name: 'esbuild', optionalDependencies: { '@esbuild/darwin-arm64': '0.28.1', '@esbuild/win32-x64': '0.28.1' } }))
+    mkdirSync(join(anidado, '@esbuild', 'darwin-arm64'), { recursive: true })
+    writeFileSync(join(anidado, '@esbuild', 'darwin-arm64', 'bin'), 'nativo')
+    assert.deepEqual(nativosDelRuntime(origen, 'win32', 'x64').find(n => n.version === '0.28.1'),
+      { nombre: '@esbuild/win32-x64', version: '0.28.1', ruta: 'node_modules/@remotion/bundler/node_modules/@esbuild/win32-x64' })
+    await assert.rejects(empaquetarRuntime({ origen, destinoDir: join(base, 'out'), plataforma: 'win32', arch: 'x64' }),
+      /node_modules\/@remotion\/bundler\/node_modules\/@esbuild\/win32-x64/)
+    mkdirSync(join(anidado, '@esbuild', 'win32-x64'), { recursive: true })
+    writeFileSync(join(anidado, '@esbuild', 'win32-x64', 'bin'), 'nativo')
+    const m = await empaquetarRuntime({ origen, destinoDir: join(base, 'out'), plataforma: 'win32', arch: 'x64' })
+    const destino = join(base, 'x')
+    await extraerRuntime({ archivo: join(base, 'out', m.archivo), destino })
+    assert.ok(existsSync(join(destino, 'node_modules', '@remotion', 'bundler', 'node_modules', '@esbuild', 'win32-x64', 'bin')))
+    assert.ok(!existsSync(join(destino, 'node_modules', '@remotion', 'bundler', 'node_modules', '@esbuild', 'darwin-arm64')))
+  } finally { rmSync(base, { recursive: true, force: true }) }
+})

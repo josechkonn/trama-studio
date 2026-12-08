@@ -41,6 +41,17 @@ export function findModelsDir() {
   return null;
 }
 
+/** How a process ended: Windows crash codes (NTSTATUS) also in hex, e.g. 0xC000001D = illegal instruction. */
+export function describirSalida(code, signal) {
+  if (code === null || code === undefined) return `señal ${signal}`;
+  const ntstatus = code >>> 0;
+  return ntstatus >= 0xC0000000 ? `código ${code}, 0x${ntstatus.toString(16).toUpperCase()}` : `código ${code}`;
+}
+
+// Library notices on stderr that say nothing about why a process failed.
+const AVISOS_SIN_ERROR = [/cpuid_info warning/i];
+const pareceError = (linea) => /^[\w.]*(Error|Exception|Interrupt)\b/.test(linea);
+
 export function runProcess(bin, args, input, {cwd, timeout = 15 * 60 * 1000, onProgress, signal} = {}) {
   return new Promise((resolvePromise, reject) => {
     const child = spawn(bin, args, {cwd, stdio: ['pipe', 'pipe', 'pipe']});
@@ -58,12 +69,15 @@ export function runProcess(bin, args, input, {cwd, timeout = 15 * 60 * 1000, onP
       if (err.length > 200000) err = err.slice(-100000);
     });
     child.on('error', reject);
-    child.on('close', code => {
+    child.on('close', (code, signal) => {
       clearTimeout(timer); signal?.removeEventListener('abort', abort);
       if (code === 0) resolvePromise(out);
       else {
-        const last = err.trim().split('\n').filter(line => !line.startsWith('@progreso')).pop() || `código ${code}`;
-        reject(new Error(last));
+        const salida = describirSalida(code, signal);
+        const last = err.trim().split('\n').map(line => line.trim())
+          .filter(line => line && !line.startsWith('@progreso') && !AVISOS_SIN_ERROR.some(re => re.test(line))).pop();
+        if (!last) reject(new Error(`El proceso se cerró sin dar un error (${salida}).`));
+        else reject(new Error(pareceError(last) ? last : `${last} (${salida})`));
       }
     });
     child.stdin.end(input);
