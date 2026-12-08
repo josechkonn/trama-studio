@@ -12,7 +12,7 @@
     "package:mac": "npm run build && node scripts/empaquetar-video-runtime.mjs --embebido && CSC_IDENTITY_AUTO_DISCOVERY=false electron-builder --mac dir",
     "video:setup": "npm install --prefix resources/video-runtime --no-audit --no-fund",
     "package:mac:dmg": "npm run build && node scripts/empaquetar-video-runtime.mjs --embebido && electron-builder --mac dmg --publish never",
-    "package:win": "node scripts/preparar-vc-redist.mjs && node scripts/preparar-claude-windows.mjs && npm run build && node scripts/empaquetar-video-runtime.mjs --arch x64 --embebido && electron-builder --win nsis --publish never",
+    "package:win": "node scripts/preparar-vc-redist.mjs && node scripts/preparar-claude-windows.mjs --arch=x64 && npm run build && node scripts/empaquetar-video-runtime.mjs --platform win32 --arch x64 --embebido && electron-builder --win nsis --x64 --publish never",
     "package:linux": "npm run build && node scripts/empaquetar-video-runtime.mjs --embebido && electron-builder --linux AppImage deb --publish never"
   },
   "build": {
