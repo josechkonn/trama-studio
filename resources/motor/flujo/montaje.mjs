@@ -13,7 +13,7 @@
 import fs from 'node:fs/promises'
 import { existsSync, statSync } from 'node:fs'
 import { perfilActual } from '../hardware.mjs'
-import { candidatosNavegador } from '../plataforma.mjs'
+import { candidatosNavegador, tipoEnlaceCarpeta } from '../plataforma.mjs'
 import { resolverBinario } from '../plataforma.mjs'
 import { basename, dirname, extname, isAbsolute, join, resolve } from 'node:path'
 import { createHash } from 'node:crypto'
@@ -203,7 +203,7 @@ async function prepararCarpeta(dir, motorDir, runtime) {
   const enlace = join(dir, 'node_modules')
   let rehacer = true
   try { const l = await fs.lstat(enlace); rehacer = l.isSymbolicLink() ? (await fs.readlink(enlace)) !== deps : false } catch {}
-  if (rehacer) { await fs.rm(enlace, { force: true, recursive: false }).catch(() => {}); await fs.symlink(deps, enlace, 'dir') }
+  if (rehacer) { await fs.rm(enlace, { force: true, recursive: false }).catch(() => {}); await fs.symlink(deps, enlace, tipoEnlaceCarpeta()) }
 }
 
 /**

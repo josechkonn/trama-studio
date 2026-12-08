@@ -1,6 +1,6 @@
 import fs from 'node:fs/promises';
 import {existsSync} from 'node:fs';
-import { candidatosNavegador } from './plataforma.mjs';
+import { candidatosNavegador, tipoEnlaceCarpeta } from './plataforma.mjs';
 import {join,basename} from 'node:path';
 import {tmpdir} from 'node:os';
 import {createRequire} from 'node:module';
@@ -18,9 +18,9 @@ export async function generateModelPreviews({projectDir,workspaceRoot,runtimeRoo
   await fs.mkdir(join(staging,'src','modelos'),{recursive:true});
   await fs.cp(sourceDir,join(staging,'src','modelos'),{recursive:true});
   await fs.writeFile(join(staging,'package.json'),JSON.stringify({name:'trama-model-previews',private:true,type:'module'}));
-  await fs.symlink(join(runtimeRoot,'node_modules'),join(staging,'node_modules'),'dir');
+  await fs.symlink(join(runtimeRoot,'node_modules'),join(staging,'node_modules'),tipoEnlaceCarpeta());
   const publicDir=join(projectDir,'public');
-  if(existsSync(publicDir))await fs.symlink(publicDir,join(staging,'public'),'dir');
+  if(existsSync(publicDir))await fs.symlink(publicDir,join(staging,'public'),tipoEnlaceCarpeta());
   else await fs.mkdir(join(staging,'public'));
   const models=[];
   for(const name of sourceNames){
