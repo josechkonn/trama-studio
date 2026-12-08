@@ -48,38 +48,48 @@ const ETIQUETA_PLATAFORMA = /^(darwin|win32|linux|android|freebsd|openbsd|netbsd
 const esDelDestino = (etiqueta, plataforma, arch) =>
   etiqueta.startsWith(`${plataforma}-${arch}`) && !(plataforma === 'linux' && etiqueta.includes('musl'))
 
-/** The native packages `plataforma`-`arch` needs, read from the installed packages' optionalDependencies. */
-export function nativosDelRuntime(origen, plataforma, arch) {
+/** The native packages `plataforma`-`arch` needs, one per installed copy of each parent package (a dependency
+ * may carry its own esbuild in a nested node_modules, and that copy only accepts a binary of its own version).
+ * `ruta` is where the native package goes: next to its parent, in the same node_modules. */
+export function nativosDelRuntime(origen, plataforma, arch, archivos = listar(origen)) {
   const nativos = []
-  for (const { padre, prefijo } of NATIVOS) {
-    const ruta = join(origen, 'node_modules', ...padre.split('/'), 'package.json')
-    if (!existsSync(ruta)) continue
-    const opcionales = JSON.parse(readFileSync(ruta, 'utf8')).optionalDependencies || {}
-    for (const [nombre, version] of Object.entries(opcionales)) {
-      if (nombre.startsWith(prefijo) && esDelDestino(nombre.slice(prefijo.length), plataforma, arch)) nativos.push({ nombre, version })
+  for (const rel of archivos) {
+    for (const { padre, prefijo } of NATIVOS) {
+      const sufijo = `node_modules/${padre}/package.json`
+      if (rel !== sufijo && !rel.endsWith(`/${sufijo}`)) continue
+      const base = rel.slice(0, rel.length - sufijo.length) + 'node_modules'
+      const opcionales = JSON.parse(readFileSync(join(origen, ...rel.split('/')), 'utf8')).optionalDependencies || {}
+      for (const [nombre, version] of Object.entries(opcionales)) {
+        if (nombre.startsWith(prefijo) && esDelDestino(nombre.slice(prefijo.length), plataforma, arch)) nativos.push({ nombre, version, ruta: `${base}/${nombre}` })
+      }
     }
   }
   return nativos
 }
 
-/** True for a file inside another platform's native package (`node_modules/@esbuild/darwin-arm64/...`). */
+/** True for a file inside another platform's native package (`.../node_modules/@esbuild/darwin-arm64/...`). */
 function esNativoAjeno(rel, plataforma, arch) {
-  for (const { prefijo } of NATIVOS) {
-    const inicio = `node_modules/${prefijo}`
-    if (!rel.startsWith(inicio)) continue
-    const etiqueta = rel.slice(inicio.length).split('/')[0]
-    return ETIQUETA_PLATAFORMA.test(etiqueta) && !esDelDestino(etiqueta, plataforma, arch)
+  const partes = rel.split('/')
+  for (let k = 0; k + 2 < partes.length; k++) {
+    if (partes[k] !== 'node_modules') continue
+    const paquete = `${partes[k + 1]}/${partes[k + 2]}`
+    for (const { prefijo } of NATIVOS) {
+      if (!paquete.startsWith(prefijo)) continue
+      const etiqueta = paquete.slice(prefijo.length)
+      if (ETIQUETA_PLATAFORMA.test(etiqueta) && !esDelDestino(etiqueta, plataforma, arch)) return true
+    }
   }
   return false
 }
 
 /** Packs `origen` (package.json + node_modules) into `<destinoDir>/<archivo>` and writes the manifest next to it. */
 export async function empaquetarRuntime({ origen, destinoDir, plataforma = process.platform, arch = process.arch }) {
-  const faltan = nativosDelRuntime(origen, plataforma, arch)
-    .filter(n => !existsSync(join(origen, 'node_modules', ...n.nombre.split('/'))))
-    .map(n => n.nombre)
+  const todos = listar(origen)
+  const faltan = nativosDelRuntime(origen, plataforma, arch, todos)
+    .filter(n => !existsSync(join(origen, ...n.ruta.split('/'))))
+    .map(n => n.ruta)
   if (faltan.length) throw new Error(`Faltan los binarios de ${plataforma}-${arch} del motor de video: ${faltan.join(', ')}.`)
-  const archivos = listar(origen).filter(rel => !esNativoAjeno(rel, plataforma, arch))
+  const archivos = todos.filter(rel => !esNativoAjeno(rel, plataforma, arch))
   mkdirSync(destinoDir, { recursive: true })
   const temporal = join(destinoDir, `video-runtime-${plataforma}-${arch}.trpk.gz.parcial`)
   const hash = createHash('sha256')

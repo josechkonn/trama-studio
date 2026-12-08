@@ -24,8 +24,8 @@ if (!existsSync(join(origen, 'node_modules', 'remotion', 'package.json'))) {
   console.error('✘ resources/video-runtime has no node_modules: run npm run video:setup first.')
   process.exit(1)
 }
-for (const { nombre, version } of nativosDelRuntime(origen, plataforma, arch)) {
-  const destino = join(origen, 'node_modules', ...nombre.split('/'))
+for (const { nombre, version, ruta } of nativosDelRuntime(origen, plataforma, arch)) {
+  const destino = join(origen, ...ruta.split('/'))
   if (existsSync(join(destino, 'package.json'))) continue
   const tmp = mkdtempSync(join(tmpdir(), 'trama-nativo-'))
   try {
@@ -33,7 +33,7 @@ for (const { nombre, version } of nativosDelRuntime(origen, plataforma, arch)) {
     const archivo = execFileSync(npm, ['pack', `${nombre}@${version}`, '--silent', '--pack-destination', tmp], { encoding: 'utf8', shell: process.platform === 'win32' }).trim().split('\n').pop()
     mkdirSync(destino, { recursive: true })
     execFileSync('tar', ['-xzf', join(tmp, archivo), '-C', destino, '--strip-components=1'])
-    console.log(`✔ ${nombre}@${version} downloaded for ${plataforma}-${arch}`)
+    console.log(`✔ ${ruta}@${version} downloaded for ${plataforma}-${arch}`)
   } finally {
     rmSync(tmp, { recursive: true, force: true })
   }
