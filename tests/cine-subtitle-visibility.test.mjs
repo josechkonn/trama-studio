@@ -41,7 +41,8 @@ async function ffmpegConLibass() {
 const FF = await ffmpegConLibass();
 const sinLibass = FF ? false : 'no hay un FFmpeg con libass (filtro `ass`) en este equipo';
 
-const escapar = (ruta) => ruta.replace(/\\/g, '/').replace(/:/g, '\\:');
+// Quoted for the filter graph, ':' escaped for the option parser: what FFmpeg needs for Windows paths.
+const escapar = (ruta) => `'${ruta.replace(/\\/g, '/').replace(/:/g, '\\:')}'`;
 
 const tiempo = (s) => {
   const cs = Math.round(s * 100);

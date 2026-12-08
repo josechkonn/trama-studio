@@ -71,7 +71,7 @@ test('estiloParaPlan completa los valores por defecto cuando el estilo no define
 
 test('seccionPlanEscenas da solo rutas, nunca el contenido de los planes', () => {
   const s = seccionPlanEscenas('/p/planes');
-  assert.match(s, /\/p\/planes\/indice\.json/);
+  assert.match(s, /[\\/]p[\\/]planes[\\/]indice\.json/);
   assert.match(s, /escena-NN\.json/);
   assert.match(s, /toma por toma/);
   assert.match(s, /si una escena no tiene plan, constrúyela como siempre/);
@@ -268,7 +268,7 @@ test('promptAplicarPlanes para cartoon y tutorial apunta al archivo, a los plane
   const comunes = { dirPlanes: '/inv/planes', estiloRender: 'ESTILO-RENDER', eficiencia: 'EFICIENCIA', instrucciones: 'INSTR', skillPath: '/skills/x/SKILL.md', formato: 'vertical' };
   const c = promptAplicarPlanes({ motor: 'cartoon-3d', archivoObjetivo: '/inv/cartoon/story.ts', ...comunes });
   assert.match(c, /\/inv\/cartoon\/story\.ts/);
-  assert.match(c, /\/inv\/planes\/indice\.json/);
+  assert.match(c, /[\\/]inv[\\/]planes[\\/]indice\.json/);
   assert.match(c, /ESTILO-RENDER/);
   assert.match(c, /EFICIENCIA/);
   assert.match(c, /\/skills\/x\/SKILL\.md/);

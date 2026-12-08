@@ -17,6 +17,8 @@ import { ffmpegBin } from '../resources/motor/medicion.mjs';
 
 const exec = promisify(execFile);
 const FUENTES = join(fileURLToPath(new URL('../resources/motor/montaje-material/fuentes', import.meta.url)));
+// Quoted for the filter graph, ':' escaped for the option parser: Windows paths (C:\...) need both.
+const filtroRuta = (ruta) => `'${ruta.replace(/\\/g, '/').replace(/:/g, '\\:')}'`;
 const palabras = (texto, desde = 0, paso = 0.3) => texto.split(' ').map((t, i) => ({ texto: t, inicio: desde + i * paso, fin: desde + i * paso + 0.25 }));
 const fraseDe = (texto, desde = 0) => ({ palabras: palabras(texto, desde), inicio: desde, fin: desde + 1.2, final: false });
 
@@ -35,7 +37,7 @@ async function render(ass, { ancho = 1280, alto = 720, fondo = '0x00FF00', en = 
   try {
     const { stdout } = await exec(ffmpegBin(), [
       '-v', 'error', '-f', 'lavfi', '-i', `color=c=${fondo}:s=${ancho}x${alto}:d=${duracion}`,
-      '-ss', String(en), '-vf', `ass=${assPath}:fontsdir=${FUENTES}`, '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'
+      '-ss', String(en), '-vf', `ass=filename=${filtroRuta(assPath)}:fontsdir=${filtroRuta(FUENTES)}`, '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'
     ], { encoding: 'buffer', maxBuffer: 32 * 1024 * 1024 });
     const px = (x, y) => [...stdout.subarray((Math.floor(y) * ancho + Math.floor(x)) * 3, (Math.floor(y) * ancho + Math.floor(x)) * 3 + 3)];
     const esFondo = (x, y) => { const [r, g, b] = px(x, y); return g > 150 && r < 100 && b < 100; };
@@ -350,7 +352,7 @@ test('a real libass render accepts the Cine document (silhouette clip and geomet
     const assPath = join(dir, 'subtitulos.ass');
     await fs.writeFile(assPath, ass);
     const png = join(dir, 'frame.png');
-    await exec(ffmpegBin(), ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=0x202020:s=1280x720:d=2:r=25', '-vf', `ass=${assPath}:fontsdir=${FUENTES}`, '-frames:v', '1', '-y', png]);
+    await exec(ffmpegBin(), ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=0x202020:s=1280x720:d=2:r=25', '-vf', `ass=filename=${filtroRuta(assPath)}:fontsdir=${filtroRuta(FUENTES)}`, '-frames:v', '1', '-y', png]);
     const stat = await fs.stat(png);
     assert.ok(stat.size > 0, 'libass rendered a frame');
   } finally {

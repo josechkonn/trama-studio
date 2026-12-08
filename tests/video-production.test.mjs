@@ -492,6 +492,6 @@ test('Remotion: si el planificador falla la produccion sigue y la autoría no re
 test('authorVisuals incluye la ruta de los planes cuando el estilo trae la sección de planes', async () => {
   const {seccionPlanEscenas} = await import('../resources/motor/plan-escenas/integracion.mjs');
   const prompt = await promptDeAutoria(`\n\nESTILO DEL CREADOR: «Cine Noir»\n${seccionPlanEscenas('/proyecto/planes')}`);
-  assert.match(prompt, /\/proyecto\/planes\/indice\.json/);
+  assert.match(prompt, /[\\/]proyecto[\\/]planes[\\/]indice\.json/);
   assert.match(prompt, /escena-NN\.json/);
 });

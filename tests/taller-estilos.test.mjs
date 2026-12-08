@@ -365,7 +365,7 @@ test('promptArquitectoEstilos incluye la regla INTERFAZ DEL ESTUDIO con el catá
   const constructor = promptArquitectoEstilos({ ...base, carpeta: '/ws/paquete', motorDir: '/app/motor' });
   assert.match(constructor, /scripts\/interfaz\.mjs/);
   assert.match(constructor, /node scripts\/interfaz\.mjs/);
-  assert.match(constructor, /\/app\/motor\/interfaz\/validar-cli\.mjs/);
+  assert.match(constructor, /[\\/]app[\\/]motor[\\/]interfaz[\\/]validar-cli\.mjs/);
 });
 
 test('aplicarPropuestaEstilo acepta interfaz.json entre los archivos y lo verifica', () => {

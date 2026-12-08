@@ -227,7 +227,9 @@ function correrCrudo(bin, args, bytesEsperados) {
   return r.stdout || Buffer.alloc(0);
 }
 
-const escaparFiltro = (ruta) => String(ruta).replace(/\\/g, '/').replace(/:/g, '\\:').replace(/'/g, "\\'");
+// A path as a filter option value: quoted for the filter graph, with ':' escaped for the option parser
+// ('C\:/Users/...'), as FFmpeg documents for Windows paths. Unquoted, the graph eats the backslash.
+const escaparFiltro = (ruta) => `'${String(ruta).replace(/\\/g, '/').replace(/:/g, '\\:').replace(/'/g, "'\\''")}'`;
 
 /** El fotograma del video y la silueta esperada, ambos en gris y en el mismo instante exacto. */
 function fotogramaDeVideo(ffmpeg, video, t, ancho, alto) {
