@@ -134,10 +134,10 @@ export function registerCodexRoutes(app, { createRpc = () => new CodexRpc() } = 
   return { close: () => rpc?.close() };
 }
 
-export async function runCodexSession({ cwd, model, effort, userPrompt, images = [], instructions = '', onEvent = () => {}, signal, onReady, validateResponse, mcpExtra = [], promptTimeoutMs = 0, createRpc = () => new CodexRpc() }) {
+export async function runCodexSession({ cwd, model, effort, userPrompt, images = [], instructions = '', onEvent = () => {}, signal, onReady, validateResponse, mcpExtra = [], promptTimeoutMs = 0, maxTurns = null, createRpc = () => new CodexRpc() }) {
   if (signal?.aborted) throw new Error('Turno cancelado');
   const rpc = createRpc();
-  let threadId, turnId, tokens, thinking = '', toolSteps = 0;
+  let threadId, turnId, tokens, thinking = '', toolSteps = 0, wrapUpSent = false, hardStopSent = false;
   let settle;
   let failure;
   const messages = new Map();
@@ -174,6 +174,18 @@ export async function runCodexSession({ cwd, model, effort, userPrompt, images =
     if (item && ['commandExecution', 'fileChange', 'mcpToolCall', 'webSearch'].includes(item.type)) {
       if (method === 'item/started') {
         toolSteps++;
+        if (Number.isInteger(maxTurns) && maxTurns > 0 && threadId && turnId) {
+          if (!wrapUpSent && toolSteps >= maxTurns) {
+            wrapUpSent = true;
+            void rpc.request('turn/steer', {
+              threadId, expectedTurnId: turnId,
+              input: [{ type: 'text', text: `Has alcanzado el límite de pasos (${maxTurns}). No hagas más pruebas ni ediciones innecesarias: asegúrate de dejar la entrega final lista y responde ahora en el formato pedido.`, text_elements: [] }]
+            }).catch(() => {});
+          } else if (wrapUpSent && !hardStopSent && toolSteps >= maxTurns + 10) {
+            hardStopSent = true;
+            void rpc.request('turn/interrupt', { threadId, turnId }).catch(() => {});
+          }
+        }
         const filePath = item.changes?.[0]?.path || item.changes?.[0]?.filePath || '';
         const name = item.type === 'commandExecution' ? 'Bash' : item.type === 'fileChange' ? 'Edit' : item.type === 'webSearch' ? 'WebSearch' : item.tool || item.type;
         const operation = item.type === 'commandExecution' ? 'exec' : item.type === 'fileChange' ? 'edit' : 'other';
@@ -218,8 +230,23 @@ export async function runCodexSession({ cwd, model, effort, userPrompt, images =
     turnId = turn.turn.id;
     onReady?.({ sessionId: threadId, steer: text => rpc.request('turn/steer', { threadId, expectedTurnId: turnId, input: [{ type: 'text', text, text_elements: [] }] }) });
     await complete;
-    const chatText = [...messages.values()].join('\n\n');
-    if (validateResponse && !validateResponse(chatText)) throw new Error('Codex no devolvió el formato requerido. Reintenta la generación.');
+    let chatText = [...messages.values()].join('\n\n');
+    if (validateResponse && !validateResponse(chatText)) {
+      if (signal?.aborted) throw new Error('Turno cancelado por el usuario');
+      messages.clear();
+      failure = undefined;
+      // A repair is a new turn, not another wait on the completed first turn.
+      const correction = new Promise((resolve, reject) => { settle = { resolve, reject }; });
+      correction.catch(() => {});
+      const retry = await rpc.request('turn/start', {
+        threadId, ...(reasoning ? { effort: reasoning } : {}),
+        input: [{ type: 'text', text: 'La respuesta anterior no cumple el formato requerido por TRAMA Studio. Devuelve el resultado ya elaborado con el esquema y los campos exactos solicitados en la petición original, sin comentarios adicionales. Corrige únicamente el formato: no repitas herramientas, cambios de archivos ni pasos de producción.', text_elements: [] }]
+      });
+      turnId = retry.turn.id;
+      await correction;
+      chatText = [...messages.values()].join('\n\n');
+      if (!validateResponse(chatText)) throw new Error('Codex no devolvió el formato requerido. Reintenta la generación.');
+    }
     return { sessionId: threadId, chatText, thinking, tokens, toolSteps, stopReason: 'end_turn' };
   } finally {
     clearTimeout(timer);

@@ -48,6 +48,16 @@ test('macOS Intel has a second ffmpeg source (evermeet rate-limits shared IPs wi
   }
 })
 
+test('every macOS ffmpeg piece can fall back to another host when its source is down (osxexperts.net stopped resolving)', () => {
+  for (const clave of ['darwin-arm64', 'darwin-x64']) {
+    for (const p of MANIFIESTO_FFMPEG[clave]) {
+      const hosts = [p.url, ...(p.alternativas || []).map(a => a.url)].map(u => new URL(u).host)
+      assert.ok(new Set(hosts).size >= 2, `${clave}: ${p.url} has no mirror on another host`)
+      for (const a of p.alternativas) assert.match(a.sha256, /^[0-9a-f]{64}$/)
+    }
+  }
+})
+
 test('the pinned manifest covers every supported OS/arch with https URLs and sha256', () => {
   for (const clave of ['darwin-arm64', 'darwin-x64', 'win32-x64', 'win32-arm64', 'linux-x64', 'linux-arm64']) {
     const piezas = MANIFIESTO_FFMPEG[clave]

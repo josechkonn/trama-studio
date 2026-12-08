@@ -632,6 +632,8 @@ export interface VideoProject {
   estiloUsuarioId?: string;
   /** Pipeline of that style, shown in the title bar instead of the 5 native phases. */
   etapasEstilo?: { nombre: string; fase: string; secciones?: { nombre: string; tipo?: string }[] }[];
+  /** Values of the style's own controls (camposPropios), by campo id. */
+  camposEstilo?: Record<string, string | number | boolean>;
   formato: 'horizontal' | 'vertical'; // 16:9 vs 9:16
   duracionSegundos: number;
   /** La duración que eligió el usuario. duracionSegundos cambia con la estimación del guion, la voz y el render. */

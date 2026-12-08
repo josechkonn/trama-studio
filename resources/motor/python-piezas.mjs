@@ -200,21 +200,25 @@ export async function estadoPython({
 
 // Runs in the processes folder so `modelos_transcripcion` (pinned repo + revision + file sizes) is importable.
 // Downloads in a thread and prints `PROGRESO <bytes on disk> <expected total>` every second.
-const SCRIPT_PARAKEET = [
+// Downloads the models named in TRAMA_MODELOS_BAJAR («PARAKEET», «WHISPER», «aligner:voxpopuli-es»), one after another.
+const SCRIPT_MODELOS = [
   'import os, threading',
   'from pathlib import Path',
   'import modelos_transcripcion as m',
   "d = Path(os.environ['TRAMA_MODELOS'])",
-  'p = m.PARAKEET',
-  'if not p.installed(d):',
+  "pedidos = [n for n in os.environ.get('TRAMA_MODELOS_BAJAR', 'PARAKEET').split(',') if n]",
+  'def bajar(p, errores):',
+  '    try:',
+  '        p.download(d)',
+  '    except BaseException as e:',
+  '        errores.append(e)',
+  'for nombre in pedidos:',
+  "    p = m.aligner(nombre.split(':', 1)[1]) if nombre.startswith('aligner:') else getattr(m, nombre)",
+  '    if p.installed(d):',
+  '        continue',
   '    d.mkdir(parents=True, exist_ok=True)',
   '    errores = []',
-  '    def bajar():',
-  '        try:',
-  '            p.download(d)',
-  '        except BaseException as e:',
-  '            errores.append(e)',
-  '    hilo = threading.Thread(target=bajar, daemon=True)',
+  '    hilo = threading.Thread(target=bajar, args=(p, errores), daemon=True)',
   '    hilo.start()',
   '    total = p.size()',
   '    while hilo.is_alive():',
@@ -273,9 +277,35 @@ export async function asegurarTranscripcion({
 
   const carpeta = modelos || medicion.findModelsDir() || join(appDataDir(), 'modelos');
   onProgreso({ fase: 'modelos', modelo: 'parakeet' });
-  await ejecutar(python, ['-E', '-s', '-c', SCRIPT_PARAKEET], {
+  await ejecutar(python, ['-E', '-s', '-c', SCRIPT_MODELOS], {
     cwd: procesosDir,
-    env: { ...process.env, TRAMA_MODELOS: carpeta, HF_HUB_DISABLE_TELEMETRY: '1' },
+    env: { ...process.env, TRAMA_MODELOS: carpeta, TRAMA_MODELOS_BAJAR: 'PARAKEET', HF_HUB_DISABLE_TELEMETRY: '1' },
+    onLinea: (linea) => {
+      const m = linea.match(/^PROGRESO (\d+) (\d+)$/);
+      if (m) onProgreso({ fase: 'modelos', bajados: Number(m[1]), total: Number(m[2]) });
+    }
+  });
+  return { python, modelos: carpeta };
+}
+
+/**
+ * Whisper on demand (a style with voz.transcripcion = whisper): TRAMA's Python with the transcription and aligner
+ * groups (torch + whisperx), Whisper large-v3-turbo (~1.6 GB) and the Spanish aligner in the models folder.
+ */
+export async function asegurarWhisper({
+  procesosDir,
+  modelos,
+  onProgreso = () => {},
+  asegurarPy = (o) => asegurarPython(o),
+  ejecutar = ejecutarConLineas
+} = {}) {
+  const { python } = await asegurarPy({ grupos: ['transcripcion', 'alineador'], onProgreso });
+  const medicion = await import('./medicion.mjs');
+  const carpeta = modelos || medicion.findModelsDir() || join(appDataDir(), 'modelos');
+  onProgreso({ fase: 'modelos', modelo: 'whisper' });
+  await ejecutar(python, ['-E', '-s', '-c', SCRIPT_MODELOS], {
+    cwd: procesosDir,
+    env: { ...process.env, TRAMA_MODELOS: carpeta, TRAMA_MODELOS_BAJAR: 'WHISPER,aligner:voxpopuli-es', HF_HUB_DISABLE_TELEMETRY: '1' },
     onLinea: (linea) => {
       const m = linea.match(/^PROGRESO (\d+) (\d+)$/);
       if (m) onProgreso({ fase: 'modelos', bajados: Number(m[1]), total: Number(m[2]) });

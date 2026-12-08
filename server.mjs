@@ -8,15 +8,27 @@ import { runAcpSession, esErrorCapacidadModelo } from './resources/motor/acp-eng
 import { isClaudeCodeModel, registerClaudeCodeRoutes, runClaudeCodeSession } from './resources/motor/claude-engine.mjs';
 import { GestorCuentasAntigravity } from './resources/motor/cuentas-antigravity.mjs';
 import { registrarMotor } from './resources/motor/servidor.mjs';
-import { registrarProduccion } from './resources/motor/produccion.mjs';
+import { registrarProduccion, probeMedia } from './resources/motor/produccion.mjs';
+import { ejecutarPlanificacion, escenasParaPlan, estiloParaPlan, seccionPlanEscenas, promptAplicarPlanes, escenasDeGrabaciones, escenasEstimadas } from './resources/motor/plan-escenas/integracion.mjs';
 import { DIRECCION_IA } from './resources/motor/direccion-ia.mjs';
 import { searchRealNews } from './resources/motor/investigador.mjs';
 import { escucharAudio, leerAudioAdjunto } from './resources/motor/oido.mjs';
 import { APIS as APIS_RECURSOS, guardarApis, probarApi, resumenApis } from './resources/motor/apis-recursos.mjs';
 import { buildTutorialWebPrompt, mcpNavegador } from './resources/motor/tutorial-web/prompt.mjs';
+import { grabarCapturasDePlanes } from './resources/motor/grabacion-web.mjs';
 import { buildFlujoPrompt, buildEdicionFlujoPrompt, identidadesRecientes } from './resources/motor/flujo/prompt.mjs';
 import { aprender, eliminarEstilo, guardarEstilo, leerEstilo, listarEstilos, promptDisenoEstilo, validarEstilo } from './resources/motor/estilos-propios.mjs';
-import { seccionEstiloUsuario } from './resources/motor/estilo-usuario-runtime.mjs';
+import { reglasEficiencia } from './resources/motor/eficiencia.mjs';
+import { seccionEstiloUsuario, aplicarCapacidadesAIntencion } from './resources/motor/estilo-usuario-runtime.mjs';
+import { mcpAjustesEstilo, leerAjustesEstilo, escribirAjustesEstilo } from './resources/motor/ajustes-estilo-mcp.mjs';
+import { leerProceso, resumenProcesoParaDirector } from './resources/motor/proceso-estilo.mjs';
+import { listarArchivosProyecto, rutaSegura } from './resources/motor/archivos-proyecto.mjs';
+import { leerAvanceEnDisco } from './resources/motor/avance-en-disco.mjs';
+import { mcpMesa, leerMesa } from './resources/motor/mesa-mcp.mjs';
+import { mcpReferenciasPlano } from './resources/motor/referencia-plano/mcp.mjs';
+import { pideSintetizarVoz, pideGrabarVozPropia, nombraOtroPaso } from './resources/motor/director-voz.mjs';
+import { leerReferencias } from './resources/motor/referencia-plano/generar.mjs';
+import { leerEstiloUsuario } from './resources/motor/estilos-paquete.mjs';
 import { buildCartoonPrompt } from './resources/motor/cartoon/prompt.mjs';
 import {
   esModoDirecto,
@@ -28,7 +40,9 @@ import {
   buildLibreGuionPrompt,
   limpiarJsonDeChat
 } from './resources/motor/director-fases.mjs';
-import { crearConfigSonidoLibre, mcpSonido, OPENVERSE_WEB_URL } from './resources/motor/sonido/catalogo-libre.mjs';
+import { crearConfigSonidoLibre, mcpSonido, OPENVERSE_WEB_URL, ClienteAudioLibre } from './resources/motor/sonido/catalogo-libre.mjs';
+import { buscarMusicaYoutube } from './resources/motor/sonido/youtube-musica.mjs';
+import { elegirMusicaLibre } from './resources/motor/montaje-material/musica-auto.mjs';
 import { PERFILES, perfilDe, instruccionesSonido } from './resources/motor/sonido/perfiles.mjs';
 import { leerCredenciales, sanearCredenciales } from './resources/motor/tutorial-web/credenciales.mjs';
 import {
@@ -253,24 +267,158 @@ process.once('exit', () => codexConnection.close());
 const claudeCode = registerClaudeCodeRoutes(app);
 process.once('exit', () => claudeCode.close());
 registrarMotor(app, TRAMA_MOTOR_DIR, () => workspaceConfig.rootPath);
+// Estilo del creador (Laboratorio) para las fases visuales de la IA (autoría de escenas, edición de la partitura):
+// sale del manifest de la producción o, si no, de lo guardado en el estado del proyecto, no del frontend.
+async function seccionRenderDelProyecto(body = {}, manifest = null) {
+  const guardado = manifest?.estiloUsuario;
+  const estado = body?.projectId ? projectsState.get(String(body.projectId).trim()) : null;
+  const id = guardado?.id || body?.estiloUsuarioId || estado?.estiloUsuarioId;
+  if (!id) return '';
+  const campos = guardado?.id === id ? guardado.campos : (body?.camposEstilo || estado?.camposEstilo);
+  const workspace = body?.workspace || body?.customWorkspacePath || workspaceConfig.rootPath;
+  return seccionEstiloUsuario({ workspace, id: String(id), motorDir: TRAMA_MOTOR_DIR, skillsDir: TRAMA_SKILLS_DIR, valores: campos, enfoque: 'render' }).catch(() => '');
+}
+// Planificación de escenas del estilo del creador (S10/S12): un run de IA por escena, todos terminados antes de que arranque la autoría visual.
+// Cada run usa un projectId propio (activeRuns va por projectId) y no vuelca sus eventos a la interfaz: el avance va en la tarjeta t_planes.
+let contadorPlanificador = 0;
+async function planificarProduccion({ dirProyecto, escenas, estiloUsuario, body = {}, onEvent = () => {}, signal }) {
+  const workspace = body.workspace || body.customWorkspacePath || workspaceConfig.rootPath;
+  const estilo = await estiloParaPlan(workspace, estiloUsuario);
+  if (!estilo) return null;
+  const { baseModel, validEffort } = resolveAgyModel(body.model, body.effort);
+  const eficiencia = await reglasEficiencia({ model: body.model, rol: 'planificador' });
+  // Con grabaciones de navegador el planificador ensaya los selectores con el MCP navegador-trama.
+  const ejecutarIA = (prompt, { etiqueta, conNavegador }) => ejecutarAcp({
+    projectId: `plan-${body.projectId}-${etiqueta}-${Date.now()}-${++contadorPlanificador}`, model: baseModel, effort: validEffort,
+    text: prompt, images: [], customWorkspacePath: dirProyecto, signal, promptTimeoutMs: (conNavegador ? 25 : 10) * 60 * 1000,
+    ...(conNavegador ? { mcpExtra: mcpNavegador(dirProyecto, body.format || 'vertical') } : {})
+  }, () => {}).then((r) => r?.chatText || '');
+  const planes = await ejecutarPlanificacion({ workspace, estiloUsuario, escenas, dirProyecto, formato: body.format, ejecutarIA, eficiencia, onEvent });
+  // Los clips se graban entre planificar y construir: el constructor los encuentra ya hechos y listos para colocar.
+  if (planes?.ok && (estilo.capacidades?.entradas?.grabacionesWeb || 'no') !== 'no') {
+    await grabarCapturasDePlanes({ planes, carpetaInvestigacion: dirProyecto, formato: body.format || 'vertical', signal, onEvent }).catch((e) => {
+      if (signal?.aborted) throw e;
+      onEvent({ type: 'tool_progress', toolId: 't_planes', message: `No se pudieron grabar los clips de navegador: ${e?.message || e}. Se construyen sin ellos.` });
+    });
+  }
+  return planes;
+}
+const EXT_AUDIO_GRABACION = /\.(wav|mp3|m4a|aac|ogg|flac)$/i;
+// video-propio: la voz son las grabaciones del usuario; los tiempos reales salen de transcribirlas (con caché en planes/).
+// Si hay audio aparte se mide ese (es la voz del video); si no, las grabaciones en orden. Sin tiempos derivables se omite y se avisa.
+async function planificarVideoPropio({ body, cwd, croquis, grabaciones, onEvent, signal }) {
+  const workspace = body.workspace || body.customWorkspacePath || workspaceConfig.rootPath;
+  const estiloUsuario = { id: body.estiloUsuarioId, campos: body.camposEstilo || {} };
+  if (!body.estiloUsuarioId || !(await estiloParaPlan(workspace, estiloUsuario))) return { seccion: '', nota: '' };
+  const procesosDir = join(TRAMA_MOTOR_DIR, '..', 'python', 'procesos');
+  const base = existsSync(join(procesosDir, 'transcribir.py')) ? crearTranscriptor({ procesosDir }) : null;
+  const cachePath = join(cwd, 'planes', 'transcripciones.json');
+  let cache = {};
+  try { cache = JSON.parse(readFileSync(cachePath, 'utf8')); } catch {}
+  const transcribir = async (ruta) => {
+    if (!base) throw new Error('el transcriptor no está disponible');
+    const st = statSync(ruta);
+    const clave = `${ruta}:${st.size}:${st.mtimeMs}`;
+    if (cache[clave]) return cache[clave];
+    const palabras = await base(ruta, { signal });
+    cache[clave] = palabras;
+    mkdirSync(dirname(cachePath), { recursive: true });
+    writeFileSync(cachePath, JSON.stringify(cache));
+    return palabras;
+  };
+  const conRuta = (grabaciones || []).filter((g) => g?.path);
+  const audios = conRuta.filter((g) => EXT_AUDIO_GRABACION.test(g.path));
+  const r = await escenasDeGrabaciones({ croquis, grabaciones: audios.length ? audios : conRuta, transcribir, duracionDe: async (ruta) => (await probeMedia(ruta)).duration });
+  if (!r.escenas) return { seccion: '', nota: `Planificación de escenas omitida: ${r.motivo}.` };
+  const planes = await planificarProduccion({ dirProyecto: cwd, escenas: r.escenas, estiloUsuario, body, onEvent, signal });
+  if (!planes?.ok) return { seccion: '', nota: planes ? 'Planificación de escenas: ninguna escena quedó planeada; se edita sin plan.' : '' };
+  return { seccion: seccionPlanEscenas(planes.dirPlanes), nota: planes.fallidas.length ? `Escenas sin plan: ${planes.fallidas.join(', ')}.` : '' };
+}
+// libre: la voz se genera dentro de su única corrida, así que se planea antes con duraciones estimadas por palabrasPorSegundo.
+async function planificarLibre({ body, cwd, guion, palabrasPorSegundo, onEvent, signal }) {
+  const escenas = escenasEstimadas(guion?.escenas, palabrasPorSegundo);
+  if (!body.estiloUsuarioId || !escenas.length) return '';
+  const planes = await planificarProduccion({ dirProyecto: cwd, escenas, estiloUsuario: { id: body.estiloUsuarioId, campos: body.camposEstilo || {} }, body, onEvent, signal });
+  return planes?.ok ? seccionPlanEscenas(planes.dirPlanes) : '';
+}
 const produccion = registrarProduccion(app, {
+  planificar: ({ dirProyecto, manifest, body, onEvent, signal }) => planificarProduccion({ dirProyecto, escenas: escenasParaPlan(manifest), estiloUsuario: manifest.estiloUsuario, body, onEvent, signal }),
+  // cartoon-3d / tutorial-web: one AI pass applies the scene plans to the visuals that were written before the voice existed.
+  aplicarPlanes: async ({ motor, body, researchPath, archivoObjetivo, planes, onEvent, signal }) => {
+    const { baseModel, validEffort } = resolveAgyModel(body.model, body.effort);
+    const prompt = promptAplicarPlanes({
+      motor, archivoObjetivo, dirPlanes: planes.dirPlanes, skillPath: resolveTramaSkillForStyle(motor).skillPath, formato: body.format || 'vertical',
+      estiloRender: await seccionRenderDelProyecto(body), eficiencia: await reglasEficiencia({ model: body.model, rol: 'codigo' })
+    });
+    onEvent({ type: 'tool_start', tool: { id: 't_aplicar_planes', name: 'Aplicar planes a los visuales', target: archivoObjetivo, status: 'running', input: { escenas: planes.ok } } });
+    await ejecutarAcp({ ...body, model: baseModel, effort: validEffort, text: prompt, images: [], signal, customWorkspacePath: researchPath, promptTimeoutMs: 30 * 60 * 1000 }, onEvent);
+    onEvent({ type: 'tool_complete', toolId: 't_aplicar_planes', output: 'Planes aplicados a los visuales.' });
+  },
+  // Styles with recorded material: the director looks at a frame strip of each take and picks where each shot starts.
+  elegirTramos: async ({ body, researchPath, pedido, onEvent, signal }) => {
+    const { baseModel, validEffort } = resolveAgyModel(body.model, body.effort);
+    const prompt = [
+      'Eres el director de este video y estás en el montaje. No escribas código ni toques otros archivos.',
+      'Lee material/montaje-pedido.json: trae cada plano del guion técnico con su archivo, su duración en el video, el largo de la toma, lo que se dice, la acción que pide el guion y una tira de fotogramas de la toma (campo «tira») con el segundo de cada fotograma (campo «tiempos»).',
+      'Abre cada tira y elige en qué segundo de la toma empieza el plano: donde la acción del plano ya ocurre bien encuadrada, nunca mientras la persona entra o sale del cuadro, se levanta o se acomoda. Si el plano es por un gesto, empieza 0,3–0,8 s antes de que el gesto arranque. El plano dura «duracion» segundos desde ese punto, así que «desde» no puede pasar de largo − duracion.',
+      'No puedes cambiar ni quitar archivos: solo eliges el tramo. Si en ninguna parte de una toma la acción se ve bien (p. ej. cabeza cortada), elige el mejor tramo y anótalo en «nota».',
+      `Escribe ${pedido.destino} con este JSON y nada más: {"planos":[{"numero":1,"desde":2.4,"nota":"opcional"}]} con todos los planos que tengan tira.`
+    ].join('\n\n');
+    onEvent({ type: 'tool_progress', toolId: 't_tramos', message: `El director revisa ${pedido.planos.length} planos…` });
+    await ejecutarAcp({ ...body, projectId: `tramos-${body.projectId}-${Date.now()}`, model: baseModel, effort: validEffort, text: prompt, images: [], signal, customWorkspacePath: researchPath, promptTimeoutMs: 15 * 60 * 1000 }, () => {});
+  },
+  // Quick edit of a delivered material montage: the AI only answers what to change; the engine applies it and reuses the rest.
+  editarMontaje: async ({ body, researchPath, pedido, onEvent, signal }) => {
+    const { baseModel, validEffort } = resolveAgyModel(body.model, body.effort);
+    const prompt = [
+      'Eres el editor de este video, que ya está entregado. El creador pidió un cambio rápido: aplica SOLO lo que pidió y deja todo lo demás igual. No escribas código ni toques otros archivos.',
+      'Lee material/edicion-pedido.json: «notas» es el cambio pedido (y «historial» la conversación reciente); «planos» es el montaje actual, en orden, con su archivo, cuándo empieza en el video («inicio»), cuánto dura, el segundo de la toma donde empieza («desde»), el largo de la toma, lo que se dice, el texto en pantalla y una tira de fotogramas (campo «tira», con el segundo de cada fotograma en «tiempos»); «palabras» es la voz palabra por palabra con su segundo de inicio y fin; «musica» dice si hay música de fondo; «fin» es dónde termina hoy el video (null = al final de la voz, «duracionVoz»).',
+      'Solo puedes cambiar tres cosas:',
+      '1. En qué segundo de su toma empieza un plano («desde»). Para elegirlo abre la tira de esa toma; si no basta, saca fotogramas con el ffmpeg de «ffmpeg» (p. ej. uno cada 0,5 s en material/tiras/detalle/) y míralos. «desde» no puede pasar de largo − duracion. «La escena anterior», «la última», «el plano de la silla»: identifícalos por su orden, su locución y su acción.',
+      '2. Quitar la música de fondo: «musica»: "quitar" (si no la tocan, "mantener").',
+      '3. Dónde termina el video («fin», en segundos de la voz): búscalo en «palabras» y deja ~0,3 s después del fin de la última palabra que debe quedar. Si piden cortar hasta una frase o un texto en pantalla, termina justo ahí.',
+      'Si piden algo que no se puede con estas tres cosas (otra música, cambiar textos, mover planos de orden, cambiar la voz), no lo inventes: anótalo en «noPuedo» con una frase clara para el creador.',
+      `Escribe ${pedido.destino} con este JSON y nada más: {"planos":[{"numero":23,"desde":12.4}],"musica":"quitar","fin":40.2,"noPuedo":[],"resumen":"qué cambiaste en una frase"}. Incluye en «planos» solo los planos que cambian.`
+    ].join('\n\n');
+    onEvent({ type: 'tool_progress', toolId: 't_edicion', message: 'El editor revisa el montaje…' });
+    await ejecutarAcp({ ...body, projectId: `edicion-${body.projectId}-${Date.now()}`, model: baseModel, effort: validEffort, text: prompt, images: [], signal, customWorkspacePath: researchPath, promptTimeoutMs: 15 * 60 * 1000 }, () => {});
+  },
+  // Material montage without a music plan: a bed from the free library for the video's mode (if the library is on).
+  elegirMusica: async ({ researchPath, modo, duracion, signal, busquedas }) => {
+    if (!configSonidoLibre.activo()) throw new Error('la biblioteca libre de sonido está en pausa (Opciones → Sonido)');
+    const cliente = new ClienteAudioLibre({ licencia: configSonidoLibre.licenciaActual() });
+    const buscarMusica = async (q) => {
+      try {
+        const yt = await buscarMusicaYoutube(q, { limite: 8, signal });
+        if (yt?.resultados?.length) return yt;
+      } catch {}
+      return cliente.buscarMusica(q, { limite: 10 });
+    };
+    return elegirMusicaLibre({ researchPath, modo, duracion, signal, busquedas, buscarMusica });
+  },
+  estiloDeProyecto: (projectId) => {
+    const estado = projectsState.get(String(projectId || '').trim());
+    return estado?.estiloUsuarioId ? { id: estado.estiloUsuarioId, campos: estado.camposEstilo } : null;
+  },
   workspaceRoot: () => workspaceConfig.rootPath || getDefaultWorkspace(),
   runtimeRoot: () => resolveVideoRuntime(),
   motorDir: TRAMA_MOTOR_DIR,
   obtenerGeminiApiKey: () => obtenerGeminiApiKey(),
   // Flujo: a visual change asked in the chat on a delivered video is written into guiones/flujo.json by the AI.
-  editarPartitura: async ({ body, onEvent, signal }) => {
+  editarPartitura: async ({ body, onEvent, signal, planes = null }) => {
     if (!body.researchPath || !existsSync(join(body.researchPath, 'guiones', 'flujo.json'))) throw Object.assign(new Error('No encuentro la partitura (guiones/flujo.json) para aplicar el cambio.'), { status: 400 });
     const { baseModel, validEffort } = resolveAgyModel(body.model, body.effort);
     onEvent({ type: 'thinking_delta', delta: `Aplicando tu cambio sobre la partitura: ${body.steeredNotes.join(' · ')}\n` });
-    const prompt = buildEdicionFlujoPrompt({
+    const estiloRender = await seccionRenderDelProyecto(body);
+    const eficiencia = await reglasEficiencia({ model: body.model, rol: 'codigo' });
+    const prompt = (estiloRender ? `${estiloRender.trim()}\n\n` : '') + (eficiencia ? `${eficiencia}\n\n` : '') + buildEdicionFlujoPrompt({
       instrucciones: TRAMA_INSTRUCCIONES,
       skillPath: resolveTramaSkillForStyle('motion-flujo').skillPath,
       format: body.format || 'vertical',
       notas: body.steeredNotes,
       historial: Array.isArray(body.historial) ? body.historial.slice(-8).map((t) => String(t).slice(0, 500)) : [],
       characterInfo: body.characterQuery || body.characterPath ? { name: body.characterQuery, sourcePath: body.characterPath || body.characterCarpeta } : null
-    });
+    }) + (planes?.dirPlanes ? seccionPlanEscenas(planes.dirPlanes) : '');
     await ejecutarAcp({ ...body, model: baseModel, effort: validEffort, text: prompt, images: [], signal, customWorkspacePath: body.researchPath, promptTimeoutMs: 30 * 60 * 1000 }, onEvent);
   },
   generateVisuals: async args => {
@@ -288,7 +436,7 @@ const produccion = registrarProduccion(app, {
       }
     };
     if(args.body?.reauthorVisuals)await autoria.olvidar();
-    try {return await authorVisuals({...args,run});}
+    try {return await authorVisuals({...args,run,estiloSeccion:(await seccionRenderDelProyecto(args.body,args.manifest))+(args.planes?.dirPlanes?seccionPlanEscenas(args.planes.dirPlanes):'')});}
     finally {autoria.cerrar();}
   }
 });
@@ -3590,6 +3738,26 @@ async function ejecutarAcp(body,onEvent=()=>{},res=null,validateResponse=null,{k
   if(typeof body.text==='string')body={...body,text:body.text.toWellFormed()};
   if(activeRuns.has(projectId))throw Object.assign(new Error('El proyecto tiene un turno activo. Usa steer.'),{status:409});
   const cwd=body.customWorkspacePath || workspaceConfig.rootPath;
+  // Controles propios del estilo: la IA puede leerlos y cambiarlos desde el chat (MCP ajustes-estilo); al terminar el turno el estudio recibe los cambios.
+  let ajustesEstilo=null;
+  if(body.estiloUsuarioId){
+    try{
+      const est=await leerEstiloUsuario(workspaceConfig.rootPath||getDefaultWorkspace(),String(body.estiloUsuarioId));
+      const camposPropios=est?.capacidades?.camposPropios||[];
+      if(est?.capacidades?.paneles?.mesa)body={...body,mcpExtra:[...(body.mcpExtra||[]),...mcpMesa({proyecto:cwd})]};
+      if(est?.capacidades?.paneles?.referencias)body={...body,mcpExtra:[...(body.mcpExtra||[]),...mcpReferenciasPlano({proyecto:cwd,appSupport:TRAMA_APP_SUPPORT,dirEstilo:join(workspaceConfig.rootPath||getDefaultWorkspace(),'estilos-usuario',est.manifest.id)})]};
+      if(camposPropios.length){
+        const mcp=mcpAjustesEstilo({proyecto:cwd,camposPropios});
+        if(mcp.length){
+          // The studio's current values win at the start of the turn; the AI's changes are collected at the end.
+          const actuales={...(body.camposEstilo||{})};
+          escribirAjustesEstilo(cwd,actuales);
+          body={...body,mcpExtra:[...(body.mcpExtra||[]),...mcp]};
+          ajustesEstilo={actuales};
+        }
+      }
+    }catch{}
+  }
   const controller=new AbortController();
   const run={projectId,controller,steeredMessages:[],sendEvent:onEvent,aborted:false};
   activeRuns.set(projectId,run);
@@ -3600,7 +3768,7 @@ async function ejecutarAcp(body,onEvent=()=>{},res=null,validateResponse=null,{k
     const runSession = isClaudeCodeModel(body.model) ? runClaudeCodeSession : isCodexModel(body.model) ? runCodexSession : runAcpSession;
     const correr = () => runSession({cwd,onRateLimit:claudeCode.recordLimit,binary:TRAMA_ACP_BIN,model:body.model,effort:body.effort,
       userPrompt:body.text,instructions:TRAMA_INSTRUCCIONES,images:body.images||[],signal:body.signal ? AbortSignal.any([controller.signal,body.signal]) : controller.signal,
-      promptTimeoutMs:body.promptTimeoutMs,mcpExtra:body.mcpExtra||[],keepOpen,reanudar,
+      promptTimeoutMs:body.promptTimeoutMs,maxTurns:body.maxTurns,mcpExtra:body.mcpExtra||[],keepOpen,reanudar,
       onEvent,onReady:session=>{Object.assign(run,{rpc:session.rpc,acpSessionId:session.sessionId,steer:session.steer});onSession?.(session.sessionId);},
       validateResponse});
     const esErrorTransitorio = (error) => {
@@ -3665,6 +3833,17 @@ async function ejecutarAcp(body,onEvent=()=>{},res=null,validateResponse=null,{k
       }
     }
   } finally {
+    if(ajustesEstilo){
+      try{
+        const despues=leerAjustesEstilo(cwd);
+        const cambios=Object.fromEntries(Object.entries(despues).filter(([k,v])=>ajustesEstilo.actuales[k]!==v));
+        if(Object.keys(cambios).length){
+          const camposEstilo={...ajustesEstilo.actuales,...cambios};
+          getProjectState(projectId).camposEstilo=camposEstilo;
+          onEvent({type:'estilo_ajustes',camposEstilo,cambios});
+        }
+      }catch{}
+    }
     res?.off('close',disconnect);
     if(activeRuns.get(projectId)===run)activeRuns.delete(projectId);
   }
@@ -5048,9 +5227,9 @@ function clasificarIntencionDirector(topic = '', state = {}) {
     || /^[¿?]|(?:\?\s*$)/i.test(t);
 
   // 2. Intenciones explícitas sobre VOZ (Etapa 3)
-  const pideSubirVoz = /subir mi propio|subir otro archivo|usar mi propia voz|subir audio|grabar mi voz/i.test(t);
+  const pideSubirVoz = pideGrabarVozPropia(t);
   const pideGenerarOCambiarVoz = !pideSubirVoz && (
-    /aprobar guion|sintetizar voz|generar locuci[oó]n|generar la voz|regenerar locuci[oó]n|volver a generar la locuci[oó]n|ya inici[eé] sesi[oó]n en google/i.test(t)
+    pideSintetizarVoz(t)
     || /\b(?:cambia\w*|modifica\w*|ajusta\w*|repite\w*|repetir|regenera\w*|haz|hacer|pon|poner|usa\w*|prueba\w*|probar)\b[\s\S]{0,40}\b(?:la\s+voz|otra\s+voz|el\s+tono\s+de\s+(?:la\s+)?voz|la\s+velocidad\s+de\s+(?:la\s+)?voz|el\s+audio\s+de\s+(?:la\s+)?voz|locutor|narrador)\b/i.test(t)
     || /\b(?:voz\s+m[aá]s\s+(?:r[aá]pida|lenta|grave|aguda|seria|alegre|natural)|cambiar\s+a\s+la\s+voz|no\s+me\s+gusta\s+la\s+voz)\b/i.test(t)
   );
@@ -5062,7 +5241,7 @@ function clasificarIntencionDirector(topic = '', state = {}) {
   // («añadelo en cada escena», «rehaz el video con Bity», «Reajustar y exportar el video con las guías»): it is applied, not discussed.
   // Excludes complaints about unchanged renders and `tutorial-web` (which has no score-only patcher: the AI must edit tutorial.json / app first).
   const pideCambioVideoHecho = hasVideo && hasVoz && style !== 'tutorial-web' && !esQuejaSinCambios && !pideCopyOPregunta && !pideSubirVoz && !pideGenerarOCambiarVoz
-    && /\b(?:a[ñn]ad\w*|agreg\w*|suma\w*|sumar|pon|ponle|ponlo|poner|mete\w*|incluy\w*|incluir|quit\w*|saca\w*|elimin\w*|cambi\w*|modific\w*|ajust\w*|reajust\w*|rehaz\w*|rehac\w*|mueve\w*|mover|corrig\w*|arregl\w*|mejora\w*|integr\w*|coloca\w*|colocar)\b/i.test(t)
+    && /\b(?:a[ñn]ad\w*|agreg\w*|suma\w*|sumar|pon|ponle|ponlo|poner|mete\w*|incluy\w*|incluir|quit\w*|saca\w*|elimin\w*|cambi\w*|modific\w*|ajust\w*|reajust\w*|rehaz\w*|rehac\w*|mueve\w*|mover|corrig\w*|arregl\w*|mejora\w*|integr\w*|coloca\w*|colocar|cort\w*|recort\w*)\b/i.test(t)
     && !/\b(?:gui[oó]n|locuci[oó]n|lo\s+que\s+dice|la\s+voz|narrador|locutor)\b/i.test(t);
   const pideExportarVideo = !pideCambioVideoHecho && !esQuejaSinCambios && /\b(?:exportar|exporta|iniciar\s+exportaci[oó]n|renderizar|renderiza|descargar|descarga)\b[\s\S]{0,30}\b(?:el\s+)?(?:video|mp4|render)\b/i.test(t);
   const pideEditarVideo = !esMontajeExplicito && !esQuejaSinCambios && (pideCambioVideoHecho || !pideExportarVideo && (
@@ -5136,7 +5315,7 @@ function clasificarIntencionDirector(topic = '', state = {}) {
 
   // CASO B: El proyecto YA tiene guion (Etapas 2, 3, 4 o 5)
   if (checkpointFlow && style === 'libre' && !hasVideo) {
-    if (esAprobacionFase(t, 'guion') || modoDirecto) {
+    if ((esAprobacionFase(t, 'guion') && !nombraOtroPaso(t)) || modoDirecto) {
       return { intent: 'producir_libre', allowed: true, etapaActual: 'guion', modoDirecto };
     }
   }
@@ -5367,11 +5546,15 @@ function buildFollowUpChatPrompt({ topic, style, format, projectContext = {}, st
     entrega: 'Etapa 5 · Entrega (proyecto completado: guion, voz y video finalizados)'
   };
 
+  const reglaVideo = style === 'tutorial-web'
+    ? `  3. Si el usuario pide corregir, cambiar o volver a grabar el **video** de este **tutorial-web** y YA hay voz (\`hasVoz: true\`): el motor de grabación **NO aplica \`visualNote\`**; graba exactamente los \`pasos\` guardados en \`guiones/tutorial.json\`. Por eso, **PRIMERO debes editar y guardar \`guiones/tutorial.json\` en disco** (y si ajustaste selectores o pasos dudosos, compruébalo con \`navegador-trama\`), y **SOLO DESPUÉS** añade al final \`<accion_director>{"type":"prepare_video","regenerate":true}</accion_director>\`. Nunca lances \`prepare_video\` sin haber guardado el cambio en \`guiones/tutorial.json\` (salvo que el usuario pida regrabar exactamente lo mismo sin cambios).`
+    : `  3. Si el usuario pide cambiar o volver a montar el **video** y YA hay voz (\`hasVoz: true\`), responde brevemente y añade al final \`<accion_director>{"type":"prepare_video","regenerate":true,"visualNote":"<el cambio completo en una o dos frases, juntando lo que pidió en la conversación reciente>"}</accion_director>\`.`;
+
   const instruccionesSecuencia = strictReadOnly ? '' : `
 - Si el usuario está pidiendo realizar una acción del flujo de producción, respeta estrictamente la secuencia de etapas:
   1. Si el proyecto está en **Etapa 2 (Guion)** (\`hasVoz: false\`) y el usuario pide cambiar, montar o renderizar el **video**, NO ejecutes ninguna acción; explícale en español que primero debe generar o subir la **Voz (Etapa 3)** antes de pasar al **Video (Etapa 4)**.
   2. Si el usuario pide cambiar o sintetizar la **voz** y ya hay guion (\`hasGuion: true\`), responde brevemente y añade al final \`<accion_director>{"type":"synthesize_voice","forceRegen":true}</accion_director>\`.
-  3. Si el usuario pide cambiar o volver a montar el **video** y YA hay voz (\`hasVoz: true\`), responde brevemente y añade al final \`<accion_director>{"type":"prepare_video","regenerate":true,"visualNote":"<el cambio completo en una o dos frases, juntando lo que pidió en la conversación reciente>"}</accion_director>\`.
+${reglaVideo}
 - Si el usuario pide un cambio (o responde a una pregunta tuya sobre un cambio), NO le pidas que elija entre opciones ni le hagas más preguntas: decide tú lo que no dijo con criterio de director y lanza la acción en este mismo turno.`;
 
   return `<focal>
@@ -5423,6 +5606,47 @@ app.get('/api/ai/guion-en-disco', (req, res) => {
   res.json({ success: true, data });
 });
 
+// Voice and final video the director left in the folder: the app uses it to move the project to the next stage.
+app.get('/api/ai/avance-en-disco', async (req, res) => {
+  const projectId = String(req.query.projectId || '');
+  if (!projectId) return res.status(400).json({ success: false, error: 'Falta projectId.' });
+  const cwd = carpetaInvestigacion(projectId);
+  res.json({ success: true, cwd, ...(await leerAvanceEnDisco(cwd, { sondear: probeMedia })) });
+});
+
+// Serves one file of a project folder (image, video with ranges, audio, document) for the Material and Mesa views.
+app.get('/api/ai/proyecto-archivo', (req, res) => {
+  const projectId = String(req.query.projectId || '');
+  if (!projectId) return res.status(400).json({ success: false, error: 'Falta projectId.' });
+  const abs = rutaSegura(carpetaInvestigacion(projectId), String(req.query.ruta || ''));
+  if (!abs) return res.status(404).json({ success: false, error: 'Archivo no encontrado en el proyecto.' });
+  res.sendFile(abs, { dotfiles: 'deny' });
+});
+
+// Process of a Laboratorio style: its documents (tratamiento, guion, tomas…) read from the project folder, with their state and viewers enabled by interfaz.json.
+app.get('/api/ai/proceso-estilo', async (req, res) => {
+  const projectId = String(req.query.projectId || '');
+  const estiloId = String(req.query.estiloId || '');
+  if (!projectId || !estiloId) return res.status(400).json({ success: false, error: 'Falta projectId o estiloId.' });
+  try {
+    const estilo = await leerEstiloUsuario(workspaceConfig.rootPath || getDefaultWorkspace(), estiloId);
+    if (!estilo) return res.json({ success: false });
+    const proyectoDir = carpetaInvestigacion(projectId);
+    const paneles = estilo.capacidades?.paneles || {};
+    const proceso = leerProceso({ proyectoDir, manifest: estilo.manifest });
+    res.json({
+      success: true,
+      paneles,
+      ...proceso,
+      archivos: paneles.archivos ? listarArchivosProyecto(proyectoDir, { tipos: ['imagen', 'video', 'audio'] }) : [],
+      mesa: paneles.mesa ? leerMesa(proyectoDir) : [],
+      referencias: paneles.referencias ? leerReferencias(proyectoDir) : { planos: [] }
+    });
+  } catch (error) {
+    res.status(500).json({ success: false, error: error?.message || String(error) });
+  }
+});
+
 async function generarConAcp(req,res,stream) {
   const body=req.body||{};
   if(!String(body.topic||'').trim()&&!body.attachments?.length)return res.status(400).json({success:false,error:'Se requiere un tema.'});
@@ -5432,6 +5656,8 @@ async function generarConAcp(req,res,stream) {
     const workspace = body.customWorkspacePath || workspaceConfig.rootPath;
     if (!body.projectId) throw new Error('Se requiere projectId para aislar la investigación.');
     const cwd = carpetaInvestigacion(body.projectId, workspace);
+    // customWorkspacePath becomes the project folder below; the planners still need the real workspace to find the style package.
+    body.workspace = workspace;
     body.customWorkspacePath = cwd;
     await fs.mkdir(cwd, { recursive: true });
 
@@ -5450,6 +5676,32 @@ async function generarConAcp(req,res,stream) {
       modoDirecto: Boolean(body.modoDirecto),
       selectedVoice: body.selectedVoice || projectCtx.vozSeleccionada || 'Achird'
     };
+
+    // Estilo del creador (Laboratorio): se resuelve una vez por petición y llega a TODAS las ejecuciones de la IA.
+    // El id y los valores de sus controles se guardan en el estado del proyecto para que el render no dependa del frontend.
+    if (body.estiloUsuarioId) {
+      const stEstilo = getProjectState(body.projectId);
+      stEstilo.estiloUsuarioId = String(body.estiloUsuarioId);
+      if (body.camposEstilo && typeof body.camposEstilo === 'object' && !Array.isArray(body.camposEstilo)) stEstilo.camposEstilo = body.camposEstilo;
+    } else if (body.estiloUsuarioId === null) {
+      // The studio sends null when the project uses a native style: forget any previous Laboratorio style.
+      const stEstilo = getProjectState(body.projectId);
+      delete stEstilo.estiloUsuarioId;
+      delete stEstilo.camposEstilo;
+    }
+    const estiloUsuarioDirector = body.estiloUsuarioId
+      ? await leerEstiloUsuario(workspace, String(body.estiloUsuarioId)).catch(() => null)
+      : null;
+    const capEstilo = estiloUsuarioDirector?.capacidades || null;
+    // Estilo del creador con grabaciones de navegador: el director también maneja Chrome (MCP navegador-trama) para ensayar lo que se graba.
+    const mcpWebEstilo = (capEstilo?.entradas?.grabacionesWeb || 'no') !== 'no' ? () => mcpNavegador(cwd, body.format || 'vertical') : () => [];
+    const seccionEstiloDirector = estiloUsuarioDirector
+      ? await seccionEstiloUsuario({ workspace, id: String(body.estiloUsuarioId), motorDir: TRAMA_MOTOR_DIR, skillsDir: TRAMA_SKILLS_DIR, valores: body.camposEstilo, enfoque: 'director' })
+        + resumenProcesoParaDirector(leerProceso({ proyectoDir: cwd, manifest: estiloUsuarioDirector.manifest }))
+      : '';
+    const frenteEstilo = seccionEstiloDirector ? `${seccionEstiloDirector.trimStart()}\n\n` : '';
+    // Ponytail (resources/skills/ponytail): token-saving rules per agent role; never lowers a quality bar.
+    const eficienciaDe = async (rol) => { const t = await reglasEficiencia({ model: body.model, rol }); return t ? `${t}\n\n` : ''; };
 
     // Adjuntos: las imágenes van a la IA como archivos; los audios se escuchan aquí (transcripción con tiempos,
     // sonoridad, silencios); los videos subidos vía /api/media/upload (`video-path:`) se analizan (ffprobe + frames + audio).
@@ -5659,6 +5911,34 @@ async function generarConAcp(req,res,stream) {
     const pideReanudarOEditarVp = body.videoPropioAccion === 'editar' || /\b(?:renderizar\s+y\s+guardar|reintentar\s+(?:edici[oó]n|y\s+corregir)|darle\s+m[aá]s\s+dinamismo|ajusta(?:r)?\s+(?:los\s+)?subt[ií]tulos|reanudar\s+edici[oó]n|ya\s+sub[ií]|edita(?:r)?\s+(?:el\s+)?video|procesar\s+grabaci[oó]n|fase\s*4|usar\s+esta\s+grabaci[oó]n)\b/i.test(textoUsuario);
     const tieneGrabacionNueva = videoAdjuntos.length > 0 || (audioAdjuntos.length > 0 && grabacionesBase.length > 0) || (esVideoPropio && audioAdjuntos.length > 0 && ['esperando_grabacion', 'editando'].includes(estadoVp?.fase || ''));
     const croquisExistente = esVideoPropio ? recolectarCroquisProyecto(cwd) : null;
+
+    // Capacidades del estilo del creador: etapas que no existen, grabaciones obligatorias, voz solo con audio propio.
+    const grabacionesParaCap = capEstilo?.entradas?.grabacionesVideo === 'obligatoria'
+      ? videoAdjuntos.length + (await leerGrabacionesUsuario(cwd)).length
+      : 0;
+    const decidirIntencion = () => (audiosOidos.length && !textoUsuario)
+      ? { intent: { intent: 'chat', allowed: true } }
+      : aplicarCapacidadesAIntencion({
+          intent: clasificarIntencionDirector(textoUsuario || body.topic, directorState),
+          cap: capEstilo,
+          proyecto: { grabaciones: grabacionesParaCap }
+        });
+    if (capEstilo && body.chatOnly !== true) {
+      const { bloqueo } = decidirIntencion();
+      if (bloqueo) {
+        const resultBloqueo = {
+          success: true,
+          chatOnly: true,
+          source: 'trama-director-guard',
+          data: null,
+          chatText: bloqueo,
+          opciones: [],
+          durationSeconds: 0.01
+        };
+        if (stream) { send({ type: 'done', ...resultBloqueo }); res.end(); } else res.json(resultBloqueo);
+        return;
+      }
+    }
 
     // Helper para leer la estrategia/recomendación guardada en este proyecto
     const leerEstrategiaProyecto = () => {
@@ -5883,7 +6163,9 @@ async function generarConAcp(req,res,stream) {
           ? { videoPath: projectCtx.renderPath, revision: projectCtx.videoRevision || 1 }
           : null;
 
-        const edicionPrompt = buildVideoPropioFaseEdicionPrompt({
+        const planesVp = await planificarVideoPropio({ body, cwd, croquis: croquisExistente, grabaciones: grabacionesCombinadas, onEvent: stream ? send : () => {} });
+        if (planesVp.nota && stream) send({ type: 'thinking_delta', delta: `${planesVp.nota}\n` });
+        const edicionPrompt = frenteEstilo + await eficienciaDe('director') + buildVideoPropioFaseEdicionPrompt({
           instrucciones: TRAMA_INSTRUCCIONES,
           topic: textoUsuario || 'Edita la grabación real del usuario aplicando las mejoras de estudio.',
           format: body.format || 'vertical',
@@ -5904,7 +6186,7 @@ async function generarConAcp(req,res,stream) {
           marca: marcaWorkspace,
           steeredNotes: body.steeredNotes || [],
           iteracionPrevio
-        });
+        }) + planesVp.seccion;
 
         const output = await ejecutarAcp(
           { ...body, model: baseModel, effort: validEffort, text: edicionPrompt, images },
@@ -5976,7 +6258,8 @@ async function generarConAcp(req,res,stream) {
           const resumenEntrega = `🎬 **Video Propio editado y verificado (Fases 4–5)**\n` +
             `- **Título:** ${entrega.titulo}\n` +
             `- **Resolución:** ${entrega.width}×${entrega.height} (${entrega.fps} FPS) · **Duración:** ${entrega.duration.toFixed(1)} s${vozInfo}\n` +
-            (limpio ? `\n${limpio}` : '\nHe abierto **Entrega** para que revises y descargues tu video final.');
+            (limpio ? `\n${limpio}` : '\nHe abierto **Entrega** para que revises y descargues tu video final.') +
+            (planesVp.nota ? `\n\n> ${planesVp.nota}` : '');
           const result = {
             success: true,
             chatOnly: true,
@@ -6007,7 +6290,8 @@ async function generarConAcp(req,res,stream) {
           source: sourceName,
           data: null,
           chatText: (limpio || 'La IA procesó tus archivos pero todavía no escribió un MP4 nuevo en `propio-salida/video.mp4`.') +
-            '\n\n> ⚠️ **Nota de TRAMA (Video Propio):** No detecté un archivo MP4 actualizado en `propio-salida/video.mp4`. Pulsa abajo para reanudar la edición y exportar el video.',
+            '\n\n> ⚠️ **Nota de TRAMA (Video Propio):** No detecté un archivo MP4 actualizado en `propio-salida/video.mp4`. Pulsa abajo para reanudar la edición y exportar el video.' +
+            (planesVp.nota ? `\n\n> ${planesVp.nota}` : ''),
           opciones: opciones.length ? opciones : [
             'Renderizar y guardar ahora el video MP4 final en propio-salida/video.mp4',
             'Reintentar edición completa'
@@ -6055,7 +6339,7 @@ async function generarConAcp(req,res,stream) {
         : (textoUsuario || 'Prepara la guía y croquis en blanco y negro para grabar mi video.');
 
       const incluirEjemploVoz = body.videoPropioEjemploVoz === true;
-      const rodajePrompt = buildVideoPropioFaseRodajePrompt({
+      const rodajePrompt = frenteEstilo + await eficienciaDe('director') + buildVideoPropioFaseRodajePrompt({
         instrucciones: TRAMA_INSTRUCCIONES,
         topic: temaRodaje,
         format: body.format || 'vertical',
@@ -6243,9 +6527,7 @@ async function generarConAcp(req,res,stream) {
     }
 
     // Se clasifica con lo que escribió el usuario, no con lo que dice el audio (si no, "genera la voz" dicho en el audio sería una orden).
-    const preRouteDecision = (audiosOidos.length && !textoUsuario)
-      ? { intent: 'chat', allowed: true }
-      : clasificarIntencionDirector(textoUsuario || body.topic, directorState);
+    const preRouteDecision = decidirIntencion().intent;
 
     // PARADA 1 DE 2 (todos los estilos): Investigar y proponer Idea + Enfoque + Hook antes de escribir guion o producir.
     if (['proponer_idea', 'ajustar_idea'].includes(preRouteDecision.intent) && body.chatOnly !== true) {
@@ -6256,7 +6538,7 @@ async function generarConAcp(req,res,stream) {
       const ideaPrevia = preRouteDecision.intent === 'ajustar_idea'
         ? (parseIdeaPropuesta('', cwd) || projectCtx.ideaData || null)
         : null;
-      const ideaPrompt = buildPropuestaIdeaPrompt({
+      const ideaPrompt = frenteEstilo + await eficienciaDe('director') + buildPropuestaIdeaPrompt({
         instrucciones: TRAMA_INSTRUCCIONES,
         topic: body.topic || textoUsuario || 'Analiza los adjuntos y propón el enfoque',
         style: directorState.style,
@@ -6323,7 +6605,7 @@ async function generarConAcp(req,res,stream) {
 
       if (!directorState.hasVideo && !directorState.modoDirecto && preRouteDecision.intent !== 'producir_libre') {
         const guionPrevio = projectCtx.guionData || leerGuionDeDisco(cwd)?.guion || null;
-        const libreGuionPrompt = buildLibreGuionPrompt({
+        const libreGuionPrompt = frenteEstilo + await eficienciaDe('director') + buildLibreGuionPrompt({
           instrucciones: TRAMA_INSTRUCCIONES,
           topic: body.topic || textoUsuario || 'Redacta el guion según la idea aprobada',
           format: body.format || 'vertical',
@@ -6368,6 +6650,7 @@ async function generarConAcp(req,res,stream) {
             'Ajustar el guion'
           ],
           tokens: outputGuion?.tokens,
+          ...(preRouteDecision.autoAvanzar ? { autoAvanzar: true } : {}),
           durationSeconds: (Date.now() - started) / 1000
         };
         if (stream) { send({ type: 'done', ...resultGuionLibre }); res.end(); } else res.json(resultGuionLibre);
@@ -6378,6 +6661,7 @@ async function generarConAcp(req,res,stream) {
       try { marcaWorkspace = JSON.parse(readFileSync(join(workspace, 'marca.json'), 'utf8')); } catch {}
 
       const extraMcp = [...(body.mcpExtra || []), ...mcpVoz({ serverUrl: `http://127.0.0.1:${PORT}` })];
+      extraMcp.push(...mcpWebEstilo());
       let seccionCreador = '';
       if (modoCreadorActivo) {
         extraMcp.push(...mcpCreador({ proyecto: cwd, appSupport: APP_SUPPORT, workspace }));
@@ -6430,7 +6714,8 @@ async function generarConAcp(req,res,stream) {
         : '';
       const temaLibre = `${temaBaseLibre}${ideaContextoLibre}${bloqueGuionLibre}`;
 
-      const librePrompt = buildLibrePrompt({
+      const seccionPlanesLibre = await planificarLibre({ body, cwd, guion: guionAprobadoLibre, palabrasPorSegundo: capEstilo?.palabrasPorSegundo, onEvent: stream ? send : () => {} });
+      const librePrompt = frenteEstilo + await eficienciaDe('codigo') + buildLibrePrompt({
         instrucciones: TRAMA_INSTRUCCIONES,
         topic: temaLibre,
         format: body.format || 'vertical',
@@ -6455,7 +6740,7 @@ async function generarConAcp(req,res,stream) {
         marca: marcaWorkspace,
         steeredNotes: body.steeredNotes || [],
         iteracionPrevio
-      });
+      }) + seccionPlanesLibre;
 
       const output = await ejecutarAcp(
         { ...body, model: baseModel, effort: validEffort, text: librePrompt, images },
@@ -6541,9 +6826,7 @@ async function generarConAcp(req,res,stream) {
     }
 
     // Se clasifica con lo que escribió el usuario, no con lo que dice el audio (si no, "genera la voz" dicho en el audio sería una orden).
-    const routeDecision = (audiosOidos.length && !textoUsuario)
-      ? { intent: 'chat', allowed: true }
-      : clasificarIntencionDirector(textoUsuario || body.topic, directorState);
+    const routeDecision = decidirIntencion().intent;
 
     // 1. Guardián de secuencia: si el usuario pide cambiar/renderizar el video estando en Guion (sin Voz), o ir a Entrega sin Video, o editar sin Guion:
     if (routeDecision.intent === 'bloqueo_secuencia') {
@@ -6613,7 +6896,7 @@ async function generarConAcp(req,res,stream) {
         body.mcpExtra = [...(body.mcpExtra || []), ...mcpNavegador(cwd, body.format)];
         body.promptTimeoutMs = Math.max(Number(body.promptTimeoutMs) || 0, 45 * 60 * 1000);
       }
-      const chatPrompt = buildFollowUpChatPrompt({
+      const chatPrompt = frenteEstilo + await eficienciaDe('chat') + buildFollowUpChatPrompt({
         topic: body.topic,
         style: body.style,
         format: body.format,
@@ -6715,9 +6998,14 @@ async function generarConAcp(req,res,stream) {
       // El director maneja Chrome con el MCP navegador-trama (Claude Code, Codex o Antigravity) y explorar lleva tiempo.
       body.mcpExtra = mcpNavegador(cwd, body.format);
       body.promptTimeoutMs = Math.max(Number(body.promptTimeoutMs) || 0, 75 * 60 * 1000);
+    } else if (mcpWebEstilo().length) {
+      body.mcpExtra = [...(body.mcpExtra || []), ...mcpWebEstilo()];
+      body.promptTimeoutMs = Math.max(Number(body.promptTimeoutMs) || 0, 45 * 60 * 1000);
     }
     // Sonido: cada estilo con perfil sonoro recibe el MCP sonido-trama (biblioteca abierta Openverse sin copyright).
-    const estiloSonido = body.style || 'explicativo-3d';
+    // A creator style with its own sound profile (cine-director) uses it; otherwise the base style's.
+    const estiloUsuarioSonido = body.estiloUsuarioId || body.estiloUsuario?.id;
+    const estiloSonido = perfilDe(estiloUsuarioSonido) ? estiloUsuarioSonido : body.style || 'explicativo-3d';
     const sonidoLibreProd = configSonidoLibre.activo();
     const seccionSonido = perfilDe(estiloSonido) ? instruccionesSonido(estiloSonido, { catalogoLibre: sonidoLibreProd }) : '';
     if (seccionSonido) body.mcpExtra = [...(body.mcpExtra || []), ...mcpSonido({ proyecto: cwd, estilo: estiloSonido, libreActivo: sonidoLibreProd, licencia: configSonidoLibre.licenciaActual() })];
@@ -6809,10 +7097,9 @@ async function generarConAcp(req,res,stream) {
       seccionMemoriaUniversal = ctxMemProd.texto || '';
     } catch {}
     const seccionIdeaAprobada = routeDecision.intent === 'crear_guion' ? buildIdeaContextSection(cwd) : '';
-    const seccionEstiloUsuarioProd = body.estiloUsuarioId
-      ? await seccionEstiloUsuario({ workspace, id: String(body.estiloUsuarioId), motorDir: TRAMA_MOTOR_DIR, skillsDir: TRAMA_SKILLS_DIR })
-      : '';
-    const promptConContexto = prompt + seccionEstiloUsuarioProd + seccionCreadorProd + seccionMemoriaUniversal + seccionIdeaAprobada + seccionEdicionGuion;
+    // El estilo del creador va al FRENTE (manda sobre las reglas genéricas) y se recuerda al final.
+    const recordatorioEstilo = frenteEstilo ? '\n\nRecuerda: el ESTILO DEL CREADOR del inicio manda sobre las reglas genéricas.' : '';
+    const promptConContexto = frenteEstilo + await eficienciaDe(esCartoon || esFlujo ? 'codigo' : 'director') + prompt + seccionCreadorProd + seccionMemoriaUniversal + seccionIdeaAprobada + seccionEdicionGuion + recordatorioEstilo;
     const started=Date.now();
 
     let output = null;
@@ -7011,6 +7298,7 @@ async function generarConAcp(req,res,stream) {
       chatText:limpio,
       opciones:data.opciones||opciones,
       tokens:output.tokens,
+      ...(routeDecision.autoAvanzar&&routeDecision.intent==='crear_guion'?{autoAvanzar:true}:{}),
       durationSeconds:(Date.now()-started)/1000
     };
     if(stream){send({type:'done',...result});res.end();}else res.json(result);

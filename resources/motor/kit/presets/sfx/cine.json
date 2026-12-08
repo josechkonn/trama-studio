@@ -1,0 +1,27 @@
+{
+  "id": "cine",
+  "nombre": "Cine",
+  "descripcion": "La paleta grabada del estilo, baja: aire en los cambios de escena, latigazo en los barridos, impacto en los flashes y toque táctil en las palabras clave.",
+  "herramienta": "sfx",
+  "valores": {
+    "efectos": {
+      "whoosh": {
+        "activo": true,
+        "vol": 0.42
+      },
+      "swish": {
+        "activo": true,
+        "vol": 0.5
+      },
+      "golpe": {
+        "activo": true,
+        "vol": 0.55
+      },
+      "ding": {
+        "activo": true,
+        "vol": 0.4
+      }
+    },
+    "separacionDing": 1.2
+  }
+}

@@ -1,4 +1,5 @@
 import type { StageFase } from './types';
+import type { Capacidades } from '../resources/motor/interfaz/capacidades.mjs';
 
 export interface EtapaEstiloProyecto { nombre: string; fase: string; secciones?: { nombre: string; tipo?: string }[] }
 export interface EtapaBarra { key: string; label: string; fase: StageFase; completada: boolean; actual: boolean; detalle?: string }
@@ -12,9 +13,21 @@ const NATIVAS: EtapaEstiloProyecto[] = [
 // A style's "sonido" phase is the studio's voice panel; unknown phases fall back to video.
 const aFase = (fase: string): StageFase => (fase === 'sonido' ? 'voz' : (FASES as string[]).includes(fase) ? fase as StageFase : 'video');
 
-/** Title-bar stages: the Laboratorio style's own pipeline when the project uses one, else the 5 native phases. */
-export function barraEtapas(etapasEstilo: EtapaEstiloProyecto[] | undefined, etapaActual: StageFase): EtapaBarra[] {
-  const lista = etapasEstilo?.length ? etapasEstilo : NATIVAS;
+/** The native stages a style leaves enabled: Idea and Guion drop out when its capabilities turn them off. */
+const nativasSegun = (cap?: Pick<Capacidades, 'etapas'>): EtapaEstiloProyecto[] =>
+  cap ? NATIVAS.filter((e) => !(e.fase === 'idea' && !cap.etapas.idea) && !(e.fase === 'guion' && !cap.etapas.guion)) : NATIVAS;
+
+/** Native stage list for a style with Idea/Guion turned off; `undefined` when nothing is dropped (the bar then shows the 5 native phases). */
+export function etapasNativasSegunCapacidades(cap: Pick<Capacidades, 'etapas'>): EtapaEstiloProyecto[] | undefined {
+  return cap.etapas.idea && cap.etapas.guion ? undefined : nativasSegun(cap);
+}
+
+/**
+ * Title-bar stages: the Laboratorio style's own pipeline when the project uses one (left as declared),
+ * else the native phases, minus Idea/Guion when `cap` turns them off.
+ */
+export function barraEtapas(etapasEstilo: EtapaEstiloProyecto[] | undefined, etapaActual: StageFase, cap?: Pick<Capacidades, 'etapas'>): EtapaBarra[] {
+  const lista = etapasEstilo?.length ? etapasEstilo : nativasSegun(cap);
   const actual = FASES.indexOf(etapaActual);
   let marcada = false;
   return lista.map((e, i) => {

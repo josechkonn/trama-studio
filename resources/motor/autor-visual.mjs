@@ -12,6 +12,7 @@ import {generateModelPreviews} from './vistas-modelos.mjs';
 import {auditarEscena} from './auditoria-escena.mjs';
 import {auditarDinamismo,manifestConCamara,visualsHash,firmaRender,leerCache,guardarCache,borrarCache} from './dinamismo.mjs';
 import {compilarConAutoCorreccion, sanearSintaxisProyecto} from './saneador-sintaxis.mjs';
+import {reglasEficiencia} from './eficiencia.mjs';
 const execFileAsync=promisify(execFile);
 
 function resolveUnpackedPath(relativeUrl) {
@@ -117,17 +118,6 @@ async function renderVisualAudit({dir,manifest,round,runId}) {
  } finally { await browser.close({silent:true}).catch(()=>{}); }
 }
 
-/** Reglas de ahorro de tokens (skill autoria-eficiente): la sección general y la de la IA en uso. */
-async function reglasEficiencia(model) {
- try {
-  const texto=(await fs.readFile(resolveUnpackedPath('../skills/autoria-eficiente/SKILL.md'),'utf8')).replace(/^---[\s\S]*?---\s*/,'');
-  const m=String(model||'').toLowerCase();
-  const ia=m.startsWith('codex:')||m.includes('gpt')?'GPT / Codex':m.includes('claude')||m.includes('opus')||m.includes('sonnet')?'Claude (Antigravity)':'Gemini (Antigravity)';
-  const seccion=nombre=>texto.split(/^## /m).find(parte=>parte.startsWith(nombre))||'';
-  return `TRABAJO EFICIENTE (skill autoria-eficiente; no rebaja ninguna exigencia de calidad):\n## ${seccion('Todas las IAs')}## ${seccion(ia)}`.trim();
- } catch { return ''; }
-}
-
 const EVALUACIONES_IA=3;
 const PUNTUACION_MINIMA=8;
 const MALLAS_MINIMAS=12;
@@ -177,7 +167,7 @@ async function proyectoTieneFocal(dir) {
  return false;
 }
 
-export async function authorVisuals({dir,manifest,body,run}) {
+export async function authorVisuals({dir,manifest,body,run,estiloSeccion=''}) {
  const required=manifest.scenes.filter(s=>s.model3d);
  if(!required.length)return;
  const planPath=join(dir,'plan-visual.json');
@@ -226,14 +216,16 @@ export async function authorVisuals({dir,manifest,body,run}) {
  // Cada preparación copia sus recursos en inputs/<marca de tiempo>; las anteriores son de intentos viejos.
  const entradas=existsSync(join(dir,'inputs'))?(await fs.readdir(join(dir,'inputs'))).filter(n=>/^\d+$/.test(n)).sort((a,b)=>Number(a)-Number(b)).pop():null;
  const entradasDir=entradas?join(dir,'inputs',entradas):join(dir,'inputs');
- const eficiencia=await reglasEficiencia(body?.model);
+ const eficiencia=await reglasEficiencia({model:body?.model,rol:'visual3d'});
  const reglasDuras=`REGLAS DURAS DEL MOTOR (se verifican automáticamente en cada render):
 - CERO PISOS: no crees suelos, pisos, losas, tarimas, pedestales anchos, planeGeometry horizontales, gridHelper ni cajas planas grandes debajo del objeto, de ningún color (y menos negros). El motor ya pone una sombra de contacto transparente y la luz principal; tú solo pon castShadow en las piezas. Un piso detectado invalida la ronda.
 - El FONDO no va en la escena 3D: nada de <color attach="background">, cúpulas, esferas de cielo ni paredes detrás en Escenarios.tsx. El fondo se programa aparte en src/Fondos.tsx (motor de fondos) y se dibuja detrás del lienzo 3D transparente.
 - FONDO DE CADA ESCENA: el objeto se despega del fondo (contraste ΔE/ΔL medido en su contorno), el fondo detrás del objeto y en la franja de subtítulos no está cargado, su luminancia coincide con la declarada (claro/oscuro decide el color de los textos) y se mueve sin robar atención. Se mide en cada render.
 - Cada protagonista: mínimo ${MALLAS_MINIMAS} mallas, 3 materiales distintos, biseles visibles y al menos una superficie con información (CanvasTexture, pantalla, etiqueta). Nada de negro puro en superficies grandes.
 - DINAMISMO: algo cambia de forma visible al menos cada 0.5-1 s, sincronizado con las palabras (momento(scene,'palabra')). Ningún tramo quieto de más de 1.5 s. Las PIEZAS se mueven (giran, se separan, salen, se rompen, se cortan), no solo la cámara. Usa src/coreografia.tsx (Fractura, Tornillo, Explosionado, CorteTransversal, FlujoParticulas, Chispas, Etiqueta3D, claves/anim/tramo). Pon name a cada pieza que se mueva o a la que apunte la cámara.`;
- const prompt=`Construye los escenarios REALES de este episodio en Remotion + React Three Fiber.
+ // El estilo del creador (si lo hay) va primero: dirige el aspecto; las reglas duras de abajo quedan como restricciones técnicas.
+ const frenteEstilo=String(estiloSeccion||'').trim()?`${String(estiloSeccion).trim()}\n\n`:'';
+ const prompt=`${frenteEstilo}Construye los escenarios REALES de este episodio en Remotion + React Three Fiber.
 Carpeta de trabajo: ${dir}.
 ANTES DE ESCRIBIR CÓDIGO lee completas, con read_file, estas skills y aplícalas al pie de la letra:
 1. ${skillDetalle} (cómo modelar con detalle, materiales, prohibición de pisos y protocolo de evaluación).

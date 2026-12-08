@@ -15,7 +15,8 @@ export const AMBITOS = {
   edicion: 'Edición y ritmo',
   audio: 'Música y sonido',
   formato: 'Formato y duración',
-  publicacion: 'Publicación'
+  publicacion: 'Publicación',
+  estilo: 'Aprendizajes de estilos'
 };
 
 const normal = (s = '') => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').trim();

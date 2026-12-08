@@ -1,0 +1,30 @@
+{
+  "id": "auto-por-modo",
+  "nombre": "Automática por modo",
+  "descripcion": "Busca una cama libre según el modo (Pulso, Tensión, Contemplativo) y la mezcla bajo la voz.",
+  "herramienta": "musica",
+  "valores": {
+    "auto": true,
+    "busquedas": {
+      "pulso": [
+        "upbeat cinematic electronic",
+        "energetic indie electronic",
+        "upbeat electronic"
+      ],
+      "tension": [
+        "dark cinematic tension",
+        "suspense drone",
+        "dark ambient"
+      ],
+      "contemplativo": [
+        "ambient piano calm",
+        "soft ambient piano",
+        "calm ambient"
+      ]
+    },
+    "bajoVoz": -7,
+    "hueco": -1,
+    "entrada": 0.4,
+    "salida": 1.5
+  }
+}

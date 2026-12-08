@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import {existsSync} from 'node:fs';
 import {join, resolve, isAbsolute, relative} from 'node:path';
 import {createHash} from 'node:crypto';
+import {escenasDeTablaTecnica} from './guion-en-disco.mjs';
 
 const narration = scenes => scenes.map(s=>s.locucion||s.text||'').join(' ').normalize('NFKC').replace(/\s+/g,' ').trim();
 
@@ -15,13 +16,27 @@ function parseRelaxedJson(text) {
  }
 }
 
+// The director's root technical script is the approved one: the app can still hold an older draft.
+export async function approvedScenes(body) {
+ const fromApp=Array.isArray(body.guionEscenas)?body.guionEscenas:[];
+ if(!body.researchPath)return fromApp;
+ const technicalScript=join(resolve(body.researchPath),'guion.md');
+ if(!existsSync(technicalScript))return fromApp;
+ const technical=escenasDeTablaTecnica(await fs.readFile(technicalScript,'utf8'));
+ return technical.length?technical:fromApp;
+}
+
 // Only the matching episode may contribute resources. Never choose the first directory
 // or the globally "active" script: those can belong to another open project.
 export async function collectProductionInputs({dir,body,root,input}) {
  let source = body.researchPath ? resolve(body.researchPath) : root;
  const segments = join(source,'guiones','segments.json');
- if(existsSync(segments)) {
-  const saved=parseRelaxedJson(await fs.readFile(segments,'utf8'));
+ const technicalScript = join(source,'guion.md');
+ // Match the root technical script the studio displays, not obsolete generated segments.
+ const technicalScenes = body.researchPath && existsSync(technicalScript)
+  ? escenasDeTablaTecnica(await fs.readFile(technicalScript,'utf8')) : [];
+ if(technicalScenes.length || existsSync(segments)) {
+  const saved=technicalScenes.length ? technicalScenes : parseRelaxedJson(await fs.readFile(segments,'utf8'));
   if(narration(Array.isArray(saved)?saved:saved.escenas||[])!==narration(input)) {
    if(body.researchPath)throw new Error('Los recursos pertenecen a otro guion. Actualiza la investigación del proyecto antes de producir.');
    source=null; // A shared legacy workspace is not evidence of project ownership.

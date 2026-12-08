@@ -3,6 +3,7 @@
 // en vez de quedarse sin guion mientras el chat asegura que ya existe.
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
+import { parsearTablasMarkdown } from './proceso-estilo.mjs';
 
 const leer = (ruta) => { try { return readFileSync(ruta, 'utf8'); } catch { return null; } };
 const leerJson = (ruta) => { try { return JSON.parse(readFileSync(ruta, 'utf8')); } catch { return null; } };
@@ -31,6 +32,26 @@ export function escenasDeMarkdown(md) {
     .filter((e) => contar(e.locucion) >= 2);
 }
 
+// Guion técnico de un estilo del Laboratorio (guion.md en la raíz): una tabla con una fila por plano y la narración entre «».
+export function escenasDeTablaTecnica(md) {
+  const norm = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  for (const tabla of parsearTablasMarkdown(md)) {
+    const cNarr = tabla.columnas.find((c) => /narracion|que digo/.test(norm(c)));
+    if (!cNarr) continue;
+    const cDur = tabla.columnas.find((c) => /^dur/.test(norm(c)));
+    const cEsc = tabla.columnas.find((c) => /escena|plano|^#$/.test(norm(c)));
+    const escenas = tabla.filas
+      .map((f) => ({
+        nombre: String(f[cEsc] || '').trim(),
+        duracionSegundos: cDur ? Number(String(f[cDur]).replace(',', '.').replace(/[^\d.]/g, '')) || null : null,
+        locucion: [...String(f[cNarr] || '').matchAll(/«([^»]+)»/g)].map((m) => m[1].trim()).join(' ')
+      }))
+      .filter((e) => contar(e.locucion) >= 2);
+    if (escenas.length) return escenas;
+  }
+  return [];
+}
+
 function escenasDeJson(json) {
   const lista = Array.isArray(json) ? json : Array.isArray(json?.escenas) ? json.escenas : [];
   return lista
@@ -45,8 +66,10 @@ function escenasDeJson(json) {
 export function leerGuionDeDisco(cwd, { desde = 0, selectedVoice = 'Achird', topic = '' } = {}) {
   if (!cwd || !existsSync(cwd)) return null;
   const g = (f) => join(cwd, 'guiones', f);
-  const md = leer(g('guion.md'));
+  const mdRaiz = leer(join(cwd, 'guion.md'));
+  const md = mdRaiz && escenasDeTablaTecnica(mdRaiz).length ? mdRaiz : leer(g('guion.md'));
   const fuentes = [
+    { ruta: join(cwd, 'guion.md'), escenas: () => escenasDeTablaTecnica(leer(join(cwd, 'guion.md'))) },
     { ruta: g('tutorial.json'), escenas: () => escenasDeJson(leerJson(g('tutorial.json'))) },
     { ruta: g('flujo.json'), escenas: () => escenasDeJson(leerJson(g('flujo.json'))) },
     { ruta: g('segments.json'), escenas: () => escenasDeJson(leerJson(g('segments.json'))) },

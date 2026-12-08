@@ -150,21 +150,41 @@ export function medirEfecto(x, sr = SR_MEDIR) {
 
 // ───────────────────────── Elegir y colocar efectos ─────────────────────────
 
-/** categoría → { archivo, offset, vol, alinear, origen } con lo elegido por la IA o el kit del estilo. */
+/** Las tomas del kit de una categoría que existen en disco (una o varias para rotar). */
+function tomasDelKit(def, skillsDir) {
+  if (!skillsDir) return []
+  const tomas = def.tomas?.length ? def.tomas : def.kit ? [def.kit] : []
+  return tomas
+    .map((t) => ({ ...t, archivo: join(skillsDir, t.estilo, 'sfx', t.archivo) }))
+    .filter((t) => existsSync(t.archivo))
+}
+
+/** categoría → { archivo, offset, vol, alinear, origen } (y `tomas` solo cuando de verdad hay varias tomas). */
 export async function resolverSonidos(estilo, plan, { skillsDir } = {}) {
   const perfil = perfilDe(estilo)
   const sonidos = {}
   for (const [cat, def] of Object.entries(perfil?.efectos || {})) {
     const elegido = plan?.efectos?.[cat]
-    const kit = def.kit && skillsDir ? join(skillsDir, def.kit.estilo, 'sfx', def.kit.archivo) : null
-    const archivo = elegido?.archivo || (kit && existsSync(kit) ? kit : null)
-    if (!archivo) continue
+    // Lo elegido en el plan manda: una sola toma, sin rotación. Si no, las tomas grabadas del kit del estilo.
+    const tomas = elegido ? [{ archivo: elegido.archivo }] : tomasDelKit(def, skillsDir)
+    if (!tomas.length) continue
     const origen = elegido ? 'elegido' : 'kit'
-    let medida = null
-    try { medida = medirEfecto(await decodificar(archivo, { dur: Math.max(def.maxDur * 2, 6) })) } catch (e) { sonidos[cat] = { archivo, origen, error: `no se pudo leer: ${e.message}` }; continue }
-    // El kit ya trae su desfase afinado a mano; lo de Epidemic Sound se mide.
-    const offset = origen === 'kit' && Number.isFinite(def.kitOffset) ? def.kitOffset : def.alinear === 'pico' ? medida.pico : medida.ataque
-    sonidos[cat] = { archivo, origen, offset, vol: def.vol, alinear: def.alinear, maxDur: def.maxDur, medida, titulo: elegido?.titulo || null }
+    const resueltas = []
+    let error = null
+    for (const [i, toma] of tomas.entries()) {
+      let medida = null
+      try { medida = medirEfecto(await decodificar(toma.archivo, { dur: Math.max(def.maxDur * 2, 6) })) } catch (e) { error = `no se pudo leer: ${e.message}`; continue }
+      // El kit puede traer su desfase afinado a mano para su toma base; las demás se miden una por una.
+      const offset = i === 0 && origen === 'kit' && Number.isFinite(def.kitOffset) ? def.kitOffset : def.alinear === 'pico' ? medida.pico : medida.ataque
+      resueltas.push({ archivo: toma.archivo, offset, ganancia: toma.ganancia ?? 1, medida })
+    }
+    if (!resueltas.length) { sonidos[cat] = { archivo: tomas[0].archivo, origen, error }; continue }
+    const base = resueltas[0]
+    // Una sola toma es el caso de siempre: mismo objeto que antes, sin el campo de variantes.
+    sonidos[cat] = {
+      archivo: base.archivo, origen, offset: base.offset, vol: def.vol, alinear: def.alinear, maxDur: def.maxDur, medida: base.medida, titulo: elegido?.titulo || null,
+      ...(resueltas.length > 1 ? { tomas: resueltas } : {})
+    }
   }
   return sonidos
 }
@@ -174,31 +194,64 @@ export function sonidosKit(estilo, skillsDir) {
   const perfil = perfilDe(estilo)
   const s = {}
   for (const [cat, def] of Object.entries(perfil?.efectos || {})) {
-    if (!def.kit) continue
-    const archivo = join(skillsDir, def.kit.estilo, 'sfx', def.kit.archivo)
-    if (existsSync(archivo)) s[cat] = { archivo, origen: 'kit', offset: def.kitOffset || 0, vol: def.vol, alinear: def.alinear, maxDur: def.maxDur }
+    const tomas = tomasDelKit(def, skillsDir).map((t) => ({ archivo: t.archivo, offset: def.kitOffset || 0, ganancia: t.ganancia ?? 1 }))
+    if (!tomas.length) continue
+    s[cat] = {
+      archivo: tomas[0].archivo, origen: 'kit', offset: tomas[0].offset, vol: def.vol, alinear: def.alinear, maxDur: def.maxDur,
+      ...(tomas.length > 1 ? { tomas } : {})
+    }
   }
   return s
 }
 
 /**
  * Pone cada evento del estilo en su sonido: [{ancla, tipo, vol?}] → [{t, archivo, vol, categoria, ancla, tipo}].
- * `t` es cuándo empieza el ARCHIVO: el ancla menos su desfase, así el golpe cae en el cuadro del evento.
+ * `t` es cuándo empieza el ARCHIVO: el ancla menos su desfase, así el golpe cae en el cuadro del evento. Las tomas de
+ * una categoría rotan en el orden en que sus eventos realmente suenan, así un montaje largo no repite el mismo sample.
  * Como mucho un efecto cada 0,12 s (salvo los ticks de un contador).
  */
 export function colocar(eventos, sonidos, estilo) {
   const perfil = perfilDe(estilo)
   const salida = []
+  const vueltas = new Map()
   for (const ev of [...eventos].sort((a, b) => a.ancla - b.ancla)) {
     const categoria = perfil?.eventos?.[ev.tipo]
     const s = categoria && sonidos[categoria]
     if (!s || s.error) continue
-    const t = ev.ancla - (s.offset || 0)
+    const tomas = s.tomas?.length > 1 ? s.tomas : null
+    const vuelta = tomas ? vueltas.get(categoria) || 0 : 0
+    const toma = tomas ? tomas[vuelta % tomas.length] : null
+    const t = ev.ancla - (toma ? toma.offset : s.offset || 0)
     const previo = salida.at(-1)
     if (previo && t - previo.t < 0.12 && categoria !== 'tick') continue
-    salida.push({ t: r3(t), archivo: s.archivo, vol: ev.vol ?? s.vol, categoria, ancla: r3(ev.ancla), tipo: ev.tipo })
+    // La vuelta avanza solo cuando el evento suena de verdad (los que caen antes de cero se descartan abajo).
+    if (tomas && t >= 0) vueltas.set(categoria, vuelta + 1)
+    const volumen = ev.vol ?? s.vol
+    salida.push({
+      t: r3(t), archivo: toma ? toma.archivo : s.archivo,
+      vol: toma && toma.ganancia !== 1 ? r3(volumen * toma.ganancia) : volumen,
+      categoria, ancla: r3(ev.ancla), tipo: ev.tipo
+    })
   }
   return salida.filter((e) => e.t >= 0)
+}
+
+/** Limita el RMS y pico de un efecto para que ningún archivo suene estridente frente a los demás. */
+function nivelarEfecto(m) {
+  let sumSq = 0, peak = 0
+  for (let i = 0; i < m.length; i++) {
+    const a = Math.abs(m[i])
+    sumSq += m[i] * m[i]
+    if (a > peak) peak = a
+  }
+  const rms = Math.sqrt(sumSq / Math.max(1, m.length))
+  const maxRms = 0.251 // -12 dBFS
+  const maxPeak = 0.891 // -1 dBFS
+  const gain = Math.min(1, rms > maxRms ? maxRms / rms : 1, peak > maxPeak ? maxPeak / peak : 1)
+  if (gain >= 0.99) return m
+  const out = new Float32Array(m.length)
+  for (let i = 0; i < m.length; i++) out[i] = m[i] * gain
+  return out
 }
 
 /** La pista de efectos (mono 48 kHz, WAV 16 bits). Corta cada efecto a su duración máxima con un fundido. */
@@ -206,7 +259,7 @@ export async function pistaEfectos(eventos, total, salida, { sonidos = {} } = {}
   const pista = new Float32Array(Math.ceil((total + 1) * SR))
   const cache = new Map()
   for (const e of eventos) {
-    if (!cache.has(e.archivo)) cache.set(e.archivo, await decodificar(e.archivo, { sr: SR }))
+    if (!cache.has(e.archivo)) cache.set(e.archivo, nivelarEfecto(await decodificar(e.archivo, { sr: SR })))
     const m = cache.get(e.archivo)
     const max = Math.min(m.length, Math.round((sonidos[e.categoria]?.maxDur || 30) * SR))
     const cola = Math.min(max, Math.round(0.05 * SR))
@@ -303,11 +356,12 @@ export async function mezclarMusica({ voz, musica, inicio = 0, total, perfil, sa
   for (let i = 0; i < n; i++) { const a = lineal[i], b = lineal[Math.min(n - 1, i + 1)]; for (let j = 0; j < k; j++) env[i * k + j] = a + (b - a) * j / k }
   const envArchivo = `${salida}.env.f32`
   await fs.writeFile(envArchivo, Buffer.from(env.buffer))
+  const eqMusica = perfil.musica.realceBajos ? ',equalizer=f=80:width_type=o:width=1.2:g=5,equalizer=f=2800:width_type=o:width=1.4:g=-2' : ''
   try {
     await exec(ffmpegBin(), ['-nostdin', '-v', 'error', '-y',
       '-stream_loop', '-1', ...(inicio ? ['-ss', String(inicio)] : []), '-i', musica,
       '-f', 'f32le', '-ar', '1000', '-ac', '1', '-i', envArchivo,
-      '-filter_complex', `[0:a]${await aEstereo(musica)},atrim=0:${total.toFixed(3)},asetpts=N/SR/TB[m];[1:a]aresample=${SR},aformat=sample_fmts=flt,pan=stereo|c0=c0|c1=c0,apad[e];[m][e]amultiply,atrim=0:${total.toFixed(3)}[o]`,
+      '-filter_complex', `[0:a]${await aEstereo(musica)}${eqMusica},atrim=0:${total.toFixed(3)},asetpts=N/SR/TB[m];[1:a]aresample=${SR},aformat=sample_fmts=flt,pan=stereo|c0=c0|c1=c0,apad[e];[m][e]amultiply,atrim=0:${total.toFixed(3)}[o]`,
       '-map', '[o]', '-c:a', 'pcm_s24le', '-t', total.toFixed(3), salida], { maxBuffer: 64 * 1024 * 1024 })
   } finally { await fs.rm(envArchivo, { force: true }) }
   return { archivo: salida, gBase: r1(gBase), vozRef: r1(vozRef), musicaRef: r1(musicaRef) }
@@ -319,17 +373,20 @@ export async function mezclarMusica({ voz, musica, inicio = 0, total, perfil, sa
 export async function comprobarEfectos({ eventos, sonidos, pista, estilo, fps = 30 }) {
   const errores = [], avisos = []
   const perfil = perfilDe(estilo)
+  const enLaCategoria = (s, archivo) => s.archivo === archivo || Boolean(s.tomas?.some((t) => t.archivo === archivo))
   for (const [cat, s] of Object.entries(sonidos)) {
     if (s.error) { errores.push(`«${cat}»: ${s.error}`); continue }
-    if (s.medida?.silencioso) errores.push(`«${cat}» (${s.titulo || s.archivo}) está en silencio.`)
+    for (const medida of s.tomas?.length ? s.tomas.map((t) => t.medida) : [s.medida]) {
+      if (medida?.silencioso) errores.push(`«${cat}» (${s.titulo || s.archivo}) está en silencio.`)
+    }
     if (s.medida && s.medida.dur > s.maxDur * 1.5 && s.origen === 'elegido') avisos.push(`«${cat}» dura ${s.medida.dur} s (máx. ${s.maxDur} s): se recorta con un fundido.`)
     if (s.origen === 'elegido' && s.alinear === 'ataque' && s.medida?.ataque > 0.25) avisos.push(`«${cat}» tarda ${s.medida.ataque} s en sonar; se adelanta para que caiga en su cuadro.`)
   }
-  // el sonido que le toca a cada evento
+  // el sonido que le toca a cada evento (cualquiera de las tomas de su categoría)
   for (const e of eventos) {
     const esperado = perfil?.eventos?.[e.tipo]
     if (e.categoria !== esperado) errores.push(`${e.tipo} en ${e.ancla} s suena como «${e.categoria}» y le toca «${esperado}».`)
-    else if (sonidos[esperado] && e.archivo !== sonidos[esperado].archivo) errores.push(`${e.tipo} en ${e.ancla} s no usa el sonido elegido para «${esperado}».`)
+    else if (sonidos[esperado] && !enLaCategoria(sonidos[esperado], e.archivo)) errores.push(`${e.tipo} en ${e.ancla} s no usa el sonido elegido para «${esperado}».`)
   }
   // dónde suena de verdad: en la pista ya hecha, cada efecto aislado (sin vecinos a menos de 0,3 s)
   const x = await decodificar(pista, { sr: SR_MEDIR })
@@ -453,7 +510,12 @@ export async function mezclarSonido({ estilo, proyecto, skillsDir, soloVideo, vo
     estilo,
     plan: plan ? 'sonido/plan.json' : null,
     musica: mus ? { archivo: musica, titulo: plan?.musica.titulo || null, motivo: plan?.musica.motivo || 'música de fuentes/', ...mus, ...mu.metricas } : { usar: false, motivo: plan?.musica.motivo || 'sin música' },
-    efectos: Object.fromEntries(Object.entries(sonidos).map(([c, s]) => [c, { origen: s.origen, titulo: s.titulo, archivo: s.archivo, desfase: s.offset, alinear: s.alinear, usos: colocados.filter((e) => e.categoria === c).length }])),
+    // Las tomas que de verdad sonaron, cada una con su desfase y su ganancia (no solo la primera de la categoría).
+    efectos: Object.fromEntries(Object.entries(sonidos).map(([c, s]) => [c, {
+      origen: s.origen, titulo: s.titulo, archivo: s.archivo, desfase: s.offset, alinear: s.alinear,
+      usos: colocados.filter((e) => e.categoria === c).length,
+      ...(s.tomas?.length > 1 ? { tomas: s.tomas.map((t) => ({ archivo: t.archivo, desfase: t.offset, ganancia: t.ganancia ?? 1, usos: colocados.filter((e) => e.categoria === c && e.archivo === t.archivo).length })) } : {})
+    }])),
     colocados: colocados.length,
     medidos: ef.medidos,
     enSuCuadro: ef.enSuCuadro,

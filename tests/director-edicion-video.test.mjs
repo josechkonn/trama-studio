@@ -155,3 +155,22 @@ test('leerGuionDeDisco preserves tutorial.json metadata (sitio, portada, capitul
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('the follow-up chat prompt for tutorial-web requires editing guiones/tutorial.json before prepare_video', async () => {
+  const { buildFollowUpChatPrompt } = await import('../server.mjs');
+  const prompt = buildFollowUpChatPrompt({
+    topic: 'siguio el mismo error, ingresar en el input de cantidad aunque sea un 1',
+    style: 'tutorial-web',
+    format: 'horizontal',
+    projectContext: { titulo: 'Cómo crear un insumo' },
+    state: entregado,
+    cwd: '/tmp/tutorial-x',
+    historial: [
+      { sender: 'user', text: 'al pan brioche no le añadio una cantidad' }
+    ]
+  });
+  assert.match(prompt, /guiones\/tutorial\.json/);
+  assert.match(prompt, /NO\s+(?:lee|aplica|usa)\s+`?visualNote`?/i);
+  assert.match(prompt, /"type":"prepare_video","regenerate":true\}/);
+  assert.doesNotMatch(prompt, /"type":"prepare_video","regenerate":true,"visualNote"/);
+});

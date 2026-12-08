@@ -36,6 +36,72 @@ class FakeRpc {
 }
 const run = (rpc, extra={}) => runCodexSession({cwd:'/tmp',model:'codex:test-model',effort:'xhigh',userPrompt:'test',createRpc:()=>rpc,...extra});
 
+function correctionRpc(secondTurn) {
+  const rpc = new FakeRpc('wait');
+  const request = rpc.request.bind(rpc);
+  let turns = 0;
+  rpc.request = async (method, params) => {
+    const result = await request(method, params);
+    if (method === 'turn/start') {
+      const id = `turn-${++turns}`;
+      setImmediate(() => {
+        if (id === 'turn-2') return secondTurn(rpc, id);
+        rpc.emit('item/completed', { threadId: 'thread', item: { type: 'agentMessage', id: 'first', text: 'invalid' } });
+        rpc.emit('turn/completed', { threadId: 'thread', turn: { id, status: 'completed' } });
+      });
+      return { turn: { id } };
+    }
+    return result;
+  };
+  return rpc;
+}
+
+test('repairs invalid output once in the same thread without retaining rejected text', async () => {
+  const rpc = correctionRpc((rpc, id) => {
+    rpc.emit('item/completed', { threadId: 'thread', item: { type: 'agentMessage', id: 'second', text: 'valid' } });
+    rpc.emit('turn/completed', { threadId: 'thread', turn: { id, status: 'completed' } });
+  });
+  const result = await run(rpc, { validateResponse: text => text === 'valid' });
+  assert.equal(result.chatText, 'valid');
+  assert.equal(rpc.calls.filter(c => c.method === 'thread/start').length, 1);
+  const turns = rpc.calls.filter(c => c.method === 'turn/start');
+  assert.equal(turns.length, 2);
+  assert.equal(turns[1].params.threadId, 'thread');
+  assert.match(turns[1].params.input[0].text, /formato/);
+  assert.equal(rpc.closed, true);
+});
+
+test('keeps valid and unvalidated output single-turn and caps invalid output at two turns', async () => {
+  for (const validateResponse of [undefined, text => text === 'hello world', () => false]) {
+    const rpc = new FakeRpc();
+    const result = run(rpc, { validateResponse });
+    const invalid = validateResponse && !validateResponse('hello world');
+    if (invalid) await assert.rejects(result, /formato/);
+    else assert.equal((await result).chatText, 'hello world');
+    assert.equal(rpc.calls.filter(c => c.method === 'turn/start').length, invalid ? 2 : 1);
+  }
+});
+
+test('propagates repair failure and disconnection', async () => {
+  for (const method of ['turn/completed', 'connection/closed']) {
+    const rpc = correctionRpc((rpc, id) => rpc.emit(method, {
+      threadId: 'thread', error: 'repair disconnected', turn: { id, status: 'failed', error: { message: 'repair failed' } }
+    }));
+    await assert.rejects(run(rpc, { validateResponse: () => false }), /repair/);
+    assert.equal(rpc.closed, true);
+  }
+});
+
+test('steers and interrupts the correction turn', async () => {
+  const controller = new AbortController();
+  let session;
+  const rpc = correctionRpc(() => { void session.steer('adjust'); controller.abort(); });
+  await assert.rejects(run(rpc, { validateResponse: () => false, signal: controller.signal, onReady: value => { session = value; } }), /cancelado/);
+  assert.equal(rpc.calls.find(c => c.method === 'turn/steer').params.expectedTurnId, 'turn-2');
+  assert.equal(rpc.calls.find(c => c.method === 'turn/interrupt').params.turnId, 'turn-2');
+  assert.equal(rpc.closed, true);
+});
+
 test('provider prefix separates Codex from GPT-OSS / Antigravity',()=>{
   assert.equal(isCodexModel('codex:test-model'),true);
   assert.equal(isCodexModel('gpt-oss-120b'),false);
@@ -137,4 +203,34 @@ rl.on('line',line=>{const m=JSON.parse(line);
     await rpc.request('approval');assert.deepEqual(await approval,{decision:'decline'});
     await assert.rejects(rpc.request('exit'),/cerró/);
   }finally{rpc.close();await rm(dir,{recursive:true,force:true});}
+});
+
+test('steers graceful wrap-up at maxTurns and hard-interrupts if tool calls keep running past grace budget', async () => {
+  const rpc = new FakeRpc('wait');
+  const origReq = rpc.request.bind(rpc);
+  rpc.request = async (method, params) => {
+    const res = await origReq(method, params);
+    if (method === 'turn/start') {
+      setImmediate(() => {
+        rpc.emit('turn/started', { threadId: 'thread', turn: { id: 'turn' } });
+        for (let i = 1; i <= 3; i++) {
+          rpc.emit('item/started', { threadId: 'thread', item: { id: `c${i}`, type: 'commandExecution', command: 'echo hi' } });
+        }
+        // Simulate runaway continuing 10 more tool calls past maxTurns
+        for (let i = 4; i <= 13; i++) {
+          rpc.emit('item/started', { threadId: 'thread', item: { id: `c${i}`, type: 'commandExecution', command: 'echo loop' } });
+        }
+        rpc.emit('item/completed', { threadId: 'thread', item: { type: 'agentMessage', id: 'm1', text: 'wrapped' } });
+        rpc.emit('turn/completed', { threadId: 'thread', turn: { id: 'turn', status: 'completed' } });
+      });
+    }
+    return res;
+  };
+  const result = await run(rpc, { maxTurns: 3 });
+  assert.equal(result.chatText, 'wrapped');
+  const steers = rpc.calls.filter(c => c.method === 'turn/steer');
+  assert.equal(steers.length, 1);
+  assert.match(steers[0].params.input[0].text, /límite de pasos/i);
+  const interrupts = rpc.calls.filter(c => c.method === 'turn/interrupt');
+  assert.equal(interrupts.length, 1);
 });

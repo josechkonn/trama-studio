@@ -55,6 +55,10 @@ scratch/cartoon-3d/
 .mcp.json
 odd/
 skills/
+# Shipped Cine audio is not local AI skill state.
+!/resources/skills/
+/resources/skills/*
+!/resources/skills/cine-director/
 build/win-redist/*.exe
 
 

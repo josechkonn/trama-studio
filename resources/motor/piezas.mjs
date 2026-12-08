@@ -9,6 +9,7 @@
  *   - macOS Apple Silicon: osxexperts.net 9.1. Its page lists a different sha256 than the file
  *     it serves; the hash pinned here is the one computed from the served file on 2026-11-27.
  *   - macOS Intel: evermeet.cx 9.1 (GPL, libx264/freetype/libass).
+ *   - macOS mirrors: Martin Riedl's 9.1 static builds (GPL, freetype/x264); their hashes match the published .sha256.
  * Each build was checked to contain every filter and encoder in FILTROS_REQUERIDOS / CODIFICADORES_REQUERIDOS.
  */
 
@@ -31,18 +32,28 @@ export const CODIFICADORES_REQUERIDOS = ['libx264', 'aac'];
 
 const FFB = 'https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-10-31-12-59';
 const AMBOS = ['ffmpeg', 'ffprobe'];
+const RIEDL = 'https://ffmpeg.martin-riedl.de/download/macos';
 
 export const MANIFIESTO_FFMPEG = {
   'darwin-arm64': [
-    { url: 'https://www.osxexperts.net/ffmpeg91arm.zip', sha256: '2d645bb619ba294ae7a4f7a01aa251d549610bfdcd82c7ec03fc963afcb59d5a', contiene: ['ffmpeg'] },
-    { url: 'https://www.osxexperts.net/ffprobe91arm.zip', sha256: '32e8c86f5373dacdfddb30724342b11ef07dfdbfaa2f8062912e8d719f979c7e', contiene: ['ffprobe'] }
+    // osxexperts.net stopped resolving on 2026-12-08: Martin Riedl's 9.1 build as mirror.
+    { url: 'https://www.osxexperts.net/ffmpeg91arm.zip', sha256: '2d645bb619ba294ae7a4f7a01aa251d549610bfdcd82c7ec03fc963afcb59d5a', contiene: ['ffmpeg'],
+      alternativas: [{ url: `${RIEDL}/arm64/1795207104_9.1/ffmpeg.zip`, sha256: '1f66e9a690a7f1c9e60b012379f8869c11818d1797f45b21dbb2f2564ba61ae1' }] },
+    { url: 'https://www.osxexperts.net/ffprobe91arm.zip', sha256: '32e8c86f5373dacdfddb30724342b11ef07dfdbfaa2f8062912e8d719f979c7e', contiene: ['ffprobe'],
+      alternativas: [{ url: `${RIEDL}/arm64/1795207104_9.1/ffprobe.zip`, sha256: '6ef2df5f575042923a28537ab37adf936f28bf3e7b85de23a1447ed447ec1dbd' }] }
   ],
   'darwin-x64': [
     // evermeet rate-limits shared IPs (HTTP 429 seen on GitHub runners): osxexperts 8.0 Intel as mirror.
     { url: 'https://evermeet.cx/ffmpeg/ffmpeg-9.1.zip', sha256: '9962f7b3c01af9ac89673c91df9ef998343a280ac0857c295e2d2a301820598a', contiene: ['ffmpeg'],
-      alternativas: [{ url: 'https://www.osxexperts.net/ffmpeg80intel.zip', sha256: '2d24d22db78c87f394a5822867acd5c5dc5e762cd261a44bd26923f3a5af3e07' }] },
+      alternativas: [
+        { url: `${RIEDL}/amd64/1795212433_9.1/ffmpeg.zip`, sha256: '35b3d82cccc2c1d644d49d15f5e57eb913a08ef68f798042c90eecec62c51f1e' },
+        { url: 'https://www.osxexperts.net/ffmpeg80intel.zip', sha256: '2d24d22db78c87f394a5822867acd5c5dc5e762cd261a44bd26923f3a5af3e07' }
+      ] },
     { url: 'https://evermeet.cx/ffmpeg/ffprobe-9.1.zip', sha256: 'fe81b028c213d6387a5c6b315692b3ceddcd31eb6dae55bbcae257a862573918', contiene: ['ffprobe'],
-      alternativas: [{ url: 'https://www.osxexperts.net/ffprobe80intel.zip', sha256: '0b6576104a95c1b39d4939e2df86f8f7cf1d55287ff57da48777d94605d12feb' }] }
+      alternativas: [
+        { url: `${RIEDL}/amd64/1795212433_9.1/ffprobe.zip`, sha256: '41ca7b7cba7992e33f1da3f1bf54db8ec103a4d387b1bfac3162062e8b1074ad' },
+        { url: 'https://www.osxexperts.net/ffprobe80intel.zip', sha256: '0b6576104a95c1b39d4939e2df86f8f7cf1d55287ff57da48777d94605d12feb' }
+      ] }
   ],
   'win32-x64': [
     { url: `${FFB}/ffmpeg-n8.1.3-27-g8dca1586f4-win64-gpl-8.1.zip`, sha256: '401dffcf14c301082e1fc03b0bc876b92ea676bfc521fc56e80a1537d137034f', contiene: AMBOS }

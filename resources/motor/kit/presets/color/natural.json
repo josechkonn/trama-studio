@@ -1,0 +1,16 @@
+{
+  "id": "natural",
+  "nombre": "Natural",
+  "descripcion": "Casi neutro: sin halación, viñeta ni grano, saturación casi original.",
+  "herramienta": "color",
+  "valores": {
+    "levantarNegros": 0.01,
+    "techoLuces": 0.98,
+    "saturacion": 0.97,
+    "contraste": 1,
+    "mezclaTemperatura": 0.15,
+    "halacion": 0,
+    "vineta": false,
+    "grano": 0
+  }
+}

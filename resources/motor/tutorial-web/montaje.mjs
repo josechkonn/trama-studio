@@ -23,6 +23,7 @@ import { leerCredenciales, leerCredencialesPorSitio, sanearCredenciales, tieneMa
 import { tokenize, normalizeWord, matchTokens, alignScenes, masterVideo, ffmpegBin } from '../medicion.mjs'
 import { mezclarSonido, resumirInforme } from '../sonido/motor.mjs'
 import { pintarMiniatura, tituloCorto } from '../miniatura.mjs'
+import { estiloUsuarioParaManifest } from '../estilo-usuario-runtime.mjs'
 
 const exec = promisify(execFile)
 const FPS = 30
@@ -431,6 +432,7 @@ export function crearTutorialWeb({ dirFor, transcribe, motorDir }) {
       // Compatibilidad con el monitor de composición: lo mínimo de una escena.
       manifest.scenes = manifest.escenas.map((e) => ({ id: e.id, title: e.titulo, text: e.locucion, duration: e.duracion }))
       if (prior?.render) manifest.render = prior.render
+      { const estiloUsuario = estiloUsuarioParaManifest(body, prior); if (estiloUsuario) manifest.estiloUsuario = estiloUsuario }
       // Reintento con el mismo guion y la misma voz: misma revisión, así la grabación sigue donde se quedó.
       if (prior && prior.audio?.sha256 === manifest.audio.sha256 && prior.format === manifest.format && JSON.stringify(prior.escenas) === JSON.stringify(manifest.escenas)) manifest.revision = prior.revision
       await atomico(join(dir, 'manifest.json'), manifest)

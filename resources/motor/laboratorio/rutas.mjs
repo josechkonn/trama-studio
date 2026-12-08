@@ -1,6 +1,7 @@
 // Rutas HTTP del Laboratorio (/api/laboratorio/*). El servidor le pasa sus motores (IA, voz, imágenes) para no
 // duplicar nada: aquí solo se arma el contexto, se habla con la IA, se corre el council y se guardan demos y decisiones.
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { reglasEficiencia } from '../eficiencia.mjs';
+import { cpSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { basename, join, resolve, sep } from 'node:path';
 import { appDataDir } from '../plataforma.mjs';
 import {
@@ -11,8 +12,12 @@ import {
 import { analizarCuentaPropia } from '../creador/algoritmo.mjs';
 import { leerConfigCreador, leerCuentaPropia } from '../creador/config.mjs';
 import { analizarCuentaYouTube, cruzarTikTokYYouTube, leerCuentaYouTube } from '../creador/youtube.mjs';
+import { mcpKit } from '../kit/kit-mcp.mjs';
+import { bloqueKitParaArquitecto, resumenAprendizajesParaIA } from '../kit/aprendizajes.mjs';
+import { resumenKitParaIA, presetsDeWorkspace } from '../kit/catalogo.mjs';
 import { AMBITOS, cambiarEstadoDecision, guardarDecision, listarDecisiones } from './decisiones.mjs';
 import { generarImagenDemo, listarPersonajes, montarVideoDemo, referenciasDePersonaje } from './demos.mjs';
+import { crearRegistroActividad } from './actividad.mjs';
 import {
   agregarAlVault, actualizarItemVault, carpetaVault, correrCouncil, crearConversacion, eliminarConversacion,
   eliminarItemVault, enmarcarPregunta, guardarConversacion, historialParaPrompt, leerConversacion, leerVault,
@@ -20,8 +25,14 @@ import {
 } from './laboratorio.mjs';
 import {
   eliminarEstiloUsuario, exportarEstiloZip, guardarEstiloUsuario, importarEstiloZip,
-  inspeccionarEstiloZip, leerEstiloUsuario, listarEstilosUsuario
+  inspeccionarEstiloZip, leerEstiloUsuario, listarEstilosUsuario, cambiarActivoEstilo,
+  leerComposicionDeSync, leerHerramientasDeSync, CARPETA_ESTILOS_USUARIO
 } from '../estilos-paquete.mjs';
+import { generarPruebaVisualEstilo } from './prueba-visual.mjs';
+import { criticarVideo } from '../critico-visual.mjs';
+import {
+  correrPruebaReal, hashPaqueteEstilo, mensajeRonda, promptCorreccionDesdeCritica, promptProduccionPrueba, resumenPruebaReal
+} from './prueba-real.mjs';
 import {
   adjuntarReferenciasAlBorrador, analizarReferenciasConSubagentes, aplicarPropuestaEstilo, combinarReferenciasVideo,
   crearSesionEstilo, crearSesionEstiloDesdeAnalisis, eliminarSesionEstilo,
@@ -201,11 +212,14 @@ export function registrarLaboratorio(app, deps) {
     return lineas.join('\n');
   }
 
-  const preguntarIA = (ws, { model, effort, cwd = null, timeoutMs = 6 * 60 * 1000 }) => async (texto, etiqueta) => {
+  const preguntarIA = (ws, { model, effort, cwd = null, timeoutMs = 6 * 60 * 1000, maxTurns = null, mcpExtra = [] }) => async (texto, etiqueta, onEvent = () => {}, images = []) => {
     const r = await ejecutarAcp({
       projectId: `lab-${etiqueta}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      model, effort, text: texto, customWorkspacePath: cwd || join(ws, 'laboratorio'), promptTimeoutMs: timeoutMs
-    });
+      model, effort, text: texto, customWorkspacePath: cwd || join(ws, 'laboratorio'), promptTimeoutMs: timeoutMs,
+      ...(Number.isInteger(maxTurns) && maxTurns > 0 ? { maxTurns } : {}),
+      ...(mcpExtra.length ? { mcpExtra } : {}),
+      ...(images.length ? { images } : {})
+    }, onEvent);
     return r?.chatText || '';
   };
 
@@ -274,8 +288,22 @@ export function registrarLaboratorio(app, deps) {
     texto: `No pude ${tipo === 'council' ? 'terminar el council' : 'responder'} con **${nombreModelo(modelo)}**: ${e?.message || e}.\n\nTu pregunta quedó guardada. Elige otro modelo arriba y pulsa «Reintentar».`
   });
 
+  const nuevoTrabajo = (trabajo, base) => {
+    const registro = crearRegistroActividad({ base });
+    const t = { listos: [], desde: new Date().toISOString(), ...trabajo, get actividad() { return registro.lista(); } };
+    Object.defineProperty(t, 'registro', { value: registro }); // no se serializa
+    return t;
+  };
+
+  /** onEvent del trabajo `id`; si es un reintento, deja antes un aviso en la actividad. */
+  const actividadDe = (id, intento = 0) => {
+    const onEvent = trabajos.get(id)?.registro?.onEvent;
+    if (onEvent && intento) onEvent({ type: 'thinking_delta', delta: `🔄 Reintentando: la respuesta no era JSON válido (${intento + 1}/2)` });
+    return onEvent;
+  };
+
   function lanzar(ws, convId, trabajo, fn) {
-    trabajos.set(convId, { listos: [], desde: new Date().toISOString(), ...trabajo });
+    trabajos.set(convId, nuevoTrabajo(trabajo));
     Promise.resolve().then(fn).catch((e) => {
       console.error(`[laboratorio] ${trabajo.tipo} falló:`, e?.message || e);
       anotar(ws, convId, mensajeError(trabajo.tipo, e, trabajo.modelo, trabajo.reintento));
@@ -287,6 +315,16 @@ export function registrarLaboratorio(app, deps) {
     trabajo: trabajos.get(conv.id) || null,
     demosEnCurso: [...demosEnCurso].filter((k) => k.startsWith(`${conv.id}:`)).map((k) => k.slice(conv.id.length + 1))
   });
+
+  /** Sample footage for a real test: paths the user picked inside the workspace, else the session's reference videos. */
+  const materialDePrueba = (ws, sesion, pedidas) => {
+    let wsReal = null;
+    try { wsReal = realpathSync(resolve(ws)); } catch {}
+    const dentro = (p) => { try { const r = realpathSync(resolve(p)); return wsReal && r.startsWith(wsReal + sep); } catch { return false; } };
+    const elegidas = (Array.isArray(pedidas) ? pedidas : []).map(String).filter(dentro);
+    if (elegidas.length) return elegidas.slice(0, 12);
+    return obtenerReferenciasVideo(sesion).map((r) => r.videoPath).filter((p) => p && existsSync(p)).slice(0, 6);
+  };
 
   const ocupada = (convId) => {
     if (trabajos.has(convId)) throw Object.assign(new Error('La IA todavía está trabajando en esta conversación.'), { status: 409 });
@@ -318,7 +356,7 @@ export function registrarLaboratorio(app, deps) {
       let crudo = '';
       for (let intento = 0; intento < 2 && !json?.respuesta; intento++) {
         crudo = await preguntarIA(ws, { model, effort })(
-          intento ? `${prompt}\n\nIMPORTANTE: tu respuesta anterior no era un JSON válido. Devuelve SOLO el JSON.` : prompt, `chat-${conv.id}`);
+          intento ? `${prompt}\n\nIMPORTANTE: tu respuesta anterior no era un JSON válido. Devuelve SOLO el JSON.` : prompt, `chat-${conv.id}`, actividadDe(conv.id, intento));
         json = extraerJson(crudo);
       }
       if (!json?.respuesta && !crudo.trim()) throw new Error('la IA no devolvió texto');
@@ -357,7 +395,7 @@ export function registrarLaboratorio(app, deps) {
       const profunda = preguntarIA(ws, { model, effort: normalizarIntensidad(req.body?.effort) });
       const council = await correrCouncil({
         preguntaEnmarcada,
-        preguntar: (t, etiqueta) => (etiqueta === 'presidente' ? profunda : rapida)(t, `council-${etiqueta}`),
+        preguntar: (t, etiqueta) => (etiqueta === 'presidente' ? profunda : rapida)(t, `council-${etiqueta}`, actividadDe(conv.id)),
         extraerJson,
         onEvento: (e) => {
           const t = trabajos.get(conv.id);
@@ -485,8 +523,53 @@ export function registrarLaboratorio(app, deps) {
     return sesion;
   }
 
+  /** One turn of the style architect: it edits the package on disk and answers in the session. */
+  async function turnoArquitecto(ws, sesionId, { mensaje, model, effort, historial = '' }) {
+    const leida = leerSesionEstilo(ws, sesionId);
+    if (!leida) throw new Error('esa sesión de estilo ya no existe');
+    const sesionActual = sincronizarCarpetaEstilo(ws, leida);
+    const carpeta = materializarBorrador(ws, sesionActual);
+    guardarSesionEstilo(ws, sesionActual);
+    const prompt = promptArquitectoEstilos({
+      mensaje,
+      borrador: sesionActual.borrador,
+      historial,
+      intensidad: effort,
+      referenciasVideo: obtenerReferenciasVideo(sesionActual),
+      carpeta,
+      catalogoNativo: deps.skillsDir ? catalogoEstructuraNativa(deps.skillsDir) : '',
+      motorDir: deps.motorDir || '',
+      decisionesCouncil: sesionActual.mensajes
+        .filter((m) => m.rol === 'council' && !m.error)
+        .slice(-3)
+        .map((m) => String(m.council?.veredicto?.recomendacion || m.texto || '').trim())
+        .filter(Boolean)
+    }) + `\n\n${bloqueKitParaArquitecto({
+      resumenKit: resumenKitParaIA({ presets: await presetsDeWorkspace(ws) }),
+      aprendizajes: resumenAprendizajesParaIA(ws),
+      referencias: obtenerReferenciasVideo(sesionActual),
+      decisiones: listarDecisiones(ws).filter((d) => d.estado === 'vigente' && d.ambito !== 'estilo').slice(0, 15).map((d) => `- [${AMBITOS[d.ambito]}] ${d.regla}`).join('\n')
+    })}\n\n${await reglasEficiencia({ model, rol: 'codigo' })}`;
+    let json = null;
+    let crudo = '';
+    for (let intento = 0; intento < 2 && !json?.respuesta; intento++) {
+      crudo = await preguntarIA(ws, { model, effort, cwd: carpeta, timeoutMs: 45 * 60 * 1000, maxTurns: 25, mcpExtra: mcpKit({ carpetaEstilo: carpeta, workspace: ws }) })(
+        intento ? `${prompt}\n\nIMPORTANTE: tu respuesta anterior no era JSON válido. Devuelve SOLO el JSON.` : prompt,
+        `estilo-chat-${sesionId}`, actividadDe(sesionId, intento)
+      );
+      json = extraerJson(crudo);
+    }
+    if (!json?.respuesta && !crudo.trim()) throw new Error('la IA no devolvió texto');
+    anotarEstilo(ws, sesionId, {
+      id: nuevoId('m'), rol: 'ia', fecha: new Date().toISOString(), modelo: model, effort,
+      texto: String(json?.respuesta || crudo).trim(),
+      sugerirCouncil: Boolean(json?.sugerir_council),
+      preguntaCouncil: String(json?.pregunta_council || '').trim()
+    }, json?.propuestaEstilo);
+  }
+
   function lanzarEstilo(ws, sesionId, trabajo, fn) {
-    trabajos.set(sesionId, { listos: [], desde: new Date().toISOString(), ...trabajo });
+    trabajos.set(sesionId, nuevoTrabajo(trabajo, carpetaBorradorEstilo(ws, sesionId)));
     Promise.resolve().then(fn).catch((e) => {
       console.error(`[taller-estilos] ${trabajo.tipo} falló:`, e?.message || e);
       anotarEstilo(ws, sesionId, mensajeError(trabajo.tipo, e, trabajo.modelo, trabajo.reintento));
@@ -500,6 +583,17 @@ export function registrarLaboratorio(app, deps) {
   app.post('/api/laboratorio/estilos/sesiones', (req, res) => responder(res, () => ({
     sesion: crearSesionEstilo(raiz(req), String(req.body?.titulo || 'Nuevo estilo').slice(0, 80))
   })));
+
+  // Opens a published style in a new session (its full package as the draft) so it can be tested and improved.
+  app.post('/api/laboratorio/estilos/sesiones/desde-estilo', (req, res) => responder(res, async () => {
+    const ws = raiz(req);
+    const estilo = await leerEstiloUsuario(ws, String(req.body?.id || '')).catch(() => null);
+    if (!estilo) throw Object.assign(new Error('Ese estilo no existe en Mis estilos.'), { status: 404 });
+    const sesion = crearSesionEstilo(ws, `Mejorar «${estilo.manifest.nombre}»`.slice(0, 80));
+    const dir = carpetaBorradorEstilo(ws, sesion.id);
+    cpSync(join(ws, CARPETA_ESTILOS_USUARIO, estilo.manifest.id), dir, { recursive: true, filter: (src) => !basename(src).startsWith('.') });
+    return { sesion: conTrabajo(guardarSesionEstilo(ws, sincronizarCarpetaEstilo(ws, sesion))) };
+  }));
 
   app.get('/api/laboratorio/estilos/sesiones/:id', (req, res) => responder(res, () => {
     const sesion = leerSesionEstilo(raiz(req), req.params.id);
@@ -686,43 +780,10 @@ export function registrarLaboratorio(app, deps) {
         t.fase = 'pensando';
         t.mensaje = `Diseñando estilo (${effort}) con ${nombreModelo(model)}…`;
       }
-      const sesionActual = sincronizarCarpetaEstilo(ws, leerSesionEstilo(ws, sesion.id) || sesion);
-      const carpeta = materializarBorrador(ws, sesionActual);
-      guardarSesionEstilo(ws, sesionActual);
       const notaFallidos = fallidosAnalisis.length > 0
         ? `\n\n(Nota: no se pudieron analizar estos videos: ${fallidosAnalisis.map((f) => `${f.nombre} [${f.error}]`).join(', ')})`
         : '';
-      const prompt = promptArquitectoEstilos({
-        mensaje: `${mensaje}${notaFallidos}`,
-        borrador: sesionActual.borrador,
-        historial,
-        intensidad: effort,
-        referenciasVideo: obtenerReferenciasVideo(sesionActual),
-        carpeta,
-        catalogoNativo: deps.skillsDir ? catalogoEstructuraNativa(deps.skillsDir) : '',
-        motorDir: deps.motorDir || '',
-        decisionesCouncil: sesionActual.mensajes
-          .filter((m) => m.rol === 'council' && !m.error)
-          .slice(-3)
-          .map((m) => String(m.council?.veredicto?.recomendacion || m.texto || '').trim())
-          .filter(Boolean)
-      });
-      let json = null;
-      let crudo = '';
-      for (let intento = 0; intento < 2 && !json?.respuesta; intento++) {
-        crudo = await preguntarIA(ws, { model, effort, cwd: carpeta, timeoutMs: 45 * 60 * 1000 })(
-          intento ? `${prompt}\n\nIMPORTANTE: tu respuesta anterior no era JSON válido. Devuelve SOLO el JSON.` : prompt,
-          `estilo-chat-${sesion.id}`
-        );
-        json = extraerJson(crudo);
-      }
-      if (!json?.respuesta && !crudo.trim()) throw new Error('la IA no devolvió texto');
-      anotarEstilo(ws, sesion.id, {
-        id: nuevoId('m'), rol: 'ia', fecha: new Date().toISOString(), modelo: model, effort,
-        texto: String(json?.respuesta || crudo).trim(),
-        sugerirCouncil: Boolean(json?.sugerir_council),
-        preguntaCouncil: String(json?.pregunta_council || '').trim()
-      }, json?.propuestaEstilo);
+      await turnoArquitecto(ws, sesion.id, { mensaje: `${mensaje}${notaFallidos}`, model, effort, historial });
     });
 
     return { sesion: conTrabajo(leerSesionEstilo(ws, sesion.id)) };
@@ -755,7 +816,7 @@ export function registrarLaboratorio(app, deps) {
       const profunda = preguntarIA(ws, { model, effort });
       const council = await correrCouncil({
         preguntaEnmarcada,
-        preguntar: (t, etiqueta) => (etiqueta === 'presidente' ? profunda : rapida)(t, `estilo-council-${etiqueta}`),
+        preguntar: (t, etiqueta) => (etiqueta === 'presidente' ? profunda : rapida)(t, `estilo-council-${etiqueta}`, actividadDe(sesion.id)),
         extraerJson,
         onEvento: (e) => {
           const t = trabajos.get(sesion.id);
@@ -792,12 +853,109 @@ export function registrarLaboratorio(app, deps) {
     const leida = leerSesionEstilo(ws, req.params.id);
     if (!leida) throw Object.assign(new Error('Esa sesión de estilo ya no existe.'), { status: 404 });
     const sesion = guardarSesionEstilo(ws, sincronizarCarpetaEstilo(ws, leida, {}));
+    const probada = sesion.pruebaReal?.aprobado && sesion.pruebaReal.hash === hashPaqueteEstilo(carpetaBorradorEstilo(ws, sesion.id));
+    if (!probada && req.body?.forzar !== true) {
+      throw Object.assign(new Error(sesion.pruebaReal?.aprobado
+        ? 'El estilo cambió después de su última prueba real aprobada: vuelve a probarlo o publícalo sin aprobar.'
+        : 'Este estilo todavía no pasó una prueba real con el crítico: pruébalo o publícalo sin aprobar.'), { status: 409 });
+    }
     const guardado = await guardarEstiloUsuario(ws, {
       manifest: sesion.borrador?.manifest,
       skillMd: sesion.borrador?.skillMd,
       origenDir: carpetaBorradorEstilo(ws, sesion.id)
     });
-    return { estilo: guardado.manifest, verificacion: guardado.verificacion, estilos: await listarEstilosUsuario(ws) };
+    const detalle = await leerEstiloUsuario(ws, guardado.manifest.id);
+    return {
+      estilo: guardado.manifest, verificacion: guardado.verificacion, estilos: await listarEstilosUsuario(ws),
+      capacidades: detalle?.capacidades || null, planificacion: detalle?.planificacion || null, interfaz: detalle?.interfaz || null
+    };
+  }));
+
+  // Real test: an agent renders a sample with the draft package, the visual critic judges it, the architect fixes
+  // the package on failure; repeats until approved or out of rounds. Publishing requires an approved round.
+  app.post('/api/laboratorio/estilos/sesiones/:id/prueba-real', (req, res) => responder(res, async () => {
+    const ws = raiz(req);
+    const sesion = leerSesionEstilo(ws, req.params.id);
+    if (!sesion) throw Object.assign(new Error('Esa sesión de estilo ya no existe.'), { status: 404 });
+    ocupada(sesion.id);
+    const model = req.body?.model;
+    const effort = normalizarIntensidad(req.body?.effort);
+    const formato = req.body?.formato === 'horizontal' ? 'horizontal' : 'vertical';
+    const brief = String(req.body?.brief || '').trim().slice(0, 2000);
+    const rondas = Number(req.body?.rondas) || undefined;
+    const material = materialDePrueba(ws, sesion, req.body?.material);
+    const paqueteDir = carpetaBorradorEstilo(ws, sesion.id);
+    sesion.mensajes.push({ id: nuevoId('m'), rol: 'usuario', fecha: new Date().toISOString(),
+      texto: `🎬 Prueba real con crítico${brief ? `: ${brief}` : ''}` });
+    guardarSesionEstilo(ws, sesion);
+
+    lanzarEstilo(ws, sesion.id, {
+      tipo: 'prueba-real', fase: 'produciendo', modelo: model,
+      mensaje: `Preparando la prueba real con ${nombreModelo(model)}…`,
+      reintento: { tipo: 'prueba-real', texto: brief }
+    }, async () => {
+      const sincronizar = () => {
+        const leida = leerSesionEstilo(ws, sesion.id);
+        if (leida) guardarSesionEstilo(ws, sincronizarCarpetaEstilo(ws, leida, {}));
+      };
+      const registro = await correrPruebaReal({
+        paqueteDir, rondas, material, sincronizar,
+        producir: async ({ dir, material: copiado, rondaAnterior }) => {
+          const manifest = leerSesionEstilo(ws, sesion.id)?.borrador?.manifest || {};
+          const texto = promptProduccionPrueba({ manifest, paqueteDir, motorDir: deps.motorDir || '', brief, formato, material: copiado, rondaAnterior })
+            + `\n\n${await reglasEficiencia({ model, rol: 'director' })}`;
+          await preguntarIA(ws, { model, effort, cwd: dir, timeoutMs: 60 * 60 * 1000, maxTurns: 50 })(texto, `estilo-prueba-produccion-${sesion.id}`, actividadDe(sesion.id));
+        },
+        criticar: async ({ dir, video, notas }) => {
+          const manifest = leerSesionEstilo(ws, sesion.id)?.borrador?.manifest || {};
+          return criticarVideo({
+            video, salidaDir: join(dir, 'critica'), notas,
+            intencion: brief || `un video corto que luzca el estilo «${manifest.nombre || ''}»`,
+            estilo: { nombre: manifest.nombre, descripcion: manifest.descripcion },
+            extraerJson,
+            preguntar: (texto, imagenes) => preguntarIA(ws, { model, effort, cwd: dir, maxTurns: 5 })(texto, `estilo-critico-${sesion.id}`, actividadDe(sesion.id), imagenes)
+          });
+        },
+        corregir: (veredicto) => turnoArquitecto(ws, sesion.id, {
+          mensaje: promptCorreccionDesdeCritica(veredicto), model, effort,
+          historial: historialParaPrompt((leerSesionEstilo(ws, sesion.id)?.mensajes || []).filter((m) => !m.error), 6)
+        }),
+        alFase: (fase, mensaje) => { const t = trabajos.get(sesion.id); if (t) { t.fase = fase; t.mensaje = mensaje; } },
+        alRonda: (entrada, hasta) => {
+          const leida = leerSesionEstilo(ws, sesion.id);
+          if (!leida) return;
+          leida.pruebaReal = resumenPruebaReal(hasta);
+          leida.mensajes.push({ id: nuevoId('m'), rol: 'ia', fecha: new Date().toISOString(), modelo: model,
+            texto: mensajeRonda(entrada, rondas), pruebaReal: resumenPruebaReal([entrada]) });
+          guardarSesionEstilo(ws, leida);
+        }
+      });
+      const final = leerSesionEstilo(ws, sesion.id);
+      if (final) {
+        final.pruebaReal = resumenPruebaReal(registro);
+        guardarSesionEstilo(ws, final);
+      }
+    });
+
+    return { sesion: conTrabajo(leerSesionEstilo(ws, sesion.id)) };
+  }));
+
+  app.post('/api/laboratorio/estilos/sesiones/:id/prueba-visual', (req, res) => responder(res, () => {
+    const ws = raiz(req);
+    const sesion = leerSesionEstilo(ws, req.params.id);
+    if (!sesion) throw Object.assign(new Error('Esa sesión de estilo ya no existe.'), { status: 404 });
+    const dir = carpetaBorradorEstilo(ws, sesion.id);
+    const comp = leerComposicionDeSync(dir);
+    const herr = leerHerramientasDeSync(dir);
+    const formato = req.body?.formato === 'horizontal' ? 'horizontal' : 'vertical';
+    const prueba = generarPruebaVisualEstilo({
+      manifest: sesion.borrador?.manifest || {},
+      composicion: comp && comp !== '__invalido__' ? comp : null,
+      herramientas: herr && herr !== '__invalido__' ? herr : null,
+      formato,
+      salidaDir: dir
+    });
+    return { prueba };
   }));
 
   app.post('/api/laboratorio/estilos/sesiones/:id/referencia', (req, res) => responder(res, async () => {
@@ -897,6 +1055,14 @@ export function registrarLaboratorio(app, deps) {
   app.get('/api/estilos-usuario', (req, res) => responder(res, async () => ({
     estilos: await listarEstilosUsuario(raiz(req))
   })));
+
+  app.put('/api/estilos-usuario/:id/activo', (req, res) => responder(res, async () => {
+    const activo = req.body?.activo;
+    if (typeof activo !== 'boolean') throw Object.assign(new Error('«activo» debe ser verdadero o falso.'), { status: 400 });
+    const ws = raiz(req);
+    const estilo = await cambiarActivoEstilo(ws, req.params.id, activo);
+    return { estilo, estilos: await listarEstilosUsuario(ws) };
+  }));
 
   app.get('/api/estilos-usuario/:id', (req, res) => responder(res, async () => {
     const detalle = await leerEstiloUsuario(raiz(req), req.params.id);

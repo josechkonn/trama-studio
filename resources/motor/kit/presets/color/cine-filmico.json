@@ -1,0 +1,17 @@
+{
+  "id": "cine-filmico",
+  "nombre": "Cine fílmico",
+  "descripcion": "Negros levantados, luces suaves, saturación contenida, halación, viñeta y grano (el acabado de cine-director).",
+  "herramienta": "color",
+  "valores": {
+    "levantarNegros": 0.04,
+    "techoLuces": 0.93,
+    "saturacion": 0.84,
+    "contraste": 1.03,
+    "temperaturaEscena": true,
+    "mezclaTemperatura": 0.35,
+    "halacion": 0.18,
+    "vineta": true,
+    "grano": 6
+  }
+}

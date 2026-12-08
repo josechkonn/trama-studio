@@ -2,6 +2,10 @@ import React from 'react'
 import ReactDOM from 'react-dom/client'
 import { App } from './App'
 import './index.css'
+import { esModoGrabacion, soloLectura } from './modoGrabacion'
+
+// Recording mode: the page the director films only reads; no save or action reaches the server.
+if (esModoGrabacion()) window.fetch = soloLectura(window.fetch.bind(window))
 
 // Un error al dibujar no deja la ventana en negro: se muestra y se puede recargar sin perder los proyectos (están en disco).
 class Protector extends React.Component<{ children: React.ReactNode }, { error: Error | null }> {

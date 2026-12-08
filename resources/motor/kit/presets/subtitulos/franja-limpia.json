@@ -1,0 +1,16 @@
+{
+  "id": "franja-limpia",
+  "nombre": "Franja inferior limpia",
+  "descripcion": "Una sola banda inferior, dos tamaños, sin etiquetas. Legible sobre cualquier plano.",
+  "herramienta": "subtitulos",
+  "valores": {
+    "colocacion": "franja",
+    "etiquetas": false,
+    "tamanos": {
+      "pequeno": 0.06,
+      "medio": 0.06,
+      "grande": 0.085,
+      "gigante": 0.085
+    }
+  }
+}

@@ -53,6 +53,16 @@ import { ChatMessage, CreadorEstadoPublico, ElevenLabsStatus, VoiceStudioStatus,
 import { FEATURE_FLAGS } from '../featureFlags';
 import { CompositionMonitor } from './CompositionMonitor';
 import { VoiceSelectorPopover } from './VoiceSelectorPopover';
+import { ControlFormato } from './produccion/ControlFormato';
+import { ControlDuracion } from './produccion/ControlDuracion';
+import { ControlVoz } from './produccion/ControlVoz';
+import { ControlAdjuntos, tipoDeArchivo } from './produccion/ControlAdjuntos';
+import { ToggleModoCreador } from './produccion/ToggleModoCreador';
+import { ControlTripo } from './produccion/ControlTripo';
+import { CamposEstilo } from './produccion/CamposEstilo';
+import { PanelConProceso } from './produccion/ProcesoEstilo';
+import { useCapacidades } from '../useCapacidades';
+import { ajustarDuracion, capacidadesNativas, estiloDeMotor, valoresCamposPorDefecto, type Capacidades } from '../../resources/motor/interfaz/capacidades.mjs';
 import { PanelIdea } from './panels/PanelIdea';
 import { PanelGuion } from './panels/PanelGuion';
 import { PanelVoz } from './panels/PanelVoz';
@@ -904,7 +914,8 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
   // Estilos visuales propios del usuario (creados con la IA y guardados en el espacio de trabajo).
   const [estilosPropios, setEstilosPropios] = useState<EstiloPropio[]>([]);
   const [creadorEstilo, setCreadorEstilo] = useState<{ estilo: EstiloPropio | null } | null>(null);
-  const [estilosUsuario, setEstilosUsuario] = useState<Array<{ id: string; nombre: string; descripcion: string; motorBase: string; containsCode?: boolean; etapas?: { nombre: string; fase: string; secciones?: { nombre: string; tipo?: string }[] }[] }>>([]);
+  const [estilosUsuario, setEstilosUsuario] = useState<Array<{ id: string; nombre: string; descripcion: string; motorBase: string; containsCode?: boolean; activo?: boolean; etapas?: { nombre: string; fase: string; secciones?: { nombre: string; tipo?: string }[] }[]; capacidades?: Capacidades }>>([]);
+  const cap = useCapacidades(project, estilosUsuario);
   const [importError, setImportError] = useState('');
   const importStyleRef = useRef<HTMLInputElement>(null);
   useEffect(() => {
@@ -918,20 +929,17 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
       setProject((prev) => ({ ...prev, etapasEstilo: actual.etapas }));
     }
   }, [estilosUsuario, project.estiloUsuarioId]);
-  const motorBaseAEstilo = (motorBase: string): VideoStyleId => {
-    const mapa: Record<string, VideoStyleId> = {
-      flujo: 'motion-flujo', 'cartoon-3d': 'cartoon-3d', explicativo: 'explicativo-3d',
-      documental: 'documental-ev1', 'el-diff': 'el-diff', 'reel-collage': 'reel-collage',
-      'tutorial-web': 'tutorial-web', 'video-propio': 'video-propio', personalizado: 'libre'
-    };
-    return mapa[motorBase] || 'motion-flujo';
+  const usarEstiloUsuario = (e: { id: string; motorBase: string; etapas?: VideoProject['etapasEstilo']; capacidades?: Capacidades }) => {
+    const estiloId = estiloDeMotor(e.motorBase) as VideoStyleId | null;
+    if (!estiloId) return;
+    setProject((prev) => {
+      const capEstilo = e.capacidades || capacidadesNativas(estiloId);
+      const duracion = ajustarDuracion(prev.duracionObjetivo || prev.duracionSegundos, capEstilo);
+      const formato = capEstilo.formatos.includes(prev.formato) ? prev.formato : capEstilo.formatos[0];
+      const modoVoz = capEstilo.voz.modos.includes(prev.vozModo || 'ai-studio') ? {} : { vozModo: capEstilo.voz.modos[0], vozOrigen: capEstilo.voz.modos[0] };
+      return { ...prev, estilo: estiloId, estiloPropioId: undefined, estiloUsuarioId: e.id, etapasEstilo: e.etapas, formato, ...modoVoz, camposEstilo: valoresCamposPorDefecto(capEstilo), duracionObjetivo: duracion, duracionSegundos: duracion, palabras: Math.round(duracion * capEstilo.palabrasPorSegundo) };
+    });
   };
-  const usarEstiloUsuario = (e: { id: string; motorBase: string; etapas?: VideoProject['etapasEstilo'] }) => setProject((prev) => {
-    const estiloId = motorBaseAEstilo(e.motorBase);
-    const actual = prev.duracionObjetivo || prev.duracionSegundos;
-    const duracion = estiloId === 'motion-flujo' && actual > 180 ? 45 : actual;
-    return { ...prev, estilo: estiloId, estiloPropioId: undefined, estiloUsuarioId: e.id, etapasEstilo: e.etapas, duracionObjetivo: duracion, duracionSegundos: duracion, palabras: Math.round(duracion * palabrasPorSegundo(estiloId)) };
-  });
   const importarPaqueteEstilo = async (ev: React.ChangeEvent<HTMLInputElement>) => {
     const file = ev.target.files?.[0];
     ev.target.value = '';
@@ -964,14 +972,12 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
   const actualizarEstiloPropio = (e: EstiloPropio) => setEstilosPropios((lista) => [e, ...lista.filter((x) => x.id !== e.id)]);
   const usarEstiloPropio = (e: EstiloPropio) => setProject((prev) => {
     const actual = prev.duracionObjetivo || prev.duracionSegundos;
-    const duracion = actual > 180 ? 45 : actual;
-    return { ...prev, estilo: 'motion-flujo', estiloPropioId: e.id, estiloUsuarioId: undefined, duracionObjetivo: duracion, duracionSegundos: duracion, palabras: Math.round(duracion * palabrasPorSegundo('motion-flujo')) };
+    const duracion = ajustarDuracion(actual, capacidadesNativas('motion-flujo'));
+    return { ...prev, estilo: 'motion-flujo', estiloPropioId: e.id, estiloUsuarioId: undefined, camposEstilo: undefined, duracionObjetivo: duracion, duracionSegundos: duracion, palabras: Math.round(duracion * palabrasPorSegundo('motion-flujo')) };
   });
 
-  // Palabras por segundo de la locución: un tutorial va más pausado que un explicativo.
-  const palabrasPorSegundo = (estilo: VideoStyleId) => estilo === 'tutorial-web' ? 2.35 : estilo === 'motion-flujo' ? 2.75 : estilo === 'cartoon-3d' ? 3.0 : estilo === 'video-propio' ? 2.6 : estilo === 'libre' ? 2.8 : 3.7;
-  const DURACIONES = [30, 60, 90, 120, 180, 300, 480, 600, 720, 900];
-  const etiquetaDuracion = (secs: number) => secs < 120 ? `${secs}s` : `${secs / 60} min`;
+  // Palabras por segundo de la locución de un estilo nativo (un tutorial va más pausado que un explicativo).
+  const palabrasPorSegundo = (estilo: VideoStyleId) => capacidadesNativas(estilo).palabrasPorSegundo;
   // La que eligió el usuario, no la que estimó el guion o midió la voz.
   const duracionElegida = project.duracionObjetivo || project.duracionSegundos;
 
@@ -1237,10 +1243,13 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
   // images and short audios go inline, anything else is attached as a document.
   const adjuntarArchivos = async (files: File[]) => {
     setUploadMediaError(null);
+    const rechazados: string[] = [];
     for (const file of files) {
+      const tipoArchivo = tipoDeArchivo(file);
+      if (!cap.entradas.adjuntos.includes(tipoArchivo)) { rechazados.push(file.name); continue; }
       const esVideo = file.type.startsWith('video/') || /\.(mp4|mov|m4v|mkv|avi)$/i.test(file.name);
       const esAudio = !esVideo && (file.type.startsWith('audio/') || /\.(mp3|wav|m4a|aac|ogg|opus|flac|aiff?|webm|amr)$/i.test(file.name));
-      const subirAudioPorStream = esAudio && (project.estilo === 'video-propio' || file.size > 4 * 1024 * 1024);
+      const subirAudioPorStream = esAudio && (cap.voz.origen === 'grabacion' || file.size > 4 * 1024 * 1024);
 
       if (esVideo || subirAudioPorStream) {
         setUploadingMedia(true);
@@ -1294,6 +1303,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
         }));
       }
     }
+    if (rechazados.length) setUploadMediaError(`Este estilo no admite ese tipo de archivo: ${rechazados.join(', ')}.`);
   };
 
   // Drag and drop anywhere on the Director: a counter keeps the overlay steady while crossing child elements.
@@ -1768,29 +1778,12 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
 
       {/* Fila Superior: Adjuntar + Input Texto (100% ancho) + Enviar/Detener */}
       <div className="flex items-center space-x-2 w-full">
-        <input
-          type="file"
-          ref={fileInputRef}
+        <ControlAdjuntos
+          adjuntos={cap.entradas.adjuntos}
+          cantidad={project.imagenesAdjuntas?.length || 0}
+          inputRef={fileInputRef}
           onChange={handleFileUpload}
-          accept="image/*,audio/*,video/*,.mp3,.wav,.m4a,.ogg,.opus,.flac,.pdf,.txt,.md,.json,.doc,.docx"
-          multiple
-          className="hidden"
         />
-
-        {/* Botón de Adjuntar */}
-        <button
-          type="button"
-          onClick={() => fileInputRef.current?.click()}
-          className="p-2 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800/80 transition-colors flex-shrink-0 relative"
-          title="Añadir imagen, audio, video o documento"
-        >
-          <Paperclip className="w-4 h-4" />
-          {project.imagenesAdjuntas && project.imagenesAdjuntas.length > 0 && (
-            <span className="absolute -top-1 -right-1 w-3.5 h-3.5 rounded-full bg-slate-200 text-slate-950 text-[11px] font-semibold flex items-center justify-center">
-              {project.imagenesAdjuntas.length}
-            </span>
-          )}
-        </button>
 
         {/* Input de Texto (Soporta Steering en mitad del turno estilo TRAMA Jn) */}
         <input
@@ -1806,7 +1799,9 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
           placeholder={
             isGenerating
               ? 'Enter le llega ya, en mitad del turno'
-              : isSidebar
+              : cap.placeholder !== null
+                ? cap.placeholder
+                : isSidebar
                 ? (project.estilo === 'libre'
                     ? 'Pide cambios directos sobre el video libre, o haz una pregunta…'
                     : project.estilo === 'video-propio'
@@ -1868,213 +1863,76 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
         {renderAiSelector('input')}
 
         {/* Botón Activar / Desactivar Modo Creador de Contenido */}
-        <button
-          type="button"
-          onClick={toggleModoCreador}
-          aria-pressed={Boolean(project.modoCreador)}
-          className={`px-2.5 py-1.5 rounded-control border flex items-center gap-1.5 transition-colors font-medium ${
-            project.modoCreador
-              ? 'bg-slate-800 text-slate-100 border-slate-600'
-              : 'border-slate-700 text-slate-400 hover:border-slate-500 hover:text-slate-200'
-          }`}
-          title={
-            project.modoCreador
-              ? 'Modo Creador ACTIVADO: analiza tendencias del nicho, tu cuenta de TikTok y te da recomendaciones antes de generar. Haz clic para desactivar.'
-              : 'Activar Modo Creador: analiza tendencias del nicho, tu cuenta de TikTok y recomienda tema y fórmula antes de generar.'
-          }
-        >
-          <Flame className={`w-3.5 h-3.5 ${project.modoCreador ? 'text-amber-400' : ''}`} />
-          <span>Modo Creador</span>
-        </button>
+        {cap.controles.modoCreador && (
+          <ToggleModoCreador activo={Boolean(project.modoCreador)} onToggle={toggleModoCreador} />
+        )}
 
         {!isSidebar && (
           <>
           {/* Selector de Modo 3D Tripo (bajo feature flag FEATURE_FLAGS.tripoAi) */}
           {FEATURE_FLAGS.tripoAi && (
-          <div className={`relative ${project.estilo === 'tutorial-web' || project.estilo === 'motion-flujo' || project.estilo === 'cartoon-3d' || project.estilo === 'video-propio' || project.estilo === 'libre' ? 'hidden' : ''}`} ref={tripoDropdownRef}>
-          <button
-            type="button"
-            onClick={() => setTripoDropdownOpen(!tripoDropdownOpen)}
-            className={`px-2.5 py-1.5 rounded-control border flex items-center gap-1.5 transition-colors font-medium text-[12px] ${
-              tripoModeActive && (tripoConfig.enabled || tripoWebConectado)
-                ? 'bg-slate-800 text-slate-100 border-slate-500'
-                : 'border-slate-700 text-slate-300 hover:border-slate-500 hover:text-slate-100'
-            }`}
-            title="Configurar Generación 3D con Tripo AI"
-          >
-            <Box className={`w-3.5 h-3.5 ${tripoModeActive && (tripoConfig.enabled || tripoWebConectado) ? 'text-trama-400' : 'text-slate-400'}`} />
-            <span>3D Tripo</span>
-            {tripoWebConectado && (
-              <span className="text-[11px] font-mono tabular-nums text-slate-400">
-                {tripoWebTokens || 880}
-              </span>
-            )}
-            <ChevronDown className="w-3 h-3 text-slate-400" />
-          </button>
-
-          {/* Popover Tripo */}
-          {tripoDropdownOpen && (
-            <div className="absolute bottom-full left-0 mb-2 w-72 rounded-2xl bg-dark-card border border-slate-600/90 shadow-[0_25px_60px_-15px_rgba(0,0,0,0.95)] p-3 z-50 animate-fadeIn space-y-3 select-none">
-              <div className="flex items-center justify-between pb-2 border-b border-slate-700/80">
-                <span className="text-xs font-bold text-slate-200 flex items-center space-x-1.5">
-                  <Box className="w-4 h-4 text-amber-400" />
-                  <span>Generador Tripo 3D AI</span>
-                </span>
-                <span className="text-[11px] font-mono text-amber-400 font-bold">
-                  {tripoWebConectado ? 'Web ⚡' + (tripoWebTokens || 880) : tripoConfig.modelVersion}
-                </span>
-              </div>
-
-              {!tripoConfig.enabled && !tripoWebConectado ? (
-                <div className="p-3 rounded-xl bg-slate-900 border border-slate-800 space-y-2">
-                  <p className="text-xs text-slate-400 leading-relaxed">
-                    Módulo Tripo 3D inactivo. Puedes habilitarlo o vincular tu cuenta web en Opciones & Configuración.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const updated = { ...tripoConfig, enabled: true };
-                      setTripoConfig(updated);
-                      localStorage.setItem('trama_tripo_config', JSON.stringify(updated));
-                      window.dispatchEvent(new CustomEvent('trama_tripo_updated', { detail: updated }));
-                      setTripoModeActive(true);
-                    }}
-                    className="w-full py-1.5 rounded-lg text-xs font-bold bg-trama-500 hover:bg-trama-400 text-[#F4F1EC] transition-colors"
-                  >
-                    Activar Ahora
-                  </button>
-                </div>
-              ) : (
-                <div className="space-y-2 text-xs">
-                  <label className="flex items-center justify-between p-2 rounded-xl bg-slate-900 border border-slate-800 cursor-pointer">
-                    <span className="font-semibold text-slate-200">Generar 3D en este chat</span>
-                    <input
-                      type="checkbox"
-                      checked={tripoModeActive}
-                      onChange={(e) => setTripoModeActive(e.target.checked)}
-                      className="accent-amber-500 w-4 h-4"
-                    />
-                  </label>
-                  <div className="grid grid-cols-2 gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => setTripoGenerationType('text')}
-                      className={`py-1 px-2 rounded-lg text-xs font-bold border transition-all text-center ${
-                        tripoGenerationType === 'text'
-                          ? 'bg-trama-500 text-[#F4F1EC] border-amber-400'
-                          : 'bg-slate-900 border-slate-800 text-slate-300'
-                      }`}
-                    >
-                      Texto a 3D
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setTripoGenerationType('image')}
-                      className={`py-1 px-2 rounded-lg text-xs font-bold border transition-all text-center ${
-                        tripoGenerationType === 'image'
-                          ? 'bg-trama-500 text-[#F4F1EC] border-amber-400'
-                          : 'bg-slate-900 border-slate-800 text-slate-300'
-                      }`}
-                    >
-                      Imagen a 3D
-                    </button>
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
-        </div>
+          <ControlTripo
+            oculto={!cap.controles.tripo3d}
+            contenedorRef={tripoDropdownRef}
+            abierto={tripoDropdownOpen}
+            onToggleAbierto={() => setTripoDropdownOpen(!tripoDropdownOpen)}
+            config={tripoConfig}
+            webConectado={tripoWebConectado}
+            webTokens={tripoWebTokens}
+            modoActivo={tripoModeActive}
+            onModoActivo={setTripoModeActive}
+            tipoGeneracion={tripoGenerationType}
+            onTipoGeneracion={setTripoGenerationType}
+            onActivarAhora={() => {
+              const updated = { ...tripoConfig, enabled: true };
+              setTripoConfig(updated);
+              localStorage.setItem('trama_tripo_config', JSON.stringify(updated));
+              window.dispatchEvent(new CustomEvent('trama_tripo_updated', { detail: updated }));
+              setTripoModeActive(true);
+            }}
+          />
           )}
 
         {/* Formato */}
-        <div className="flex items-center gap-1.5 border border-slate-700 hover:border-slate-500 rounded-control px-2.5 py-1.5 text-slate-200 transition-colors">
-          {project.formato === 'horizontal' ? (
-            <Monitor className="w-3.5 h-3.5 text-slate-400 flex-shrink-0" />
-          ) : (
-            <Smartphone className="w-3.5 h-3.5 text-slate-400 flex-shrink-0" />
-          )}
-          <select
-            value={project.formato}
-            onChange={(e) => setProject(prev => ({ ...prev, formato: e.target.value as any }))}
-            className="bg-transparent text-[12px] font-medium text-slate-200 outline-none cursor-pointer"
-          >
-            <option value="horizontal" className="bg-dark-card text-slate-200">16:9 YouTube</option>
-            <option value="vertical" className="bg-dark-card text-slate-200">9:16 Shorts</option>
-          </select>
-        </div>
+        <ControlFormato
+          formato={project.formato}
+          formatos={cap.formatos}
+          onChange={(formato) => setProject(prev => ({ ...prev, formato }))}
+        />
 
-        {/* Voz (en Video Propio usa tu voz real en edición + toggle opcional de ejemplo de voz guía por escena en Idea/Croquis) */}
-        {project.estilo === 'video-propio' ? (
-          <>
-            <div className="flex items-center gap-1.5 border border-slate-700 rounded-control px-2.5 py-1.5 text-slate-200" title="Tu voz grabada en cámara/micrófono se limpia automáticamente con DeepFilterNet + Pedalboard a -16 LUFS">
-              <Mic className="w-3.5 h-3.5 text-emerald-400 flex-shrink-0" />
-              <span className="text-[12px] font-medium text-slate-200">Tu voz real · Estudio Pro</span>
-            </div>
-            <button
-              type="button"
-              onClick={handleToggleEjemploVoz}
-              title="Activa o desactiva generar una voz guía con emoción e intensidad partida para cada escena en la fase de Idea/Croquis"
-              className={`flex items-center gap-1.5 rounded-control px-2.5 py-1.5 border text-[12px] font-medium transition-colors cursor-pointer ${
-                project.videoPropioEjemploVoz
-                  ? 'bg-slate-800 text-slate-100 border-slate-500'
-                  : 'border-slate-700 text-slate-400 hover:text-slate-200 hover:border-slate-500'
-              }`}
-            >
-              <Volume2 className={`w-3.5 h-3.5 flex-shrink-0 ${project.videoPropioEjemploVoz ? 'text-slate-200' : 'text-slate-400'}`} />
-              <span>Ejemplo voz</span>
-              <span className={`text-[11px] font-mono tabular-nums ${
-                project.videoPropioEjemploVoz ? 'text-emerald-400' : 'text-slate-500'
-              }`}>
-                {project.videoPropioEjemploVoz ? 'ON' : 'OFF'}
-              </span>
-            </button>
-            {project.videoPropioEjemploVoz && (
-              <VoiceSelectorPopover
-                project={project}
-                setProject={setProject}
-                elevenEstado={elevenEstado}
-                voiceStudioEstado={voiceStudioEstado}
-                aiStudioVoces={aiStudioVoces}
-                aiStudioConectado={aiStudioConectado}
-                onRefreshVoiceStudio={() => cargarVoiceStudio(true)}
-                onOpenVozSettings={onOpenVozSettings}
-                placement="input"
-              />
-            )}
-          </>
-        ) : (
-          <VoiceSelectorPopover
-            project={project}
-            setProject={setProject}
-            elevenEstado={elevenEstado}
-            voiceStudioEstado={voiceStudioEstado}
-            aiStudioVoces={aiStudioVoces}
-            aiStudioConectado={aiStudioConectado}
-            onRefreshVoiceStudio={() => cargarVoiceStudio(true)}
-            onOpenVozSettings={onOpenVozSettings}
-            placement="input"
-          />
-        )}
+        {/* Voz (con voz grabada, usa tu voz real en edición + toggle opcional de ejemplo de voz guía por escena en Idea/Croquis) */}
+        <ControlVoz
+          origen={cap.voz.origen}
+          modos={cap.voz.modos}
+          ejemploVoz={Boolean(project.videoPropioEjemploVoz)}
+          onToggleEjemploVoz={handleToggleEjemploVoz}
+          voz={{
+            project,
+            setProject,
+            elevenEstado,
+            voiceStudioEstado,
+            aiStudioVoces,
+            aiStudioConectado,
+            onRefreshVoiceStudio: () => cargarVoiceStudio(true),
+            onOpenVozSettings
+          }}
+        />
         </>
         )}
         {/* Duración */}
-        <div className="flex items-center gap-1.5 border border-slate-700 hover:border-slate-500 rounded-control px-2.5 py-1.5 text-slate-200 transition-colors">
-          <Clock className="w-3.5 h-3.5 text-slate-400 flex-shrink-0" />
-          <select
-            value={duracionElegida}
-            onChange={(e) => {
-              const secs = Number(e.target.value);
-              setProject(prev => ({ ...prev, duracionObjetivo: secs, duracionSegundos: secs, palabras: Math.round(secs * palabrasPorSegundo(prev.estilo)) }));
-            }}
-            className="bg-transparent text-[12px] font-medium tabular-nums text-slate-200 outline-none cursor-pointer"
-          >
-            {(DURACIONES.includes(duracionElegida) ? DURACIONES : [...DURACIONES, duracionElegida].sort((a, b) => a - b)).map(secs => (
-              <option key={secs} value={secs} className="bg-dark-card text-slate-200">
-                {etiquetaDuracion(secs)} (~{Math.round(secs * palabrasPorSegundo(project.estilo)).toLocaleString('es')} pal)
-              </option>
-            ))}
-          </select>
-        </div>
+        <ControlDuracion
+          valor={duracionElegida}
+          opciones={cap.duracion.opciones}
+          palabrasPorSegundo={cap.palabrasPorSegundo}
+          onChange={(secs) => setProject(prev => ({ ...prev, duracionObjetivo: secs, duracionSegundos: secs, palabras: Math.round(secs * cap.palabrasPorSegundo) }))}
+        />
+
+        {/* Controles propios del estilo (interfaz.json) */}
+        <CamposEstilo
+          campos={cap.camposPropios}
+          valores={{ ...valoresCamposPorDefecto(cap), ...(project.camposEstilo || {}) }}
+          onChange={(id, valor) => setProject(prev => ({ ...prev, camposEstilo: { ...(prev.camposEstilo || {}), [id]: valor } }))}
+        />
       </div>
     </div>
   );
@@ -2157,10 +2015,12 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
             </div>
 
             {/* Contenido Dinámico de la Sección Activa */}
+            <PanelConProceso fase={activeSection} projectId={project.id} estiloId={project.estiloUsuarioId} capacidades={cap}>
             <div className="flex-1 overflow-y-auto min-w-0">
               {activeSection === 'idea' && (
                 <PanelIdea 
                   darkMode={darkMode} 
+                  capacidades={cap}
                   project={project} 
                   onNavigateToPanel={(s) => handleSelectSection(s as StageFase)} 
                   onNavigateToChat={() => setIsChatCollapsed(false)}
@@ -2173,6 +2033,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
               {activeSection === 'guion' && (
                 <PanelGuion 
                   darkMode={darkMode} 
+                  capacidades={cap}
                   project={project} 
                   setProject={setProject}
                   onNavigateToPanel={(s) => handleSelectSection(s as StageFase)} 
@@ -2195,6 +2056,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                   onSynthesizeVoice={onSynthesizeVoice}
                   onOpenVozSettings={onOpenVozSettings}
                   isGenerating={isGenerating}
+                  modosPermitidos={cap.voz.modos}
                 />
               )}
               {activeSection === 'video' && (
@@ -2240,6 +2102,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                 />
               )}
             </div>
+            </PanelConProceso>
           </div>
 
           {/* Divisor Arrastrable para Redimensionar el Chat */}
@@ -2798,11 +2661,9 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                     title={s.desc}
                     aria-pressed={isSelected}
                     onClick={() => setProject(prev => {
-                      // Un tutorial web suele ser largo: si venía de un short, arranca en 8 minutos.
-                      const actual = prev.duracionObjetivo || prev.duracionSegundos;
-                      // Un motion graphics es corto: si venía de un video largo, arranca en 45 s.
-                      const duracion = s.id === 'tutorial-web' && actual < 300 ? 480 : s.id === 'motion-flujo' && actual > 180 ? 45 : (s.id === 'cartoon-3d' || s.id === 'libre' || s.id === 'video-propio') && actual > 180 ? 60 : actual;
-                      return { ...prev, estilo: s.id, estiloPropioId: undefined, estiloUsuarioId: undefined, duracionObjetivo: duracion, duracionSegundos: duracion, palabras: Math.round(duracion * palabrasPorSegundo(s.id)) };
+                      // Un tutorial web arranca en 8 minutos, un motion graphics en 45 s: lo decide el rango de duración del estilo.
+                      const duracion = ajustarDuracion(prev.duracionObjetivo || prev.duracionSegundos, capacidadesNativas(s.id));
+                      return { ...prev, estilo: s.id, estiloPropioId: undefined, estiloUsuarioId: undefined, camposEstilo: undefined, duracionObjetivo: duracion, duracionSegundos: duracion, palabras: Math.round(duracion * palabrasPorSegundo(s.id)) };
                     })}
                     className={`group relative flex items-start gap-3 p-3.5 rounded-panel text-left border transition-colors duration-150 ${
                       isSelected
@@ -2877,12 +2738,13 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                   </div>
                 );
               })}
-              {estilosUsuario.map((eu) => {
+              {estilosUsuario.filter((eu) => eu.activo !== false || project.estiloUsuarioId === eu.id).map((eu) => {
                 const isSelected = project.estiloUsuarioId === eu.id;
+                const motorDesconocido = estiloDeMotor(eu.motorBase) === null;
                 return (
-                  <div key={eu.id} role="button" tabIndex={0} title={eu.descripcion} aria-pressed={isSelected}
-                    onClick={() => usarEstiloUsuario(eu)} onKeyDown={(ev) => { if (ev.key === 'Enter') usarEstiloUsuario(eu); }}
-                    className={`group relative flex items-start gap-3 p-3.5 rounded-panel text-left border cursor-pointer transition-colors duration-150 ${
+                  <div key={eu.id} role="button" tabIndex={motorDesconocido ? -1 : 0} title={motorDesconocido ? 'Motor base desconocido' : eu.descripcion} aria-pressed={isSelected} aria-disabled={motorDesconocido}
+                    onClick={() => { if (!motorDesconocido) usarEstiloUsuario(eu); }} onKeyDown={(ev) => { if (ev.key === 'Enter' && !motorDesconocido) usarEstiloUsuario(eu); }}
+                    className={`group relative flex items-start gap-3 p-3.5 rounded-panel text-left border ${motorDesconocido ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'} transition-colors duration-150 ${
                       isSelected
                         ? darkMode ? 'bg-trama-500/15 ' : 'bg-trama-600/10 '
                         : darkMode ? 'bg-dark-card border-dark-border-subtle hover:border-dark-border-strong hover:bg-dark-elevated' : 'bg-light-card border-light-border hover:border-light-border-strong hover:bg-light-surface'
@@ -2896,7 +2758,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                         {isSelected && <Check className={`w-3.5 h-3.5 flex-shrink-0 ml-auto ${darkMode ? 'text-trama-400' : 'text-trama-600'}`} />}
                       </div>
                       <span className={`block text-[11px] font-semibold mt-0.5 truncate ${darkMode ? 'text-amber-400' : 'text-trama-600'}`}>
-                        Paquete · {eu.motorBase}
+                        {motorDesconocido ? 'Motor base desconocido' : `Paquete · ${eu.motorBase}`}
                       </span>
                       <p className={`text-[11px] leading-snug mt-1.5 line-clamp-2 ${darkMode ? 'text-[#A1A1AA]' : 'text-[#575760]'}`}>{eu.descripcion}</p>
                     </div>

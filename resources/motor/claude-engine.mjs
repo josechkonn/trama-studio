@@ -65,7 +65,7 @@ export const toClaudeModel = model => ({
 async function withControlSession(binary, fn) {
   let release;
   const idle = { async *[Symbol.asyncIterator]() { await new Promise(resolve => { release = resolve; }); } };
-  const session = query({ prompt: idle, options: { pathToClaudeCodeExecutable: binary, cwd: process.cwd() } });
+  const session = query({ prompt: idle, options: { pathToClaudeCodeExecutable: binary, cwd: process.cwd(), settingSources: [], strictMcpConfig: true } });
   const timer = setTimeout(() => session.close(), 45000);
   try { return await fn(session); }
   finally { clearTimeout(timer); release?.(); session.close(); }
@@ -201,12 +201,15 @@ function inputQueue() {
 }
 const TOOL_OPERATIONS = { Bash: 'exec', Edit: 'edit', Write: 'edit', MultiEdit: 'edit', NotebookEdit: 'edit' };
 
-/** Options for one TRAMA run of Claude Code. Windows has no Claude Code sandbox: there commands run unsandboxed. */
-export function buildClaudeQueryOptions({ cwd, modelId, binary, effort, controller, instructions = '', mcpExtra = [], plataforma = process.platform }) {
+/** SDK isolation options: never inherit global user settings, hooks, or MCP servers into TRAMA runs. */
+export function buildClaudeQueryOptions({ cwd, modelId, binary, effort, controller, instructions = '', mcpExtra = [], maxTurns = null, plataforma = process.platform }) {
   const sinSandbox = plataforma === 'win32';
   return {
     cwd, model: modelId, pathToClaudeCodeExecutable: binary,
+    settingSources: [],
+    strictMcpConfig: true,
     ...(['low', 'medium', 'high', 'xhigh', 'max'].includes(effort) ? { effort } : {}),
+    ...(Number.isInteger(maxTurns) && maxTurns > 0 ? { maxTurns } : {}),
     abortController: controller, includePartialMessages: true,
     systemPrompt: { type: 'preset', preset: 'claude_code', append: instructions },
     // Mirrors the Codex setup: edits inside the workspace, sandboxed commands, never wait on a human.
@@ -224,7 +227,7 @@ export function buildClaudeQueryOptions({ cwd, modelId, binary, effort, controll
   };
 }
 
-export async function runClaudeCodeSession({ cwd, model, effort, userPrompt, images = [], instructions = '', onEvent = () => {}, signal, onReady, validateResponse, onRateLimit = () => {}, mcpExtra = [], promptTimeoutMs = 0 }) {
+export async function runClaudeCodeSession({ cwd, model, effort, userPrompt, images = [], instructions = '', onEvent = () => {}, signal, onReady, validateResponse, onRateLimit = () => {}, mcpExtra = [], promptTimeoutMs = 0, maxTurns = null }) {
   if (signal?.aborted) throw new Error('Turno cancelado');
   const binary = requireBinary();
   const auth = await readAuthStatus(binary);
@@ -239,7 +242,7 @@ export async function runClaudeCodeSession({ cwd, model, effort, userPrompt, ima
   try { prepararAtajosAgente(); } catch {}
   const session = query({
     prompt: input,
-    options: buildClaudeQueryOptions({ cwd, modelId, binary, effort, controller, instructions, mcpExtra })
+    options: buildClaudeQueryOptions({ cwd, modelId, binary, effort, controller, instructions, mcpExtra, maxTurns })
   });
   let sessionId, thinking = '', toolSteps = 0, tokens, result, lastContext = null;
   const texts = [];

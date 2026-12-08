@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { barraEtapas } from '../src/etapasEstilo.ts'
+import { barraEtapas, etapasNativasSegunCapacidades } from '../src/etapasEstilo.ts'
 
 test('sin estilo de usuario la barra conserva las 5 etapas nativas', () => {
   const b = barraEtapas(undefined, 'voz')
@@ -23,4 +23,23 @@ test('con estilo de usuario muestra sus etapas, en su orden, enlazadas a la fase
   assert.deepEqual(b.map((e) => e.completada), [true, false, false, false, false])
   assert.deepEqual(b.map((e) => e.actual), [false, true, false, false, false]) // first stage of the current phase
   assert.equal(b[1].detalle, 'Composición (reglas)')
+})
+
+test('con capacidades que apagan Idea la barra nativa la omite; sin guion omite Guion; con ambas activas queda igual', () => {
+  const nombres = (cap) => barraEtapas(undefined, 'voz', cap).map((e) => e.label)
+  assert.deepEqual(nombres({ etapas: { idea: false, guion: true } }), ['Guion', 'Voz', 'Video', 'Entrega'])
+  assert.deepEqual(nombres({ etapas: { idea: true, guion: false } }), ['Idea', 'Voz', 'Video', 'Entrega'])
+  assert.deepEqual(nombres({ etapas: { idea: false, guion: false } }), ['Voz', 'Video', 'Entrega'])
+  assert.deepEqual(nombres({ etapas: { idea: true, guion: true } }), nombres(undefined))
+})
+
+test('las etapas propias del estilo se dejan como las declaró aunque las capacidades apaguen Idea y Guion', () => {
+  const etapas = [{ nombre: 'Investigación', fase: 'idea' }, { nombre: 'Render', fase: 'video' }]
+  const b = barraEtapas(etapas, 'idea', { etapas: { idea: false, guion: false } })
+  assert.deepEqual(b.map((e) => e.label), ['Investigación', 'Render'])
+})
+
+test('etapasNativasSegunCapacidades devuelve undefined si no quita nada y la lista filtrada si sí', () => {
+  assert.equal(etapasNativasSegunCapacidades({ etapas: { idea: true, guion: true } }), undefined)
+  assert.deepEqual(etapasNativasSegunCapacidades({ etapas: { idea: false, guion: true } }).map((e) => e.nombre), ['Guion', 'Voz', 'Video', 'Entrega'])
 })

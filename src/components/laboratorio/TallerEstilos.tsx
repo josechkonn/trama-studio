@@ -1,16 +1,21 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Palette, Plus, Send, Loader2, Trash2, Landmark, Download, Upload, ShieldAlert, CheckCircle2,
-  AlertTriangle, Save, FileCode2, Sparkles, RotateCcw, Film, ExternalLink, X
+  AlertTriangle, Save, FileCode2, Sparkles, RotateCcw, Film, ExternalLink, X, Clapperboard
 } from 'lucide-react';
 import { FormattedChatMessage } from '../FormattedChatMessage';
 import { CouncilVista, pedir } from './Laboratorio';
+import { ActividadIA, type EntradaActividad } from './ActividadIA';
 import { MotorIA, type Intensidad } from './MotorIA';
 import { ArbolPaquete, EditorEtapas, type EtapaEstilo } from './EditorEtapas';
+import { PanelInterfazEstudio, PanelPlanificacionEscenas, type PlanificacionEstilo } from './PanelInterfazEstudio';
+import { ResumenEstiloModal, type DatosResumenEstilo } from './ResumenEstiloModal';
+import type { Capacidades } from '../../../resources/motor/interfaz/capacidades.mjs';
 
 const SERVER = 'http://localhost:4949';
 const API_ESTILOS = `${SERVER}/api/laboratorio/estilos`;
 const API_PAQUETES = `${SERVER}/api/estilos-usuario`;
+const archivoUrl = (ruta: string) => `${SERVER}/api/workspace/file?path=${encodeURIComponent(ruta)}`;
 
 interface ManifestEstilo {
   schemaVersion: number;
@@ -23,16 +28,20 @@ interface ManifestEstilo {
   containsCode?: boolean;
   etapas: EtapaEstilo[];
   actualizado?: string;
+  activo?: boolean;
 }
 interface VerificacionCheck { nombre: string; ok: boolean; detalle: string }
 interface VerificacionEstilo { valido: boolean; errores: string[]; avisos: string[]; containsCode: boolean; checks: VerificacionCheck[] }
-interface BorradorEstilo { manifest: ManifestEstilo; skillMd: string; archivos?: string[]; verificacion?: VerificacionEstilo }
+interface BorradorEstilo { manifest: ManifestEstilo; skillMd: string; archivos?: string[]; verificacion?: VerificacionEstilo; capacidades?: Capacidades; planificacion?: PlanificacionEstilo | null }
 interface MensajeEstilo {
   id: string; rol: 'usuario' | 'ia' | 'council'; texto: string; fecha: string; modelo?: string; effort?: string;
-  sugerirCouncil?: boolean; preguntaCouncil?: string; error?: boolean; reintento?: { tipo: 'mensaje' | 'council'; texto: string };
+  sugerirCouncil?: boolean; preguntaCouncil?: string; error?: boolean; reintento?: { tipo: 'mensaje' | 'council' | 'prueba-real'; texto: string };
   adjuntosVideo?: { nombre: string }[];
   council?: any;
 }
+interface FalloCritico { t?: number; criterio: string; severidad: 'grave' | 'media' | 'leve'; problema: string; arreglo?: string }
+interface RondaPrueba { ronda: number; aprobado: boolean; puntaje: number; fallos: FalloCritico[]; resumen: string; video?: string; hoja?: string; onda?: string | null; fecha?: string }
+interface PruebaReal extends RondaPrueba { rondas: RondaPrueba[] }
 interface ReferenciaVideo {
   nombre?: string;
   videoPath: string; hash: string; outDir: string; reportHtmlPath: string; videoMdResumen: string; creada: string;
@@ -56,9 +65,10 @@ interface VideoPendiente {
 interface SesionEstilo {
   id: string; titulo: string; creada: string; actualizada: string; mensajes: MensajeEstilo[];
   borrador: BorradorEstilo;
+  pruebaReal?: PruebaReal;
   referenciaVideo?: ReferenciaVideo;
   referenciasVideo?: ReferenciaVideo[];
-  trabajo?: { tipo: string; fase: string; mensaje?: string; listos: string[]; subagentes?: SubagenteEstado[] } | null;
+  trabajo?: { tipo: string; fase: string; mensaje?: string; desde?: string; listos: string[]; subagentes?: SubagenteEstado[]; actividad?: EntradaActividad[] } | null;
 }
 interface ResumenSesion { id: string; titulo: string; actualizada: string; mensajes: number; nombreEstilo?: string; motorBase?: string; trabajando?: boolean }
 interface InspeccionImport { manifest: ManifestEstilo; archivos: string[]; containsCode: boolean; verificacion: VerificacionEstilo }
@@ -118,6 +128,11 @@ export const TallerEstilos: React.FC<{
   const [reaVideoEstado, setReaVideoEstado] = useState<{ listo: boolean; instalando: boolean; detalle?: string }>({ listo: false, instalando: false });
   const [videosPendientes, setVideosPendientes] = useState<VideoPendiente[]>([]);
   const [arrastrandoVideos, setArrastrandoVideos] = useState(false);
+  const [resumen, setResumen] = useState<DatosResumenEstilo | null>(null);
+  const [pruebaVisual, setPruebaVisual] = useState<{ svg: string; alertas: string[]; resumen: string } | null>(null);
+  const [probandoVisual, setProbandoVisual] = useState(false);
+  const [encargoPrueba, setEncargoPrueba] = useState('');
+  const [publicarBloqueado, setPublicarBloqueado] = useState('');
   const [importModal, setImportModal] = useState<{ archivoBase64: string; nombreArchivo: string; info: InspeccionImport; aceptarCodigo: boolean } | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const videoInputRef = useRef<HTMLInputElement>(null);
@@ -138,6 +153,7 @@ export const TallerEstilos: React.FC<{
     try {
       const { sesion: data } = await pedir<{ sesion: SesionEstilo }>(`${API_ESTILOS}/sesiones/${id}`);
       setSesion(data);
+      setPruebaVisual(null);
       setError('');
     } catch (e: any) {
       setError(e.message);
@@ -254,7 +270,7 @@ export const TallerEstilos: React.FC<{
         setSesion((prev) => (prev?.id === id ? actual : prev));
         if (!actual.trabajo) cargarListas();
       } catch {}
-    }, 1500);
+    }, 800);
     return () => window.clearInterval(t);
   }, [sesion?.id, Boolean(trabajo), cargarListas]);
 
@@ -343,23 +359,80 @@ export const TallerEstilos: React.FC<{
     }
   };
 
-  const publicarEstilo = async () => {
+  const verPlanGuardado = async (id: string) => {
+    try {
+      const d = await pedir<BorradorEstilo>(`${API_PAQUETES}/${encodeURIComponent(id)}`);
+      setResumen({ ...d, guardado: true });
+    } catch (e: any) {
+      setError(e.message);
+    }
+  };
+
+  const cambiarActivo = async (id: string, activo: boolean) => {
+    try {
+      const r = await pedir<{ estilos: ManifestEstilo[] }>(`${API_PAQUETES}/${encodeURIComponent(id)}/activo`, { method: 'PUT', body: JSON.stringify({ activo }) });
+      setEstilos(r.estilos);
+    } catch (e: any) {
+      setError(e.message);
+    }
+  };
+
+  const publicarEstilo = async (forzar = false) => {
     if (!sesion || guardando) return;
     setGuardando(true);
     setError('');
     setAviso('');
+    setPublicarBloqueado('');
     try {
-      const r = await pedir<{ estilo: ManifestEstilo; estilos: ManifestEstilo[] }>(`${API_ESTILOS}/sesiones/${sesion.id}/publicar`, {
+      const r = await pedir<{ estilo: ManifestEstilo; estilos: ManifestEstilo[]; capacidades?: Capacidades; planificacion?: PlanificacionEstilo | null }>(`${API_ESTILOS}/sesiones/${sesion.id}/publicar`, {
         method: 'POST',
-        body: '{}'
+        body: JSON.stringify({ forzar })
       });
       setEstilos(r.estilos);
       setPanelTab('guardados');
+      setResumen({ manifest: r.estilo, capacidades: r.capacidades ?? sesion.borrador.capacidades, planificacion: r.planificacion ?? sesion.borrador.planificacion, verificacion: sesion.borrador.verificacion, guardado: true });
       setAviso(`Estilo «${r.estilo.nombre}» guardado en tu espacio de usuario.`);
+    } catch (e: any) {
+      if (/prueba real/i.test(e.message)) setPublicarBloqueado(e.message);
+      else setError(e.message);
+    } finally {
+      setGuardando(false);
+    }
+  };
+
+  const probarReal = async (encargo = encargoPrueba) => {
+    if (!sesion || enviando || trabajo) return;
+    setError('');
+    setAviso('');
+    setPublicarBloqueado('');
+    setEnviando(true);
+    try {
+      const r = await pedir<{ sesion: SesionEstilo }>(`${API_ESTILOS}/sesiones/${sesion.id}/prueba-real`, {
+        method: 'POST',
+        body: JSON.stringify({ brief: encargo.trim(), model: modelo, effort: intensidad, formato: 'vertical' })
+      });
+      setSesion(r.sesion);
     } catch (e: any) {
       setError(e.message);
     } finally {
-      setGuardando(false);
+      setEnviando(false);
+    }
+  };
+
+  const ejecutarPruebaVisual = async () => {
+    if (!sesion || probandoVisual) return;
+    setProbandoVisual(true);
+    setError('');
+    try {
+      const r = await pedir<{ prueba: { svg: string; alertas: string[]; resumen: string } }>(`${API_ESTILOS}/sesiones/${sesion.id}/prueba-visual`, {
+        method: 'POST',
+        body: JSON.stringify({ formato: 'vertical' })
+      });
+      setPruebaVisual(r.prueba);
+    } catch (e: any) {
+      setError(e.message);
+    } finally {
+      setProbandoVisual(false);
     }
   };
 
@@ -372,6 +445,18 @@ export const TallerEstilos: React.FC<{
   const borrarEstilo = async (id: string) => {
     const r = await pedir<{ estilos: ManifestEstilo[] }>(`${API_PAQUETES}/${id}`, { method: 'DELETE' });
     setEstilos(r.estilos);
+  };
+
+  const mejorarEstilo = async (id: string) => {
+    setError('');
+    try {
+      const r = await pedir<{ sesion: SesionEstilo }>(`${API_ESTILOS}/sesiones/desde-estilo`, { method: 'POST', body: JSON.stringify({ id }) });
+      setSesion(r.sesion);
+      setPanelTab('borrador');
+      cargarListas();
+    } catch (e: any) {
+      setError(e.message);
+    }
   };
 
   const exportarEstilo = (id: string) => {
@@ -573,7 +658,7 @@ export const TallerEstilos: React.FC<{
                   </div>
                   {m.council ? <CouncilVista council={m.council} /> : <FormattedChatMessage text={m.texto} darkMode />}
                   {m.error && m.reintento ? (
-                    <button type="button" onClick={() => lanzar(m.reintento!.tipo, m.reintento!.texto, true)} disabled={ocupado}
+                    <button type="button" onClick={() => (m.reintento!.tipo === 'prueba-real' ? probarReal(m.reintento!.texto) : lanzar(m.reintento!.tipo, m.reintento!.texto, true))} disabled={ocupado}
                       className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-trama-500 text-[#F4F1EC] text-[12px] font-semibold hover:bg-amber-400 disabled:opacity-40">
                       <RotateCcw className="w-3.5 h-3.5" /> Reintentar
                     </button>
@@ -591,10 +676,14 @@ export const TallerEstilos: React.FC<{
 
           {trabajo ? (
             <div className="rounded-2xl bg-amber-500/5 border border-amber-500/20 p-3.5 space-y-2 text-[13px] text-amber-200">
-              <div className="flex items-center gap-2.5">
-                <Loader2 className="w-4 h-4 animate-spin text-amber-400 flex-shrink-0" />
-                <span>{trabajo.mensaje || 'Trabajando…'}</span>
-              </div>
+              {trabajo.tipo === 'referencia' ? (
+                <div className="flex items-center gap-2.5">
+                  <Loader2 className="w-4 h-4 animate-spin text-amber-400 flex-shrink-0" />
+                  <span>{trabajo.mensaje || 'Trabajando…'}</span>
+                </div>
+              ) : (
+                <ActividadIA trabajo={{ ...trabajo, mensaje: trabajo.mensaje || 'Trabajando…' }} />
+              )}
               {trabajo.subagentes && trabajo.subagentes.length > 1 ? (
                 <div className="pl-6 space-y-1 text-[11px]">
                   {trabajo.subagentes.map((sub) => (
@@ -737,10 +826,21 @@ export const TallerEstilos: React.FC<{
                 </div>
 
                 <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-3 space-y-1.5">
-                  <h5 className="text-[11px] font-semibold text-slate-400">Etapas ({borrador.manifest.etapas.length})</h5>
-                  <EditorEtapas etapas={borrador.manifest.etapas} archivos={borrador.archivos || []}
-                    ocupado={Boolean(sesion?.trabajo)} onGuardar={guardarEtapas} />
+                  <div className="flex items-center justify-between gap-2">
+                    <h5 className="text-[11px] font-semibold text-slate-400">Fases activas ({borrador.manifest.etapas.length})</h5>
+                    <span className="text-[10px] text-slate-500">Etapas custom desactivadas</span>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {borrador.manifest.etapas.map((et, i) => (
+                      <span key={`${et.fase}-${i}`} className="px-2 py-0.5 rounded bg-slate-800/80 border border-slate-700/70 text-[11px] text-slate-300">
+                        {et.nombre}
+                      </span>
+                    ))}
+                  </div>
                 </div>
+
+                {borrador.capacidades ? <PanelInterfazEstudio cap={borrador.capacidades} /> : null}
+                {borrador.planificacion ? <PanelPlanificacionEscenas plan={borrador.planificacion} /> : null}
 
                 {borrador.archivos?.length ? (
                   <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-3 space-y-1.5">
@@ -771,11 +871,58 @@ export const TallerEstilos: React.FC<{
                   </div>
                 ) : null}
 
-                <button type="button" onClick={publicarEstilo} disabled={guardando || !borrador.verificacion?.valido}
+                <div className="grid grid-cols-2 gap-1.5">
+                  <button type="button" onClick={() => setResumen({ ...borrador, guardado: false })}
+                    className="py-1.5 rounded-md border border-slate-700 hover:border-amber-400/70 text-[12px] text-slate-200">
+                    Ver plan del estilo
+                  </button>
+                  <button type="button" onClick={ejecutarPruebaVisual} disabled={probandoVisual}
+                    className="py-1.5 rounded-md border border-slate-700 hover:border-sky-400/70 text-[12px] text-slate-200 inline-flex items-center justify-center gap-1 disabled:opacity-40">
+                    {probandoVisual ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5 text-sky-400" />}
+                    Prueba visual
+                  </button>
+                </div>
+                {pruebaVisual ? (
+                  <div className="rounded-lg border border-slate-800 bg-slate-900/70 p-2 space-y-1.5">
+                    <img
+                      src={`data:image/svg+xml;utf8,${encodeURIComponent(pruebaVisual.svg)}`}
+                      alt="Prueba visual del estilo"
+                      className="w-full rounded border border-slate-800"
+                    />
+                    <p className="text-[11px] font-mono text-slate-400">{pruebaVisual.resumen}</p>
+                    {pruebaVisual.alertas.map((a, i) => (
+                      <p key={i} className="text-[11px] text-amber-300">{a}</p>
+                    ))}
+                  </div>
+                ) : null}
+                <div className="rounded-lg border border-slate-800 bg-slate-900/70 p-2 space-y-2">
+                  <p className="text-[11px] text-slate-400">
+                    Prueba real: la IA produce un video corto con este borrador, un crítico lo mira cuadro por cuadro y, si lo reprueba, el estilo se corrige y se vuelve a probar.
+                  </p>
+                  <input value={encargoPrueba} onChange={(e) => setEncargoPrueba(e.target.value)} disabled={ocupado}
+                    placeholder="Encargo de prueba (opcional): de qué trata el video"
+                    className="w-full px-2 py-1.5 rounded-md bg-slate-950 border border-slate-800 text-[12px] text-slate-200 placeholder:text-slate-600" />
+                  <button type="button" onClick={() => probarReal()} disabled={ocupado}
+                    className="w-full py-1.5 rounded-md border border-slate-700 hover:border-emerald-400/70 text-[12px] text-slate-200 inline-flex items-center justify-center gap-1.5 disabled:opacity-40">
+                    {trabajo?.tipo === 'prueba-real' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Clapperboard className="w-3.5 h-3.5 text-emerald-400" />}
+                    {trabajo?.tipo === 'prueba-real' ? (trabajo.mensaje || 'Probando…') : 'Prueba real con crítico'}
+                  </button>
+                  {sesion?.pruebaReal ? <PanelPruebaReal prueba={sesion.pruebaReal} /> : null}
+                </div>
+                <button type="button" onClick={() => publicarEstilo(false)} disabled={guardando || !borrador.verificacion?.valido}
                   className="w-full py-2 rounded-md bg-trama-500 text-[#F4F1EC] font-semibold text-[12px] hover:bg-amber-400 disabled:opacity-40 inline-flex items-center justify-center gap-1.5">
                   {guardando ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
                   Guardar en Mis estilos
                 </button>
+                {publicarBloqueado ? (
+                  <div className="rounded-md border border-amber-500/40 bg-amber-950/30 p-2 space-y-1.5">
+                    <p className="text-[11px] text-amber-200">{publicarBloqueado}</p>
+                    <button type="button" onClick={() => publicarEstilo(true)} disabled={guardando}
+                      className="text-[11px] text-amber-300 underline underline-offset-2 disabled:opacity-40">
+                      Publicar sin aprobar
+                    </button>
+                  </div>
+                ) : null}
               </>
             ) : (
               <p className="text-[12px] text-slate-500">Envía un mensaje para comenzar a diseñar el borrador del estilo.</p>
@@ -788,12 +935,26 @@ export const TallerEstilos: React.FC<{
                 <div key={est.id} className="rounded-xl border border-slate-800 bg-slate-900/60 p-3 space-y-2">
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
-                      <p className="text-[13px] font-bold text-white truncate">{est.nombre}</p>
+                      <p className="text-[13px] font-bold text-white truncate">{est.nombre}
+                        {est.activo === false ? <span className="ml-2 px-1.5 py-0.5 rounded bg-slate-800 text-[10px] font-semibold text-slate-400">Inactivo</span> : null}
+                      </p>
                       <p className="text-[11px] text-slate-400 line-clamp-2">{est.descripcion}</p>
                       <p className="text-[11px] text-slate-500 mt-1">{est.motorBase} · {est.containsCode ? 'Con código' : 'Declarativo'}</p>
                     </div>
                   </div>
                   <div className="flex items-center gap-1.5">
+                    <button type="button" onClick={() => verPlanGuardado(est.id)}
+                      className="flex-1 py-1 px-2 rounded-lg border border-slate-700 hover:border-amber-400/70 text-[11px] text-slate-200">
+                      Ver plan del estilo
+                    </button>
+                    <button type="button" onClick={() => cambiarActivo(est.id, est.activo === false)}
+                      className="py-1 px-2 rounded-lg border border-slate-700 hover:border-amber-400/70 text-[11px] text-slate-200">
+                      {est.activo === false ? 'Activar' : 'Desactivar'}
+                    </button>
+                    <button type="button" onClick={() => mejorarEstilo(est.id)}
+                      className="flex-1 py-1 px-2 rounded-lg border border-slate-700 hover:border-emerald-400/70 text-[11px] text-slate-200 inline-flex items-center justify-center gap-1">
+                      <Clapperboard className="w-3 h-3 text-emerald-400" /> Probar y mejorar
+                    </button>
                     <button type="button" onClick={() => exportarEstilo(est.id)}
                       className="flex-1 py-1 px-2 rounded-lg border border-slate-700 hover:border-amber-400/70 text-[11px] text-slate-200 inline-flex items-center justify-center gap-1">
                       <Download className="w-3 h-3 text-amber-400" /> Exportar
@@ -809,6 +970,10 @@ export const TallerEstilos: React.FC<{
           )}
         </div>
       </div>
+
+      {resumen ? (
+        <ResumenEstiloModal datos={resumen} onCerrar={() => setResumen(null)} onEstilos={(lista) => setEstilos(lista)} />
+      ) : null}
 
       {/* Modal de importación segura .trama-style */}
       {importModal ? (
@@ -848,3 +1013,23 @@ export const TallerEstilos: React.FC<{
     </div>
   );
 };
+
+const SEVERIDAD_COLOR: Record<FalloCritico['severidad'], string> = { grave: 'text-red-300', media: 'text-amber-300', leve: 'text-slate-400' };
+
+const PanelPruebaReal: React.FC<{ prueba: PruebaReal }> = ({ prueba }) => (
+  <div className="space-y-1.5">
+    <p className={`text-[12px] font-semibold ${prueba.aprobado ? 'text-emerald-300' : 'text-red-300'}`}>
+      {prueba.aprobado ? 'Aprobada' : 'Reprobada'} · ronda {prueba.ronda} · {prueba.puntaje}/10
+      {prueba.rondas?.length > 1 ? <span className="text-slate-500 font-normal"> ({prueba.rondas.map((r) => `${r.puntaje}`).join(' → ')})</span> : null}
+    </p>
+    {prueba.resumen ? <p className="text-[11px] text-slate-400">{prueba.resumen}</p> : null}
+    {prueba.video ? <video src={archivoUrl(prueba.video)} controls className="w-full rounded border border-slate-800 max-h-72 bg-black" /> : null}
+    {prueba.hoja ? <img src={archivoUrl(prueba.hoja)} alt="Hoja de contacto de la prueba" className="w-full rounded border border-slate-800" /> : null}
+    {prueba.fallos?.map((f, i) => (
+      <p key={i} className="text-[11px] text-slate-300">
+        <span className={`font-semibold ${SEVERIDAD_COLOR[f.severidad] || ''}`}>{f.severidad}</span> · [{f.criterio}]
+        {typeof f.t === 'number' ? ` ${Math.round(f.t * 10) / 10} s` : ''}: {f.problema}
+      </p>
+    ))}
+  </div>
+);

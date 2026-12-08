@@ -1,0 +1,23 @@
+{
+  "id": "sutil",
+  "nombre": "Sutil",
+  "descripcion": "Los mismos efectos, más bajos y más espaciados.",
+  "herramienta": "sfx",
+  "valores": {
+    "efectos": {
+      "whoosh": {
+        "vol": 0.15
+      },
+      "swish": {
+        "vol": 0.3
+      },
+      "golpe": {
+        "vol": 0.3
+      },
+      "ding": {
+        "vol": 0.15
+      }
+    },
+    "separacionDing": 6
+  }
+}

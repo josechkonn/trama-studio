@@ -1,0 +1,21 @@
+{
+  "id": "minimo",
+  "nombre": "Mínimo",
+  "descripcion": "Banda inferior pequeña en blanco, sin color de palabra clave.",
+  "herramienta": "subtitulos",
+  "valores": {
+    "colocacion": "franja",
+    "etiquetas": false,
+    "maxPalabras": 6,
+    "colores": {
+      "acento": "#FFFFFF",
+      "negacion": "#FFFFFF"
+    },
+    "tamanos": {
+      "pequeno": 0.05,
+      "medio": 0.05,
+      "grande": 0.05,
+      "gigante": 0.05
+    }
+  }
+}

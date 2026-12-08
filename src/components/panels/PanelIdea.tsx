@@ -30,6 +30,7 @@ import {
   RecursosInvestigacion, 
   CapturaInvestigacion 
 } from '../../types';
+import { capacidadesNativas, type Capacidades } from '../../../resources/motor/interfaz/capacidades.mjs';
 import { EjemploVozEscenaPlayer } from '../EjemploVozEscenaPlayer';
 import { CroquisLightboxModal, CroquisLightboxData } from '../CroquisLightboxModal';
 
@@ -49,6 +50,8 @@ const toMediaUrl = (url?: string | null): string => {
 interface PanelIdeaProps {
   darkMode: boolean;
   project: VideoProject;
+  /** Capacidades del estilo del proyecto; por defecto las del estilo nativo. */
+  capacidades?: Capacidades;
   onNavigateToPanel: (panel: StudioPanelId) => void;
   onNavigateToChat: () => void;
   onToggleEjemploVoz?: () => void;
@@ -58,6 +61,7 @@ interface PanelIdeaProps {
 }
 
 export const PanelIdea: React.FC<PanelIdeaProps> = ({
+  capacidades,
   darkMode,
   project,
   onNavigateToPanel,
@@ -67,6 +71,8 @@ export const PanelIdea: React.FC<PanelIdeaProps> = ({
   generandoEjemploVoz = false,
   errorEjemploVoz = null
 }) => {
+  const cap = capacidades || capacidadesNativas(project.estilo);
+  const esEdicion = cap.modo === 'edicion' || cap.voz?.origen === 'grabacion' || Boolean(project.videoPropio?.croquis?.length);
   const idea = project.ideaData;
   const liveIdeaDraft = project.drafts
     ? Object.values(project.drafts).find((d) => d.path.includes('investigacion') || d.path.startsWith('fuentes/'))
@@ -290,7 +296,7 @@ export const PanelIdea: React.FC<PanelIdeaProps> = ({
         })()}
 
         {/* Control y ejemplos de voz por escena (emoción e intensidad) para Video Propio */}
-        {project.estilo === 'video-propio' && (() => {
+        {esEdicion && (() => {
           const croquisEscenas = project.videoPropio?.croquis || [];
           const tieneAudios = croquisEscenas.some((e) => Boolean(e.audioEjemploUrl));
           return (
@@ -444,7 +450,7 @@ export const PanelIdea: React.FC<PanelIdeaProps> = ({
         })()}
 
         {/* Sin datos de idea ni recursos */}
-        {!idea && !tieneRecursos && !project.creadorRecomendacion && !(project.estilo === 'video-propio' && project.videoPropio?.croquis?.length) ? (
+        {!idea && !tieneRecursos && !project.creadorRecomendacion && !(esEdicion && project.videoPropio?.croquis?.length) ? (
           <div className={`p-10 rounded-3xl border text-center space-y-4 ${
             darkMode ? 'bg-slate-900/40 border-slate-800' : 'bg-white border-zinc-200'
           }`}>

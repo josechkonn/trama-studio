@@ -1,0 +1,17 @@
+{
+  "id": "cine",
+  "nombre": "Cine",
+  "descripcion": "Desenfoques, flashes y barridos de 3 cuadros con empuje lento (el acabado de cine-director).",
+  "herramienta": "transiciones",
+  "valores": {
+    "fotogramas": 3,
+    "alternarDesenfoque": true,
+    "flash": true,
+    "barrido": true,
+    "empuje": {
+      "narrado": 0.06,
+      "imagen": 0.05,
+      "largo": 0.03
+    }
+  }
+}

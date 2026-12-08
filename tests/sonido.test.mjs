@@ -5,12 +5,13 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { execFileSync, spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import { PERFILES, describirPerfil } from '../resources/motor/sonido/perfiles.mjs'
+import { PERFILES, describirPerfil, instruccionesSonido } from '../resources/motor/sonido/perfiles.mjs'
 import { validarPlan, colocar, sonidosKit, mezclarSonido, comprobarEfectos, pistaEfectos, resolverSonidos, envolvente } from '../resources/motor/sonido/motor.mjs'
 import { ClienteAudioLibre, crearConfigSonidoLibre, mcpSonido } from '../resources/motor/sonido/catalogo-libre.mjs'
 import { eventosFlujo, planEfectos } from '../resources/motor/flujo/montaje.mjs'
 
 const SKILLS = fileURLToPath(new URL('../resources/skills/', import.meta.url))
+const r3 = (v) => Math.round(v * 1000) / 1000
 const FF = existsSync('/opt/homebrew/bin/ffmpeg') ? '/opt/homebrew/bin/ffmpeg' : 'ffmpeg'
 const ff = (...a) => execFileSync(FF, ['-nostdin', '-v', 'error', '-y', ...a])
 
@@ -26,8 +27,108 @@ test('cada perfil tiene música, efectos y cada evento apunta a una categoría q
     assert.ok(p.musica.bajoVoz < p.musica.hueco, `${estilo}: la música debe subir en los huecos`)
     for (const [ev, cat] of Object.entries(p.eventos)) assert.ok(p.efectos[cat], `${estilo}: ${ev} → ${cat}`)
     for (const e of Object.values(p.efectos)) if (e.kit) assert.ok(existsSync(join(SKILLS, e.kit.estilo, 'sfx', e.kit.archivo)), `${estilo}: falta el kit ${e.kit.archivo}`)
+    for (const e of Object.values(p.efectos)) for (const t of e.tomas || []) assert.ok(existsSync(join(SKILLS, t.estilo, 'sfx', t.archivo)), `${estilo}: falta la toma ${t.archivo}`)
     assert.match(describirPerfil(estilo), /MÚSICA/)
   }
+})
+
+test('el perfil de Cine trae dos tomas grabadas por categoría y ningún efecto de notificación', () => {
+  const p = PERFILES['cine-director']
+  for (const cat of ['whoosh', 'swish', 'golpe', 'ding']) {
+    const e = p.efectos[cat]
+    assert.equal(e.tomas.length, 2, `${cat}: dos tomas`)
+    assert.equal(e.tomas[0].archivo, e.kit.archivo, `${cat}: el kit es la primera toma`)
+    assert.ok(e.tomas.every((t) => t.estilo === e.kit.estilo && Number.isFinite(t.ganancia)), `${cat}: tomas del mismo estilo con nivel propio`)
+  }
+  // Las palabras clave suenan a toque táctil, nunca a campana de notificación.
+  assert.match(p.efectos.ding.describe, /clic|t[áa]ctil/i)
+  assert.doesNotMatch(p.efectos.ding.busqueda, /bell|notification/i)
+})
+
+test('resolver y colocar rotan las tomas del estilo midiendo el desfase propio de cada una', { timeout: 60000 }, async () => {
+  const dir = proyecto()
+  const skills = join(dir, 'skills')
+  const sfx = join(skills, 'cine-director', 'sfx')
+  mkdirSync(sfx, { recursive: true })
+  // Tomas de prueba con el nombre que pide el perfil y un arranque distinto cada una.
+  const toma = (nombre, adelanto) => ff('-f', 'lavfi', '-i', 'sine=f=900:d=0.4:sample_rate=48000', '-af', `adelay=${Math.round(adelanto * 1000)}|${Math.round(adelanto * 1000)},apad=pad_dur=0.2`, join(sfx, nombre))
+  toma('air-flyby.wav', 0.05)
+  toma('air-deep.wav', 0.3)
+  const sonidos = await resolverSonidos('cine-director', null, { skillsDir: skills })
+  const [t0, t1] = sonidos.whoosh.tomas
+  assert.equal(sonidos.whoosh.tomas.length, 2)
+  assert.ok(Math.abs(t0.offset - 0.05) < 0.03, `toma 1 medida ${t0.offset}`)
+  assert.ok(Math.abs(t1.offset - 0.3) < 0.06, `toma 2 medida ${t1.offset}`)
+  assert.ok(t1.offset - t0.offset > 0.2, `cada toma se mide aparte (${t0.offset} / ${t1.offset})`)
+  assert.equal(sonidos.whoosh.offset, t0.offset)
+
+  const eventos = [{ ancla: 1, tipo: 'transicion' }, { ancla: 1.05, tipo: 'transicion' }, { ancla: 2, tipo: 'transicion' }, { ancla: 3, tipo: 'transicion' }]
+  const puestos = colocar(eventos, sonidos, 'cine-director')
+  // El evento descartado por espaciado no gasta turno de rotación: suenan la toma 1, la 2 y otra vez la 1.
+  assert.deepEqual(puestos.map((e) => e.archivo), [t0.archivo, t1.archivo, t0.archivo])
+  assert.deepEqual(puestos.map((e) => e.t), [r3(1 - t0.offset), r3(2 - t1.offset), r3(3 - t0.offset)])
+  assert.deepEqual(colocar(eventos, sonidos, 'cine-director'), puestos, 'la rotación es determinista')
+
+  // El sonido elegido por la IA en el plan manda: una sola toma, sin rotación.
+  const elegido = await resolverSonidos('cine-director', { efectos: { whoosh: { archivo: join(sfx, 'air-deep.wav') } } }, { skillsDir: skills })
+  assert.equal(elegido.whoosh.origen, 'elegido')
+  assert.equal(elegido.whoosh.tomas, undefined, 'lo elegido en el plan es una sola toma, sin variantes')
+  assert.deepEqual(colocar([{ ancla: 2, tipo: 'transicion' }, { ancla: 3, tipo: 'transicion' }], elegido, 'cine-director').map((e) => e.archivo), [join(sfx, 'air-deep.wav'), join(sfx, 'air-deep.wav')])
+})
+
+test('una sola toma conserva la forma y el volumen exactos de siempre; el override del plan no rota', async () => {
+  const sonidos = await resolverSonidos('motion-flujo', null, { skillsDir: SKILLS })
+  assert.deepEqual(Object.keys(sonidos.pop).sort(), ['alinear', 'archivo', 'maxDur', 'medida', 'offset', 'origen', 'titulo', 'vol'])
+  assert.equal(sonidos.pop.tomas, undefined)
+  assert.deepEqual(Object.keys(sonidosKit('motion-flujo', SKILLS).pop).sort(), ['alinear', 'archivo', 'maxDur', 'offset', 'origen', 'vol'])
+  // El volumen del perfil y el del propio evento pasan sin redondeo ni ganancia.
+  const ev = colocar([{ ancla: 1, tipo: 'llegada', vol: 0.123456 }, { ancla: 2, tipo: 'pulso' }], sonidos, 'motion-flujo')
+  assert.equal(ev[0].vol, 0.123456)
+  assert.equal(ev[1].vol, PERFILES['motion-flujo'].efectos.pop.vol)
+  const conPlan = await resolverSonidos('motion-flujo', { efectos: { pop: { archivo: join(SKILLS, 'video-flujo', 'sfx', 'pop.wav') } } }, { skillsDir: SKILLS })
+  assert.equal(conPlan.pop.tomas, undefined)
+  assert.equal(conPlan.pop.origen, 'elegido')
+})
+
+test('la rotación solo avanza con los eventos que suenan y aplica la ganancia de su toma', () => {
+  const sonidos = {
+    whoosh: {
+      archivo: '/a.wav', origen: 'kit', offset: 0.5, vol: 0.5, alinear: 'pico', maxDur: 1.5,
+      tomas: [{ archivo: '/a.wav', offset: 0.5, ganancia: 1 }, { archivo: '/b.wav', offset: 0.1, ganancia: 0.6 }]
+    }
+  }
+  const ev = colocar([{ ancla: 0.2, tipo: 'transicion' }, { ancla: 1, tipo: 'transicion' }, { ancla: 2, tipo: 'transicion' }, { ancla: 3, tipo: 'transicion' }], sonidos, 'cine-director')
+  // El primer evento cae antes de cero: no suena y no gasta turno de rotación.
+  assert.deepEqual(ev.map((e) => [e.archivo, e.t]), [['/a.wav', 0.5], ['/b.wav', 1.9], ['/a.wav', 2.5]])
+  assert.deepEqual(ev.map((e) => e.vol), [0.5, 0.3, 0.5])
+})
+
+test('el camino síncrono del kit expone las mismas tomas sin medir el disco', () => {
+  const s = sonidosKit('cine-director', SKILLS)
+  assert.deepEqual(Object.keys(s).sort(), ['ding', 'golpe', 'swish', 'whoosh'])
+  for (const cat of Object.keys(s)) {
+    assert.equal(s[cat].tomas.length, 2, cat)
+    assert.equal(s[cat].tomas[0].archivo, s[cat].archivo)
+    assert.equal(s[cat].origen, 'kit')
+  }
+})
+
+test('la comprobación acepta cualquier toma de la categoría y las mantiene en su cuadro', { timeout: 120000 }, async () => {
+  const dir = proyecto()
+  const skills = join(dir, 'skills')
+  const sfx = join(skills, 'cine-director', 'sfx')
+  mkdirSync(sfx, { recursive: true })
+  const toma = (nombre, adelanto) => ff('-f', 'lavfi', '-i', 'sine=f=900:d=0.4:sample_rate=48000', '-af', `adelay=${Math.round(adelanto * 1000)}|${Math.round(adelanto * 1000)},apad=pad_dur=0.2`, join(sfx, nombre))
+  toma('air-flyby.wav', 0.05)
+  toma('air-deep.wav', 0.3)
+  const sonidos = await resolverSonidos('cine-director', null, { skillsDir: skills })
+  const eventos = colocar([{ ancla: 1, tipo: 'transicion' }, { ancla: 2, tipo: 'transicion' }], sonidos, 'cine-director')
+  assert.equal(eventos.length, 2)
+  const pista = join(dir, 'efectos.wav')
+  await pistaEfectos(eventos, 4, pista, { sonidos })
+  const r = await comprobarEfectos({ eventos, sonidos, pista, estilo: 'cine-director' })
+  assert.deepEqual(r.errores, [])
+  assert.equal(r.enSuCuadro, 2)
 })
 
 test('el plan exige decidir la música con motivo y rechaza categorías y archivos que no existen', () => {
@@ -233,7 +334,38 @@ test('el prompt de sonido refleja biblioteca libre activa/pausada y quién mezcl
   assert.equal(instruccionesSonido('no-existe'), '')
 })
 
+test('el prompt de Cine dirige una lista de cues escasa sobre la paleta grabada del estilo', () => {
+  const prompt = instruccionesSonido('cine-director', { catalogoLibre: true })
+  // La paleta ya está grabada en el estilo: no se descargan efectos.
+  assert.match(prompt, /paleta/i)
+  assert.doesNotMatch(prompt, /buscar_efectos/)
+  // La música sí se busca y se guarda con el plan de siempre.
+  assert.match(prompt, /buscar_musica[\s\S]*escribir_plan_sonido/)
+  // El archivo de cues se escribe sobre la línea de tiempo final, con motivo, y es escaso.
+  assert.match(prompt, /sonido\/eventos\.json/)
+  assert.match(prompt, /l[íi]nea de tiempo final/)
+  assert.match(prompt, /motivo/)
+  assert.match(prompt, /escas|pocos|no .*cada corte/i)
+  assert.match(prompt, /lista vac[íi]a|\[\]/i)
+  // Nadie le pide a la IA que se calle los tiempos ni que escriba cues a ciegas: el cue lleva su segundo.
+  assert.doesNotMatch(prompt, /No pongas tiempos de efectos/)
+  // Sin archivo el motor decide solo; con [] el silencio es una decisión.
+  assert.match(prompt, /no escribes [\s\S]*?el motor decide solo/i)
+  assert.match(prompt, /lista vac[íi]a \(\[\]\)[\s\S]*?silencio a prop[óo]sito/i)
+  // Un solo override por categoría, con la misma fuente en todos sus cues.
+  assert.match(prompt, /Foley con su licencia/i)
+  assert.match(prompt, /misma fuente para todos sus cues/i)
+})
+
+test('el prompt de Cine no manda a la biblioteca de música cuando está en pausa', () => {
+  const prompt = instruccionesSonido('cine-director', { catalogoLibre: false })
+  assert.match(prompt, /en pausa/)
+  assert.doesNotMatch(prompt, /buscar_musica|descargar_sonido/)
+  assert.match(prompt, /escribir_plan_sonido/)
+  assert.match(prompt, /sonido\/eventos\.json/)
+})
+
 test('PERFILES solo expone estilos activos de TRAMA Studio', () => {
   const ids = Object.keys(PERFILES).sort()
-  assert.deepEqual(ids, ['explicativo-3d', 'motion-flujo', 'tutorial-web', 'video-propio'])
+  assert.deepEqual(ids, ['cine-director', 'explicativo-3d', 'motion-flujo', 'tutorial-web', 'video-propio'])
 })

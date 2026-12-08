@@ -1,0 +1,10 @@
+{
+  "id": "legible",
+  "nombre": "Legible",
+  "descripcion": "Planos de al menos 0,45 s (0,8 s si llevan voz).",
+  "herramienta": "ritmo",
+  "valores": {
+    "planoMinimo": 0.45,
+    "narradoMinimo": 0.8
+  }
+}

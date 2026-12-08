@@ -20,6 +20,7 @@ import {
   VoiceStudioStatus,
   AIStudioVoiceItem
 } from '../types';
+import type { ModoVozCap } from '../../resources/motor/interfaz/capacidades.mjs';
 
 const AI_STUDIO_FEATURED: AIStudioVoiceItem[] = [
   { nombre: 'Achird', descripcion: 'Cálida, amigable y natural', grupo: 'Favorita' },
@@ -41,7 +42,9 @@ const ELEVEN_QUICK_MODELS = [
   { id: 'eleven_flash_v2_5', label: 'Flash 2.5', desc: '0.5x tokens · baja latencia' }
 ];
 
-interface VoiceSelectorPopoverProps {
+const MODOS_VOZ_TODOS: ModoVozCap[] = ['ai-studio', 'elevenlabs', 'voicestudio', 'custom-upload'];
+
+export interface VoiceSelectorPopoverProps {
   project: VideoProject;
   setProject: React.Dispatch<React.SetStateAction<VideoProject>>;
   elevenEstado: ElevenLabsStatus | null;
@@ -51,6 +54,8 @@ interface VoiceSelectorPopoverProps {
   onRefreshVoiceStudio?: () => Promise<void> | void;
   onOpenVozSettings?: () => void;
   placement?: 'input' | 'header';
+  /** Modos de voz que el estilo permite; por defecto todos. */
+  modosPermitidos?: ModoVozCap[];
 }
 
 export const VoiceSelectorPopover: React.FC<VoiceSelectorPopoverProps> = ({
@@ -62,8 +67,10 @@ export const VoiceSelectorPopover: React.FC<VoiceSelectorPopoverProps> = ({
   aiStudioConectado,
   onRefreshVoiceStudio,
   onOpenVozSettings,
-  placement = 'input'
+  placement = 'input',
+  modosPermitidos = MODOS_VOZ_TODOS
 }) => {
+  const permite = (modo: ModoVozCap) => modosPermitidos.includes(modo);
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({});
@@ -273,6 +280,7 @@ export const VoiceSelectorPopover: React.FC<VoiceSelectorPopoverProps> = ({
           {/* Lista agrupada por proveedor */}
           <div className="max-h-[min(62vh,440px)] overflow-y-auto pr-0.5 space-y-3 [scrollbar-width:thin]">
             {/* 1. VOICESTUDIO LOCAL (0 TOKENS · RESPALDO AUTOMÁTICO) */}
+            {permite('voicestudio') && (
             <div className="space-y-1">
               <div className="flex items-center justify-between px-1.5 pt-0.5">
                 <div className="flex items-center space-x-1.5">
@@ -405,8 +413,10 @@ export const VoiceSelectorPopover: React.FC<VoiceSelectorPopoverProps> = ({
                 </div>
               )}
             </div>
+            )}
 
             {/* 2. ELEVENLABS (CLOUD · v4 CON EMOCIONES INLINE) */}
+            {permite('elevenlabs') && (
             <div className="space-y-1">
               <div className="flex items-center justify-between px-1.5 pt-0.5">
                 <div className="flex items-center space-x-1.5">
@@ -540,8 +550,10 @@ export const VoiceSelectorPopover: React.FC<VoiceSelectorPopoverProps> = ({
                 </button>
               )}
             </div>
+            )}
 
             {/* 3. GOOGLE AI STUDIO (GRATIS) */}
+            {permite('ai-studio') && (
             <div className="space-y-1">
               <div className="flex items-center justify-between px-1.5 pt-0.5">
                 <span className="text-[11px] font-bold text-sky-300">Google AI Studio</span>
@@ -598,8 +610,10 @@ export const VoiceSelectorPopover: React.FC<VoiceSelectorPopoverProps> = ({
                 </button>
               )}
             </div>
+            )}
 
             {/* 4. AUDIO PROPIO */}
+            {permite('custom-upload') && (
             <div className="pt-1 border-t border-slate-800/90">
               <button
                 type="button"
@@ -623,6 +637,7 @@ export const VoiceSelectorPopover: React.FC<VoiceSelectorPopoverProps> = ({
                 {activeMode === 'custom-upload' && <Check className="w-3.5 h-3.5 text-amber-400" />}
               </button>
             </div>
+            )}
           </div>
         </div>
       )}
