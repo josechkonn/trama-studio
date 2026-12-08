@@ -41,7 +41,7 @@ test('listarArchivosProyecto: lo más reciente primero y respeta el máximo', ()
 
 test('rutaSegura: solo rutas dentro del proyecto; rechaza .., absolutas y enlaces que escapan', () => conProyecto((dir) => {
   escribir(dir, 'material/F01.png');
-  assert.equal(rutaSegura(dir, 'material/F01.png').endsWith('material/F01.png'), true);
+  assert.equal(rutaSegura(dir, 'material/F01.png').endsWith(join('material', 'F01.png')), true);
   assert.equal(rutaSegura(dir, '../etc/passwd'), null);
   assert.equal(rutaSegura(dir, '/etc/passwd'), null);
   assert.equal(rutaSegura(dir, 'material/../../x'), null);

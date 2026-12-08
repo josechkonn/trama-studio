@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { kitPorDefecto, resolverKit, presetsIntegrados, validarPreset } from '../resources/motor/kit/catalogo.mjs';
+import { pythonConNumpy } from '../resources/motor/cartoon/proyecto.mjs';
 import { subtitulosAss, composicionDePlano, esTomaEstatica, anchoInk, frasesDe } from '../resources/motor/montaje-material/acabado.mjs';
 import {
   ESTILOS_CINE, elegirEstiloCine, eventosDeFraseCine, subtitulosAssCine, iclipSilueta, usaCineAdaptativo,
@@ -1066,7 +1067,8 @@ test('Cine avoids a bright/busy region when a clean lower band exists, while spa
       `im = Image.open(${JSON.stringify(midFrame)}).convert("RGB"); im.thumbnail((mod.ANCHO, mod.ANCHO * 2))`,
       'print(json.dumps(mod.rejilla_fondo(im)))'
     ].join('; ');
-    const { stdout: fondoJson } = await exec('python3', ['-c', pyScript]);
+    // The system python3 may lack Pillow (GitHub runners): use one with numpy, scipy and PIL, as the app does.
+    const { stdout: fondoJson } = await exec(await pythonConNumpy(), ['-c', pyScript]);
     const fondoReal = JSON.parse(fondoJson.trim());
     assert.equal(fondoReal.length, 6);
     assert.equal(fondoReal[0].length, 6);
