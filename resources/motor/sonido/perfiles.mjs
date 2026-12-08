@@ -15,6 +15,9 @@
 import { createHash } from 'node:crypto'
 
 const KIT = (estilo, archivo) => ({ estilo, archivo })
+// Una categoría puede traer varias tomas grabadas de lo mismo: el motor rota entre ellas para que un montaje largo no
+// repita el mismo sample, y la ganancia deja las tomas al mismo volumen percibido (la primera toma es la del kit).
+const TOMAS = (estilo, ...tomas) => tomas.map(([archivo, ganancia = 1]) => ({ estilo, archivo, ganancia }))
 
 export const PERFILES = {
   'motion-flujo': {
@@ -68,22 +71,24 @@ export const PERFILES = {
     eventos: { camara: 'whoosh', aparece: 'pop' }
   },
 
-  // Material montage (cine-director): measured on the creator's reference reel (124 BPM bed under the voice for 93 %
-  // of the video, dings on two key cuts) plus a soft whoosh on every defocus transition.
+  // Material montage (cine-director): a short palette recorded for the style, two takes per category that the engine
+  // rotates, mixed low under a 124 BPM bed. Words and repeated defocuses never trigger a sound by themselves: the
+  // director writes the cue sheet (sonido/eventos.json, see docs/CINE_SOUND.md) and the kit only fills the silence.
   'cine-director': {
     nombre: 'Cine de Director (montaje de material)',
     montaje: 'motor',
+    cues: 'sonido/eventos.json',
     musica: {
       politica: 'recomendada',
       criterio: 'Sí: una cama instrumental acorde a la emoción y velocidad del video, entrando directo en su tramo más energético (inicio > 0 si la intro es lenta) y subiendo con fuerza en cada respiro de voz. Pulso 95-165 BPM (jazz-hop / boom-bap jazz con beat y bajos marcados, electro-swing, upbeat electronic); Tensión sin pulso o ≤ 90 BPM; Contemplativo < 100 BPM.',
       busqueda: 'música sin copyright en YouTube acorde a la emoción y ritmo del video: Pulso ágil/creador «jazz hip hop beat heavy bass» o «upbeat boom bap jazz», Tensión «dark cinematic tension», Contemplativo «ambient piano calm»',
-      bajoVoz: -9, hueco: -1, huecoMin: 0.18, ataque: 0.03, liberacion: 0.18, retencion: 0.06, entrada: 0.4, salida: 1.5, realceBajos: true
+      bajoVoz: -7, hueco: -1, huecoMin: 0.18, ataque: 0.03, liberacion: 0.18, retencion: 0.06, entrada: 0.4, salida: 1.5, realceBajos: true
     },
     efectos: {
-      whoosh: { describe: 'desenfoque entre tomas (salida y entrada borrosas)', busqueda: 'whoosh soft cinematic short', alinear: 'pico', maxDur: 1.5, vol: 0.65, kit: KIT('video-flujo', 'whoosh.wav'), kitOffset: 0.5 },
-      swish: { describe: 'whip pan entre tomas', busqueda: 'swish whip fast', alinear: 'pico', maxDur: 1.0, vol: 0.78, kit: KIT('video-flujo', 'swish.wav'), kitOffset: 0.24 },
-      golpe: { describe: 'flash o smash cut en un golpe', busqueda: 'cinematic hit impact short', alinear: 'ataque', maxDur: 1.5, vol: 0.75, kit: KIT('video-flujo', 'golpe.wav'), kitOffset: 0.01 },
-      ding: { describe: 'palabra clave gigante o etiqueta que entra', busqueda: 'ding bell ui short', alinear: 'ataque', maxDur: 0.8, vol: 0.62, kit: KIT('video-flujo', 'pop.wav'), kitOffset: 0 }
+      whoosh: { describe: 'aire que pasa de largo: un cambio de lugar o de escena, no cada corte', busqueda: 'air flyby pass-by short', alinear: 'pico', maxDur: 1.5, vol: 0.42, kit: KIT('cine-director', 'air-flyby.wav'), tomas: TOMAS('cine-director', ['air-flyby.wav'], ['air-deep.wav', 0.62]) },
+      swish: { describe: 'latigazo de un whip pan o un giro rápido de cámara', busqueda: 'bamboo swish whip fast', alinear: 'pico', maxDur: 1.0, vol: 0.5, kit: KIT('cine-director', 'bamboo-thin.wav'), tomas: TOMAS('cine-director', ['bamboo-thin.wav'], ['bamboo-heavy.wav', 0.92]) },
+      golpe: { describe: 'impacto de un flash, un smash cut o un golpe dentro del cuadro', busqueda: 'cinematic punch impact short', alinear: 'ataque', maxDur: 1.5, vol: 0.55, kit: KIT('cine-director', 'cinema-punch.wav'), tomas: TOMAS('cine-director', ['cinema-punch.wav'], ['cinema-impact.wav', 0.94]) },
+      ding: { describe: 'toque táctil corto (clic de pestillo o de lápiz) cuando aparece de verdad una palabra o etiqueta; nunca una campana', busqueda: 'tactile click latch short', alinear: 'ataque', maxDur: 0.8, vol: 0.4, kit: KIT('cine-director', 'click-latch.wav'), tomas: TOMAS('cine-director', ['click-latch.wav'], ['click-pencil.wav', 0.37]) }
     },
     eventos: { transicion: 'whoosh', barrido: 'swish', golpe: 'golpe', clave: 'ding' }
   },
@@ -119,7 +124,7 @@ export function describirPerfil(estilo) {
   const p = perfilDe(estilo)
   if (!p) return `El estilo «${estilo}» no tiene perfil sonoro.`
   const m = p.musica
-  const efectos = Object.entries(p.efectos).map(([id, e]) => `- «${id}»: ${e.describe}. Buscar: "${e.busqueda}". Máx ${e.maxDur} s; se alinea por su ${e.alinear === 'pico' ? 'parte más fuerte' : 'arranque'}.${e.kit ? ' (Si no eliges, suena el del kit del estilo.)' : ' (Sin kit: si no eliges, no suena.)'}`).join('\n')
+  const efectos = Object.entries(p.efectos).map(([id, e]) => `- «${id}»: ${e.describe}. Buscar: "${e.busqueda}". Máx ${e.maxDur} s; se alinea por su ${e.alinear === 'pico' ? 'parte más fuerte' : 'arranque'}.${e.tomas?.length > 1 ? ` (Si no eliges, el motor rota entre las ${e.tomas.length} tomas ya grabadas y niveladas del estilo.)` : e.kit ? ' (Si no eliges, suena el del kit del estilo.)' : ' (Sin kit: si no eliges, no suena.)'}`).join('\n')
   return `PERFIL SONORO · ${p.nombre}
 MÚSICA (${m.politica}): ${m.criterio}
   Qué buscar: ${m.busqueda}.
@@ -140,6 +145,23 @@ export function instruccionesSonido(estilo, { catalogoLibre = true } = {}) {
     : p.montaje === 'remotion'
       ? 'Al montar, usa la música del plan como pista de fondo y los efectos del plan en su fotograma; el nivel bajo la voz es el del perfil.'
       : 'Este estilo mezcla en su skill: cuando armes el sonido usa los archivos del plan (música y cada categoría) en vez de los del kit, con la música a los niveles del perfil bajo la voz.'
+  // Material montage: the palette is already recorded in the style and the deliberate accents live in a cue sheet, so
+  // the director never downloads effects — only the music — and never leaves the automatic heuristic in charge.
+  if (p.cues) {
+    const musica = catalogoLibre
+      ? '3. Música: búscala con buscar_musica (palabras clave cortas en inglés a partir de «Qué buscar» y del tono de TU guion), descárgala con descargar_sonido y guárdala con escribir_plan_sonido (música sí/no con su motivo).'
+      : '3. La biblioteca libre de sonido está en pausa: no descargues música ni efectos de la red. Decide si el video lleva música con las fuentes que ya estén en el proyecto y guárdalo con escribir_plan_sonido; si no hay pista, pon usar=false y dilo en el motivo.'
+    return `
+
+SONIDO (MCP sonido-trama)
+1. Llama a perfil_sonoro antes de terminar el guion: dice qué efectos tiene ${p.nombre}, a qué momento va cada uno y cuándo lleva música.
+2. Decide si el video lleva música con el criterio del perfil (${p.musica.politica}) y el tema; ni por costumbre ni por relleno.
+${musica}
+4. Efectos: la paleta grabada del estilo es la opción por defecto (dos tomas por categoría que el motor rota y nivela entre sí); NO busques ni descargues efectos. Piensa como director de sonido y elige a oído entre esos cuatro: aire para un cambio de lugar, latigazo para un giro de cámara, impacto para un golpe o un flash, toque táctil para una etiqueta que aparece. Nunca una campana para una palabra. Solo si un efecto real del mundo (un Foley con su licencia) encaja mejor que la paleta en TODOS los usos de una categoría, elige ese único archivo para esa categoría con escribir_plan_sonido: la misma fuente para todos sus cues, nunca un archivo distinto por cue.
+5. Escribe la lista de cues en ${p.cues}: [{"ancla": 12.4, "tipo": "golpe", "motivo": "el puño golpea la mesa en este cuadro", "vol": 0.6}, …]. «ancla» son segundos de la línea de tiempo final (la de la voz y el video entregado, no la de la toma original); «tipo» es transicion, barrido, golpe o clave (cada uno tiene su sonido en el perfil); «motivo» es el cambio visual que lo justifica, observado en el material; «vol» es opcional (0 a 1). Deja fuera todo lo que no puedas justificar así.
+6. Escasa y deliberada: pocos cues en todo el video — nunca uno por corte ni uno por palabra; el largo del video decide cuántos, no una cuota. Si ningún cambio visual pide sonido, escribe la lista vacía ([]) y el video queda en silencio a propósito. Si no escribes ${p.cues}, el motor decide solo (aire en cambios de escena, latigazo en whip pans, impacto en flashes y nada en las palabras): escribe el archivo cuando quieras mandar tú.
+7. El motor pone cada cue en su cuadro, rota las tomas y comprueba la mezcla midiendo las pistas, así que tú eliges QUÉ suena y en qué segundo de la línea de tiempo final; el desfase del archivo lo mide el motor.`
+  }
   return `
 
 SONIDO (MCP sonido-trama)

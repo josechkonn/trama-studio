@@ -85,7 +85,7 @@ before(async () => {
   await exec(ffmpeg, ['-v', 'error', '-f', 'lavfi', '-i', 'sine=frequency=330:duration=2.4', '-c:a', 'pcm_s16le', audioPath]);
   await exec(ffmpeg, ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=red:s=320x240:d=1.5:r=25', '-f', 'lavfi', '-i', 'color=c=green:s=320x240:d=1.5:r=25', '-filter_complex', '[0:v][1:v]concat=n=2:v=1', '-pix_fmt', 'yuv420p', join(research, 'material', 'T01_a.mov')]);
   await exec(ffmpeg, ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=blue:s=320x240', '-frames:v', '1', join(research, 'material', 'F02.png')]);
-  await fs.writeFile(join(research, 'guion.md'), '| # | escena | t (s) | dur | fuente | narración |\n|---|---|---|---|---|---|\n| 1 | E1 | 0 | 1,00 | rodaje-persona | «Primera toma.» |\n| 2 | E1 | 1,00 | 1,00 | generado-ia | «Segunda toma.» |\n');
+  await fs.writeFile(join(research, 'guion.md'), '| # | escena | t (s) | dur | fuente | narración |\n|---|---|---|---|---|---|\n| 1 | E1 | 0 | 1,00 | rodaje-persona | «Primera toma.» |\n| 2 | E2 | 1,00 | 1,00 | generado-ia | «Segunda toma.» |\n');
   await fs.writeFile(join(research, 'material', 'indice.md'), '| archivo | tipo | toma o fondo | planos | nota |\n|---|---|---|---|---|\n| T01_a.mov | rodaje | T01 | 1 | rojo y verde |\n| F02.png | plano IA | F02 | 2 | azul |\n');
   await fs.writeFile(join(research, 'sonido', 'plan.json'), JSON.stringify({musica: {usar: false, motivo: 'sin pista en la prueba'}}));
 });
@@ -112,7 +112,7 @@ test('a chat change on a delivered montage edits it, keeps the other in-points a
   const primero = fin(await api('/api/video/projects/:id/render', {}, {id: 'montaje-edicion'}));
   assert.equal(primero?.type, 'done', primero?.message);
   assert.equal(primero.planosReutilizados, 0);
-  assert.ok(primero.sonido.efectos > 0, 'without a cue sheet the legacy effects still play');
+  assert.ok(primero.sonido.efectos > 0, 'the real scene change of the cut still earns its air pass');
 
   const editado = await api('/api/video/projects/prepare', {...cuerpo, audioPath, researchPath: research, regenerate: true, steeredNotes: ['quita la música, corta el final y el plano 1 cuando me paro']});
   assert.equal(editado.statusCode, 200, editado.value?.error);

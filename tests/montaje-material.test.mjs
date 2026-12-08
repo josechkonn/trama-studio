@@ -278,7 +278,10 @@ test('prepare stores the kit resolved from the style kit.json in the manifest; a
   const dir = join(workspace, 'estilos-usuario', 'cine-kit');
   await fs.mkdir(dir, {recursive: true});
   await fs.writeFile(join(dir, 'manifest.json'), JSON.stringify({schemaVersion: 1, id: 'cine-kit', nombre: 'Cine Kit', motorBase: 'compositor', version: '1.0.0'}));
-  await fs.writeFile(join(dir, 'kit.json'), JSON.stringify({version: 1, herramientas: {subtitulos: {preset: 'minimo'}, color: {activo: false}, ritmo: {planoMinimo: 0.5}}}));
+  await fs.writeFile(join(dir, 'kit.json'), JSON.stringify({version: 1, herramientas: {
+    subtitulos: {preset: 'minimo'}, color: {activo: false}, ritmo: {planoMinimo: 0.5},
+    sfx: {efectos: {ding: {vol: 0.3}}}
+  }}));
   const api = connect();
   const conKit = await api('/api/video/projects/prepare', {...cuerpo, projectId: 'montaje-kit', estiloUsuarioId: 'cine-kit', audioPath, researchPath: research});
   assert.equal(conKit.statusCode, 200, conKit.value?.error);

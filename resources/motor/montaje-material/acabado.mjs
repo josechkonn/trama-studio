@@ -18,7 +18,7 @@ export const cfg = (herramienta, config) => {
 // ASS colours are BGR: #RRGGBB → &HBBGGRR&.
 const aAss = (hex) => `&H${hex.slice(5, 7)}${hex.slice(3, 5)}${hex.slice(1, 3)}&`.toUpperCase();
 
-const sinAcentos = (t) => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
+export const sinAcentos = (t) => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
 const r3 = (v) => Math.round(v * 1000) / 1000;
 
 /** A take whose framing does not move, so one sampled silhouette can safely occlude the words for the whole shot.
@@ -35,10 +35,6 @@ export function esTomaEstatica(movimiento = '', { imagen = false, transforma = f
   const mov = sinAcentos(movimiento);
   return MOVIMIENTO_ESTATICO.test(mov) && !MOVIMIENTO_VIVO.test(mov);
 }
-
-// ───────────────────────── Colour ─────────────────────────
-
-
 
 // ───────────────────────── Colour ─────────────────────────
 
@@ -131,15 +127,31 @@ export function filtroPlano({ duracion, entrada = null, salida = null, movimient
   const cuadros = Math.max(1, Math.round(duracion * FPS));
   const n = Math.max(0, Math.min(c.fotogramas, Math.floor(cuadros / 3)));
   const filtros = [];
-  const empuje = /push|acerc|dolly|zoom in|empuje/.test(sinAcentos(movimiento)) ? c.empuje.narrado : imagen ? c.empuje.imagen : duracion >= 1.4 ? c.empuje.largo : 0;
-  if (empuje) {
-    const z = `(1+${empuje}*t/${duracion.toFixed(3)})`;
+  const mov = sinAcentos(movimiento);
+  const esFijoOMano = /fij|estatic|mano|paneo|quiet/.test(mov);
+  const esPullOut = /pull|alej|zoom out|retroces/.test(mov);
+  const esPushIn = /push|acerc|dolly|zoom in|empuje/.test(mov);
+  const empuje = esPushIn || esPullOut ? c.empuje.narrado : esFijoOMano ? 0 : imagen ? c.empuje.imagen : duracion >= 1.6 ? c.empuje.largo : 0;
+  const snapIn = duracion >= 0.45 && (entrada === 'barrido' || (entrada === 'flash' && c.fotogramas >= 4)) ? 0.08 : 0;
+  const snapOut = duracion >= 0.45 && (salida === 'barrido' || (salida === 'flash' && c.fotogramas >= 4)) ? 0.07 : 0;
+  if (empuje || snapIn || snapOut) {
+    const durS = duracion.toFixed(3);
+    const partes = ['1'];
+    if (empuje) partes.push(esPullOut ? `${empuje}*(1-t/${durS})` : `${empuje}*t/${durS}`);
+    if (snapIn) partes.push(`${snapIn}*max(0\\,1-t/0.24)`);
+    if (snapOut) partes.push(`${snapOut}*max(0\\,(t-${Math.max(0.05, duracion - 0.2).toFixed(3)})/0.20)`);
+    const z = `(${partes.join('+')})`;
     filtros.push(`scale=w='trunc(iw*${z}/2)*2':h='trunc(ih*${z}/2)*2':eval=frame`, `crop=${ancho}:${alto}`);
   }
+  const ang = Math.round((duracion * 100) % 2) ? 0 : 35;
   const borde = (tipo, cuadro, k) => {
     if (tipo === 'desenfoque') return [`gblur=sigma=${SIGMAS[k]}:enable='eq(n,${cuadro})'`];
-    if (tipo === 'barrido') return [`dblur=angle=0:radius=${RADIOS[k]}:enable='eq(n,${cuadro})'`];
-    if (tipo === 'flash' && k < 2) return [`eq=brightness=${k === 0 ? 0.45 : 0.18}:contrast=0.85:enable='eq(n,${cuadro})'`, `gblur=sigma=${k === 0 ? 14 : 5}:enable='eq(n,${cuadro})'`];
+    if (tipo === 'barrido') return [`dblur=angle=${ang}:radius=${RADIOS[k]}:enable='eq(n,${cuadro})'`];
+    if (tipo === 'flash' && k < 2) return [
+      `eq=brightness=${k === 0 ? 0.45 : 0.18}:contrast=0.85:enable='eq(n,${cuadro})'`,
+      `gblur=sigma=${k === 0 ? 14 : 5}:enable='eq(n,${cuadro})'`,
+      ...(k === 0 ? [`dblur=angle=25:radius=18:enable='eq(n,${cuadro})'`] : [])
+    ];
     return [];
   };
   for (let k = 0; k < n; k++) {
@@ -222,10 +234,10 @@ export function frasesDe(words, planos = [], config = {}) {
 // centred, stacked in the empty side when the subject is off-centre, big over the scene when the subject is small or
 // absent. `analisis` comes from espacio-texto.py (subject box, head box and coverage, as fractions of the frame).
 
-const ANCHO_LETRA = 0.58; // average advance of Poppins bold, in em
+const ANCHO_LETRA = 0.54; // average advance of Poppins bold with tight tracking, in em
 // Colours (ASS is BGR), fonts and size tiers (fractions of the frame's short side) come from the subtitles config.
 export const COLOR_DE = (c) => ({ blanco: aAss(c.colores.base), acento: aAss(c.colores.acento), rojo: aAss(c.colores.negacion), negro: aAss(c.colores.cajaOscura) });
-const INTERLINEA = 0.95;
+const INTERLINEA = 0.52;
 
 export const ms = (s) => Math.max(0, Math.round(s * 1000));
 export const tiempoAss = (s) => {
@@ -351,24 +363,53 @@ export function anchoInk(l, tam) {
   return sum * tam;
 }
 
+export function cajaSeleccion({ x, y, an, w, h, desde, hasta, inicio, color, capa = 0, nombre = '' }) {
+  const cx = an === 4 ? x + w / 2 - h * 0.14 : an === 6 ? x - w / 2 + h * 0.14 : x;
+  const cy = y;
+  const g = Math.max(2, Math.round(h * 0.024));
+  const r = Math.max(3, Math.round(h * 0.048));
+  const seg = 9;
+  const paso = 17;
+  const rects = [];
+  const box = (x0, y0, x1, y1) => `m ${Math.round(x0)} ${Math.round(y0)} l ${Math.round(x1)} ${Math.round(y0)} ${Math.round(x1)} ${Math.round(y1)} ${Math.round(x0)} ${Math.round(y1)}`;
+  for (let px = r; px < w - r; px += paso) {
+    const px2 = Math.min(w - r, px + seg);
+    rects.push(box(px, -g / 2, px2, g / 2), box(px, h - g / 2, px2, h + g / 2));
+  }
+  for (let py = r; py < h - r; py += paso) {
+    const py2 = Math.min(h - r, py + seg);
+    rects.push(box(-g / 2, py, g / 2, py2), box(w - g / 2, py, w + g / 2, py2));
+  }
+  for (const [qx, qy] of [[0, 0], [w, 0], [w, h], [0, h]]) {
+    rects.push(box(qx - r, qy - r, qx + r, qy + r));
+  }
+  const o = ms(inicio - desde);
+  return `Dialogue: ${capa},${tiempoAss(desde)},${tiempoAss(hasta)},Base,${nombre},0,0,0,,{\\an5\\pos(${Math.round(cx)},${Math.round(cy)})\\bord0\\c${color}\\alpha&HFF&\\fscx30\\fscy30\\t(${o},${o + 110},\\alpha&H00&\\fscx106\\fscy106)\\t(${o + 110},${o + 190},\\fscx100\\fscy100)\\fad(0,90)\\p1}${rects.join(' ')}{\\p0}`;
+}
+
 /**
  * One line of words revealed one by one. Two layers: a soft blurred shadow (layer 0) and the crisp text (layer 1)
  * whose words enter from blur to sharp on their spoken frame. `an` is the ASS anchor (4 left, 5 centre, 6 right).
  */
-export function linea({ palabras, desde, hasta, x, y, an, tam, fuente, color, extra = '', colores = null, mayus = false, caja = null, capa = 0, nombre = '', c }) {
+export function linea({ palabras, desde, hasta, x, y, an, tam, fuente, color, extra = '', colores = null, mayus = false, caja = null, capa = 0, subir = false, nombre = '', c }) {
   const COLOR = COLOR_DE(c);
   color = color || COLOR.blanco;
   const seco = c.entrada === 'corte';
+  const mixto = !mayus && !caja && palabras.length > 1;
   const texto = (capa) => palabras.map((w, i) => {
     const o = ms(w.inicio - desde);
     const pal = escapar(mayus ? w.texto.toUpperCase() : w.texto);
     const propio = capa === 1 && colores?.[i] ? `\\c${colores[i]}` : '';
-    if (seco) return capa === 0 ? `{\\alpha&HFF&\\t(${o},${o + 1},\\alpha&H60&)}${pal}` : `{${propio}\\alpha&HFF&\\t(${o},${o + 1},\\alpha&H00&)}${pal}`;
+    const peso = mixto && claseDePalabra(w.texto) === 'conector' ? `\\fnPoppins Regular\\fs${Math.round(tam * 0.74)}` : '';
+    if (seco) return capa === 0 ? `{${peso}\\alpha&HFF&\\t(${o},${o + 1},\\alpha&H60&)}${pal}` : `{${peso}${propio}\\alpha&HFF&\\t(${o},${o + 1},\\alpha&H00&)}${pal}`;
+    if (c.parpadeoWord && capa === 1) {
+      return `{${peso}${propio}\\bord2\\3c${color}\\1a&HC0&\\alpha&HFF&\\t(${o},${o + 35},\\alpha&H15&)\\t(${o + 35},${o + 70},\\alpha&HD0&)\\t(${o + 70},${o + 115},\\alpha&H00&\\1a&H00&\\bord0)\\t(${o + 115},${o + 150},\\alpha&HB5&)\\t(${o + 150},${o + 195},\\alpha&H00&)}${pal}`;
+    }
     return capa === 0
-      ? `{\\alpha&HFF&\\t(${o},${o + 140},\\alpha&H60&)}${pal}`
-      : `{${propio}\\alpha&HFF&\\blur14\\t(${o},${o + 140},\\alpha&H00&\\blur0)}${pal}`;
+      ? `{${peso}\\alpha&HFF&\\t(${o},${o + 140},\\alpha&H60&)}${pal}`
+      : `{${peso}${propio}\\alpha&HFF&\\blur14\\t(${o},${o + 140},\\alpha&H00&\\blur0)}${pal}`;
   }).join(' ');
-  const base = `\\an${an}\\fn${fuente}\\fs${tam}\\fsp${-Math.round(tam * 0.02)}\\fad(0,90)`;
+  const base = `\\an${an}\\fn${fuente}\\fs${tam}\\fsp${-Math.round(tam * 0.04)}\\fad(0,90)`;
   if (caja) {
     // A label: text on a filled box, slightly tilted (reference: «ventana», «ESTILO»). No separate shadow.
     const fondo = caja === 'acento' ? COLOR.acento : COLOR.negro;
@@ -376,15 +417,22 @@ export function linea({ palabras, desde, hasta, x, y, an, tam, fuente, color, ex
     return [`Dialogue: ${capa + 1},${tiempoAss(desde)},${tiempoAss(hasta)},Caja,${nombre},0,0,0,,{${base}\\pos(${Math.round(x)},${Math.round(y)})\\bord${Math.round(tam * 0.16)}\\3c${fondo}\\c${tinta}\\frz${caja === 'acento' ? 2 : -3}${extra}}${texto(1)}`];
   }
   const sombra = Math.max(3, Math.round(tam * 0.04));
+  const o0 = ms(palabras[0].inicio - desde);
+  const dy = Math.round(tam * 0.42);
+  const posTag = (dx, dyy) => subir && !seco
+    ? `\\move(${Math.round(x + dx)},${Math.round(y + dyy + dy)},${Math.round(x + dx)},${Math.round(y + dyy)},${o0},${o0 + 180})\\clip(${Math.round(x - tam * 12)},${Math.round(y - tam * 0.56)},${Math.round(x + tam * 12)},${Math.round(y + tam * 0.56)})`
+    : `\\pos(${Math.round(x + dx)},${Math.round(y + dyy)})`;
   return [
-    `Dialogue: ${capa},${tiempoAss(desde)},${tiempoAss(hasta)},Base,${nombre},0,0,0,,{${base}\\bord0\\pos(${Math.round(x + sombra)},${Math.round(y + sombra)})\\c&H000000&\\blur${Math.round(tam * 0.12)}${extra}}${texto(0)}`,
-    `Dialogue: ${capa + 1},${tiempoAss(desde)},${tiempoAss(hasta)},Base,${nombre},0,0,0,,{${base}\\bord0\\pos(${Math.round(x)},${Math.round(y)})\\c${color}${extra}}${texto(1)}`
+    `Dialogue: ${capa},${tiempoAss(desde)},${tiempoAss(hasta)},Base,${nombre},0,0,0,,{${base}\\bord0${posTag(sombra, sombra)}\\c&H000000&\\blur${Math.round(tam * 0.1)}${extra}}${texto(0)}`,
+    `Dialogue: ${capa + 1},${tiempoAss(desde)},${tiempoAss(hasta)},Base,${nombre},0,0,0,,{${base}\\bord0${posTag(0, 0)}\\c${color}${extra}}${texto(1)}`
   ];
 }
 
 export const ANCLA = { izquierda: 4, centro: 5, derecha: 6 };
 
 const anchoTexto = (l, tam) => l.palabras.map((w) => w.texto).join(' ').length * ANCHO_LETRA * tam;
+
+export { anchoTexto };
 
 /** Pixel size of a line's tier, reduced (never below `reduccionMaxima`, 0.85 by default) only when it does not fit its box. */
 export function tamano(l, anchoCaja, u, c) {
@@ -431,12 +479,24 @@ export function eventosDeFrase(frase, { indice = 0, composicion, ancho, alto, co
   lineas = encajadas;
   const cajas = comp.cajas.map(px);
   const eventos = [];
-  const pintar = (l, caja, y) => {
+  const pintar = (l, caja, y, i = 0) => {
     const tam = tamano(l, (caja.x1 - caja.x0) * (l.caja ? 0.8 : 1), u, sub);
     const x = caja.alinear === 'izquierda' ? caja.x0 : caja.alinear === 'derecha' ? caja.x1 : (caja.x0 + caja.x1) / 2;
     const o = ms(l.palabras[0].inicio - frase.inicio);
-    const pop = l.tipo === 'clave' && !l.caja ? `\\fscx112\\fscy112\\t(${o},${o + 180},\\fscx100\\fscy100)` : '';
-    eventos.push(...linea({ palabras: l.palabras, desde: frase.inicio, hasta: frase.fin, x, y, an: ANCLA[caja.alinear], tam, fuente: l.fuente, color: l.color, colores: l.colores, mayus: l.mayus, caja: l.caja, extra: pop, c: sub }));
+    const subir = l.tipo === 'linea' && !l.caja && indice >= 2 && indice % 3 === 2;
+    const contornee = l.tipo === 'clave' && !l.caja && indice >= 1 && indice % 10 === 1;
+    const parpadeo = l.tipo === 'clave' && !l.caja && !contornee && indice >= 4 && indice % 10 === 4;
+    const pop = contornee
+      ? `\\fscx76\\fscy76\\t(${o},${o + 110},\\fscx106\\fscy106)\\t(${o + 110},${o + 190},\\fscx100\\fscy100)`
+      : l.tipo === 'clave' && !l.caja
+        ? `\\fscx112\\fscy112\\t(${o},${o + 180},\\fscx100\\fscy100)`
+        : '';
+    if (contornee) {
+      const wBox = Math.round(anchoInk(l, tam) + tam * 0.16);
+      const hBox = Math.round(tam * 0.62);
+      eventos.push(cajaSeleccion({ x, y, an: ANCLA[caja.alinear], w: wBox, h: hBox, desde: frase.inicio, hasta: frase.fin, inicio: l.palabras[0].inicio, color: COLOR_DE(sub).acento, capa: i * 2 }));
+    }
+    eventos.push(...linea({ palabras: l.palabras, desde: frase.inicio, hasta: frase.fin, x, y, an: ANCLA[caja.alinear], tam, fuente: l.fuente, color: l.color, colores: l.colores, mayus: l.mayus, caja: l.caja, capa: i * 2, subir, extra: pop, c: { ...sub, parpadeoWord: parpadeo } }));
     return tam;
   };
   if (comp.modo === 'lados' && cajas.length === 2) {
@@ -451,16 +511,24 @@ export function eventosDeFrase(frase, { indice = 0, composicion, ancho, alto, co
     unidades.forEach((l, i) => {
       const fila = Math.floor(i / 2) - (filas - 1) / 2;
       // The right-hand word sits a little lower than its left partner, like the reference.
-      pintar(l, cajas[i % 2], yMedio + fila * paso * 1.4 + (i % 2) * paso * 0.35);
+      pintar(l, cajas[i % 2], yMedio + fila * paso * 1.05 + (i % 2) * paso * 0.25, i);
     });
     return eventos;
   }
   // Stacked in one box, centred on it vertically.
   const caja = cajas[0];
   const tams = lineas.map((l) => tamano(l, (caja.x1 - caja.x0) * (l.caja ? 0.8 : 1), u, sub));
-  const alto_ = tams.reduce((s, t) => s + t * INTERLINEA, 0);
+  const conContornee = indice >= 1 && indice % 10 === 1;
+  const extraPaso = (i) => {
+    const a = lineas[i], b = lineas[i + 1];
+    if (a?.caja || b?.caja) return Math.round(Math.max(tams[i], tams[i + 1]) * 0.34);
+    if (conContornee) return Math.round(Math.max(tams[i], tams[i + 1]) * 0.14);
+    return 0;
+  };
+  const pasoLinea = (i) => (tams[i] * INTERLINEA + tams[i + 1] * INTERLINEA) / 2 + extraPaso(i);
+  const alto_ = tams.reduce((s, t) => s + t * INTERLINEA, 0) + lineas.slice(0, -1).reduce((s, _, i) => s + extraPaso(i), 0);
   let y = limitar((caja.y0 + caja.y1) / 2 - alto_ / 2, 0.05 * alto, 0.95 * alto - alto_) + tams[0] * INTERLINEA / 2;
-  lineas.forEach((l, i) => { pintar(l, caja, y); y += (tams[i] * INTERLINEA + (tams[i + 1] || 0) * INTERLINEA) / 2; });
+  lineas.forEach((l, i) => { pintar(l, caja, y, i); if (i + 1 < lineas.length) y += pasoLinea(i); });
   return eventos;
 }
 
@@ -516,8 +584,11 @@ export function subtitulosAss({ frases, titulos = [], composiciones = [], ancho,
 // ───────────────────────── Sound events ─────────────────────────
 
 /**
- * Sound events of the finish for the cine-director profile: a whoosh on every defocus, a swish on whip pans, a hit
- * on flashes and a ding when a keyword lands (at most one every 4 s).
+ * Sound events of the finish for the cine-director profile. Only deliberate visual changes get an accent: a hit on a
+ * flash, a swish on a whip pan and one air pass when the shot really changes scene. A word no longer makes a sound by
+ * itself, and a defocus that stays in the same scene is silent. `separacionDing` is the minimum spacing between two
+ * automatic accents, so a fast montage never machine-guns. A cue sheet (sonido/eventos.json) replaces all of this,
+ * including an intentionally empty sheet.
  */
 export function eventosSonido({ planos, transiciones, frases = [], config = {}, direccion = undefined }) {
   const c = cfg('sfx', config);
@@ -533,18 +604,19 @@ export function eventosSonido({ planos, transiciones, frases = [], config = {}, 
     return direccion.filter((e) => e.ancla < fin).map((e) => ({ ...e, ancla: r3(e.ancla) })).sort((a, b) => a.ancla - b.ancla);
   }
   const eventos = [];
+  let ultimo = -Infinity;
   transiciones.forEach((tipo, i) => {
     if (!tipo || tipo === 'corte') return;
-    eventos.push({ ancla: r3(planos[i].inicio), tipo: tipo === 'flash' ? 'golpe' : tipo === 'barrido' ? 'barrido' : 'transicion' });
+    const previo = planos[i - 1];
+    const plano = planos[i];
+    // What the script asked for (flash, whip pan) always earns its accent; a defocus only when the scene changes.
+    const cambioDeEscena = Boolean(previo?.escena && plano?.escena && previo.escena !== plano.escena);
+    const clase = tipo === 'flash' ? 'golpe' : tipo === 'barrido' ? 'barrido' : cambioDeEscena ? 'transicion' : null;
+    if (!clase) return;
+    const ancla = r3(plano.inicio);
+    if (ancla - ultimo < c.separacionDing) return;
+    ultimo = ancla;
+    eventos.push({ ancla, tipo: clase });
   });
-  let ultimo = -Infinity;
-  for (const f of frases) {
-    const k = claveDeFrase(f);
-    if (k < 0) continue;
-    const t = f.palabras[k].inicio;
-    if (t - ultimo < c.separacionDing) continue;
-    ultimo = t;
-    eventos.push({ ancla: r3(t), tipo: 'clave' });
-  }
   return eventos.sort((a, b) => a.ancla - b.ancla);
 }

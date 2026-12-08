@@ -143,7 +143,7 @@ test('the .ass places each phrase in its shot and reveals each word on its spoke
     { plano: 1, palabras: [{ texto: 'te', inicio: 2 }, { texto: 'voy', inicio: 2.3 }], inicio: 2, fin: 3 }
   ];
   const ass = subtitulosAss({ frases, composiciones: [lados, abajo], ancho: 1920, alto: 1080 });
-  const texto = ass.split('\n').filter((l) => l.startsWith('Dialogue: 1'));
+  const texto = ass.split('\n').filter((l) => /^Dialogue: [13579],/.test(l));
   // shot 0: «cómo» · PUEDES · «pasar» alternate sides of the head: right-aligned on the left, left-aligned on the right
   assert.match(texto[0], /\\an6.*\\pos\(710,.*cómo/);
   assert.match(texto[1], /\\an4.*\\pos\(1210,.*puedes/);
@@ -166,15 +166,19 @@ test('a style can ask for Whisper in voz.transcripcion; anything else is refused
   assert.deepEqual(validarInterfaz({ voz: { transcripcion: 'otra' } }, { motorBase: 'compositor' }).problemas, ['"voz.transcripcion" debe ser uno de: automatica, whisper.']);
 });
 
-test('sound: defocus cuts whoosh, flashes hit and keywords ding at most every 4 s, on the cine-director profile', () => {
-  const planos = [{ inicio: 0 }, { inicio: 1 }, { inicio: 2 }];
+test('sound: only deliberate visual changes get an accent and words never ding, on the cine-director profile', () => {
+  const planos = [{ inicio: 0, escena: 'escritorio' }, { inicio: 2, escena: 'calle' }, { inicio: 4, escena: 'calle' }];
   const frases = [{ palabras: [{ texto: 'minutos', inicio: 2.2 }], inicio: 2.2, fin: 2.8 }, { palabras: [{ texto: 'escritorio', inicio: 4 }], inicio: 4, fin: 5 }];
   const eventos = eventosSonido({ planos, transiciones: [null, 'desenfoque', 'flash'], frases });
-  assert.deepEqual(eventos, [{ ancla: 1, tipo: 'transicion' }, { ancla: 2, tipo: 'golpe' }, { ancla: 2.2, tipo: 'clave' }]);
+  // Aire en el cambio de escena, golpe en el flash y ningún ding porque una palabra no suena sola.
+  assert.deepEqual(eventos, [{ ancla: 2, tipo: 'transicion' }, { ancla: 4, tipo: 'golpe' }]);
   const perfil = perfilDe('cine-director');
   assert.equal(perfil.musica.politica, 'recomendada');
   const sonidos = Object.fromEntries(Object.keys(perfil.efectos).map((c) => [c, { archivo: `${c}.wav`, offset: 0, vol: perfil.efectos[c].vol }]));
-  assert.deepEqual(colocar(eventos, sonidos, 'cine-director').map((e) => e.categoria), ['whoosh', 'golpe', 'ding']);
+  assert.deepEqual(colocar(eventos, sonidos, 'cine-director').map((e) => e.categoria), ['whoosh', 'golpe']);
+  // El whip pan sigue pidiendo su latigazo.
+  const whip = eventosSonido({ planos: [{ inicio: 0 }, { inicio: 1 }], transiciones: [null, 'barrido'] });
+  assert.deepEqual(colocar(whip, sonidos, 'cine-director').map((e) => e.categoria), ['swish']);
 });
 
 test('automatic music: prefers a track that covers the video, downloads it and writes a valid sound plan', async () => {

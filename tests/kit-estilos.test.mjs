@@ -25,6 +25,11 @@ test('catalog: every tool has a description and the built-in presets are valid a
   const ids = presetsIntegrados().map((p) => `${p.herramienta}/${p.id}`);
   for (const esperado of ['subtitulos/cinetico-espacio', 'subtitulos/franja-limpia', 'subtitulos/minimo', 'color/cine-filmico', 'color/natural', 'color/contraste-alto', 'transiciones/cine', 'transiciones/cortes-secos', 'ritmo/legible', 'musica/auto-por-modo', 'sfx/cine', 'sfx/sutil']) assert.ok(ids.includes(esperado), esperado);
   for (const p of presetsIntegrados()) assert.equal(validarPreset(p).valido, true, `${p.herramienta}/${p.id}: ${validarPreset(p).problemas}`);
+  // El preset Cine es el equilibrio por defecto del estilo: mismos niveles y el mismo espaciado.
+  const cine = presetsIntegrados().find((p) => p.herramienta === 'sfx' && p.id === 'cine');
+  const sfx = kitPorDefecto().sfx;
+  for (const id of ['whoosh', 'swish', 'golpe', 'ding']) assert.equal(cine.valores.efectos[id].vol, sfx.efectos[id].vol, id);
+  assert.equal(cine.valores.separacionDing, sfx.separacionDing);
   assert.match(resumenKitParaIA(), /HERRAMIENTA subtitulos[\s\S]*cinetico-espacio/);
 });
 
@@ -198,14 +203,19 @@ test('acabado: fotogramas and push-in amounts come from the transitions config',
   assert.equal(filtroPlano({ ...base, config: { empuje: { largo: 0 } } }).some((x) => x.startsWith('scale')), false);
 });
 
-test('acabado: sfx config switches events off and spaces the dings', () => {
-  const planos = [{ inicio: 0 }, { inicio: 1 }];
+test('acabado: sfx suena solo en cambios visuales deliberados y espacia los acentos automáticos', () => {
+  const planos = [{ inicio: 0, escena: 'E1' }, { inicio: 2, escena: 'E2' }, { inicio: 4, escena: 'E2' }, { inicio: 6, escena: 'E2' }];
   const frases = frasesDe([...palabras('importante resultado', 0, 0.5), ...palabras('increíble descubrimiento', 3, 0.5)], planos);
-  const base = { planos, transiciones: [null, 'desenfoque'], frases };
-  const dings = (c) => eventosSonido({ ...base, config: c }).filter((e) => e.tipo === 'clave').length;
-  assert.equal(dings({}), 1);
-  assert.equal(dings({ separacionDing: 1 }), 2);
+  const base = { planos, transiciones: [null, 'desenfoque', 'flash', 'desenfoque'], frases };
+  // Las palabras ya no suenan solas: un desenfoque solo tiene aire cuando cambia de escena de verdad.
+  assert.deepEqual(eventosSonido(base).map((e) => [e.ancla, e.tipo]), [[2, 'transicion'], [4, 'golpe']]);
   assert.deepEqual(eventosSonido({ ...base, config: { activo: false } }), []);
+  // Espaciado: dos acentos automáticos más juntos que separacionDing no se acumulan.
+  const flashes = { planos: [{ inicio: 0 }, { inicio: 1 }, { inicio: 2 }], transiciones: [null, 'flash', 'flash'] };
+  assert.deepEqual(eventosSonido(flashes), [{ ancla: 1, tipo: 'golpe' }]);
+  assert.deepEqual(eventosSonido({ ...flashes, config: { separacionDing: 0.5 } }).map((e) => e.ancla), [1, 2]);
+  // El whip pan siempre pide su latigazo.
+  assert.deepEqual(eventosSonido({ planos: [{ inicio: 0 }, { inicio: 1 }], transiciones: [null, 'barrido'] }), [{ ancla: 1, tipo: 'barrido' }]);
 });
 
 // ───────────────────────── sound profile and music ─────────────────────────
@@ -219,12 +229,12 @@ test('perfilConKit: music levels and effects follow the kit; the default kit lea
   assert.equal(p.musica.bajoVoz, -25);
   assert.equal(p.efectos.whoosh, undefined);
   assert.equal(p.efectos.ding.vol, 0.1);
-  assert.equal(p.efectos.golpe.vol, 0.75);
+  assert.equal(p.efectos.golpe.vol, 0.55);
   assert.deepEqual(Object.keys(perfilConKit(base, resolverKit(kit({ sfx: { activo: false } }))).efectos), []);
   const id = idPerfilConKit('cine-director', k);
   assert.notEqual(id, 'cine-director');
   assert.equal(perfilDe(id).musica.bajoVoz, -25);
-  assert.equal(perfilDe('cine-director').musica.bajoVoz, -9);
+  assert.equal(perfilDe('cine-director').musica.bajoVoz, -7);
 });
 
 test('musica-auto: busquedas override the queries of the mode', async () => {

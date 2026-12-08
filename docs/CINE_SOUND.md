@@ -2,6 +2,23 @@
 
 The style's director chooses the music and effects through TRAMA's connected sound catalogue. A track's duration or search rank is not evidence of its musical fit. Record the selection rationale and attribution in `sonido/plan.json` using `escribir_plan_sonido`.
 
+## The recorded palette
+
+The Cine style carries its own small palette of recorded effects (provenance and licences in `resources/skills/cine-director/sfx/SOURCES.md`). Every category has two takes of the same idea, and the engine rotates between them in the order the cues actually play, so a long edit never repeats the same sample back to back:
+
+| Category | What it stands for | Takes |
+|---|---|---|
+| `whoosh` | air passing by: a change of place or scene | `air-flyby.wav`, `air-deep.wav` |
+| `swish` | the whip of a whip pan or a fast camera turn | `bamboo-thin.wav`, `bamboo-heavy.wav` |
+| `golpe` | impact of a flash, a smash cut or a hit inside the frame | `cinema-punch.wav`, `cinema-impact.wav` |
+| `ding` | a short tactile click when a word or label really lands (never a bell) | `click-latch.wav`, `click-pencil.wav` |
+
+Each take is measured when the mix is prepared: its own onset (or its own peak, for the air and whip categories) sets where the file must start so the hit lands on the cue's frame, and its own gain keeps the two takes at the same perceived level. The director does not need to know any of that, and must not write per-cue file paths.
+
+Choosing an effect of the plan per category (`escribir_plan_sonido`) still overrides the palette: that single file then plays for every cue of its category, with no rotation. Use it only when a real, properly licensed recording genuinely matches that category better than the palette in **all** of its uses.
+
+## The cue sheet
+
 For deliberate cue placement, write `sonido/eventos.json` in the research project:
 
 ```json
@@ -15,10 +32,25 @@ For deliberate cue placement, write `sonido/eventos.json` in the research projec
 - `motivo`: observed action or editorial reason, required. Reference detectors are clues, not proof of what caused a sound.
 - `vol`: optional linear amplitude from 0 to 1. Omit to use the style's level.
 
-This list **replaces** automatic transition/keyword cues. An empty list means intentional silence. Missing files retain legacy behavior; malformed files fail the render rather than silently inventing cues. Cues after a shortened ending are excluded. The kit's master SFX switch still wins.
+This list **replaces every automatic accent**. An empty list means intentional silence. Without `sonido/eventos.json` the engine falls back to its own heuristic, described in the next section; a malformed file fails the render rather than silently inventing cues. Cues after a shortened ending are excluded. The kit's master SFX switch still wins.
 
-Use sparse, motivated accents. Do not automatically attach a whoosh to every cut or a ding to every keyword. A physical action needs a matching sound, not a generic impact; reuse a category only where its selected asset actually fits. Keep speech intelligible, preserve silence, and finish the music before the final frame.
+Use sparse, motivated accents — a handful across the whole video, not one per cut. Do not automatically attach a whoosh to every cut or a click to every keyword. A physical action needs a matching sound, not a generic impact; reuse a category only where its selected asset actually fits. Keep speech intelligible, preserve silence, and finish the music before the final frame.
+
+## Without a cue sheet
+
+If `sonido/eventos.json` is absent the engine stays in charge, but only deliberate visual changes earn an accent:
+
+- a `flash` cut gets one hit (`golpe`);
+- a `barrido` (whip pan) gets one whip (`swish`);
+- a `desenfoque` gets one air pass (`whoosh`) **only** when the shot really changes scene;
+- words never make a sound by themselves.
+
+Automatic accents are spaced by the kit's `sfx.separacionDing` (seconds between two automatic accents, 1.2 by default; it does not apply to a cue sheet). A fast montage therefore never machine-guns: an accent that would land closer than that is dropped.
+
+## Levels
+
+The palette plays low enough to sit under the voice and the music bed. The Cine preset (`kit/presets/sfx/cine.json`) and the tool defaults are the same relative balance — `whoosh` 0.42, `swish` 0.5, `golpe` 0.55, `ding` 0.4 — and per-take gains only even out the takes of one category. Turn an effect off (`activo: false`) or lower it per style in `kit.json`; a quieter video should not need a different palette.
 
 ## Packaged verification
 
-External FFmpeg and Python processes cannot read inside Electron's ASAR archive. Material montage assets and segmentation scripts use `app.asar.unpacked`. Verify the packaged application's real sound report and output, not only source tests: nonzero intended cues, correct anchors, no asset/segmentation errors, and measured final duration and loudness.
+External FFmpeg and Python processes cannot read inside Electron's ASAR archive. Material montage assets and segmentation scripts use `app.asar.unpacked`. Verify the packaged application's real sound report and output, not only source tests: nonzero intended cues, correct anchors, no asset/segmentation errors, and measured final duration and loudness. The report (`sonido-informe.json`, `efectos`) lists every take that actually played with its own offset, gain and use count — check that a long edit used both takes of a category.

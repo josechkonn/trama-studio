@@ -13,10 +13,10 @@
       "cajaOscura": "#141414"
     },
     "tamanos": {
-      "pequeno": 0.06,
-      "medio": 0.085,
-      "grande": 0.13,
-      "gigante": 0.2
+      "pequeno": 0.075,
+      "medio": 0.105,
+      "grande": 0.17,
+      "gigante": 0.24
     },
     "fuentes": {
       "media": "Poppins SemiBold",

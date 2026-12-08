@@ -33,10 +33,10 @@ export const CATALOGO_KIT = {
         cajaOscura: color('#141414', 'Fondo de las etiquetas oscuras.')
       }),
       tamanos: grupo('Tamaños como fracción del lado corto del cuadro.', {
-        pequeno: num(0.06, 0.02, 0.4, 'Conectores y frases de apoyo.'),
-        medio: num(0.085, 0.02, 0.4, 'Texto normal y etiquetas.'),
-        grande: num(0.13, 0.02, 0.4, 'Palabra clave.'),
-        gigante: num(0.2, 0.02, 0.4, 'Números y palabra clave sobre plano abierto.')
+        pequeno: num(0.075, 0.02, 0.4, 'Conectores y frases de apoyo.'),
+        medio: num(0.105, 0.02, 0.4, 'Texto normal y etiquetas.'),
+        grande: num(0.17, 0.02, 0.4, 'Palabra clave.'),
+        gigante: num(0.24, 0.02, 0.4, 'Números y palabra clave sobre plano abierto.')
       }),
       fuentes: grupo('Tipografías (nombre de familia disponible en el motor).', {
         media: texto('Poppins SemiBold', 'Texto normal.'),
@@ -100,19 +100,19 @@ export const CATALOGO_KIT = {
         tension: lista(['dark cinematic tension', 'suspense drone', 'dark ambient'], 'Modo Tensión.'),
         contemplativo: lista(['ambient piano calm', 'soft ambient piano', 'calm ambient'], 'Modo Contemplativo.')
       }),
-      bajoVoz: num(-9, -40, -6, 'dB de la música bajo la voz mientras habla.'),
+      bajoVoz: num(-7, -40, -6, 'dB de la música bajo la voz mientras habla.'),
       hueco: num(-1, -30, 0, 'dB de la música en los silencios.'),
       entrada: num(0.4, 0, 5, 'Segundos de fundido de entrada.'),
       salida: num(1.5, 0, 8, 'Segundos de fundido de salida.')
     }
   },
   sfx: {
-    descripcion: 'Efectos de sonido sobre las transiciones y las palabras clave.',
+    descripcion: 'Efectos de sonido sobre los cambios visuales del montaje (transiciones, flashes, barridos).',
     parametros: {
       activo: activo('Apagado, sin efectos.'),
-      efectos: grupo('Cada efecto: encendido y volumen.', Object.fromEntries([['whoosh', 0.65, 'Desenfoques.'], ['swish', 0.78, 'Barridos.'], ['golpe', 0.75, 'Flashes.'], ['ding', 0.62, 'Palabra clave.']]
+      efectos: grupo('Cada efecto: encendido y volumen.', Object.fromEntries([['whoosh', 0.42, 'Aire: desenfoques y cambios de escena.'], ['swish', 0.5, 'Latigazo: barridos y whip pans.'], ['golpe', 0.55, 'Impacto: flashes y smash cuts.'], ['ding', 0.4, 'Toque táctil en una palabra o etiqueta.']]
         .map(([id, vol, d]) => [id, grupo(d, { activo: activo('Enciende o apaga este efecto.'), vol: num(vol, 0, 1.5, 'Volumen del efecto.') })]))),
-      separacionDing: num(4, 0.5, 30, 'Segundos mínimos entre dos dings.')
+      separacionDing: num(1.2, 0.5, 30, 'Segundos mínimos entre dos acentos automáticos (no se aplica a las cues de sonido/eventos.json).')
     }
   }
 };
