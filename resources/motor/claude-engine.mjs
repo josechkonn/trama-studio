@@ -5,6 +5,7 @@ import { join, delimiter, extname } from 'node:path';
 import { promisify } from 'node:util';
 import { query } from '@anthropic-ai/claude-agent-sdk';
 import { crearCacheEstados } from './cache-estados.mjs';
+import { prepararAtajosAgente } from './plataforma.mjs';
 
 const execFileAsync = promisify(execFile);
 const require = createRequire(import.meta.url);
@@ -200,6 +201,29 @@ function inputQueue() {
 }
 const TOOL_OPERATIONS = { Bash: 'exec', Edit: 'edit', Write: 'edit', MultiEdit: 'edit', NotebookEdit: 'edit' };
 
+/** Options for one TRAMA run of Claude Code. Windows has no Claude Code sandbox: there commands run unsandboxed. */
+export function buildClaudeQueryOptions({ cwd, modelId, binary, effort, controller, instructions = '', mcpExtra = [], plataforma = process.platform }) {
+  const sinSandbox = plataforma === 'win32';
+  return {
+    cwd, model: modelId, pathToClaudeCodeExecutable: binary,
+    ...(['low', 'medium', 'high', 'xhigh', 'max'].includes(effort) ? { effort } : {}),
+    abortController: controller, includePartialMessages: true,
+    systemPrompt: { type: 'preset', preset: 'claude_code', append: instructions },
+    // Mirrors the Codex setup: edits inside the workspace, sandboxed commands, never wait on a human.
+    // Windows has no Claude Code sandbox yet: there commands run with the user's permissions, as with Antigravity.
+    permissionMode: 'acceptEdits',
+    sandbox: sinSandbox ? { enabled: false } : { enabled: true, autoAllowBashIfSandboxed: true, allowUnsandboxedCommands: false },
+    // MCP extra del estilo (p. ej. navegador-trama): sus herramientas quedan permitidas sin preguntar.
+    ...(mcpExtra.length ? {
+      mcpServers: Object.fromEntries(mcpExtra.map(m => [m.name, { type: 'stdio', command: m.command, args: m.args || [], env: m.env || {} }])),
+      allowedTools: mcpExtra.map(m => `mcp__${m.name}`)
+    } : {}),
+    canUseTool: sinSandbox
+      ? async (_tool, input) => ({ behavior: 'allow', updatedInput: input })
+      : async () => ({ behavior: 'deny', message: 'Esta solicitud requiere interacción no disponible en TRAMA.' })
+  };
+}
+
 export async function runClaudeCodeSession({ cwd, model, effort, userPrompt, images = [], instructions = '', onEvent = () => {}, signal, onReady, validateResponse, onRateLimit = () => {}, mcpExtra = [], promptTimeoutMs = 0 }) {
   if (signal?.aborted) throw new Error('Turno cancelado');
   const binary = requireBinary();
@@ -211,22 +235,11 @@ export async function runClaudeCodeSession({ cwd, model, effort, userPrompt, ima
   signal?.addEventListener('abort', abort, { once: true });
   const timer = setTimeout(abort, Math.max(20 * 60 * 1000, promptTimeoutMs || 0));
   const modelId = String(model || '').slice('claude-code:'.length);
+  // Refreshed per turn: TRAMA's own Python may have been installed since startup.
+  try { prepararAtajosAgente(); } catch {}
   const session = query({
     prompt: input,
-    options: {
-      cwd, model: modelId, pathToClaudeCodeExecutable: binary,
-      ...(['low', 'medium', 'high', 'xhigh', 'max'].includes(effort) ? { effort } : {}), abortController: controller, includePartialMessages: true,
-      systemPrompt: { type: 'preset', preset: 'claude_code', append: instructions },
-      // Mirrors the Codex setup: edits inside the workspace, sandboxed commands, never wait on a human.
-      permissionMode: 'acceptEdits',
-      sandbox: { enabled: true, autoAllowBashIfSandboxed: true, allowUnsandboxedCommands: false },
-      // MCP extra del estilo (p. ej. navegador-trama): sus herramientas quedan permitidas sin preguntar.
-      ...(mcpExtra.length ? {
-        mcpServers: Object.fromEntries(mcpExtra.map(m => [m.name, { type: 'stdio', command: m.command, args: m.args || [], env: m.env || {} }])),
-        allowedTools: mcpExtra.map(m => `mcp__${m.name}`)
-      } : {}),
-      canUseTool: async () => ({ behavior: 'deny', message: 'Esta solicitud requiere interacción no disponible en TRAMA.' })
-    }
+    options: buildClaudeQueryOptions({ cwd, modelId, binary, effort, controller, instructions, mcpExtra })
   });
   let sessionId, thinking = '', toolSteps = 0, tokens, result, lastContext = null;
   const texts = [];

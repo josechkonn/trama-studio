@@ -5,7 +5,7 @@
 // La usan montaje.mjs (la app), probar.mjs y fotos.mjs (las comprobaciones sin la app).
 import fs from 'node:fs/promises'
 import { existsSync, readFileSync } from 'node:fs'
-import { candidatosNavegador } from '../plataforma.mjs'
+import { candidatosNavegador, tipoEnlaceCarpeta } from '../plataforma.mjs'
 import { candidatosPython } from '../plataforma.mjs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -96,7 +96,7 @@ export async function prepararCarpeta({ dir, fuente = null, formato = 'vertical'
     const enlace = join(dir, 'node_modules')
     let rehacer = true
     try { const l = await fs.lstat(enlace); rehacer = l.isSymbolicLink() ? (await fs.readlink(enlace)) !== deps : false } catch {}
-    if (rehacer) { await fs.rm(enlace, { force: true }).catch(() => {}); await fs.symlink(deps, enlace, 'dir') }
+    if (rehacer) { await fs.rm(enlace, { force: true }).catch(() => {}); await fs.symlink(deps, enlace, tipoEnlaceCarpeta()) }
   }
   return { src, publico, entrada: join(src, 'index.tsx') }
 }

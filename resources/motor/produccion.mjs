@@ -4,7 +4,7 @@ import {collectProductionInputs, fingerprintInputs} from './production-inputs.mj
 import fs from 'node:fs/promises';
 import {existsSync, createReadStream} from 'node:fs';
 import { perfilActual } from './hardware.mjs';
-import { resolverBinario, ampliarPath, appDataDir, candidatosNavegador, resolverPython } from './plataforma.mjs';
+import { resolverBinario, tipoEnlaceCarpeta, ampliarPath, appDataDir, candidatosNavegador, resolverPython } from './plataforma.mjs';
 import {join, resolve, extname, isAbsolute, relative, sep} from 'node:path';
 import {createHash, randomUUID} from 'node:crypto';
 import {createRequire} from 'node:module';
@@ -276,8 +276,8 @@ export function registrarProduccion(app,{workspaceRoot,runtimeRoot,motorDir,gene
     }else needsLink=false;
    }catch{needsLink=true;}
    if(needsLink){
-    try{await fs.symlink(deps,targetLink,'dir');}
-    catch(err){if(err.code==='EEXIST'){await fs.rm(targetLink,{recursive:true,force:true}).catch(()=>{});await fs.symlink(deps,targetLink,'dir');}else throw err;}
+    try{await fs.symlink(deps,targetLink, tipoEnlaceCarpeta());}
+    catch(err){if(err.code==='EEXIST'){await fs.rm(targetLink,{recursive:true,force:true}).catch(()=>{});await fs.symlink(deps,targetLink, tipoEnlaceCarpeta());}else throw err;}
    }
    await fs.writeFile(join(dir,'package.json'),JSON.stringify({name:'trama-video-project',private:true,type:'module'}));
    const format=body.format==='vertical'?'vertical':'horizontal';

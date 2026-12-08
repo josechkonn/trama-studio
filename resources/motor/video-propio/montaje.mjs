@@ -42,7 +42,7 @@
 import fs from 'node:fs/promises'
 import { existsSync, realpathSync, statSync } from 'node:fs'
 import { argsH264Intermedio, perfilActual } from '../hardware.mjs'
-import { appDataDir, candidatosNavegador } from '../plataforma.mjs'
+import { appDataDir, candidatosNavegador, tipoEnlaceCarpeta } from '../plataforma.mjs'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { createRequire } from 'node:module'
@@ -921,7 +921,7 @@ async function prepararCarpeta(dir, runtime) {
   const enlace = join(dir, 'montaje', 'node_modules')
   let rehacer = true
   try { const l = await fs.lstat(enlace); rehacer = l.isSymbolicLink() ? (await fs.readlink(enlace)) !== deps : false } catch {}
-  if (rehacer) { await fs.rm(enlace, { force: true }).catch(() => {}); await fs.symlink(deps, enlace, 'dir') }
+  if (rehacer) { await fs.rm(enlace, { force: true }).catch(() => {}); await fs.symlink(deps, enlace, tipoEnlaceCarpeta()) }
 }
 
 /** Lee el plan, valida esquema/rutas/duraciones/alineación, detecta actividad acústica real y afina en frames enteros. */
