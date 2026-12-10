@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { galeriaDePlanos } from '../resources/motor/galeria-planos.mjs';
+import { galeriaDePlanos, rutaGuionTecnico } from '../resources/motor/galeria-planos.mjs';
 
 const conProyecto = (fn) => {
   const dir = mkdtempSync(join(tmpdir(), 'trama-galeria-'));
@@ -74,3 +74,41 @@ test('galeriaDePlanos: acepta índices ya leídos', () => conProyecto((dir) => {
   assert.equal(g[0].estado, 'con-material');
   assert.equal(g[0].material[0].tipo, 'imagen');
 }));
+
+const guion = `# Guion
+
+| # | t | dur | narración | audio |
+|---|---|---|---|---|
+| 1 | 0 | 3 | «Hola a todos» | off |
+| 2 | 3 | 3 | «Mira esto» | escena |
+| 3 | 6 | 3 | | off |
+| 4 | 9 | 3 | | escena |
+`;
+
+test('galeriaDePlanos: todos los planos del guion entran con su audio y su frase, ordenados', () => conProyecto((dir) => {
+  escribir(dir, 'guiones/guion.md', guion);
+  escribir(dir, 'referencias/indice.json', JSON.stringify(indiceRefs));
+  const g = galeriaDePlanos(dir);
+  assert.deepEqual(g.map((p) => p.numero), [1, 2, 3, 4]);
+  assert.deepEqual(g.map((p) => p.audio), ['off', 'escena', 'off', 'escena']);
+  assert.equal(g[0].frase, 'Hola a todos');
+  assert.equal(g[1].frase, 'Mira esto');
+  assert.equal('frase' in g[2], false);
+  assert.equal(g[0].referencias.ficha, 'referencias/P01.png');
+  assert.equal(g[1].estado, 'sin-material');
+}));
+
+test('galeriaDePlanos: sin guion.md los planos no llevan audio ni frase', () => conProyecto((dir) => {
+  escribir(dir, 'referencias/indice.json', JSON.stringify(indiceRefs));
+  const g = galeriaDePlanos(dir);
+  assert.equal(g.some((p) => 'audio' in p || 'frase' in p), false);
+}));
+
+test('rutaGuionTecnico: the root guion.md the montage reads wins over guiones/guion.md', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'galeria-ruta-'));
+  mkdirSync(join(dir, 'guiones'));
+  writeFileSync(join(dir, 'guiones', 'guion.md'), 'x');
+  assert.equal(rutaGuionTecnico(dir), join(dir, 'guiones', 'guion.md'));
+  writeFileSync(join(dir, 'guion.md'), 'x');
+  assert.equal(rutaGuionTecnico(dir), join(dir, 'guion.md'));
+});

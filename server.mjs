@@ -22,6 +22,8 @@ import { reglasEficiencia } from './resources/motor/eficiencia.mjs';
 import { seccionEstiloUsuario, aplicarCapacidadesAIntencion } from './resources/motor/estilo-usuario-runtime.mjs';
 import { mcpAjustesEstilo, leerAjustesEstilo, escribirAjustesEstilo } from './resources/motor/ajustes-estilo-mcp.mjs';
 import { leerProceso, resumenProcesoParaDirector } from './resources/motor/proceso-estilo.mjs';
+import { fijarAudioPlano } from './resources/motor/guion-audio.mjs';
+import { rutaGuionTecnico } from './resources/motor/galeria-planos.mjs';
 import { listarArchivosProyecto, rutaSegura } from './resources/motor/archivos-proyecto.mjs';
 import { leerAvanceEnDisco } from './resources/motor/avance-en-disco.mjs';
 import { mcpMesa, leerMesa } from './resources/motor/mesa-mcp.mjs';
@@ -5644,6 +5646,24 @@ app.get('/api/ai/proceso-estilo', async (req, res) => {
     });
   } catch (error) {
     res.status(500).json({ success: false, error: error?.message || String(error) });
+  }
+});
+
+// Sets one shot's audio source («off» voice-over | «escena» recorded scene sound) in guiones/guion.md.
+app.post('/api/ai/plano-audio', async (req, res) => {
+  const { projectId, plano, audio } = req.body || {};
+  const numero = Number(plano);
+  if (!projectId || typeof projectId !== 'string') return res.status(400).json({ success: false, error: 'Falta projectId.' });
+  if (!Number.isInteger(numero) || numero < 1) return res.status(400).json({ success: false, error: 'Plano no válido.' });
+  if (audio !== 'off' && audio !== 'escena') return res.status(400).json({ success: false, error: 'Fuente de audio no válida: usa «off» o «escena».' });
+  try {
+    const ruta = rutaGuionTecnico(carpetaInvestigacion(projectId));
+    if (!existsSync(ruta)) return res.status(404).json({ success: false, error: 'Este proyecto todavía no tiene guion.' });
+    const md = await fs.readFile(ruta, 'utf8');
+    await fs.writeFile(ruta, fijarAudioPlano(md, numero, audio), 'utf8');
+    res.json({ success: true, ok: true, audio });
+  } catch (error) {
+    res.status(/no existe en el guion|tabla técnica/.test(error?.message || '') ? 404 : 500).json({ success: false, error: error?.message || String(error) });
   }
 });
 

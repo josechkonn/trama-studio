@@ -2,6 +2,7 @@
 // and the real material assigned to it in material/indice.md. Pure reads of the project folder; never throws.
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { planosDeGuionTecnico } from './montaje-material/plan.mjs';
 
 const EXTENSIONES = {
   video: ['mp4', 'mov', 'webm', 'm4v', 'mkv'],
@@ -52,6 +53,11 @@ export function galeriaDePlanos(proyectoDir, { referencias, indiceMaterial } = {
     const numeros = new Set();
     for (const p of planosRef) if (Number.isInteger(p?.numero)) numeros.add(p.numero);
     for (const f of filas) f.planos.forEach((n) => numeros.add(n));
+    // Shots of the technical script (guion.md, the one the montage reads) enter the gallery even without references or material; they carry audio source and phrase.
+    const delGuion = new Map();
+    for (const g of planosDeGuionTecnico(leerTexto(rutaGuionTecnico(proyectoDir)))) {
+      if (Number.isInteger(g.numero)) { delGuion.set(g.numero, g); numeros.add(g.numero); }
+    }
     const existe = (ruta) => Boolean(ruta) && existsSync(join(proyectoDir, ruta));
     return [...numeros].sort((a, b) => a - b).map((numero) => {
       const p = planosRef.find((x) => x?.numero === numero);
@@ -59,7 +65,11 @@ export function galeriaDePlanos(proyectoDir, { referencias, indiceMaterial } = {
       const material = filas
         .filter((f) => f.planos.includes(numero) && !/[\\/]/.test(f.archivo) && existe(`material/${f.archivo}`))
         .map((f) => ({ archivo: `material/${f.archivo}`, tipo: tipoDe(f.archivo), id: f.id }));
+      const g = delGuion.get(numero);
+      const frase = g ? (g.locucion || g.dialogoEscena || '') : '';
       return {
+        ...(g ? { audio: g.audio === 'escena' ? 'escena' : 'off' } : {}),
+        ...(frase ? { frase } : {}),
         plano: `P${dos(numero)}`,
         numero,
         referencias: { ficha: p?.lamina || null, encuadre: p?.encuadre || null, ia: p?.ilustracion || null, toma: toma?.lamina || null },
@@ -68,4 +78,10 @@ export function galeriaDePlanos(proyectoDir, { referencias, indiceMaterial } = {
       };
     });
   } catch { return []; }
+}
+
+/** The technical script the montage reads (project root guion.md); guiones/guion.md only as a fallback. */
+export function rutaGuionTecnico(proyectoDir) {
+  const raiz = join(proyectoDir, 'guion.md');
+  return existsSync(raiz) ? raiz : join(proyectoDir, 'guiones', 'guion.md');
 }

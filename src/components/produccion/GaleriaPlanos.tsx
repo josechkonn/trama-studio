@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { VistaArchivo, type ArchivoProyecto } from './MaterialMesa';
 
 // One gallery per shot: its reference sheet, clean framing, AI illustration and the real material assigned to it,
@@ -13,7 +13,11 @@ export interface PlanoGaleria {
   estado: 'sin-material' | 'con-material';
   /** Where the shot's sound comes from; the badge shows only when the data carries it. */
   audio?: 'off' | 'escena';
+  /** Narration or scene dialogue of the shot, from the script. */
+  frase?: string;
 }
+
+const API = 'http://localhost:4949';
 
 const ETIQUETA_AUDIO = { off: '🎙 Voz en off', escena: '🎬 Sonido de escena' } as const;
 const REFERENCIAS: { clave: keyof PlanoGaleria['referencias']; etiqueta: string }[] = [
@@ -35,6 +39,33 @@ export function archivosSinAsignar(archivos: ArchivoProyecto[], galeria: PlanoGa
   return archivos.filter((a) => !usados.has(a.ruta) && !generado(a.ruta));
 }
 
+const AYUDA_AUDIO = 'Voz en off: la voz narradora lee la frase del plano. Sonido de escena: se oye el audio grabado en la propia toma o clip; su frase no la lee la voz en off. Pulsa para cambiar.';
+
+const BotonAudio: React.FC<{ projectId: string; plano: PlanoGaleria }> = ({ projectId, plano }) => {
+  const [audio, setAudio] = useState<'off' | 'escena'>(plano.audio as 'off' | 'escena');
+  const [error, setError] = useState('');
+  const [guardando, setGuardando] = useState(false);
+  const alternar = async () => {
+    const previo = audio;
+    const nuevo = previo === 'off' ? 'escena' : 'off';
+    setAudio(nuevo); setError(''); setGuardando(true);
+    try {
+      const r = await fetch(`${API}/api/ai/plano-audio`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ projectId, plano: plano.numero, audio: nuevo }) });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok || d?.success === false) throw new Error(d?.error || 'No se pudo guardar.');
+    } catch (e) {
+      setAudio(previo);
+      setError(e instanceof Error ? e.message : 'No se pudo guardar.');
+    } finally { setGuardando(false); }
+  };
+  return (
+    <span className="inline-flex items-center gap-2">
+      <button type="button" onClick={alternar} disabled={guardando} title={AYUDA_AUDIO} aria-label={`Fuente de audio del plano ${plano.numero}: ${ETIQUETA_AUDIO[audio]}. Pulsa para cambiar.`} className="inline-flex items-center px-1.5 h-5 rounded-[4px] bg-slate-800/80 hover:bg-slate-700/80 text-[11px] text-slate-300 disabled:opacity-60 cursor-pointer">{ETIQUETA_AUDIO[audio]}</button>
+      {error && <span role="alert" className="text-[11px] text-red-400">{error}</span>}
+    </span>
+  );
+};
+
 const Miniatura: React.FC<{ etiqueta: string; children: React.ReactNode }> = ({ etiqueta, children }) => (
   <figure className="flex flex-col gap-1 min-w-0 m-0">
     {children}
@@ -52,10 +83,9 @@ const TarjetaPlano: React.FC<{ projectId: string; plano: PlanoGaleria; version?:
         <span className={`inline-flex items-center gap-1.5 px-1.5 h-5 rounded-[4px] text-[11px] ${hecho ? 'bg-emerald-400/10 text-emerald-400' : 'bg-slate-800/80 text-slate-400'}`}>
           {hecho ? 'rodado ✓' : 'sin material'}
         </span>
-        {plano.audio && ETIQUETA_AUDIO[plano.audio] && (
-          <span className="inline-flex items-center px-1.5 h-5 rounded-[4px] bg-slate-800/80 text-[11px] text-slate-300">{ETIQUETA_AUDIO[plano.audio]}</span>
-        )}
+        {plano.audio && ETIQUETA_AUDIO[plano.audio] && <BotonAudio projectId={projectId} plano={plano} />}
       </header>
+      {plano.frase && <p className="text-[12px] text-slate-400 line-clamp-2 m-0" title={plano.frase}>«{plano.frase}»</p>}
       {refs.length > 0 && (
         <div className="grid gap-3 grid-cols-[repeat(auto-fill,minmax(180px,1fr))]">
           {refs.map((r) => (
