@@ -1,11 +1,11 @@
-import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { ProgresoProceso } from '../../etapasEstilo';
 import type { Capacidades, PanelProceso } from '../../../resources/motor/interfaz/capacidades.mjs';
 import type { StageFase } from '../../types';
 import { CroquisEncuadre, CroquisMontaje } from './Croquis';
 import { Markdown } from './Markdown';
-import { VistaArchivo, VistaMaterial, VistaMesa, type ArchivoProyecto, type TarjetaMesa } from './MaterialMesa';
-import { VistaReferencias, type IndiceReferencias } from './Referencias';
+import { VistaMesa, type ArchivoProyecto, type TarjetaMesa } from './MaterialMesa';
+import { VistaGaleria, type PlanoGaleria } from './GaleriaPlanos';
 
 // What the studio shows of a style's process: the documents its director writes, read from the project folder.
 // Which viewers appear is declared by the style (interfaz.json → paneles); a style that declares none changes nothing.
@@ -21,7 +21,7 @@ interface Tabla { titulo: string; columnas: string[]; filas: Record<string, stri
 type EstadoDoc = 'listo' | 'pendiente' | 'bloqueado' | 'adelantado';
 interface Documento { fase: string; etapa: string; nombre: string; archivo: string; existe: boolean; estado: EstadoDoc; bloqueadoPor?: string; actualizado: number | null; texto?: string; tablas?: Tabla[] }
 interface Material { toma: string; variante: string; archivo: string }
-interface Proceso { documentos: Documento[]; material: Material[]; etapas: { nombre: string; fase: string; hecho: boolean }[]; archivos: ArchivoProyecto[]; mesa: TarjetaMesa[]; referencias: IndiceReferencias }
+interface Proceso { documentos: Documento[]; material: Material[]; etapas: { nombre: string; fase: string; hecho: boolean }[]; archivos: ArchivoProyecto[]; mesa: TarjetaMesa[]; galeria: PlanoGaleria[]; referenciasVersion?: string }
 
 const API = 'http://localhost:4949';
 const REFRESCO_MS = 6000;
@@ -37,7 +37,7 @@ function useProceso(projectId: string | undefined, estiloId: string | undefined,
     const leer = () => {
       fetch(`${API}/api/ai/proceso-estilo?projectId=${encodeURIComponent(projectId)}&estiloId=${encodeURIComponent(estiloId)}`)
         .then((r) => r.json())
-        .then((d) => { if (vivo && d?.success) setProceso({ documentos: d.documentos || [], material: d.material || [], etapas: d.etapas || [], archivos: d.archivos || [], mesa: d.mesa || [], referencias: d.referencias?.planos ? d.referencias : { planos: [] } }); })
+        .then((d) => { if (vivo && d?.success) setProceso({ documentos: d.documentos || [], material: d.material || [], etapas: d.etapas || [], archivos: d.archivos || [], mesa: d.mesa || [], galeria: Array.isArray(d.galeria) ? d.galeria : [], referenciasVersion: d.referencias?.generado }); })
         .catch(() => {});
     };
     leer();
@@ -90,37 +90,6 @@ const mirada = (celda: string) => celda.replace(/\(?\s*voz en off:\s*«[^»]+»\
 
 const Intro: React.FC<{ children: React.ReactNode }> = ({ children }) => <p className="text-[12px] text-slate-500 -mt-1">{children}</p>;
 
-// Shot reference sheets (paneles.referencias), when the director drew them: they replace the simple sketch of a shot.
-const ContextoReferencias = createContext<{ projectId: string; indice: IndiceReferencias } | null>(null);
-const numeroPlano = (texto: string) => { const n = Number(String(texto).match(/\d+/)?.[0]); return Number.isFinite(n) ? n : null; };
-
-/** The shot's reference sheet when it exists; otherwise the sketch it falls back to. */
-const ImagenPlano: React.FC<{ numero: number | null; children: React.ReactNode }> = ({ numero, children }) => {
-  const refs = useContext(ContextoReferencias);
-  const ref = numero === null ? undefined : refs?.indice.planos.find((p) => p.numero === numero);
-  if (!refs || !ref) return <>{children}</>;
-  const lamina = <VistaArchivo projectId={refs.projectId} ruta={ref.lamina} nombre={`Lámina técnica del plano ${numero}`} tipo="imagen" version={refs.indice.generado} entera />;
-  if (!ref.ilustracion) return lamina;
-  // The illustration shows how the shot should look; the sheet beside it gives the measures (click to enlarge).
-  return (
-    <div className="flex flex-col gap-1">
-      <VistaArchivo projectId={refs.projectId} ruta={ref.ilustracion} nombre={`Ilustración del plano ${numero}`} tipo="imagen" version={refs.indice.generado} entera />
-      <div className="grid grid-cols-[1fr_auto] items-center gap-2">
-        {lamina}
-        <span className="text-[11px] text-slate-500 whitespace-nowrap">Lámina técnica</span>
-      </div>
-    </div>
-  );
-};
-
-/** The take's own shooting sheet (where the phone goes, light, background); falls back to the sketch. */
-const ImagenToma: React.FC<{ id: string; children: React.ReactNode }> = ({ id, children }) => {
-  const refs = useContext(ContextoReferencias);
-  const toma = refs?.indice.tomas?.find((t) => t.id.toUpperCase() === id.toUpperCase());
-  if (!refs || !toma) return <>{children}</>;
-  return <VistaArchivo projectId={refs.projectId} ruta={toma.lamina} nombre={`Lámina de rodaje ${toma.id}`} tipo="imagen" version={refs.indice.generado} entera />;
-};
-
 /** «Posición P2 · con T16»: takes that share the camera position are shot one after another without moving the phone. */
 const posicionDe = (tabla: Tabla, i: number) => {
   const texto = (f: Record<string, string>) => col(f, 'posición', 'posicion').trim().toLowerCase().replace(/\s+/g, ' ');
@@ -148,7 +117,7 @@ const TableroTomas: React.FC<{ tabla: Tabla; material: Material[]; verMaterial: 
       const hecha = /\[x\]/i.test(col(f, 'hecha'));
       return (
         <article key={`${toma}-${i}`} className="flex flex-col gap-2 min-w-0">
-          <ImagenToma id={toma}><CroquisMontaje e={tabla.encuadres?.[i]} etiqueta={toma} /></ImagenToma>
+          <CroquisMontaje e={tabla.encuadres?.[i]} etiqueta={toma} />
           <div className="flex items-center justify-between gap-2">
             <h4 className="text-[13px] font-medium text-slate-100 tabular-nums">{toma}</h4>
             <span className="text-[11px] text-slate-400 tabular-nums">{col(f, 'grabar') ? `grabar ${col(f, 'grabar')} s` : ''}</span>
@@ -176,7 +145,7 @@ const FichasPlano: React.FC<{ tabla: Tabla }> = ({ tabla }) => (
   <div className="grid gap-3 grid-cols-[repeat(auto-fill,minmax(250px,1fr))]">
     {tabla.filas.map((f, i) => (
       <article key={i} className="flex flex-col gap-2 min-w-0">
-        <ImagenPlano numero={numeroPlano(col(f, '#')) ?? i + 1}><CroquisEncuadre e={tabla.encuadres?.[i]} etiqueta={`Plano ${col(f, '#') || i + 1}`} /></ImagenPlano>
+        <CroquisEncuadre e={tabla.encuadres?.[i]} etiqueta={`Plano ${col(f, '#') || i + 1}`} />
         <div className="flex items-center justify-between gap-2">
           <h4 className="text-[13px] font-medium text-slate-100 tabular-nums">Plano {col(f, '#') || i + 1}</h4>
           <span className="text-[11px] text-slate-400 tabular-nums">{col(f, 't (s)') ? `${col(f, 't (s)')} s · ` : ''}{col(f, 'dur') ? `dura ${col(f, 'dur')} s` : ''}</span>
@@ -378,11 +347,10 @@ export const PanelConProceso: React.FC<{
         )}
         {hayDocs && (
           <Plegable titulo="Documentos del estilo" n={docs.length}>
-            <ContextoReferencias.Provider value={paneles.referencias ? { projectId: pid, indice: proceso.referencias } : null}><VistaProceso proceso={proceso} fase={fase} paneles={paneles} /></ContextoReferencias.Provider>
+            <VistaProceso proceso={proceso} fase={fase} paneles={paneles} />
           </Plegable>
         )}
-        {paneles.archivos && <Plegable titulo="Material" n={proceso.archivos.length}><div className="w-full max-w-5xl mx-auto p-4 min-w-0"><VistaMaterial projectId={pid} archivos={proceso.archivos} /></div></Plegable>}
-        {paneles.referencias && <Plegable titulo="Referencias" n={proceso.referencias.planos.length}><div className="w-full max-w-5xl mx-auto p-4 min-w-0"><VistaReferencias projectId={pid} indice={proceso.referencias} /></div></Plegable>}
+        {(paneles.archivos || paneles.referencias) && <Plegable titulo="Planos" n={proceso.galeria.length}><div className="w-full max-w-5xl mx-auto p-4 min-w-0"><VistaGaleria projectId={pid} galeria={proceso.galeria} archivos={paneles.archivos ? proceso.archivos : []} version={proceso.referenciasVersion} /></div></Plegable>}
         {paneles.mesa && <Plegable titulo="Mesa" n={proceso.mesa.length}><div className="w-full max-w-5xl mx-auto p-4 min-w-0"><VistaMesa projectId={pid} tarjetas={proceso.mesa} fase={fase} /></div></Plegable>}
       </div>
   );

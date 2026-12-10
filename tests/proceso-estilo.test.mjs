@@ -165,3 +165,18 @@ test('dichos: extrae las palabras entre «» de la narración o de «qué digo»
   assert.deepEqual(por['guion.md'].tablas[0].dichos, [['No tenía tiempo.'], ['sin comillas aquí'], []]);
   assert.deepEqual(por['tomas.md'].tablas[0].dichos, [['Quería crear contenido,', 'sigo'], []]);
 }));
+
+test('leerProceso: incluye la galería por plano (referencias + material asignado) y queda vacía sin índices', () => conProyecto((dir) => {
+  assert.deepEqual(leerProceso({ proyectoDir: dir, manifest }).galeria, []);
+  mkdirSync(join(dir, 'referencias'));
+  mkdirSync(join(dir, 'material'));
+  writeFileSync(join(dir, 'referencias', 'indice.json'), JSON.stringify({ planos: [{ numero: 2, lamina: 'referencias/P02.png' }] }));
+  writeFileSync(join(dir, 'material', 'indice.md'), '| archivo | tipo | toma o fondo | planos | nota |\n|---|---|---|---|---|\n| T02_a.mov | rodaje | T02 | 2 | |\n');
+  writeFileSync(join(dir, 'material', 'T02_a.mov'), 'x');
+  const g = leerProceso({ proyectoDir: dir, manifest }).galeria;
+  assert.equal(g.length, 1);
+  assert.equal(g[0].plano, 'P02');
+  assert.equal(g[0].estado, 'con-material');
+  assert.deepEqual(g[0].material, [{ archivo: 'material/T02_a.mov', tipo: 'video', id: 'T02' }]);
+  assert.equal(g[0].referencias.ficha, 'referencias/P02.png');
+}));

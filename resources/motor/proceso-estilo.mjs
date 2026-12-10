@@ -2,6 +2,7 @@
 // The studio shows these documents inside the stage they belong to; nothing here depends on the AI engine.
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, basename } from 'node:path';
+import { galeriaDePlanos } from './galeria-planos.mjs';
 
 const MAX_TEXTO = 60000;
 const MARCADOR_RE = /pendiente de redacci[oó]n/i;
@@ -184,7 +185,7 @@ export function leerProceso({ proyectoDir, manifest }) {
     };
   });
   const etapas = (manifest?.etapas || []).map((e) => ({ nombre: e.nombre, fase: e.fase, listo: e.listo || null, hecho: existeListo(proyectoDir, e.listo) }));
-  return { etapas, documentos, material: materialGrabado(proyectoDir) };
+  return { etapas, documentos, material: materialGrabado(proyectoDir), galeria: galeriaDePlanos(proyectoDir) };
 }
 
 /** Prompt block with the real state of the style's documents, read from disk, so the director never guesses. */
