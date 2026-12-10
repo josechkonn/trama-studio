@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "herramientas": {
+    "subtitulos": {
+      "preset": "cinetico-espacio"
+    },
+    "color": {
+      "preset": "cine-filmico"
+    },
+    "transiciones": {
+      "preset": "cine"
+    },
+    "ritmo": {
+      "preset": "legible"
+    },
+    "musica": {
+      "preset": "auto-por-modo"
+    },
+    "sfx": {
+      "preset": "cine"
+    }
+  }
+}

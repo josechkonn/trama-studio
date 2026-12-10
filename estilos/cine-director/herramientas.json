@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "perfil": "cinematografico",
+  "notas": {
+    "color-grading": "Respetar el color script por intención (Pulso, Tensión, Contemplativo).",
+    "camara-3d": "Movimientos motivados por la intención emocional; sin zooms arbitrarios.",
+    "shaders-glsl": "Grano fílmico sutil, viñeta y halación orgánica; sin exceso digital."
+  }
+}

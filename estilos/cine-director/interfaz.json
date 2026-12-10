@@ -1,0 +1,109 @@
+{
+  "version": 1,
+  "etapas": {
+    "idea": true,
+    "guion": true
+  },
+  "voz": {
+    "origen": "sintetica",
+    "requerida": "opcional",
+    "modos": [
+      "custom-upload",
+      "ai-studio",
+      "voicestudio",
+      "elevenlabs"
+    ],
+    "edicionGrabacion": "editar-y-alinear",
+    "transcripcion": "whisper"
+  },
+  "entradas": {
+    "grabacionesVideo": "opcional",
+    "grabacionesWeb": "ia-decide"
+  },
+  "controles": {
+    "modoCreador": true,
+    "personaje": true,
+    "tripo3d": true
+  },
+  "camposPropios": [
+    {
+      "id": "modo-cine",
+      "tipo": "select",
+      "etiqueta": "Modo",
+      "ayuda": "Fija el ritmo base del video (skills/modos.md).",
+      "opciones": [
+        {
+          "valor": "auto",
+          "etiqueta": "Auto"
+        },
+        {
+          "valor": "pulso",
+          "etiqueta": "Pulso"
+        },
+        {
+          "valor": "tension",
+          "etiqueta": "Tensión"
+        },
+        {
+          "valor": "contemplativo",
+          "etiqueta": "Contemplativo"
+        }
+      ],
+      "defecto": "auto",
+      "destino": "ambos"
+    },
+    {
+      "id": "punto-partida",
+      "tipo": "select",
+      "etiqueta": "Inicio",
+      "ayuda": "Quién define el guion y qué material ya existe.",
+      "opciones": [
+        {
+          "valor": "ia-propone",
+          "etiqueta": "IA propone"
+        },
+        {
+          "valor": "guion-propio",
+          "etiqueta": "Guion propio"
+        },
+        {
+          "valor": "grabaciones-previas",
+          "etiqueta": "Con grabaciones"
+        }
+      ],
+      "defecto": "ia-propone",
+      "destino": "director"
+    },
+    {
+      "id": "rodaje",
+      "tipo": "select",
+      "etiqueta": "Rodaje",
+      "ayuda": "Limita los planos a lo que puedes grabar.",
+      "opciones": [
+        {
+          "valor": "solo",
+          "etiqueta": "Solo"
+        },
+        {
+          "valor": "con-ayuda",
+          "etiqueta": "Con ayuda"
+        }
+      ],
+      "defecto": "solo",
+      "destino": "director"
+    }
+  ],
+  "paneles": {
+    "progreso": true,
+    "documentos": true,
+    "guionTecnico": true,
+    "tomas": true,
+    "fondos": true,
+    "color": true,
+    "material": true,
+    "narracion": true,
+    "archivos": true,
+    "mesa": true,
+    "referencias": true
+  }
+}

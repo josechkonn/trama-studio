@@ -1,0 +1,59 @@
+{
+  "version": 1,
+  "activa": true,
+  "dimensiones": [
+    "encuadre",
+    "camara",
+    "luz",
+    "imagen",
+    "recursos",
+    "tecnicaCine",
+    "tecnicaEdicion"
+  ],
+  "propias": [
+    {
+      "id": "hecho-concreto",
+      "descripcion": "Qué hecho concreto de la historia muestra la escena (objeto, pantalla o acción con las manos) y en qué plano; nunca solo el ánimo de la persona."
+    },
+    {
+      "id": "cambio-de-plano",
+      "descripcion": "Qué cambia respecto al plano anterior: escala un paso, ángulo o eje de 30° o más. Color o franjas no cuentan."
+    },
+    {
+      "id": "zona-texto",
+      "descripcion": "Si hay texto, en qué zona libre va (aire o franja), sin tocar cara ni cuerpo en ningún formato."
+    },
+    {
+      "id": "dato-legible",
+      "descripcion": "Qué frase de narración o texto entiende un espectador no técnico en esta escena (qué es la idea, qué problema resuelve, qué se decidió). Lo técnico (commits, código) solo como textura."
+    },
+    {
+      "id": "pantalla-fisica",
+      "descripcion": "Si hay pantalla: filmada en monitor o móvil real (puede ir en ángulo) o captura frontal llenando el cuadro. Nunca lámina girada. Pantallas ≤ 33 % del video; cada escena con un plano rodado."
+    },
+    {
+      "id": "gesto-y-entrada",
+      "descripcion": "Si el plano se elige por un gesto: pose de partida, gesto, y dónde entra el corte (antes de que empiece). Si la persona abre y cierra el video, qué escala o eje cambia el cierre."
+    }
+  ],
+  "tomas": {
+    "min": 1,
+    "max": 6
+  },
+  "reglas": [
+    "skills/encuadre.md",
+    "skills/camara-y-luz.md",
+    "skills/intencion.md",
+    "skills/modos.md",
+    "skills/fondos-y-recortes.md",
+    "skills/montaje.md"
+  ],
+  "prompts": {
+    "cuando": "necesario",
+    "guia": "recursos/prompts-fondos.md"
+  },
+  "variacion": {
+    "modo": "fija",
+    "variantes": []
+  }
+}
