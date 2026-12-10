@@ -139,6 +139,7 @@ function buscar(dichas, texto, desde) {
  * timeline between those anchors is stretched linearly, so silent shots keep their planned share of each gap.
  */
 export function cronometrar(planos, words, total) {
+  if (planos.some((p) => p.audio === 'escena')) return cronometrarConEscena(planos, words, total);
   const dichas = words.map((w) => tokenize(w.text)[0] || '');
   const ultimo = planos.at(-1);
   const finPlan = Math.max((ultimo?.t ?? 0) + (ultimo?.dur ?? 0), ultimo?.t ?? 0) || 1;
@@ -182,6 +183,57 @@ export function cronometrar(planos, words, total) {
       return { ...p, inicio, duracion: Math.max(cuadro, siguiente - inicio) };
     })
   };
+}
+
+/**
+ * Length of a «sound of the scene» shot: the clip segment the director chose (`desde`/`hasta`), else its planned
+ * `dur`, never longer than what is left of the clip after `desde` (`largo` 0 = still or unknown length).
+ */
+export function duracionEscena(plano, { largo = 0, desde = 0, hasta = null } = {}) {
+  const inicio = Number.isFinite(Number(desde)) ? Math.max(0, Number(desde)) : 0;
+  const elegido = Number.isFinite(Number(hasta)) && hasta !== null && Number(hasta) > inicio ? Number(hasta) - inicio : null;
+  let d = elegido ?? (Number(plano.dur) > 0 ? Number(plano.dur) : 2);
+  if (largo > 0) d = Math.min(d, Math.max(0, largo - inicio));
+  return Math.max(1 / FPS, alCuadro(d));
+}
+
+/**
+ * Timeline when some shots carry their own scene sound. Those shots last their own segment and are not anchored to
+ * any word: the voice-over shots are timed as if the scene shots did not exist (so they keep their anchoring) and
+ * every scene segment is then inserted where its script position falls in the voice, pushing the voice-over later.
+ * `cortes` lists those insertions ({numero, en: voice-over second where the segment goes, dur}) for the sound bus
+ * and for shifting the voice-over words onto the montage timeline.
+ */
+function cronometrarConEscena(planos, words, total) {
+  const esc = (p) => p.audio === 'escena';
+  const durEsc = (p) => alCuadro(Math.max(1 / FPS, Number(p.duracionEscena ?? p.dur) || 0));
+  let quitado = 0;
+  const voz = [];
+  planos.forEach((p, i) => {
+    if (esc(p)) { quitado += Number.isFinite(Number(p.dur)) && p.dur !== null ? Number(p.dur) : Math.max(0, (planos[i + 1]?.t ?? p.t) - p.t); return; }
+    voz.push({ ...p, t: p.t - quitado });
+  });
+  const base = voz.length ? cronometrar(voz, words, total) : { anclados: 0, avisos: [], planos: [] };
+  const medidos = new Map(base.planos.map((p) => [p.numero, p]));
+  const finVoz = voz.length ? total : 0;
+  let desp = 0;
+  const cortes = [];
+  const salida = planos.map((p, i) => {
+    if (!esc(p)) { const m = medidos.get(p.numero); return { ...m, inicio: m.inicio + desp }; }
+    const siguiente = planos.slice(i + 1).find((q) => !esc(q));
+    const en = siguiente ? medidos.get(siguiente.numero).inicio : finVoz;
+    const dur = durEsc(p);
+    cortes.push({ numero: p.numero, en, dur });
+    const inicio = en + desp;
+    desp += dur;
+    return { ...p, inicio, duracion: dur };
+  });
+  return { anclados: base.anclados, avisos: base.avisos, planos: salida, cortes, total: finVoz + desp };
+}
+
+/** Where a voice-over second lands on the montage timeline once the scene segments are inserted. */
+export function desplazarVoz(t, cortes = []) {
+  return t + cortes.reduce((s, c) => s + (t >= c.en - 0.021 ? c.dur : 0), 0);
 }
 
 const ENTRADA = 0.12; // the action starts a few frames after the cut
@@ -229,13 +281,18 @@ const prescindible = (p) => !p.locucion && !conTitulo(p);
 export function ritmoLegible(planos, { minimo = PLANO_MINIMO, narrado = NARRADO_MINIMO } = {}) {
   const avisos = [];
   const tramos = [];
+  // A scene-sound shot keeps its own length: it is a stretch by itself and the shots after it start another one.
+  let previoEscena = false;
   for (const p of planos) {
-    if (!tramos.length || p.locucion) tramos.push([]);
+    const escena = p.audio === 'escena';
+    if (!tramos.length || p.locucion || escena || previoEscena) tramos.push([]);
     tramos.at(-1).push({ ...p });
+    previoEscena = escena;
   }
   const piso = (p) => (p.locucion ? narrado : minimo);
   const salida = [];
   for (let tramo of tramos) {
+    if (tramo[0].audio === 'escena') { salida.push(...tramo); continue; }
     const inicio = tramo[0].inicio;
     const total = tramo.reduce((s, p) => s + p.duracion, 0);
     // Too many shots for the stretch even at the minimum: leave out silent ones until they fit.

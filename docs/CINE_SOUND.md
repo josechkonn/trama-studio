@@ -47,6 +47,16 @@ If `sonido/eventos.json` is absent the engine stays in charge, but only delibera
 
 Automatic accents are spaced by the kit's `sfx.separacionDing` (seconds between two automatic accents, 1.2 by default; it does not apply to a cue sheet). A fast montage therefore never machine-guns: an accent that would land closer than that is dropped.
 
+## Sonido de escena
+
+A shot whose `audio` column says `escena` keeps the audio recorded inside its own clip instead of voice-over.
+
+- **Timing:** the shot lasts its clip segment (the director's `desde`/`hasta` in `material/montaje.json`, else its planned `dur`, never longer than the clip). It is not anchored to any voice-over word and the readable-pace pass never trims it. Voice-over shots keep their anchoring; the voice-over timeline is pushed later by each inserted segment (`audio.cortes` in the manifest), so nothing overlaps.
+- **Speech bus:** the video layer is cut with `-an` as always. The audio of each scene shot is cut with the same source, `desde` and length, matched to the voice-over level (mean level, clamped to ±18 dB) and laid, with the voice-over pieces cut sample-exact, into one bus (`voz/voz-compuesta.wav`, 15 ms fades at every join). That bus is the single `voz` input of the sound mix, so ducking, the music check and mastering are unchanged. With no voice-over at all the bus is only scene audio.
+- **Fallback:** a scene clip without an audio stream, a still image, or with a mean level under -60 dB becomes a silent shot (`audio: off`) and a warning is added to the manifest `avisos`.
+- **Subtitles:** the words of a scene shot come from transcribing its own cut segment; if that fails or hears nothing, the `«…»` dialogue of the script is spread evenly over the segment. They are shifted onto the montage timeline and merged with the voice-over words (also shifted).
+- A guion without scene shots renders exactly as before: no bus, no extra manifest keys.
+
 ## Levels
 
 The palette plays low enough to sit under the voice and the music bed. The Cine preset (`kit/presets/sfx/cine.json`) and the tool defaults are the same relative balance — `whoosh` 0.42, `swish` 0.5, `golpe` 0.55, `ding` 0.4 — and per-take gains only even out the takes of one category. Turn an effect off (`activo: false`) or lower it per style in `kit.json`; a quieter video should not need a different palette.

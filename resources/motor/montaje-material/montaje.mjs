@@ -18,11 +18,12 @@ import { resolverBinario } from '../plataforma.mjs';
 import { ffmpegBin, masterVideo } from '../medicion.mjs';
 import { estiloUsuarioParaManifest } from '../estilo-usuario-runtime.mjs';
 import { tieneCroma } from './croma.mjs';
-import { FPS, planosDeGuionTecnico, materialDeIndice, asignarMaterial, cronometrar, aplicarTramos, ritmoLegible } from './plan.mjs';
+import { FPS, planosDeGuionTecnico, materialDeIndice, asignarMaterial, cronometrar, aplicarTramos, ritmoLegible, duracionEscena, desplazarVoz } from './plan.mjs';
 import { paletasDeColor, filtroColor, filtroTexturas, transicionesDe, filtroPlano, frasesDe, tituloDeGuion, subtitulosAss, eventosSonido, composicionDePlano, esTomaEstatica } from './acabado.mjs';
 import { usaCineAdaptativo, documentosCine, grafoSubtitulosCine } from './subtitulos-cine.mjs';
 import { analizarEspacio } from './espacio.mjs';
 import { aplicarEdicion, recortarAlFin } from './edicion.mjs';
+import { extraerAudioEscena, componerVozEscena, palabrasDeEscena, fusionarPalabras } from './escena-audio.mjs';
 import { mezclarSonido, leerPlan } from '../sonido/motor.mjs';
 import { idPerfilConKit } from '../sonido/perfiles.mjs';
 import { kitPorDefecto } from '../kit/catalogo.mjs';
@@ -235,25 +236,50 @@ export function crearMontajeMaterial({ dirFor, transcribe, elegirTramos = null, 
         await fs.writeFile(cache, JSON.stringify({ huella, motor, words }));
       }
       const ultimoPlano = asignados.at(-1);
-      const total = conVoz ? await duracion(body.audioPath) : Math.max(0, (ultimoPlano?.t ?? 0) + (ultimoPlano?.dur ?? 0));
+      const hayEscena = asignados.some((p) => p.audio === 'escena');
+      let total = conVoz ? await duracion(body.audioPath) : Math.max(0, (ultimoPlano?.t ?? 0) + (ultimoPlano?.dur ?? 0));
       if (!total) throw fallo('No se pudo medir la duración de la voz.');
+      const totalVoz = conVoz ? total : 0;
       // A change asked in the chat on a delivered video edits the saved montage first; the rest is reused below.
       if (body.regenerate && Array.isArray(body.steeredNotes) && body.steeredNotes.length && editarMontaje && prior?.planos?.length && prior.audio?.sha256 === huella) {
         await editarMontajeEntregado({ body, prior, words, total, editarMontaje, onEvent, signal });
       }
-      const medido = cronometrar(asignados, words, total);
       const kit = (await kitDelEstilo(body).catch(() => null)) || kitPorDefecto();
-      if (kit.ritmo.activo !== false) {
-        const legible = ritmoLegible(medido.planos, { minimo: kit.ritmo.planoMinimo, narrado: kit.ritmo.narradoMinimo });
-        medido.planos = legible.planos;
-        medido.avisos.push(...legible.avisos);
+      const largos = {};
+      // A scene-sound shot lasts its own clip segment, so the length of every take is known before the timeline.
+      let guardado = null;
+      if (hayEscena) {
+        for (const archivo of new Set(asignados.map((p) => p.archivo))) largos[archivo] = IMAGENES.has(extname(archivo).toLowerCase()) ? 0 : await duracion(join(body.researchPath, 'material', archivo));
+        try { guardado = JSON.parse(await fs.readFile(join(body.researchPath, 'material', 'montaje.json'), 'utf8')); } catch {}
       }
+      const armar = (montajeElegido) => {
+        const elegidos = new Map((Array.isArray(montajeElegido?.planos) ? montajeElegido.planos : []).map((e) => [e?.numero, e]));
+        const entrada = hayEscena
+          ? asignados.map((p) => (p.audio === 'escena' ? { ...p, duracionEscena: duracionEscena(p, { largo: largos[p.archivo] || 0, desde: elegidos.get(p.numero)?.desde ?? (largos[p.archivo] > (Number(p.dur) || 2) + 0.2 ? 0.12 : 0), hasta: elegidos.get(p.numero)?.hasta }) } : p))
+          : asignados;
+        const m = cronometrar(entrada, words, totalVoz || total);
+        if (m.total) total = m.total;
+        if (kit.ritmo.activo !== false) {
+          const legible = ritmoLegible(m.planos, { minimo: kit.ritmo.planoMinimo, narrado: kit.ritmo.narradoMinimo });
+          m.planos = legible.planos;
+          m.avisos.push(...legible.avisos);
+        }
+        return m;
+      };
+      let medido = armar(guardado);
       onEvent({ type: 'tool_complete', toolId: 't_transcribir', output: `${medido.anclados} planos narrados anclados a su palabra.${medido.avisos.length ? `\n⚠ ${medido.avisos.join('\n⚠ ')}` : ''}` });
 
       onEvent({ type: 'tool_start', tool: { id: 't_tramos', name: 'Tramos', target: 'el director elige el tramo de cada toma', status: 'running', input: {} } });
-      const largos = {};
-      for (const archivo of new Set(medido.planos.map((p) => p.archivo))) largos[archivo] = IMAGENES.has(extname(archivo).toLowerCase()) ? 0 : await duracion(join(body.researchPath, 'material', archivo));
+      for (const archivo of new Set(medido.planos.map((p) => p.archivo))) if (!(archivo in largos)) largos[archivo] = IMAGENES.has(extname(archivo).toLowerCase()) ? 0 : await duracion(join(body.researchPath, 'material', archivo));
       const { montaje, origen } = await tramosDelDirector({ body, researchPath: body.researchPath, planos: medido.planos, largos, elegirTramos, onEvent, signal });
+      // The director may end a scene shot (`hasta`) earlier or later than planned: the timeline is laid again with it.
+      if (hayEscena && montaje) {
+        const antes = medido.planos.filter((p) => p.audio === 'escena').map((p) => p.duracion);
+        const nuevo = armar(montaje);
+        const despues = nuevo.planos.filter((p) => p.audio === 'escena').map((p) => p.duracion);
+        if (antes.some((d, i) => Math.abs(d - despues[i]) > 1e-6)) medido = nuevo;
+        else total = medido.total ?? total;
+      }
       const tramos = aplicarTramos(medido.planos, montaje, largos);
       medido.avisos.push(...tramos.avisos);
       const fin = montaje?.fin != null && Number.isFinite(Number(montaje.fin)) && Number(montaje.fin) < total ? Number(montaje.fin) : null;
@@ -281,7 +307,7 @@ export function crearMontajeMaterial({ dirFor, transcribe, elegirTramos = null, 
         schema: 1, style: 'montaje-material', projectId: body.projectId, projectDir: dir,
         revision: (prior?.revision || 0) + 1, title: String(body.title || 'Video').slice(0, 200),
         format: formato, fps: FPS, width: ancho, height: alto,
-        audio: { path: conVoz ? body.audioPath : null, duration: total, sha256: huella },
+        audio: { path: conVoz ? body.audioPath : null, duration: total, sha256: huella, ...(medido.cortes?.length ? { duracionVoz: totalVoz, cortes: medido.cortes } : {}) },
         ...(fin !== null ? { fin } : {}),
         firmaTramos: firmaDe(medido.planos),
         researchPath: body.researchPath,
@@ -313,7 +339,7 @@ export function crearMontajeMaterial({ dirFor, transcribe, elegirTramos = null, 
     const correr = (args) => exec(ffmpegBin(), ['-nostdin', '-v', 'error', '-y', ...args], { signal: controller.signal, maxBuffer: 20 * 1024 * 1024 });
     const trabajo = join(dir, `montaje-${Date.now()}`);
     try {
-      if (await digest(manifest.audio.path) !== manifest.audio.sha256) throw fallo('La voz cambió después de preparar el montaje. Prepara de nuevo.', 409);
+      if (manifest.audio.path && await digest(manifest.audio.path) !== manifest.audio.sha256) throw fallo('La voz cambió después de preparar el montaje. Prepara de nuevo.', 409);
       await fs.mkdir(trabajo, { recursive: true });
       const { width: ancho, height: alto } = manifest;
       const encuadre = `scale=${ancho}:${alto}:force_original_aspect_ratio=increase,crop=${ancho}:${alto},setsar=1,fps=${FPS}`;
@@ -356,12 +382,44 @@ export function crearMontajeMaterial({ dirFor, transcribe, elegirTramos = null, 
         tramos.push(salida);
       }
 
+      // Scene sound: the audio cut with each «escena» shot becomes part of the speech bus and of the subtitles.
+      const cortes = Array.isArray(manifest.audio.cortes) ? manifest.audio.cortes : [];
+      let voz = manifest.audio.path;
+      const palabrasEscena = [];
+      if (cortes.length) {
+        send({ type: 'progress', stage: 'sound', progress: 0.66, message: 'Sonido de escena: cortando el audio de cada plano' });
+        const escenas = new Map();
+        for (const c of cortes) {
+          const p = manifest.planos.find((q) => q.numero === c.numero);
+          if (!p || p.audio !== 'escena') continue;
+          const fuente = join(manifest.researchPath, 'material', p.archivo);
+          let r;
+          try { r = IMAGENES.has(extname(fuente).toLowerCase()) ? { motivo: 'es una imagen fija' } : await extraerAudioEscena({ fuente, desde: p.desde, dur: p.duracion, salida: join(trabajo, `escena-${p.numero}.wav`), signal: controller.signal }); }
+          catch (e) { if (controller.signal.aborted) throw e; r = { motivo: `no pude leer su audio (${e.message})` }; }
+          if (!r.archivo) {
+            const aviso = `plano ${p.numero}: sin sonido de escena (${r.motivo}); queda en silencio como plano sin voz en off`;
+            p.audio = 'off';
+            manifest.avisos = [...(manifest.avisos || []).filter((a) => a !== aviso), aviso];
+            continue;
+          }
+          escenas.set(p.numero, r);
+          palabrasEscena.push({ inicio: p.inicio, duracion: p.duracion, palabras: await palabrasDeEscena({ archivo: r.archivo, dialogo: p.dialogoEscena, duracion: p.duracion, transcribe: (a) => transcribe(a, { signal: controller.signal }) }) });
+        }
+        // Kept beside the voice so the composite speech can be listened to and audited.
+        voz = join(dir, 'voz', 'voz-compuesta.wav');
+        await fs.mkdir(join(dir, 'voz'), { recursive: true });
+        await componerVozEscena({ voz: manifest.audio.path, duracionVoz: manifest.audio.duracionVoz || 0, cortes, escenas, salida: voz, signal: controller.signal });
+      }
+
       send({ type: 'progress', stage: 'subtitles', progress: 0.68, message: 'Subtítulos cinéticos sobre tu voz' });
       let frases = [];
+      let palabrasVoz = [];
       try {
         const cache = JSON.parse(await fs.readFile(join(dir, 'voz', 'transcripcion.json'), 'utf8'));
-        if (cache.huella === manifest.audio.sha256) frases = frasesDe(cache.words || [], manifest.planos, kit.subtitulos);
+        if (cache.huella === manifest.audio.sha256) palabrasVoz = cache.words || [];
       } catch {}
+      if (cortes.length) frases = frasesDe(fusionarPalabras({ voz: palabrasVoz, cortes, escena: palabrasEscena }), manifest.planos, kit.subtitulos);
+      else frases = frasesDe(palabrasVoz, manifest.planos, kit.subtitulos);
       const titulos = manifest.planos.flatMap((p, i) => {
         const t = tituloDeGuion(p.texto);
         return t ? [{ ...t, plano: i, inicio: p.inicio, fin: p.inicio + p.duracion }] : [];
@@ -425,7 +483,7 @@ export function crearMontajeMaterial({ dirFor, transcribe, elegirTramos = null, 
       const archivoDireccion = join(manifest.researchPath, 'sonido', 'eventos.json');
       const direccion = existsSync(archivoDireccion) ? JSON.parse(await fs.readFile(archivoDireccion, 'utf8')) : undefined;
       const sonido = await mezclarSonido({
-        estilo: idPerfilConKit(PERFIL_SONIDO, kit), proyecto: manifest.researchPath, skillsDir: SKILLS, soloVideo, voz: manifest.audio.path,
+        estilo: idPerfilConKit(PERFIL_SONIDO, kit), proyecto: manifest.researchPath, skillsDir: SKILLS, soloVideo, voz,
         eventos: eventosSonido({ planos: manifest.planos, transiciones, frases, config: kit.sfx, direccion }), total, trabajo, salida: crudo, fps: FPS
       });
       send({ type: 'progress', stage: 'master', progress: 0.92, message: 'Masterizando sonoridad' });
