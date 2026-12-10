@@ -313,10 +313,15 @@ export const PanelConProceso: React.FC<{
     alProgreso.current?.(proceso ? { etapas: proceso.etapas, documentos: proceso.documentos } : null);
   }, [proceso]);
   // Same wrapper in every state so the classic panel never remounts when process data arrives.
-  const envolver = (cabecera: React.ReactNode) => (
+  const [planosAbiertos, setPlanosAbiertos] = useState(false);
+  // `contents` keeps the classic panel's layout untouched; `hidden` only hides it while the shots view fills the stage (never unmounted).
+  const envolver = (cabecera: React.ReactNode, planos?: React.ReactNode) => (
     <div className="flex-1 flex flex-col min-h-0 min-w-0">
-      {cabecera}
-      {children}
+      {planos}
+      <div className={planos ? 'hidden' : 'contents'}>
+        {cabecera}
+        {children}
+      </div>
     </div>
   );
   if (!activo || !proceso) return envolver(null);
@@ -329,8 +334,20 @@ export const PanelConProceso: React.FC<{
   const hayDocs = docs.length > 0;
   const pid = projectId || '';
   if (!hayDocs && !etapa && !paneles.archivos && !paneles.mesa && !paneles.referencias) return envolver(null);
+  const verPlanos = (paneles.archivos || paneles.referencias) && planosAbiertos;
+  const vistaPlanos = verPlanos ? (
+    <div className="flex-1 flex flex-col min-h-0 min-w-0">
+      <div className="flex items-center justify-between gap-3 px-4 sm:px-6 md:px-8 py-3 border-b border-slate-800/80 shrink-0">
+        <h2 className="m-0 text-[15px] font-semibold text-slate-100">Planos <span className="tabular-nums font-normal text-slate-500">{proceso.galeria.length}</span></h2>
+        <button type="button" onClick={() => setPlanosAbiertos(false)} className="h-8 px-3 rounded-control bg-slate-800/80 hover:bg-slate-700/80 text-[13px] text-slate-200 cursor-pointer">Cerrar planos</button>
+      </div>
+      <div className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-6 md:px-8 py-4">
+        <VistaGaleria projectId={pid} galeria={proceso.galeria} archivos={paneles.archivos ? proceso.archivos : []} version={proceso.referenciasVersion} />
+      </div>
+    </div>
+  ) : undefined;
   return envolver(
-      <div className="px-4 sm:px-6 md:px-8 pt-3 pb-2 flex flex-col gap-2 max-h-[55vh] overflow-y-auto shrink-0">
+      <div className="px-4 sm:px-6 md:px-8 pt-3 pb-2 flex flex-col gap-2 max-h-[40vh] overflow-y-auto shrink-0">
         <div className="flex items-center gap-3">
           <span className="text-[13px] font-medium text-slate-200 whitespace-nowrap">{etapa?.nombre || 'Etapa actual'}</span>
           <div className="flex-1 h-1 rounded-full bg-slate-800 overflow-hidden"><div className="h-full bg-emerald-400/80 transition-[width] duration-200" style={{ width: `${lista.length ? (listos / lista.length) * 100 : 0}%` }} /></div>
@@ -350,8 +367,14 @@ export const PanelConProceso: React.FC<{
             <VistaProceso proceso={proceso} fase={fase} paneles={paneles} />
           </Plegable>
         )}
-        {(paneles.archivos || paneles.referencias) && <Plegable titulo="Planos" n={proceso.galeria.length}><div className="w-full max-w-5xl mx-auto p-4 min-w-0"><VistaGaleria projectId={pid} galeria={proceso.galeria} archivos={paneles.archivos ? proceso.archivos : []} version={proceso.referenciasVersion} /></div></Plegable>}
+        {(paneles.archivos || paneles.referencias) && (
+          <button type="button" onClick={() => setPlanosAbiertos(true)} aria-expanded={false} className="h-8 px-3 rounded-control bg-slate-900/60 flex items-center gap-2 text-[13px] text-slate-300 hover:text-slate-100 cursor-pointer text-left">
+            <span className="text-slate-500">›</span>Planos{proceso.galeria.length ? <span className="tabular-nums text-slate-500">{proceso.galeria.length}</span> : null}
+            <span className="ml-auto text-[12px] text-slate-500">Ver a pantalla completa</span>
+          </button>
+        )}
         {paneles.mesa && <Plegable titulo="Mesa" n={proceso.mesa.length}><div className="w-full max-w-5xl mx-auto p-4 min-w-0"><VistaMesa projectId={pid} tarjetas={proceso.mesa} fase={fase} /></div></Plegable>}
-      </div>
+      </div>,
+      vistaPlanos
   );
 };

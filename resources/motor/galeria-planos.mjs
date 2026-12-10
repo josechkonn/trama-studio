@@ -3,6 +3,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { planosDeGuionTecnico } from './montaje-material/plan.mjs';
+import { parsearTablasMarkdown } from './proceso-estilo.mjs';
 
 const EXTENSIONES = {
   video: ['mp4', 'mov', 'webm', 'm4v', 'mkv'],
@@ -40,6 +41,70 @@ function filasDeIndice(md) {
   return [];
 }
 
+const sinAcentos = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+const vacio = (v) => { const t = String(v ?? '').trim(); return !t || /^[—–-]+$/.test(t); };
+const limpio = (v) => (vacio(v) ? '' : String(v).trim());
+
+/** Direction fields of one shot row of the technical script (root guion.md): only the columns that exist and have text. */
+const COLUMNAS_GUION = [
+  ['escena', (c) => c === 'escena'], ['t', (c) => /^t\b|^inicio/.test(c)], ['dur', (c) => /^dur/.test(c)], ['fuente', (c) => c === 'fuente'],
+  ['escala', (c) => c === 'escala'], ['angulo', (c) => c === 'angulo'], ['movimiento', (c) => /^movimiento/.test(c)],
+  ['lente', (c) => /^lente/.test(c)], ['luz', (c) => c === 'luz'], ['accion', (c) => /^accion/.test(c)],
+  ['narracion', (c) => /^(narracion|que digo)/.test(c)], ['texto', (c) => /^texto/.test(c)]
+];
+function direccionesDelGuion(md) {
+  const porPlano = new Map();
+  for (const tabla of parsearTablasMarkdown(md)) {
+    const cNum = tabla.columnas.find((c) => ['#', 'plano', 'n'].includes(sinAcentos(c)));
+    if (!cNum) continue;
+    const cols = COLUMNAS_GUION.map(([campo, prueba]) => [campo, tabla.columnas.find((c) => prueba(sinAcentos(c)))]).filter(([, c]) => c);
+    if (!cols.length) continue;
+    for (const fila of tabla.filas) {
+      const n = Number(String(fila[cNum]).replace(/\D/g, ''));
+      if (!Number.isInteger(n) || !String(fila[cNum]).trim()) continue;
+      const campos = {};
+      for (const [campo, col] of cols) { const v = limpio(fila[col]); if (v) campos[campo] = v; }
+      porPlano.set(n, campos);
+    }
+    if (porPlano.size) break;
+  }
+  return porPlano;
+}
+
+/** Shot numbers of a «planos» cell: «8», «3, 4», «5–7». */
+function numerosDeCelda(texto) {
+  const out = [];
+  for (const m of String(texto || '').matchAll(/(\d+)\s*(?:[-–—]|a)\s*(\d+)|(\d+)/g)) {
+    if (m[3]) out.push(Number(m[3]));
+    else for (let n = Number(m[1]); n <= Number(m[2]) && n - Number(m[1]) < 200; n++) out.push(n);
+  }
+  return out;
+}
+
+/** Takes of tomas.md (shooting list) with the fields that tell the creator what to do; one entry per take. */
+function tomasDeLista(md) {
+  const campos = [
+    ['locacion', (c) => /^locacion/.test(c)], ['posicion', (c) => /^posicion/.test(c)], ['encuadreAltura', (c) => /^encuadre/.test(c)],
+    ['queHago', (c) => /^que hago/.test(c)], ['queDigo', (c) => /^que digo/.test(c)], ['grabarS', (c) => /^grabar/.test(c)]
+  ];
+  const tomas = [];
+  for (const tabla of parsearTablasMarkdown(md)) {
+    const cToma = tabla.columnas.find((c) => sinAcentos(c) === 'toma');
+    const cPlanos = tabla.columnas.find((c) => /^planos?$/.test(sinAcentos(c)));
+    if (!cToma || !cPlanos) continue;
+    const cols = campos.map(([campo, prueba]) => [campo, tabla.columnas.find((c) => prueba(sinAcentos(c)))]).filter(([, c]) => c);
+    for (const fila of tabla.filas) {
+      const id = limpio(fila[cToma]).toUpperCase();
+      if (!id) continue;
+      const datos = { toma: id };
+      for (const [campo, col] of cols) { const v = limpio(fila[col]); if (v) datos[campo] = v; }
+      tomas.push({ planos: numerosDeCelda(fila[cPlanos]), datos });
+    }
+    if (tomas.length) break;
+  }
+  return tomas;
+}
+
 /**
  * Gallery of the project's shots ordered by number. `referencias` / `indiceMaterial` may be passed when already read.
  * Material counts only when the file exists in material/; a row whose file is missing keeps its shot as «sin-material».
@@ -58,6 +123,9 @@ export function galeriaDePlanos(proyectoDir, { referencias, indiceMaterial } = {
     for (const g of planosDeGuionTecnico(leerTexto(rutaGuionTecnico(proyectoDir)))) {
       if (Number.isInteger(g.numero)) { delGuion.set(g.numero, g); numeros.add(g.numero); }
     }
+    const direcciones = direccionesDelGuion(leerTexto(rutaGuionTecnico(proyectoDir)));
+    const tomasLista = tomasDeLista(leerTexto(join(proyectoDir, 'tomas.md')));
+    for (const n of direcciones.keys()) numeros.add(n);
     const existe = (ruta) => Boolean(ruta) && existsSync(join(proyectoDir, ruta));
     return [...numeros].sort((a, b) => a - b).map((numero) => {
       const p = planosRef.find((x) => x?.numero === numero);
@@ -67,7 +135,10 @@ export function galeriaDePlanos(proyectoDir, { referencias, indiceMaterial } = {
         .map((f) => ({ archivo: `material/${f.archivo}`, tipo: tipoDe(f.archivo), id: f.id }));
       const g = delGuion.get(numero);
       const frase = g ? (g.locucion || g.dialogoEscena || '') : '';
+      const dirigido = tomasLista.find((t) => t.planos.includes(numero))?.datos;
       return {
+        ...(direcciones.get(numero) || {}),
+        ...(dirigido || {}),
         ...(g ? { audio: g.audio === 'escena' ? 'escena' : 'off' } : {}),
         ...(frase ? { frase } : {}),
         plano: `P${dos(numero)}`,

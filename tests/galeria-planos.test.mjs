@@ -112,3 +112,71 @@ test('rutaGuionTecnico: the root guion.md the montage reads wins over guiones/gu
   writeFileSync(join(dir, 'guion.md'), 'x');
   assert.equal(rutaGuionTecnico(dir), join(dir, 'guion.md'));
 });
+
+const guionDirigido = `# Guion técnico
+
+| # | escena | t (s) | dur | siente | fuente | escala | ángulo | movimiento | lente | luz | paleta | acción y actuación | narración | audio | texto · zona | transición |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 8 | Mesa | 12 | 3 | calma | rodaje-movil | primer plano | picado | paneo lento | 35 mm | ventana lateral | cálida | Abro la libreta y señalo la nota | «Todo empieza aquí» | off | TÍTULO · arriba | corte |
+| 9 | Cierre | 15 | 2 | — | pantalla | | | | | | | | | escena | | |
+`;
+const tomasMd = `# Tomas
+
+| toma | planos | locación | posición de cámara | encuadre y altura de cámara | lente o zoom del móvil | luz | qué hago (acción y gesto) | qué digo o dónde miro | grabar (s) | nota |
+|---|---|---|---|---|---|---|---|---|---|---|
+| T07 | 5–6 | Cocina | fondo | general | 1x | techo | Camino | Miro al frente | 10 | |
+| T08 | 7–8, 10 | Estudio | trípode a 1,2 m frente a la mesa | primer plano a 1,1 m | 2x | ventana | Abro la libreta y señalo la nota | Digo «Todo empieza aquí» mirando a cámara | 12 | ok |
+`;
+
+test('galeriaDePlanos: la fila del guion técnico aporta las indicaciones del plano', () => conProyecto((dir) => {
+  escribir(dir, 'guion.md', guionDirigido);
+  const g = galeriaDePlanos(dir);
+  const p8 = g.find((p) => p.numero === 8);
+  assert.equal(p8.escena, 'Mesa');
+  assert.equal(p8.t, '12');
+  assert.equal(p8.dur, '3');
+  assert.equal(p8.fuente, 'rodaje-movil');
+  assert.equal(p8.escala, 'primer plano');
+  assert.equal(p8.angulo, 'picado');
+  assert.equal(p8.movimiento, 'paneo lento');
+  assert.equal(p8.lente, '35 mm');
+  assert.equal(p8.luz, 'ventana lateral');
+  assert.equal(p8.accion, 'Abro la libreta y señalo la nota');
+  assert.equal(p8.narracion, '«Todo empieza aquí»');
+  assert.equal(p8.texto, 'TÍTULO · arriba');
+  const p9 = g.find((p) => p.numero === 9);
+  for (const k of ['escala', 'angulo', 'movimiento', 'lente', 'luz', 'accion', 'narracion', 'texto', 'toma', 'queHago']) assert.equal(k in p9, false, k);
+}));
+
+test('galeriaDePlanos: tomas.md aporta la toma que cubre el plano (rangos y listas)', () => conProyecto((dir) => {
+  escribir(dir, 'guion.md', guionDirigido);
+  escribir(dir, 'tomas.md', tomasMd);
+  const g = galeriaDePlanos(dir);
+  const p8 = g.find((p) => p.numero === 8);
+  assert.equal(p8.toma, 'T08');
+  assert.equal(p8.posicion, 'trípode a 1,2 m frente a la mesa');
+  assert.equal(p8.encuadreAltura, 'primer plano a 1,1 m');
+  assert.equal(p8.queHago, 'Abro la libreta y señalo la nota');
+  assert.equal(p8.queDigo, 'Digo «Todo empieza aquí» mirando a cámara');
+  assert.equal(p8.grabarS, '12');
+  assert.equal(p8.locacion, 'Estudio');
+  assert.equal(g.find((p) => p.numero === 9).toma, undefined);
+}));
+
+test('galeriaDePlanos: tomas.md sin guion.md aporta la toma a los planos de las referencias; sin ambos no hay campos', () => conProyecto((dir) => {
+  escribir(dir, 'referencias/indice.json', JSON.stringify({ planos: [{ numero: 7, lamina: 'a.png' }] }));
+  assert.equal('toma' in galeriaDePlanos(dir)[0], false);
+  escribir(dir, 'tomas.md', tomasMd);
+  const p = galeriaDePlanos(dir)[0];
+  assert.equal(p.toma, 'T08');
+  assert.equal(p.queHago, 'Abro la libreta y señalo la nota');
+  assert.equal('escala' in p, false);
+}));
+
+test('galeriaDePlanos: tomas.md ilegible o sin columnas esperadas no lanza', () => conProyecto((dir) => {
+  escribir(dir, 'guion.md', guionDirigido);
+  escribir(dir, 'tomas.md', '| a | b |\n|---|---|\n| 1 | 2 |\n');
+  const g = galeriaDePlanos(dir);
+  assert.equal(g.length, 2);
+  assert.equal('toma' in g[0], false);
+}));
