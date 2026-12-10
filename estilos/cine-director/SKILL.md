@@ -29,6 +29,9 @@ Video cinematográfico corto (25–40 s de base, escalable) que mezcla rodaje pr
 - Letterbox 2.39:1 opcional, solo en 16:9 y solo en clímax o flashback; entra animado.
 - Las referencias son 4:3: se toma su ritmo y su composición, no la relación de aspecto.
 
+## Voz en off o sonido de escena
+Cada plano del guion dice en la columna **audio** si se oye la voz en off («off») o el sonido grabado en su propia toma o clip («escena»). El director lo propone; el creador lo cambia en el estudio. Detalle: `skills/guion-tecnico.md` y `skills/sonido.md`.
+
 ## Etapas, qué se lee y qué se comprueba
 | etapa | fase | se lee | plantilla | check |
 |---|---|---|---|---|

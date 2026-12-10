@@ -36,6 +36,7 @@ Solo los planos con fuente rodaje-persona, rodaje-objeto, pantalla o recorte+fon
 - **fondo liso para recorte**: color de la tela y el fondo generado que corresponde («tela gris · fondo F01»). «—» si no es recorte.
 - **luz**: dirección, dureza y K. Si es recorte, las mismas palabras que la luz de su fondo.
 - **variantes**: «a: principal; b: seguridad» (otra escala o una toma limpia sobre fondo liso).
+- **Sonido de escena:** si el plano va con audio «escena», la toma se graba con sonido: móvil cerca (≤ 1 m) o micrófono, sin música de fondo, y en «qué digo» va la frase exacta entre «…». La voz en off no la repite.
 - **hecha**: casilla «[ ]».
 
 Al final: `## Checklist de rodaje` (batería, limpiar el lente, modo avión, bloquear exposición y enfoque, fps y formato, área protegida, colchón de 2 s) y `## Nomenclatura` (T01_a.mov, T01_b.mov…).

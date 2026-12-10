@@ -3,7 +3,7 @@
 Plantilla: `plantillas/guion.md`. Ejemplo: `ejemplo/tension-renuncia/guion.md`. Check: `checks/guion.mjs`. Vocabulario cerrado: `recursos/vocabulario.json`.
 
 ## La tabla (una fila por plano, columnas en este orden)
-| # | escena | t (s) | dur | siente | fuente | escala | ángulo | movimiento | lente | luz | paleta | acción y actuación | narración | texto · zona | transición |
+| # | escena | t (s) | dur | siente | fuente | escala | ángulo | movimiento | lente | luz | paleta | acción y actuación | narración | audio | texto · zona | transición |
 
 - **siente**: intención de la lista cerrada, la misma que su escena en color.md.
 - **t (s)** y **dur**: continuos (cada plano empieza donde acaba el anterior). Decimales con coma o punto.
@@ -16,10 +16,12 @@ Plantilla: `plantillas/guion.md`. Ejemplo: `ejemplo/tension-renuncia/guion.md`. 
 - **paleta**: la de su escena (si cambia, «ROMPE:» en acción).
 - **acción y actuación**: qué pasa, gesto concreto y la intensidad «N/5». En Pulso, los planos > 2,5 s llevan «cambios: N».
 - **narración**: texto exacto entre comillas o «—».
+- **audio**: de dónde sale lo que se oye en ese plano. «off» (por defecto): la narración es voz en off. «escena»: se oye el sonido grabado en la propia toma o clip (lo que la persona dice a cámara, el audio de un video viejo que se muestra); su «…» es lo que se dice en el plano y no se manda a la voz en off. Solo vale en material grabado con sonido (rodaje-persona, rodaje-objeto, pantalla, recorte+fondo, captura de un video con audio). El director lo propone y el creador lo puede cambiar en el estudio.
 - **texto · zona**: texto en pantalla y su zona libre reservada: «"3:07 a. m." · aire superior». Máximo 3 líneas de 22 caracteres, separadas con « / »: lo que no cabe se abrevia antes de componer, nunca lo corta el borde. Zonas: aire superior, aire inferior, aire izquierdo, aire derecho, franja superior, franja inferior, pantalla completa. «—» si no hay texto.
 - **transición**: de salida (vocabulario en `recursos/vocabulario.json`); el último plano dice «final».
 
 ## Reglas
+0. **Voz en off o sonido de escena:** propón «escena» cuando el plano gana oyendo lo que pasa de verdad (una frase dicha a cámara, la voz o el sonido de un video que se muestra como prueba); el resto va en «off». Un plano «escena» cuenta como voz para la presencia y los huecos de la regla 4.
 1. El plano 1 es `recorte+fondo` (sello) y la narración arranca antes de 1,5 s.
 2. Escala, ángulo y paleta salen de la intención (`skills/intencion.md`).
 3. Ritmo y prohibiciones del modo (`skills/modos.md`).

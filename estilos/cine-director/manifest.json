@@ -4,7 +4,7 @@
   "nombre": "Cine de Director",
   "descripcion": "Video cinematográfico donde la intención emocional manda: tres modos cerrados (Pulso, Tensión, Contemplativo) con prohibiciones, preproducción completa antes de grabar (tratamiento con límites, color script, guion técnico plano a plano, plan de rodaje con fondos y lista de tomas), rodaje propio de persona y objetos, fondos generados con continuidad de luz, recortes y montaje con criterio de direct",
   "motorBase": "compositor",
-  "version": "2.5.2",
+  "version": "2.6.0",
   "icono": "claqueta",
   "containsCode": true,
   "minRuntimeVersion": "1.0.0",

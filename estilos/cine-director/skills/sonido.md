@@ -9,6 +9,11 @@ Se lee en las etapas **Voz** y **Música y SFX**. Datos medidos: `referencias/ri
 - La voz se coloca con j-cut y l-cut sobre los cortes: entra 4–8 fotogramas antes del plano que nombra.
 - Limpieza: paso alto a 80 Hz, de-esser, compresión suave 3:1; la voz queda 6–9 dB por encima de la música.
 
+## Sonido de escena (columna audio = escena)
+- Los planos «escena» no pasan por la voz en off: su sonido sale del tramo elegido de su toma o clip. El motor lo corta con el mismo inicio y duración que la imagen, lo iguala en volumen con la voz en off y lo mete en el mismo bus de voz, así la música baja debajo igual que con la narración.
+- Los subtítulos de esos planos salen de transcribir su propio tramo.
+- Si la toma no tiene sonido útil (silencio o solo ruido), el plano vuelve a «off».
+
 ## Voz grabada por el creador (edición y alineado)
 Este estilo edita siempre la voz que graba el creador (`voz.edicionGrabacion: editar-y-alinear` en interfaz.json). El archivo que sube es material en bruto, no la locución final.
 1. **Limpiar**: paso alto 80 Hz, reducción de ruido suave, de-esser, compresión 3:1, −16 LUFS y pico ≤ −1,5 dBTP.

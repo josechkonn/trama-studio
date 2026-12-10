@@ -200,6 +200,22 @@ for (const p of conIdea) {
 if (conIdea.length && conProfundidad / conIdea.length < vocab.composicionProfundidadMin)
   errores.push(`Solo ${conProfundidad} de ${conIdea.length} planos tienen profundidad (${vocab.recursosProfundidad.join(', ')}); hace falta al menos el ${Math.round(vocab.composicionProfundidadMin * 100)} %: algo entre la cámara y el sujeto.`);
 
+// Audio source per shot (optional `audio` column): `off` = voice-over (default), `escena` = the take's own recorded sound.
+// Scene sound only exists in recorded material (takes, filmed screens, captured clips with sound); its «…» is what is heard
+// in the shot and counts as speech for coverage.
+const origenAudio = (f) => {
+  const v = norm(col(f, 'audio') || col(f, 'sonido')).replace(/[—-]/g, '').trim();
+  if (!v || v === 'off' || v === 'voz en off') return 'off';
+  if (v === 'escena' || v === 'sonido de escena' || v === 'directo') return 'escena';
+  return null;
+};
+const grabadas = ['rodaje-persona', 'rodaje-objeto', 'pantalla', 'recorte+fondo', 'captura'];
+for (const p of planos) {
+  const o = origenAudio(p.f);
+  if (o === null) errores.push(`Plano ${p.id}: audio «${col(p.f, 'audio') || col(p.f, 'sonido')}» no vale. Usa «off» (voz en off) o «escena» (sonido grabado en la propia toma).`);
+  else if (o === 'escena' && !grabadas.includes(base(col(p.f, 'fuente')))) errores.push(`Plano ${p.id}: «escena» necesita una toma grabada con sonido (fuente ${grabadas.join(', ')}); un plano ${col(p.f, 'fuente')} no tiene sonido propio. Ponlo en «off».`);
+}
+
 // Voice time estimated from word count at the mode's narration pace; voice-over must run almost without gaps.
 const pps = Number(modo.palabrasPorSegundo) || 2.7;
 const conVoz = (f) => /[a-z0-9ñ]{2}/.test(norm(col(f, 'narracion')).replace(/[«»"—-]/g, ' '));
