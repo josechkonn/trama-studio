@@ -43,3 +43,37 @@ test('etapasNativasSegunCapacidades devuelve undefined si no quita nada y la lis
   assert.equal(etapasNativasSegunCapacidades({ etapas: { idea: true, guion: true } }), undefined)
   assert.deepEqual(etapasNativasSegunCapacidades({ etapas: { idea: false, guion: true } }).map((e) => e.nombre), ['Guion', 'Voz', 'Video', 'Entrega'])
 })
+
+const etapasProc = [
+  { nombre: 'Croquis', fase: 'guion' },
+  { nombre: 'Guion final', fase: 'guion' },
+  { nombre: 'Render', fase: 'video' }
+]
+
+test('con datos de proceso una etapa está completada cuando su etapa del proceso está hecha', () => {
+  const proceso = { etapas: [{ nombre: 'Croquis', fase: 'guion', hecho: false }, { nombre: 'Guion final', fase: 'guion', hecho: true }, { nombre: 'Render', fase: 'video', hecho: false }], documentos: [] }
+  const b = barraEtapas(etapasProc, 'guion', undefined, proceso)
+  assert.deepEqual(b.map((e) => e.completada), [false, true, false])
+})
+
+test('con datos de proceso una etapa está completada cuando todos sus documentos están listos', () => {
+  const proceso = {
+    etapas: [{ nombre: 'Croquis', fase: 'guion', hecho: false }],
+    documentos: [{ etapa: 'Croquis', estado: 'listo' }, { etapa: 'Croquis', estado: 'listo' }]
+  }
+  assert.equal(barraEtapas(etapasProc, 'guion', undefined, proceso)[0].completada, true)
+})
+
+test('con datos de proceso una etapa no está completada si algún documento sigue pendiente', () => {
+  const proceso = {
+    etapas: [{ nombre: 'Croquis', fase: 'guion', hecho: false }],
+    documentos: [{ etapa: 'Croquis', estado: 'listo' }, { etapa: 'Croquis', estado: 'pendiente' }]
+  }
+  // Index logic would mark Croquis done when the current phase is video; real progress wins.
+  assert.equal(barraEtapas(etapasProc, 'video', undefined, proceso)[0].completada, false)
+})
+
+test('sin datos de proceso la barra sigue marcando por índice de fase', () => {
+  assert.deepEqual(barraEtapas(etapasProc, 'video', undefined, undefined).map((e) => e.completada), [true, true, false])
+  assert.deepEqual(barraEtapas(etapasProc, 'video', undefined, null).map((e) => e.completada), [true, true, false])
+})

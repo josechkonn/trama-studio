@@ -10,7 +10,7 @@ import { TitleBar } from './components/TitleBar';
 import { NavigationRail, TabId } from './components/NavigationRail';
 import { StudioDirector } from './components/StudioDirector';
 import { capacidadesDeProyecto, type EstiloUsuarioConCapacidades } from './useCapacidades';
-import { etapasNativasSegunCapacidades } from './etapasEstilo';
+import { etapasNativasSegunCapacidades, type ProgresoProceso } from './etapasEstilo';
 import type { SettingsSection } from './components/SettingsModal';
 import { PrimerArranque } from './components/PrimerArranque';
 
@@ -287,6 +287,7 @@ export const App: React.FC = () => {
   ];
   });
 
+  const [progresoProceso, setProgresoProceso] = useState<{ projectId: string; datos: ProgresoProceso | null } | null>(null);
   const [activeProjectId, setActiveProjectId] = useState<string>(() => localStorage.getItem('trama_active_project') || projects[0].id);
 
   const projectsRef = React.useRef(projects);
@@ -2340,6 +2341,7 @@ Puedes revisar el desglose en el panel central o elegir una opción rápida para
         totalWorkMs={totalWorkMs}
         activeWork={activeWork ? { label: activeWork.label, startedAt: activeWork.startedAt } : undefined}
         etapasEstilo={(activeProject.estiloUsuarioId ? activeProject.etapasEstilo : undefined) || etapasNativasSegunCapacidades(capDe(activeProject))}
+        progresoProceso={progresoProceso?.projectId === activeProject.id ? progresoProceso.datos : null}
       />
 
       {/* Cuerpo Principal: Navigation Rail + Vistas */}
@@ -2377,6 +2379,7 @@ Puedes revisar el desglose en el panel central o elegir una opción rápida para
               key={activeProject.id}
               darkMode={darkMode}
               project={activeProject}
+              onProgresoProceso={(datos) => setProgresoProceso({ projectId: activeProject.id, datos })}
               setProject={(val) => {
                 if (typeof val === 'function') {
                   updateProjectById(activeProject.id, val);

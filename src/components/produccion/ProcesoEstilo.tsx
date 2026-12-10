@@ -1,4 +1,5 @@
-import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import type { ProgresoProceso } from '../../etapasEstilo';
 import type { Capacidades, PanelProceso } from '../../../resources/motor/interfaz/capacidades.mjs';
 import type { StageFase } from '../../types';
 import { CroquisEncuadre, CroquisMontaje } from './Croquis';
@@ -312,54 +313,77 @@ export const VistaProceso: React.FC<{ proceso: Proceso; fase: StageFase; paneles
   );
 };
 
+const Plegable: React.FC<{ titulo: string; n?: number; children: React.ReactNode }> = ({ titulo, n, children }) => (
+  <details className="group rounded-control bg-slate-900/60">
+    <summary className="h-8 px-3 flex items-center gap-2 text-[13px] text-slate-300 cursor-pointer select-none hover:text-slate-100">
+      <span className="text-slate-500 transition-transform group-open:rotate-90">›</span>{titulo}{n ? <span className="tabular-nums text-slate-500">{n}</span> : null}
+    </summary>
+    <div className="max-h-[50vh] overflow-y-auto min-w-0">{children}</div>
+  </details>
+);
+
 /**
- * Wraps the studio's stage panels. When the style enables process viewers and has documents in this stage, a
- * tab lets the user switch between them and the native panel; otherwise the children render untouched.
+ * Wraps the studio's stage panels. When the style enables process viewers, one stacked view: the current stage's
+ * real progress on top (documents ready/pending, collapsible style content) and the classic panel below, always mounted.
+ * Otherwise the children render untouched. `onProgreso` reports the process data for the title bar's stage bar.
  */
 export const PanelConProceso: React.FC<{
   fase: StageFase;
   projectId?: string;
   estiloId?: string;
   capacidades: Pick<Capacidades, 'paneles'>;
+  onProgreso?: (datos: ProgresoProceso | null) => void;
   children: React.ReactNode;
-}> = ({ fase, projectId, estiloId, capacidades, children }) => {
+}> = ({ fase, projectId, estiloId, capacidades, onProgreso, children }) => {
   const paneles = capacidades.paneles || ({} as Capacidades['paneles']);
   const activo = Boolean(estiloId) && Object.values(paneles).some(Boolean);
   const proceso = useProceso(projectId, estiloId, activo);
-  const [tab, setTab] = useState<'proceso' | 'material' | 'mesa' | 'referencias' | 'nativo'>('proceso');
-  const hayDocs = Boolean(proceso?.documentos.some((d) => faseDelDoc(d.fase) === fase));
-  if (!activo || !proceso) return <>{children}</>;
-  const pestanas: { id: 'proceso' | 'material' | 'mesa' | 'referencias' | 'nativo'; texto: string; n?: number }[] = [
-    ...(hayDocs ? [{ id: 'proceso' as const, texto: 'Proceso del estilo' }] : []),
-    ...(paneles.archivos ? [{ id: 'material' as const, texto: 'Material', n: proceso.archivos.length }] : []),
-    ...(paneles.mesa ? [{ id: 'mesa' as const, texto: 'Mesa', n: proceso.mesa.length }] : []),
-    ...(paneles.referencias ? [{ id: 'referencias' as const, texto: 'Referencias', n: proceso.referencias.planos.length }] : [])
-  ];
-  if (!pestanas.length) return <>{children}</>;
-  const actual = tab === 'nativo' || pestanas.some((p) => p.id === tab) ? tab : pestanas[0].id;
-  const tabBtn = (id: typeof tab, texto: string, n?: number) => (
-    <button
-      key={id}
-      type="button"
-      onClick={() => setTab(id)}
-      aria-pressed={actual === id}
-      className={`h-7 px-3 rounded-[5px] text-[13px] transition-colors cursor-pointer ${actual === id ? 'bg-slate-700 text-slate-100' : 'text-slate-400 hover:text-slate-200'}`}
-    >{texto}{n ? <span className="ml-1.5 tabular-nums text-slate-500">{n}</span> : null}</button>
-  );
-  const pid = projectId || '';
-  return (
+  const alProgreso = useRef(onProgreso);
+  alProgreso.current = onProgreso;
+  useEffect(() => {
+    alProgreso.current?.(proceso ? { etapas: proceso.etapas, documentos: proceso.documentos } : null);
+  }, [proceso]);
+  // Same wrapper in every state so the classic panel never remounts when process data arrives.
+  const envolver = (cabecera: React.ReactNode) => (
     <div className="flex-1 flex flex-col min-h-0 min-w-0">
-      <div className="px-4 sm:px-6 md:px-8 pt-3">
-        <div className="inline-flex p-0.5 gap-0.5 rounded-control bg-slate-900">{pestanas.map((p) => tabBtn(p.id, p.texto, p.n))}{tabBtn('nativo', 'Panel clásico')}</div>
-      </div>
-      {actual === 'nativo' ? children : (
-        <div className="flex-1 overflow-y-auto min-w-0">
-          {actual === 'proceso' && <ContextoReferencias.Provider value={paneles.referencias ? { projectId: pid, indice: proceso.referencias } : null}><VistaProceso proceso={proceso} fase={fase} paneles={paneles} /></ContextoReferencias.Provider>}
-          {actual === 'material' && <div className="w-full max-w-5xl mx-auto p-4 sm:p-6 md:p-8 min-w-0"><VistaMaterial projectId={pid} archivos={proceso.archivos} /></div>}
-          {actual === 'referencias' && <div className="w-full max-w-5xl mx-auto p-4 sm:p-6 md:p-8 min-w-0"><VistaReferencias projectId={pid} indice={proceso.referencias} /></div>}
-          {actual === 'mesa' && <div className="w-full max-w-5xl mx-auto p-4 sm:p-6 md:p-8 min-w-0"><VistaMesa projectId={pid} tarjetas={proceso.mesa} fase={fase} /></div>}
-        </div>
-      )}
+      {cabecera}
+      {children}
     </div>
+  );
+  if (!activo || !proceso) return envolver(null);
+  const docs = proceso.documentos.filter((d) => faseDelDoc(d.fase) === fase);
+  const etapasFase = proceso.etapas.filter((e) => faseDelDoc(e.fase) === fase);
+  const etapa = etapasFase.find((e) => !e.hecho) || etapasFase[etapasFase.length - 1];
+  const docsEtapa = etapa ? docs.filter((d) => d.etapa === etapa.nombre) : docs;
+  const lista = docsEtapa.length || !etapa ? docsEtapa : docs;
+  const listos = lista.filter((d) => d.estado === 'listo').length;
+  const hayDocs = docs.length > 0;
+  const pid = projectId || '';
+  if (!hayDocs && !etapa && !paneles.archivos && !paneles.mesa && !paneles.referencias) return envolver(null);
+  return envolver(
+      <div className="px-4 sm:px-6 md:px-8 pt-3 pb-2 flex flex-col gap-2 max-h-[55vh] overflow-y-auto shrink-0">
+        <div className="flex items-center gap-3">
+          <span className="text-[13px] font-medium text-slate-200 whitespace-nowrap">{etapa?.nombre || 'Etapa actual'}</span>
+          <div className="flex-1 h-1 rounded-full bg-slate-800 overflow-hidden"><div className="h-full bg-emerald-400/80 transition-[width] duration-200" style={{ width: `${lista.length ? (listos / lista.length) * 100 : 0}%` }} /></div>
+          <span className="text-[12px] tabular-nums text-slate-400 whitespace-nowrap">{listos} de {lista.length} listos</span>
+        </div>
+        {lista.length > 0 && (
+          <ul className="flex flex-wrap gap-x-4 gap-y-1 text-[12px]">
+            {lista.map((d) => (
+              <li key={d.archivo} className={`flex items-center gap-1.5 ${d.estado === 'listo' ? 'text-emerald-400' : 'text-slate-500'}`}>
+                <span aria-hidden>{d.estado === 'listo' ? '✓' : '○'}</span>{d.nombre}
+              </li>
+            ))}
+          </ul>
+        )}
+        {hayDocs && (
+          <Plegable titulo="Documentos del estilo" n={docs.length}>
+            <ContextoReferencias.Provider value={paneles.referencias ? { projectId: pid, indice: proceso.referencias } : null}><VistaProceso proceso={proceso} fase={fase} paneles={paneles} /></ContextoReferencias.Provider>
+          </Plegable>
+        )}
+        {paneles.archivos && <Plegable titulo="Material" n={proceso.archivos.length}><div className="w-full max-w-5xl mx-auto p-4 min-w-0"><VistaMaterial projectId={pid} archivos={proceso.archivos} /></div></Plegable>}
+        {paneles.referencias && <Plegable titulo="Referencias" n={proceso.referencias.planos.length}><div className="w-full max-w-5xl mx-auto p-4 min-w-0"><VistaReferencias projectId={pid} indice={proceso.referencias} /></div></Plegable>}
+        {paneles.mesa && <Plegable titulo="Mesa" n={proceso.mesa.length}><div className="w-full max-w-5xl mx-auto p-4 min-w-0"><VistaMesa projectId={pid} tarjetas={proceso.mesa} fase={fase} /></div></Plegable>}
+      </div>
   );
 };

@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Sun, Moon, Sparkles, Check, Clock } from 'lucide-react';
 import { StageFase } from '../types';
-import { barraEtapas, type EtapaEstiloProyecto } from '../etapasEstilo';
+import { barraEtapas, type EtapaEstiloProyecto, type ProgresoProceso } from '../etapasEstilo';
 
 interface TitleBarProps {
   darkMode: boolean;
@@ -16,6 +16,8 @@ interface TitleBarProps {
   totalWorkMs: number;
   activeWork?: { label: string; startedAt: number };
   etapasEstilo?: EtapaEstiloProyecto[];
+  /** Real progress of the style's process; when present the bar marks stages by what is actually done. */
+  progresoProceso?: ProgresoProceso | null;
 }
 
 export const TitleBar: React.FC<TitleBarProps> = ({ 
@@ -30,7 +32,8 @@ export const TitleBar: React.FC<TitleBarProps> = ({
   onNewProject,
   totalWorkMs,
   activeWork,
-  etapasEstilo
+  etapasEstilo,
+  progresoProceso
 }) => {
   // The running clock lives here: only the title bar re-renders every second, not the whole studio.
   const [ahora, setAhora] = useState(() => Date.now());
@@ -41,7 +44,7 @@ export const TitleBar: React.FC<TitleBarProps> = ({
     return () => window.clearInterval(id);
   }, [activeWork?.startedAt]);
   // The 5 native phases, or the Laboratorio style's own stages (each opens the panel of its phase).
-  const sequenceStages = barraEtapas(etapasEstilo, etapaActual);
+  const sequenceStages = barraEtapas(etapasEstilo, etapaActual, undefined, progresoProceso);
   const selectedStage = activeStage || etapaActual;
 
   return (
