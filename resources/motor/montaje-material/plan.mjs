@@ -9,6 +9,12 @@ const numero = (v) => { const limpio = String(v ?? '').replace(',', '.').replace
 const columna = (columnas, prueba) => columnas.find((c) => prueba(sinAcentos(c)));
 const alCuadro = (s) => Math.round(s * FPS) / FPS;
 
+/** Audio source of a shot from its cell: 'escena' (sound recorded in the shot itself) or 'off' (voice-over, the default). */
+export function origenAudio(texto) {
+  const t = sinAcentos(texto);
+  return t === 'escena' || t === 'sonido de escena' || t === 'directo' ? 'escena' : 'off';
+}
+
 /** Every row of the technical script is a shot: narrated ones carry the «quoted» words, silent ones carry none. */
 export function planosDeGuionTecnico(md) {
   for (const tabla of parsearTablasMarkdown(md)) {
@@ -23,9 +29,13 @@ export function planosDeGuionTecnico(md) {
     const cMov = columna(tabla.columnas, (c) => /^movimiento/.test(c));
     const cTexto = columna(tabla.columnas, (c) => /^texto/.test(c));
     const cTrans = columna(tabla.columnas, (c) => /^transicion/.test(c));
+    const cAudio = columna(tabla.columnas, (c) => /^(audio|sonido)/.test(c));
     const celda = (f, c) => (c ? String(f[c] || '').trim() : '');
     const planos = tabla.filas
-      .map((f) => ({
+      .map((f) => {
+        const audio = cAudio ? origenAudio(f[cAudio]) : 'off';
+        const dicho = [...String(f[cNarr] || '').matchAll(/«([^»]+)»/g)].map((m) => m[1].trim()).join(' ');
+        return {
         numero: numero(f[cNum]),
         escena: cEsc ? String(f[cEsc] || '').trim() : '',
         t: numero(f[cT]),
@@ -35,8 +45,12 @@ export function planosDeGuionTecnico(md) {
         movimiento: celda(f, cMov),
         texto: celda(f, cTexto),
         transicion: celda(f, cTrans),
-        locucion: [...String(f[cNarr] || '').matchAll(/«([^»]+)»/g)].map((m) => m[1].trim()).join(' ')
-      }))
+        audio,
+        // Words said inside the shot itself are not voice-over: they are not narrated nor anchored to the voice.
+        locucion: audio === 'escena' ? '' : dicho,
+        ...(audio === 'escena' ? { dialogoEscena: dicho } : {})
+        };
+      })
       .filter((p) => Number.isInteger(p.numero) && p.t != null);
     if (planos.length) return planos;
   }

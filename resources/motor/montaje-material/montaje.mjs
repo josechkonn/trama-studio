@@ -202,7 +202,16 @@ export function crearMontajeMaterial({ dirFor, transcribe, elegirTramos = null, 
 
   async function prepare(body = {}, { onEvent = () => {}, signal } = {}) {
     const dir = dirFor(body.projectId, body.workspace || body.customWorkspacePath);
-    if (typeof body.audioPath !== 'string' || !isAbsolute(body.audioPath) || !existsSync(body.audioPath)) throw fallo('Se requiere la ruta absoluta de la locución aprobada.');
+    const conVoz = typeof body.audioPath === 'string' && isAbsolute(body.audioPath) && existsSync(body.audioPath);
+    if (!conVoz) {
+      // Without a voice-over only a video whose every shot carries its own scene sound can be assembled.
+      let todosEscena = false;
+      try {
+        const planos = planosDeGuionTecnico(await fs.readFile(join(body.researchPath, 'guion.md'), 'utf8'));
+        todosEscena = planos.length > 0 && planos.every((p) => p.audio === 'escena');
+      } catch {}
+      if (!todosEscena) throw fallo('Se requiere la ruta absoluta de la locución aprobada.');
+    }
     if (ocupados.has(dir)) throw fallo('El montaje tiene una operación en curso.', 409);
     ocupados.add(dir);
     try {
@@ -213,18 +222,20 @@ export function crearMontajeMaterial({ dirFor, transcribe, elegirTramos = null, 
 
       let prior = null;
       try { prior = JSON.parse(await fs.readFile(join(dir, 'manifest.json'), 'utf8')); } catch {}
-      const motor = (await motorTranscripcion(body)) || 'automatica';
+      const motor = conVoz ? (await motorTranscripcion(body)) || 'automatica' : 'automatica';
       onEvent({ type: 'tool_start', tool: { id: 't_transcribir', name: 'Transcripción', target: `palabra por palabra sobre tu voz (${motor === 'whisper' ? 'Whisper' : 'automática'})`, status: 'running', input: {} } });
-      const huella = await digest(body.audioPath);
+      const huella = conVoz ? await digest(body.audioPath) : null;
       const cache = join(dir, 'voz', 'transcripcion.json');
       let words = null;
       // A cached transcription is reused only for the same voice and the same transcriber.
       try { const c = JSON.parse(await fs.readFile(cache, 'utf8')); if (c.huella === huella && (c.motor || 'automatica') === motor) words = c.words; } catch {}
+      if (!conVoz) words = [];
       if (!words) {
         words = await transcribe(body.audioPath, { signal, ...(motor === 'whisper' ? { motor } : {}) });
         await fs.writeFile(cache, JSON.stringify({ huella, motor, words }));
       }
-      const total = await duracion(body.audioPath);
+      const ultimoPlano = asignados.at(-1);
+      const total = conVoz ? await duracion(body.audioPath) : Math.max(0, (ultimoPlano?.t ?? 0) + (ultimoPlano?.dur ?? 0));
       if (!total) throw fallo('No se pudo medir la duración de la voz.');
       // A change asked in the chat on a delivered video edits the saved montage first; the rest is reused below.
       if (body.regenerate && Array.isArray(body.steeredNotes) && body.steeredNotes.length && editarMontaje && prior?.planos?.length && prior.audio?.sha256 === huella) {
@@ -270,12 +281,12 @@ export function crearMontajeMaterial({ dirFor, transcribe, elegirTramos = null, 
         schema: 1, style: 'montaje-material', projectId: body.projectId, projectDir: dir,
         revision: (prior?.revision || 0) + 1, title: String(body.title || 'Video').slice(0, 200),
         format: formato, fps: FPS, width: ancho, height: alto,
-        audio: { path: body.audioPath, duration: total, sha256: huella },
+        audio: { path: conVoz ? body.audioPath : null, duration: total, sha256: huella },
         ...(fin !== null ? { fin } : {}),
         firmaTramos: firmaDe(medido.planos),
         researchPath: body.researchPath,
         kit,
-        planos: tramos.planos.map((p) => ({ numero: p.numero, escena: p.escena, archivo: p.archivo, tipo: p.tipo, fuente: p.fuente, inicio: p.inicio, duracion: p.duracion, desde: p.desde, locucion: p.locucion, movimiento: p.movimiento, texto: p.texto, transicion: p.transicion })),
+        planos: tramos.planos.map((p) => ({ numero: p.numero, escena: p.escena, archivo: p.archivo, tipo: p.tipo, fuente: p.fuente, inicio: p.inicio, duracion: p.duracion, desde: p.desde, locucion: p.locucion, audio: p.audio || 'off', ...(p.dialogoEscena ? { dialogoEscena: p.dialogoEscena } : {}), movimiento: p.movimiento, texto: p.texto, transicion: p.transicion })),
         avisos: medido.avisos,
         production: { status: 'ready', engine: 'montaje-material', alignmentWarning: medido.avisos.length ? `${medido.avisos.length} planos sin anclar` : undefined }
       };

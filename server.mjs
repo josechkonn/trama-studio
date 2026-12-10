@@ -2329,8 +2329,8 @@ app.post('/api/voice/synthesize-stream', async (req, res) => {
 
     const rawNarration = (String(customText || '').trim())
       || (Array.isArray(escenas) && escenas.length > 0
-        ? escenas.map((e) => e.locucion).join('\n\n')
-        : project.guionData?.escenas?.map((e) => e.locucion).join('\n\n'))
+        ? escenas.filter((e) => e?.audio !== 'escena').map((e) => e.locucion).join('\n\n')
+        : project.guionData?.escenas?.filter((e) => e?.audio !== 'escena').map((e) => e.locucion).join('\n\n'))
       || guionMd
       || project.guionData?.textoCompletoMd
       || leerGuionDeDisco(carpetaInvestigacion(projectId))?.voz.textoFonetico

@@ -9,7 +9,7 @@ import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {registrarProduccion} from '../resources/motor/produccion.mjs';
 import {kitPorDefecto} from '../resources/motor/kit/catalogo.mjs';
-import {planosDeGuionTecnico, materialDeIndice, asignarMaterial, cronometrar, aplicarTramos} from '../resources/motor/montaje-material/plan.mjs';
+import {planosDeGuionTecnico, origenAudio, materialDeIndice, asignarMaterial, cronometrar, aplicarTramos} from '../resources/motor/montaje-material/plan.mjs';
 
 const GUION = `# Guion técnico
 
@@ -317,4 +317,41 @@ test('the Cine subtitles are gated by the real manifest style id, and an older k
   assert.equal(doc.statusCode, 200, doc.value?.error);
   assert.equal(doc.value.manifest.kit.subtitulos.estiloCine, true, 'the preset opts in…');
   assert.equal(usaCineAdaptativo({estiloId: doc.value.manifest.estiloUsuario.id, subtitulos: doc.value.manifest.kit.subtitulos}), false, '…but only the Cine style uses it');
+});
+
+test('origenAudio: voice-over by default, scene sound only for its names', () => {
+  for (const t of ['', '—', '-', 'off', 'Voz en off', 'VOZ EN OFF', 'otra cosa', undefined]) assert.equal(origenAudio(t), 'off', String(t));
+  for (const t of ['escena', 'Escena', 'sonido de escena', 'Sonido de Escena', 'directo', 'Directo']) assert.equal(origenAudio(t), 'escena', t);
+});
+
+test('the audio column (or its sonido alias) sets plano.audio; without it every shot is off and nothing else changes', () => {
+  const con = (cab) => `| # | escena | t (s) | dur | fuente | narración | ${cab} |\n|---|---|---|---|---|---|---|\n| 1 | E1 | 0 | 1 | rodaje-persona | «Hola a todos.» | escena |\n| 2 | E1 | 1 | 1 | 3d | «Sigo yo.» | off |\n| 3 | E2 | 2 | 1 | 3d | — | — |\n`;
+  for (const cab of ['audio', 'sonido', 'Audio (fuente)']) assert.deepEqual(planosDeGuionTecnico(con(cab)).map((p) => p.audio), ['escena', 'off', 'off'], cab);
+  const [escena, off] = planosDeGuionTecnico(con('audio'));
+  assert.equal(escena.locucion, '');
+  assert.equal(escena.dialogoEscena, 'Hola a todos.');
+  assert.equal(off.locucion, 'Sigo yo.');
+  const sin = planosDeGuionTecnico(GUION);
+  assert.ok(sin.every((p) => p.audio === 'off' && !('dialogoEscena' in p)));
+  assert.deepEqual(sin.map((p) => [p.numero, p.t, p.dur, p.locucion]), [[1, 0, 1, 'Horas de instrucciones.'], [2, 1, 0.5, ''], [3, 1.5, 1.5, 'Quería crear sin editar.'], [4, 3, 1, '']]);
+});
+
+test('prepare: every shot «escena» needs no voice-over; an «off» shot without audioPath keeps the exact error', async () => {
+  const dir = await fs.mkdtemp(join(temporary, 'esc-'));
+  await fs.mkdir(join(dir, 'material'), {recursive: true});
+  await fs.copyFile(join(research, 'material', 'T01_a.mov'), join(dir, 'material', 'T01_a.mov'));
+  await fs.writeFile(join(dir, 'material', 'indice.md'), '| archivo | tipo | toma o fondo | planos | nota |\n|---|---|---|---|---|\n| T01_a.mov | rodaje | T01 | 1, 2 | rojo |\n');
+  const tabla = (a1, a2) => `| # | escena | t (s) | dur | fuente | narración | audio |\n|---|---|---|---|---|---|---|\n| 1 | E1 | 0 | 1,00 | rodaje-persona | «Primera toma.» | ${a1} |\n| 2 | E1 | 1,00 | 1,00 | rodaje-persona | — | ${a2} |\n`;
+  const api = connect();
+  await fs.writeFile(join(dir, 'guion.md'), tabla('escena', 'escena'));
+  const ok = await api('/api/video/projects/prepare', {...cuerpo, projectId: 'montaje-escena', researchPath: dir});
+  assert.equal(ok.statusCode, 200, ok.value?.error);
+  assert.deepEqual(ok.value.manifest.planos.map((p) => p.audio), ['escena', 'escena']);
+  await fs.writeFile(join(dir, 'guion.md'), tabla('escena', 'off'));
+  const mixto = await api('/api/video/projects/prepare', {...cuerpo, projectId: 'montaje-mixto', researchPath: dir});
+  assert.equal(mixto.value.success, false);
+  assert.equal(mixto.value.error, 'Se requiere la ruta absoluta de la locución aprobada.');
+  const con = await api('/api/video/projects/prepare', {...cuerpo, projectId: 'montaje-mixto', audioPath, researchPath: dir});
+  assert.equal(con.statusCode, 200, con.value?.error);
+  assert.deepEqual(con.value.manifest.planos.map((p) => p.audio), ['escena', 'off']);
 });

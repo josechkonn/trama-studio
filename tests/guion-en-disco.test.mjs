@@ -66,3 +66,24 @@ test('no toma un guion viejo como el del turno ni inventa uno si no hay', () => 
     assert.ok(leerGuionDeDisco(cwd))
   } finally { rmSync(cwd, { recursive: true, force: true }) }
 })
+
+test('el texto de la locución excluye los planos con audio de escena y los conserva como dialogoEscena', () => {
+  const cwd = proyecto()
+  try {
+    writeFileSync(join(cwd, 'guion.md'), '| # | escena | t (s) | dur | fuente | narración | audio |\n|---|---|---|---|---|---|---|\n| 1 | E1 | 0 | 2 | 3d | «Primera voz en off.» | off |\n| 2 | E2 | 2 | 2 | rodaje-persona | «Lo digo en cámara.» | escena |\n| 3 | E3 | 4 | 2 | 3d | «Tercera voz en off.» | — |\n')
+    const d = leerGuionDeDisco(cwd)
+    assert.equal(d.voz.textoFonetico, 'Primera voz en off. Tercera voz en off.')
+    assert.doesNotMatch(d.guion.escenas.map((e) => e.locucion).join(' '), /cámara/)
+    assert.deepEqual(d.guion.dialogoEscena, [{ nombre: '2', dialogo: 'Lo digo en cámara.' }])
+  } finally { rmSync(cwd, { recursive: true, force: true }) }
+})
+
+test('un guion.md sin columna de audio conserva todas las locuciones', () => {
+  const cwd = proyecto()
+  try {
+    writeFileSync(join(cwd, 'guion.md'), '| # | escena | t (s) | dur | fuente | narración |\n|---|---|---|---|---|---|\n| 1 | E1 | 0 | 2 | 3d | «Primera voz en off.» |\n| 2 | E2 | 2 | 2 | 3d | «Segunda voz en off.» |\n')
+    const d = leerGuionDeDisco(cwd)
+    assert.equal(d.voz.textoFonetico, 'Primera voz en off. Segunda voz en off.')
+    assert.equal(d.guion.dialogoEscena, undefined)
+  } finally { rmSync(cwd, { recursive: true, force: true }) }
+})
