@@ -116,7 +116,7 @@ import { crearMotorElevenLabs } from './resources/motor/voz-elevenlabs.mjs';
 import { crearMotorVoiceStudio, debeUsarRespaldoVoiceStudio } from './resources/motor/voz-voicestudio.mjs';
 import { crearMotorTripoWeb } from './tripo-web-engine.mjs';
 import { catalogoParaIA } from './resources/motor/fondos-catalogo.mjs';
-import { leerGuionDeDisco } from './resources/motor/guion-en-disco.mjs';
+import { leerGuionDeDisco, todosPlanosEscena } from './resources/motor/guion-en-disco.mjs';
 import { auditarGuion, REGLAS_COHERENCIA_GUION_COMPACTAS } from './resources/motor/verificar-guion.mjs';
 import { cambiarRaiz, leerPreferencias, guardarPreferencias, volumenDe, espacio, validarDestino, moverContenido, reescribirRutas, rutaVigente, rutaEnTrabajo, estaDentroDe, ARCHIVO_PROYECTOS } from './resources/motor/almacenamiento.mjs';
 import { prepararPerfil, perfilActual, reiniciarPerfil } from './resources/motor/hardware.mjs';
@@ -2210,6 +2210,17 @@ async function measureAudioDuration(filePath) {
 
 // Endpoint SSE /api/voice/synthesize-stream: Sintetiza la locución real en Google AI Studio o ElevenLabs (+ cifras.py)
 app.post('/api/voice/synthesize-stream', async (req, res) => {
+  // A script whose every shot uses its scene sound has no voice-over: never fall back to the full script text.
+  {
+    const { projectId: pid = 'default', customText: texto = '', escenas: lista = [], customWorkspacePath: espacio } = req.body || {};
+    if (!String(texto || '').trim()) {
+      let md = '';
+      try { md = readFileSync(rutaGuionTecnico(carpetaInvestigacion(pid, espacio || undefined)), 'utf8'); } catch {}
+      if (todosPlanosEscena({ escenas: lista, md })) {
+        return res.status(400).json({ error: 'Este guion no tiene voz en off: todos los planos usan el sonido de su escena.' });
+      }
+    }
+  }
   res.setHeader('Content-Type', 'text/event-stream');
   res.setHeader('Cache-Control', 'no-cache');
   res.setHeader('Connection', 'keep-alive');

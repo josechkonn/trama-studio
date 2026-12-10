@@ -177,3 +177,36 @@ test('a null ending keeps all shots; an invalid cue sheet cannot replace the del
   assert.match(rendered.message, /dirección sonora/i);
   assert.deepEqual(await fs.readFile(delivered), before);
 });
+
+test('quick edit on a mixed project works on the montage timeline: voice shifted past the scene shot and scene words', async () => {
+  const dir = await fs.mkdtemp(join(temporary, 'mixto-'));
+  await fs.mkdir(join(dir, 'material'), {recursive: true});
+  await fs.mkdir(join(dir, 'sonido'), {recursive: true});
+  await fs.writeFile(join(dir, 'sonido', 'plan.json'), JSON.stringify({musica: {usar: false, motivo: 'sin pista'}}));
+  await fs.copyFile(join(research, 'material', 'T01_a.mov'), join(dir, 'material', 'T01_a.mov'));
+  await exec(ffmpeg, ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=green:s=320x240:d=3:r=25', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=3', '-shortest', '-pix_fmt', 'yuv420p', '-c:a', 'aac', join(dir, 'material', 'ESC.mov')]);
+  await fs.writeFile(join(dir, 'material', 'indice.md'), '| archivo | tipo | toma o fondo | planos | nota |\n|---|---|---|---|---|\n| T01_a.mov | rodaje | T01 | 1, 3 | rojo |\n| ESC.mov | rodaje | E | 2 | escena |\n');
+  await fs.writeFile(join(dir, 'guion.md'), '| # | escena | t (s) | dur | fuente | narración | audio |\n|---|---|---|---|---|---|---|\n| 1 | E1 | 0 | 1,00 | rodaje-persona | «Primera toma.» | off |\n| 2 | E1 | 1,00 | 1,00 | rodaje-persona | «Hola mundo» | escena |\n| 3 | E2 | 2,00 | 1,00 | rodaje-persona | «Segunda toma.» | off |\n');
+  const voz = join(temporary, 'voz-mixta.wav');
+  await exec(ffmpeg, ['-v', 'error', '-f', 'lavfi', '-i', 'sine=frequency=220:duration=2.4', '-c:a', 'pcm_s16le', voz]);
+  const words = [{text: 'Primera', start: 0.1, end: 0.5}, {text: 'toma.', start: 0.5, end: 0.9}, {text: 'Segunda', start: 1.2, end: 1.6}, {text: 'toma.', start: 1.6, end: 1.9}];
+  let pedido = null;
+  const editarMontaje = async ({researchPath, pedido: p}) => {
+    pedido = p;
+    await fs.writeFile(join(researchPath, p.destino), JSON.stringify({planos: [{numero: 1, desde: 0.3}]}));
+  };
+  const api = connect({transcribe: async (ruta) => (/escena-2/.test(ruta) ? [{text: 'Hola', start: 0.1, end: 0.4}, {text: 'mundo', start: 0.4, end: 0.9}] : words), editarMontaje});
+  const body = {...cuerpo, projectId: 'montaje-edicion-mixto', audioPath: voz, researchPath: dir};
+  const prepared = await api('/api/video/projects/prepare', body);
+  assert.equal(prepared.statusCode, 200, prepared.value?.error);
+  const rendered = fin(await api('/api/video/projects/:id/render', {}, {id: 'montaje-edicion-mixto'}));
+  assert.equal(rendered?.type, 'done', rendered?.message);
+  const editado = await api('/api/video/projects/prepare', {...body, regenerate: true, steeredNotes: ['mueve el plano 1']});
+  assert.equal(editado.statusCode, 200, editado.value?.error);
+  assert.ok(pedido, 'the editor was asked');
+  assert.ok(Math.abs(pedido.duracionVoz - 3.4) < 0.05, `editor sees the montage length (${pedido.duracionVoz})`);
+  const t = (texto) => pedido.palabras.find((w) => w.texto === texto);
+  assert.ok(t('Hola') && Math.abs(t('Hola').inicio - (pedido.planos[1].inicio + 0.1)) < 0.05, 'scene words sit in their shot');
+  assert.ok(t('Segunda').inicio >= pedido.planos[1].inicio + pedido.planos[1].duracion - 0.01, 'voice words after the scene are shifted past it');
+  assert.ok(Math.abs(pedido.planos[2].inicio - 2.2) < 0.1);
+});

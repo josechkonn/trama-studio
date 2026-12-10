@@ -95,15 +95,34 @@ export async function componerVozEscena({ voz = null, duracionVoz = 0, cortes, e
   return { archivo: salida, ganancias };
 }
 
+/** Longest a scene segment's transcription may take: 4× its length, never under 30 s. */
+export const limiteTranscripcionMs = (duracion) => Math.max(30, 4 * (Number(duracion) || 0)) * 1000;
+
 /**
- * Words of a scene shot: its own transcription (`transcribe(archivo)`), and when that fails or hears nothing, the
- * dialogue text of the script spread evenly over the segment. Times are relative to the start of the shot.
+ * Words of a scene shot: its own transcription (`transcribe(archivo, {signal})`), and when that fails, times out
+ * (`limiteMs`) or hears nothing, the dialogue text of the script spread evenly over the segment. A failure is
+ * recorded in `avisos`; a cancellation (`signal` aborted) is rethrown instead of falling back.
+ * Times are relative to the start of the shot.
  */
-export async function palabrasDeEscena({ archivo, dialogo = '', duracion, transcribe }) {
-  try {
-    const w = archivo && transcribe ? await transcribe(archivo) : null;
-    if (Array.isArray(w) && w.length) return w.map((x) => ({ ...x, start: Number(x.start) || 0, end: Number(x.end) || 0 }));
-  } catch {}
+export async function palabrasDeEscena({ archivo, dialogo = '', duracion, transcribe, numero = null, avisos = null, signal, limiteMs = limiteTranscripcionMs(duracion) }) {
+  if (archivo && transcribe) {
+    const control = new AbortController();
+    const cancelar = () => control.abort();
+    if (signal?.aborted) cancelar(); else signal?.addEventListener('abort', cancelar, { once: true });
+    let temporizador;
+    try {
+      const espera = new Promise((_, rechazar) => { temporizador = setTimeout(() => { control.abort(); rechazar(new Error(`la transcripción tardó más de ${Math.round(limiteMs / 1000)} s`)); }, limiteMs); });
+      const w = await Promise.race([transcribe(archivo, { signal: control.signal }), espera]);
+      if (Array.isArray(w) && w.length) return w.map((x) => ({ ...x, start: Number(x.start) || 0, end: Number(x.end) || 0 }));
+    } catch (e) {
+      if (signal?.aborted) throw e;
+      const aviso = `plano ${numero}: no se pudo transcribir el sonido de escena; los subtítulos usan el texto del guion`;
+      if (avisos && !avisos.includes(aviso)) avisos.push(aviso);
+    } finally {
+      clearTimeout(temporizador);
+      signal?.removeEventListener('abort', cancelar);
+    }
+  }
   const textos = String(dialogo || '').split(/\s+/).filter(Boolean);
   if (!textos.length) return [];
   const paso = duracion / textos.length;

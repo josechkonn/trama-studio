@@ -430,13 +430,32 @@ test('scene words come from the transcription of the segment; if it fails, the s
   assert.deepEqual(falla.map((w) => [w.text, w.start, w.end]), [['uno', 0, 0.5], ['dos', 0.5, 1], ['tres', 1, 1.5], ['cuatro', 1.5, 2]]);
 });
 
+test('a failed scene transcription falls back to the script text and leaves an aviso; an abort stops instead of falling back', async () => {
+  const avisos = [];
+  const w = await palabrasDeEscena({archivo: 'x.wav', dialogo: 'uno dos', duracion: 2, numero: 4, avisos, transcribe: async () => { throw new Error('sin motor'); }});
+  assert.deepEqual(w.map((x) => x.text), ['uno', 'dos']);
+  assert.deepEqual(avisos, ['plano 4: no se pudo transcribir el sonido de escena; los subtítulos usan el texto del guion']);
+  const ok = [];
+  await palabrasDeEscena({archivo: 'x.wav', dialogo: 'a', duracion: 2, numero: 4, avisos: ok, transcribe: async () => [{text: 'Hola', start: 0, end: 1}]});
+  assert.deepEqual(ok, []);
+  const control = new AbortController();
+  await assert.rejects(palabrasDeEscena({archivo: 'x.wav', dialogo: 'uno dos', duracion: 2, numero: 4, avisos, signal: control.signal, transcribe: async () => { control.abort(); throw new Error('abortado'); }}), /abortado/);
+});
+
+test('a scene transcription that hangs is cut by its timeout and falls back with the aviso', async () => {
+  const avisos = [];
+  const w = await palabrasDeEscena({archivo: 'x.wav', dialogo: 'uno dos', duracion: 2, numero: 2, avisos, limiteMs: 30, transcribe: () => new Promise(() => {})});
+  assert.deepEqual(w.map((x) => x.text), ['uno', 'dos']);
+  assert.match(avisos[0], /plano 2: no se pudo transcribir el sonido de escena/);
+});
+
 async function banda(archivo, t0, dur, hz) {
   const {stderr} = await exec(ffmpeg, ['-hide_banner', '-nostats', '-v', 'info', '-ss', String(t0), '-t', String(dur), '-i', archivo, '-af', `bandpass=f=${hz}:width_type=h:w=60,volumedetect`, '-f', 'null', '-']);
   const m = String(stderr).match(/mean_volume:\s*(-?[\d.]+|-inf)/);
   return m && m[1] !== '-inf' ? Number(m[1]) : -120;
 }
 
-async function proyectoEscena(nombre, {clipEscena, guion, transcribe}) {
+async function proyectoEscena(nombre, {clipEscena, guion, transcribe, extra = {}}) {
   const dir = await fs.mkdtemp(join(temporary, `${nombre}-`));
   await fs.mkdir(join(dir, 'material'), {recursive: true});
   await fs.copyFile(join(research, 'material', 'T01_a.mov'), join(dir, 'material', 'T01_a.mov'));
@@ -446,12 +465,12 @@ async function proyectoEscena(nombre, {clipEscena, guion, transcribe}) {
   const voz220 = join(dir, 'voz220.wav');
   await exec(ffmpeg, ['-v', 'error', '-f', 'lavfi', '-i', 'sine=frequency=220:duration=2.4', '-c:a', 'pcm_s16le', voz220]);
   const llamadas = [];
-  const api = connect({transcribe: async (ruta, ...resto) => { llamadas.push(ruta); return transcribe ? transcribe(ruta, ...resto) : PALABRAS_ESCENA; }});
+  const api = connect({...extra, transcribe: async (ruta, ...resto) => { llamadas.push(ruta); return transcribe ? transcribe(ruta, ...resto) : PALABRAS_ESCENA; }});
   const prepared = await api('/api/video/projects/prepare', {...cuerpo, projectId: `montaje-${nombre}`, audioPath: voz220, researchPath: dir});
   assert.equal(prepared.statusCode, 200, prepared.value?.error);
   const rendered = await api('/api/video/projects/:id/render', {}, {id: `montaje-${nombre}`});
   const done = rendered.lines.map((l) => JSON.parse(l.replace(/^data: /, ''))).find((e) => e.type === 'done' || e.type === 'error');
-  return {dir, prepared, done, llamadas, proyecto: prepared.value.projectDir};
+  return {dir, prepared, done, llamadas, api, lineas: rendered.lines.map((l) => JSON.parse(l.replace(/^data: /, ''))), proyecto: prepared.value.projectDir};
 }
 const GUION_ESCENA = '| # | escena | t (s) | dur | fuente | narración | audio |\n|---|---|---|---|---|---|---|\n| 1 | E1 | 0 | 1,00 | rodaje-persona | «Primera toma.» | off |\n| 2 | E1 | 1,00 | 1,00 | rodaje-persona | «Hola mundo» | escena |\n| 3 | E2 | 2,00 | 1,00 | rodaje-persona | «Segunda toma.» | off |\n';
 const clipConTono = (hz) => (salida) => exec(ffmpeg, ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=green:s=320x240:d=3:r=25', '-f', 'lavfi', '-i', `sine=frequency=${hz}:duration=3`, '-shortest', '-pix_fmt', 'yuv420p', '-c:a', 'aac', salida]);
@@ -474,6 +493,17 @@ test('render: the speech bus carries the voice-over and the scene audio at their
   assert.ok(r.llamadas.some((ruta) => /escena-2/.test(ruta)), `the scene segment was transcribed: ${r.llamadas}`);
   const lectura = await fs.readFile(join(r.done.videoPath, '..', 'subtitulos-lectura.ass'), 'utf8');
   assert.match(lectura, /hola/i);
+  const porPlano = r.lineas.filter((e) => e.type === 'progress' && /Sonido de escena 1\/1/.test(e.message));
+  assert.ok(porPlano.length, 'per-shot progress for the scene shot');
+  assert.ok(porPlano.every((e) => e.progress >= 0.66 && e.progress < 0.68), JSON.stringify(porPlano));
+});
+
+test('render: a scene shot whose transcription fails keeps the script text and the manifest says so', async () => {
+  const r = await proyectoEscena('sin-transcripcion', {clipEscena: clipConTono(440), guion: GUION_ESCENA, transcribe: async (ruta) => { if (/escena-2/.test(ruta)) throw new Error('sin motor'); return PALABRAS_ESCENA; }});
+  assert.equal(r.done?.type, 'done', r.done?.message);
+  const guardado = JSON.parse(await fs.readFile(join(r.proyecto, 'manifest.json'), 'utf8'));
+  assert.ok(guardado.avisos.includes('plano 2: no se pudo transcribir el sonido de escena; los subtítulos usan el texto del guion'), JSON.stringify(guardado.avisos));
+  assert.ok(r.done.avisos.some((a) => /plano 2: no se pudo transcribir/.test(a)));
 });
 
 test('render: a scene clip without audio or in silence falls back to a silent shot and warns in the manifest', async () => {
@@ -484,6 +514,8 @@ test('render: a scene clip without audio or in silence falls back to a silent sh
     assert.equal(guardado.planos[1].audio, 'off');
     assert.ok(guardado.avisos.some((a) => /plano 2/.test(a) && /sin sonido de escena/.test(a)), JSON.stringify(guardado.avisos));
     assert.ok(Math.abs(guardado.planos[1].duracion - 1) < 1e-6, 'the shot keeps its length');
+    assert.equal(guardado.audio.cortes.find((c) => c.numero === 2).sinAudio, true, 'the cut is marked as fallback to silence');
+    assert.ok(guardado.audio.cortes.every((c) => c.numero === 2 || !c.sinAudio));
     const bus = join(r.proyecto, 'voz', 'voz-compuesta.wav');
     assert.ok(await banda(bus, 1.35, 0.7, 440) < -50, `${nombre}: silence in the scene window`);
     assert.ok(await banda(bus, 1.35, 0.7, 220) < -50, `${nombre}: and no voice-over there`);

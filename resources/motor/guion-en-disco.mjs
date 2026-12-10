@@ -4,7 +4,7 @@
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { parsearTablasMarkdown } from './proceso-estilo.mjs';
-import { origenAudio } from './montaje-material/plan.mjs';
+import { origenAudio, planosDeGuionTecnico } from './montaje-material/plan.mjs';
 
 const leer = (ruta) => { try { return readFileSync(ruta, 'utf8'); } catch { return null; } };
 const leerJson = (ruta) => { try { return JSON.parse(readFileSync(ruta, 'utf8')); } catch { return null; } };
@@ -47,6 +47,16 @@ export function dialogoEscenaDeTabla(md) {
       .map((f) => ({ nombre: String(f[cEsc] || '').trim(), dialogo: [...String(f[cNarr] || '').matchAll(/«([^»]+)»/g)].map((m) => m[1].trim()).join(' ') }));
   }
   return [];
+}
+
+/**
+ * True when the script has shots and every one carries its own scene sound (no voice-over text to synthesize).
+ * `escenas` (the app's scenes, each with `audio`) wins over the technical script `md` when it is not empty.
+ */
+export function todosPlanosEscena({ escenas = [], md = '' } = {}) {
+  if (Array.isArray(escenas) && escenas.length) return escenas.every((e) => e?.audio === 'escena');
+  const planos = md ? planosDeGuionTecnico(md) : [];
+  return planos.length > 0 && planos.every((p) => p.audio === 'escena');
 }
 
 // Guion técnico de un estilo del Laboratorio (guion.md en la raíz): una tabla con una fila por plano y la narración entre «».

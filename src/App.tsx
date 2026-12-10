@@ -657,7 +657,9 @@ export const App: React.FC = () => {
       });
 
       if (!res.ok || !res.body) {
-        throw new Error(`Error al sintetizar voz (${res.status})`);
+        // The gateway explains some refusals (e.g. a script with no voice-over); show that instead of the bare status.
+        const detalle = await res.json().then((j) => (typeof j?.error === 'string' ? j.error : ''), () => '');
+        throw new Error(detalle || `Error al sintetizar voz (${res.status})`);
       }
 
       const reader = res.body.getReader();

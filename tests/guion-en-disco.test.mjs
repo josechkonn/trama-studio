@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, utimesSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { leerGuionDeDisco } from '../resources/motor/guion-en-disco.mjs'
+import { leerGuionDeDisco, todosPlanosEscena } from '../resources/motor/guion-en-disco.mjs'
 
 const GUION = `# Deja de pedir «piensa paso a paso»
 
@@ -86,4 +86,14 @@ test('un guion.md sin columna de audio conserva todas las locuciones', () => {
     assert.equal(d.voz.textoFonetico, 'Primera voz en off. Segunda voz en off.')
     assert.equal(d.guion.dialogoEscena, undefined)
   } finally { rmSync(cwd, { recursive: true, force: true }) }
+})
+
+test('todosPlanosEscena: solo es cierto cuando hay planos y todos usan el sonido de su escena', () => {
+  const tabla = (...audios) => `| # | escena | t (s) | dur | fuente | narración | audio |\n|---|---|---|---|---|---|---|\n${audios.map((a, i) => `| ${i + 1} | E1 | ${i} | 1,00 | rodaje-persona | «Hola mundo» | ${a} |`).join('\n')}\n`
+  assert.equal(todosPlanosEscena({ md: tabla('escena', 'escena') }), true)
+  assert.equal(todosPlanosEscena({ md: tabla('escena', 'off') }), false)
+  assert.equal(todosPlanosEscena({ md: tabla('off', 'off') }), false)
+  assert.equal(todosPlanosEscena({ md: '' }), false)
+  assert.equal(todosPlanosEscena({ escenas: [{ audio: 'escena' }, { audio: 'escena' }], md: tabla('off') }), true)
+  assert.equal(todosPlanosEscena({ escenas: [{ audio: 'escena' }, { locucion: 'x' }] }), false)
 })

@@ -132,7 +132,7 @@ async function tramosDelDirector({ body, researchPath, planos, largos, elegirTra
  * ({planos:[{numero, desde}], musica:'quitar'|'mantener', fin, noPuedo}); the change is merged into montaje.json and
  * sonido/plan.json. An edit that changes nothing stops here with what the editor could not do, never a same-video render.
  */
-async function editarMontajeEntregado({ body, prior, words, total, editarMontaje, onEvent, signal }) {
+async function editarMontajeEntregado({ body, prior, words, total, dir, editarMontaje, onEvent, signal }) {
   const researchPath = body.researchPath;
   const destinoMontaje = join(researchPath, 'material', 'montaje.json');
   const destino = join(researchPath, 'material', 'edicion.json');
@@ -145,6 +145,22 @@ async function editarMontajeEntregado({ body, prior, words, total, editarMontaje
   let plan = null;
   try { plan = await leerPlan(researchPath); } catch {}
   const musicaActiva = Boolean(plan?.musica?.usar);
+  // With scene shots the montage is longer than the voice: the editor works on the montage timeline (cuts inserted).
+  const cortes = Array.isArray(prior.audio?.cortes) ? prior.audio.cortes : [];
+  if (cortes.length) {
+    let guardadas = null;
+    try { guardadas = JSON.parse(await fs.readFile(join(dir, 'voz', 'palabras-escena.json'), 'utf8')); } catch {}
+    const escena = Array.isArray(guardadas) ? guardadas : [];
+    // Without the saved transcriptions (older render) the scene dialogue of the script is spread over its shot.
+    if (!Array.isArray(guardadas)) {
+      for (const p of prior.planos) {
+        if (p.audio !== 'escena' || !p.dialogoEscena) continue;
+        escena.push({ inicio: p.inicio, duracion: p.duracion, palabras: await palabrasDeEscena({ dialogo: p.dialogoEscena, duracion: p.duracion }) });
+      }
+    }
+    words = fusionarPalabras({ voz: words || [], cortes, escena });
+    if (Number.isFinite(Number(prior.audio?.duration)) && prior.audio.duration > 0) total = prior.audio.duration;
+  }
   const pedido = {
     destino: 'material/edicion.json',
     notas: body.steeredNotes.map((n) => String(n).slice(0, 2000)),
@@ -242,7 +258,7 @@ export function crearMontajeMaterial({ dirFor, transcribe, elegirTramos = null, 
       const totalVoz = conVoz ? total : 0;
       // A change asked in the chat on a delivered video edits the saved montage first; the rest is reused below.
       if (body.regenerate && Array.isArray(body.steeredNotes) && body.steeredNotes.length && editarMontaje && prior?.planos?.length && prior.audio?.sha256 === huella) {
-        await editarMontajeEntregado({ body, prior, words, total, editarMontaje, onEvent, signal });
+        await editarMontajeEntregado({ body, prior, words, total, dir, editarMontaje, onEvent, signal });
       }
       const kit = (await kitDelEstilo(body).catch(() => null)) || kitPorDefecto();
       const largos = {};
@@ -389,9 +405,13 @@ export function crearMontajeMaterial({ dirFor, transcribe, elegirTramos = null, 
       if (cortes.length) {
         send({ type: 'progress', stage: 'sound', progress: 0.66, message: 'Sonido de escena: cortando el audio de cada plano' });
         const escenas = new Map();
-        for (const c of cortes) {
+        const deEscena = cortes.filter((c) => manifest.planos.find((q) => q.numero === c.numero)?.audio === 'escena');
+        const avisosEscena = [];
+        let hechos = 0;
+        for (const c of deEscena) {
           const p = manifest.planos.find((q) => q.numero === c.numero);
-          if (!p || p.audio !== 'escena') continue;
+          hechos++;
+          send({ type: 'progress', stage: 'sound', progress: redondear(0.66 + 0.02 * ((hechos - 1) / deEscena.length), 3), message: `Sonido de escena ${hechos}/${deEscena.length}: plano ${p.numero}` });
           const fuente = join(manifest.researchPath, 'material', p.archivo);
           let r;
           try { r = IMAGENES.has(extname(fuente).toLowerCase()) ? { motivo: 'es una imagen fija' } : await extraerAudioEscena({ fuente, desde: p.desde, dur: p.duracion, salida: join(trabajo, `escena-${p.numero}.wav`), signal: controller.signal }); }
@@ -399,12 +419,18 @@ export function crearMontajeMaterial({ dirFor, transcribe, elegirTramos = null, 
           if (!r.archivo) {
             const aviso = `plano ${p.numero}: sin sonido de escena (${r.motivo}); queda en silencio como plano sin voz en off`;
             p.audio = 'off';
+            // The slot stays on the timeline (it still shifts the voice-over) but it carries no audio.
+            c.sinAudio = true;
             manifest.avisos = [...(manifest.avisos || []).filter((a) => a !== aviso), aviso];
             continue;
           }
           escenas.set(p.numero, r);
-          palabrasEscena.push({ inicio: p.inicio, duracion: p.duracion, palabras: await palabrasDeEscena({ archivo: r.archivo, dialogo: p.dialogoEscena, duracion: p.duracion, transcribe: (a) => transcribe(a, { signal: controller.signal }) }) });
+          palabrasEscena.push({ inicio: p.inicio, duracion: p.duracion, palabras: await palabrasDeEscena({ archivo: r.archivo, dialogo: p.dialogoEscena, duracion: p.duracion, numero: p.numero, avisos: avisosEscena, signal: controller.signal, transcribe: (a, o) => transcribe(a, o) }) });
         }
+        for (const a of avisosEscena) if (!(manifest.avisos || []).includes(a)) manifest.avisos = [...(manifest.avisos || []), a];
+        // The edit assistant reads these to keep its words on the montage timeline.
+        await fs.mkdir(join(dir, 'voz'), { recursive: true });
+        await fs.writeFile(join(dir, 'voz', 'palabras-escena.json'), JSON.stringify(palabrasEscena));
         // Kept beside the voice so the composite speech can be listened to and audited.
         voz = join(dir, 'voz', 'voz-compuesta.wav');
         await fs.mkdir(join(dir, 'voz'), { recursive: true });
