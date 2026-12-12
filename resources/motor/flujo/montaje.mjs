@@ -64,10 +64,10 @@ function recorrerRecursos(partitura, fn) {
   const elemento = (el) => {
     if (el.src) el.src = fn(el.src)
     if (el.boca) { el.boca.abierta = fn(el.boca.abierta); el.boca.cerrada = fn(el.boca.cerrada) }
-    if (el.poses) for (const k of Object.keys(el.poses)) el.poses[k] = fn(el.poses[k])
-    for (const p of el.partes ?? []) p.src = fn(p.src)
-    for (const f of el.filas ?? []) if (f.icono) f.icono = fn(f.icono)
-    for (const h of el.hijos ?? []) elemento(h)
+    if (el.poses && typeof el.poses === 'object') for (const k of Object.keys(el.poses)) el.poses[k] = fn(el.poses[k])
+    for (const p of Array.isArray(el.partes) ? el.partes : []) p.src = fn(p.src)
+    for (const f of Array.isArray(el.filas) ? el.filas : []) if (f?.icono) f.icono = fn(f.icono)
+    for (const h of Array.isArray(el.hijos) ? el.hijos : []) elemento(h)
   }
   for (const e of partitura.escenas) {
     if (e.fondo?.src) e.fondo.src = fn(e.fondo.src)
