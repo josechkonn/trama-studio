@@ -259,7 +259,8 @@ const PORT = process.env.PORT || 4949;
 const esLocal = (url) => { try { return ['localhost', '127.0.0.1', '[::1]'].includes(new URL(url).hostname); } catch { return false; } };
 app.use((req, res, next) => {
   const origin = req.headers.origin;
-  if (!esLocal(`http://${req.headers.host || ''}`) || (origin && !esLocal(origin))) return res.status(403).json({ success: false, error: 'Origen no permitido' });
+  // Sec-Fetch-Site cubre lo que no manda Origin (<video>/<img> incrustados por una web visitada en el navegador).
+  if (!esLocal(`http://${req.headers.host || ''}`) || (origin && !esLocal(origin)) || req.headers['sec-fetch-site'] === 'cross-site') return res.status(403).json({ success: false, error: 'Origen no permitido' });
   next();
 });
 app.use(cors({ origin: (origin, cb) => cb(null, !origin || esLocal(origin)) }));
@@ -1581,7 +1582,6 @@ app.get('/api/workspace/file', async (req, res) => {
 
     if (req.query.download === '1') res.attachment(basename(targetFile));
     res.setHeader('Accept-Ranges', 'bytes');
-    res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Content-Type', contentType);
 
     if (range) {
