@@ -341,11 +341,23 @@ export function generarSvgEscena(escena, { formato = 'vertical' } = {}) {
 </svg>`
 }
 
-async function svgAPngChrome(page, svgString, outPngPath, width, height) {
+// Chrome headless a veces no logra capturar al primer intento (sobre todo en máquinas cargadas): se reintenta
+// solo ese fallo de protocolo, hasta 3 veces; cualquier otro error sale tal cual.
+const CAPTURA_TRANSITORIA = /Protocol error|Unable to capture screenshot/i
+
+export async function svgAPngChrome(page, svgString, outPngPath, width, height) {
   await page.setViewportSize({ width, height })
   const dataUri = `data:image/svg+xml;base64,${Buffer.from(svgString, 'utf8').toString('base64')}`
   await page.setContent(`<!doctype html><html><body style="margin:0;padding:0;background:#FAFAFA;overflow:hidden;"><img id="s" src="${dataUri}" width="${width}" height="${height}" style="display:block;"/></body></html>`, { waitUntil: 'load' })
-  await page.screenshot({ path: outPngPath, type: 'png' })
+  for (let intento = 1; ; intento++) {
+    try {
+      await page.screenshot({ path: outPngPath, type: 'png' })
+      return
+    } catch (err) {
+      if (intento >= 3 || !CAPTURA_TRANSITORIA.test(String(err?.message || err))) throw err
+      await new Promise((r) => setTimeout(r, 250 * intento))
+    }
+  }
 }
 
 async function forzarEscalaGrisesPng(pngPath) {
