@@ -1,0 +1,136 @@
+{
+  "_nota": "Rangos medibles por modo. durMedia excluye el plano de cierre. Fuente de los números de Pulso: referencias/ritmo-medido.md. vozPct = porcentaje del video con voz en off (casi continua); palabrasPorSegundo = ritmo de la narración; pausaMaxS = pausa más larga permitida entre frases.",
+  "pulso": {
+    "nombre": "Pulso",
+    "durMedia": [
+      0.8,
+      1.8
+    ],
+    "durPlano": [
+      0.12,
+      4.2
+    ],
+    "cierre": [
+      3.5,
+      4.2
+    ],
+    "bpm": [
+      120,
+      175
+    ],
+    "vozPct": [
+      90,
+      100
+    ],
+    "movimientosProhibidos": [],
+    "transicionesProhibidas": [
+      "fundido"
+    ],
+    "paletasProhibidas": [],
+    "stickersMax": 6,
+    "prohibido": [
+      "Planos de más de 2,5 s sin cambio interno cada ~0,5 s",
+      "Más de 2 planos fijos seguidos",
+      "Fundidos largos (más de 8 fotogramas)",
+      "Cortar todo en el beat: solo el 15–25 % de los cortes cae en el beat"
+    ],
+    "palabrasPorSegundo": 3.0,
+    "pausaMaxS": 0.5
+  },
+  "tension": {
+    "nombre": "Tensión",
+    "durMedia": [
+      3.0,
+      6.0
+    ],
+    "durPlano": [
+      0.8,
+      8.0
+    ],
+    "cierre": [
+      3.0,
+      8.0
+    ],
+    "bpm": [
+      0,
+      90
+    ],
+    "vozPct": [
+      85,
+      100
+    ],
+    "movimientosProhibidos": [
+      "whip pan",
+      "orbital"
+    ],
+    "transicionesProhibidas": [
+      "whip pan",
+      "speed ramp",
+      "fundido",
+      "barrido de color"
+    ],
+    "paletasProhibidas": [
+      "saturada"
+    ],
+    "stickersMax": 0,
+    "prohibido": [
+      "Stickers, gráficos animados o texto decorativo",
+      "Ráfagas de planos cortos (menos de 0,8 s)",
+      "Música con pulso marcado por encima de 90 BPM",
+      "Paletas saturadas o ámbar y teal",
+      "Luz frontal plana o clave alta"
+    ],
+    "palabrasPorSegundo": 2.7,
+    "pausaMaxS": 0.8
+  },
+  "contemplativo": {
+    "nombre": "Contemplativo",
+    "durMedia": [
+      4.0,
+      8.0
+    ],
+    "durPlano": [
+      2.0,
+      12.0
+    ],
+    "cierre": [
+      4.0,
+      12.0
+    ],
+    "bpm": [
+      0,
+      99
+    ],
+    "vozPct": [
+      80,
+      95
+    ],
+    "movimientosProhibidos": [
+      "en mano",
+      "whip pan",
+      "orbital"
+    ],
+    "transicionesProhibidas": [
+      "whip pan",
+      "speed ramp",
+      "smash cut",
+      "flash blanco",
+      "flash negro",
+      "corte en beat"
+    ],
+    "paletasProhibidas": [
+      "saturada",
+      "monocromo"
+    ],
+    "stickersMax": 0,
+    "prohibido": [
+      "Cámara en mano, whip pan, speed ramp, flashes",
+      "Planos de menos de 2 s",
+      "Música por encima de 99 BPM",
+      "Stickers o texto que no sea un título",
+      "Push-in mayor al 2 % por plano"
+    ],
+    "palabrasPorSegundo": 2.5,
+    "pausaMaxS": 1.0
+  }
+}

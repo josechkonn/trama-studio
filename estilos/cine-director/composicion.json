@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "preset": "cine-teal-orange",
+  "colorGrading": {
+    "exposicion": 0.03,
+    "contraste": 1.18,
+    "saturacion": 1.06,
+    "temperatura": -0.05,
+    "tinte": 0.02,
+    "vineta": 0.36,
+    "grano": 0.16,
+    "halacion": 0.2
+  },
+  "camara": {
+    "fov": 46,
+    "zoom": {
+      "keyframes": [
+        { "t": 0, "v": 1.0, "easing": "ease-out" },
+        { "t": 4, "v": 1.05 }
+      ]
+    },
+    "shake": 0.06
+  },
+  "shaders": [
+    { "id": "cine-vignette", "tipo": "vignette", "activo": true, "opacidad": 0.42 },
+    { "id": "cine-grain", "tipo": "grain", "activo": true, "opacidad": 0.16 },
+    { "id": "cine-halation", "tipo": "halation", "activo": true, "opacidad": 0.2 }
+  ]
+}

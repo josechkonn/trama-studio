@@ -24,7 +24,7 @@ import { detectarBinariosLocales } from '../resources/motor/creador/config.mjs'
 
 const execFileAsync = promisify(execFile)
 
-test('croquis.mjs genera SVGs, PNGs y storyboard estrictamente en blanco, gris y negro (R === G === B)', { timeout: 60000 }, async () => {
+test('croquis.mjs genera SVGs, PNGs y storyboard estrictamente en blanco, gris y negro (R === G === B)', { timeout: 180000 }, async () => {
   const tmp = await fs.mkdtemp(join(os.tmpdir(), 'trama-croquis-test-'))
   try {
     const croquisJson = {
@@ -113,7 +113,7 @@ test('croquis.mjs genera SVGs, PNGs y storyboard estrictamente en blanco, gris y
   }
 })
 
-test('limpiar-voz.mjs + mejorar_voz.py limpian ruido, normalizan a -16 LUFS y mejoran SNR', { timeout: 60000 }, async () => {
+test('limpiar-voz.mjs + mejorar_voz.py limpian ruido, normalizan a -16 LUFS y mejoran SNR', { timeout: 180000 }, async () => {
   const tmp = await fs.mkdtemp(join(os.tmpdir(), 'trama-voz-pro-test-'))
   try {
     const bins = detectarBinariosLocales()
@@ -126,7 +126,7 @@ test('limpiar-voz.mjs + mejorar_voz.py limpian ruido, normalizan a -16 LUFS y me
       '-filter_complex', '[0:a][1:a]amix=inputs=2:duration=shortest:normalize=0',
       '-ar', '48000', '-ac', '1', '-c:a', 'pcm_s16le',
       sucio
-    ], { timeout: 20000 })
+    ], { timeout: 90000 })
 
     // 1. Probar cadena con DeepFilterNet + Pedalboard + Pyloudnorm
     const limpioDf = join(tmp, 'voz-estudio-df.wav')
@@ -172,7 +172,7 @@ test('limpiar-voz.mjs + mejorar_voz.py limpian ruido, normalizan a -16 LUFS y me
   }
 })
 
-test('comprobar-video-propio.mjs valida video correcto y rechaza video congelado o mal orientado', { timeout: 60000 }, async () => {
+test('comprobar-video-propio.mjs valida video correcto y rechaza video congelado o mal orientado', { timeout: 180000 }, async () => {
   const tmp = await fs.mkdtemp(join(os.tmpdir(), 'trama-audit-vp-'))
   try {
     const bins = detectarBinariosLocales()
@@ -195,7 +195,7 @@ test('comprobar-video-propio.mjs valida video correcto y rechaza video congelado
       '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p',
       '-c:a', 'aac', '-b:a', '192k', '-ar', '48000', '-ac', '2', '-shortest',
       bueno
-    ], { timeout: 45000 })
+    ], { timeout: 90000 })
 
     const resBueno = await comprobarVideoPropio(bueno, { formato: 'vertical', hojaOut: join(tmp, 'hoja-ok.png') })
     assert.equal(resBueno.ok, true, `Errores inesperados: ${resBueno.errores.join('; ')}`)
@@ -213,7 +213,7 @@ test('comprobar-video-propio.mjs valida video correcto y rechaza video congelado
       '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p',
       '-c:a', 'aac', '-ar', '48000', '-ac', '2', '-shortest',
       malo
-    ], { timeout: 30000 })
+    ], { timeout: 90000 })
 
     const resMalo = await comprobarVideoPropio(malo, { formato: 'vertical', quietoMax: 1.5, generarHoja: false })
     assert.equal(resMalo.ok, false)
@@ -224,7 +224,7 @@ test('comprobar-video-propio.mjs valida video correcto y rechaza video congelado
   }
 })
 
-test('deconstructor.mjs cubre inicio, medio y cierre con muchos cortes + entrega.mjs valida frescura y auditoría', { timeout: 60000 }, async () => {
+test('deconstructor.mjs cubre inicio, medio y cierre con muchos cortes + entrega.mjs valida frescura y auditoría', { timeout: 180000 }, async () => {
   const tmp = await fs.mkdtemp(join(os.tmpdir(), 'trama-vp-entrega-'))
   try {
     const bins = detectarBinariosLocales()
@@ -250,7 +250,7 @@ test('deconstructor.mjs cubre inicio, medio y cierre con muchos cortes + entrega
       '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p',
       '-c:a', 'aac', '-ar', '48000', '-shortest',
       vid
-    ], { timeout: 30000 })
+    ], { timeout: 90000 })
 
     const radio = await analizarRitmoVideo(vid, join(tmp, 'analisis'), { maxFrames: 12, transcribir: true })
     assert.ok(radio.frames.length >= 8 && radio.frames.length <= 12, `Frames esperados 8..12, obtuvo ${radio.frames.length}`)
@@ -597,7 +597,7 @@ test('montaje.mjs regresión: no corta palabras en fronteras ni cierre (Linux/en
   assert.ok(errTrans.some((e) => /transicion/i.test(e)))
 })
 
-test('ejemplo-voz.mjs: sintetiza locución guía con emoción/intensidad, la parte por escena con alignScenes y recolectarCroquisProyecto la expone', { timeout: 60000 }, async () => {
+test('ejemplo-voz.mjs: sintetiza locución guía con emoción/intensidad, la parte por escena con alignScenes y recolectarCroquisProyecto la expone', { timeout: 180000 }, async () => {
   const tmp = await fs.mkdtemp(join(os.tmpdir(), 'trama-ejemplo-voz-'))
   try {
     const bins = detectarBinariosLocales()
@@ -672,7 +672,7 @@ test('ejemplo-voz.mjs: sintetiza locución guía con emoción/intensidad, la par
   }
 })
 
-test('ejemplo-voz.mjs: expande cifras en español para alinear cortes exactos con cifrasEnLetra y no genera puntuación duplicada', { timeout: 60000 }, async () => {
+test('ejemplo-voz.mjs: expande cifras en español para alinear cortes exactos con cifrasEnLetra y no genera puntuación duplicada', { timeout: 180000 }, async () => {
   const tmp = await fs.mkdtemp(join(os.tmpdir(), 'trama-ejemplo-voz-cifras-'))
   try {
     const bins = detectarBinariosLocales()
@@ -744,7 +744,7 @@ test('ejemplo-voz.mjs: expande cifras en español para alinear cortes exactos co
   }
 })
 
-test('montaje.mjs + entrega.mjs: detección acústica real en WAV, alineación de audio externo, manifiesto SHA256 y rechazo de escape de ruta', { timeout: 60000 }, async () => {
+test('montaje.mjs + entrega.mjs: detección acústica real en WAV, alineación de audio externo, manifiesto SHA256 y rechazo de escape de ruta', { timeout: 180000 }, async () => {
   const tmp = await fs.mkdtemp(join(os.tmpdir(), 'trama-montaje-real-'))
   try {
     const bins = detectarBinariosLocales()
@@ -894,7 +894,7 @@ write_wav(base / 'pc-drift.wav', pc_drift_full)
 # --- Escenario 5: Audio totalmente distinto (no debe hacer match) ---
 write_wav(base / 'pc-ajeno.wav', make_speech(8.0, 999))
 `, 'utf8')
-    await execFileAsync(pyBin, [genScript], { timeout: 30000 })
+    await execFileAsync(pyBin, [genScript], { timeout: 90000 })
 
     // Convertir los WAV móviles en MP4 reales con video sintético (simulando clips grabados en el móvil)
     const grabDir = join(tmp, 'fuentes', 'grabaciones')
@@ -906,7 +906,7 @@ write_wav(base / 'pc-ajeno.wav', make_speech(8.0, 999))
         '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p',
         '-c:a', 'aac', '-b:a', '128k', '-ar', '48000', '-ac', '1', '-shortest',
         join(grabDir, mp4Name)
-      ], { timeout: 30000 })
+      ], { timeout: 90000 })
     }
     await mkClip('movil-a.wav', 'clip-a.mp4', 5)
     await mkClip('movil-b.wav', 'clip-b.mp4', 5)

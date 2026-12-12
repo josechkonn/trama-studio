@@ -18,7 +18,14 @@ export function Texto({ el, est, paleta, fuente, fuenteTitulos, identidad, t }: 
   const espaciado = identidad?.espaciado !== undefined ? `${identidad.espaciado}em` : tam > 70 ? '-0.02em' : '-0.01em'
   const alineacion = el.alinear ?? identidad?.alinear
   const color = est.color && est.mezclaColor > 0 ? est.color : el.color ?? paleta.texto
-  const destacar = new Set((el.destacar ?? []).map(normal))
+  // «destacar» puede llegar como texto o lista mixta desde la IA: se aplana a palabras sueltas antes de normalizar.
+  const destacar = new Set(
+    ([el.destacar] as unknown[]).flat(Infinity)
+      .filter((x): x is string | number => typeof x === 'string' || (typeof x === 'number' && Number.isFinite(x)))
+      .flatMap((x) => String(x).split(/[\s,;]+/))
+      .filter(Boolean)
+      .map(normal)
+  )
   const como = el.entra.como
   const palabras = texto.split(/(\s+)/)
   const totalLetras = texto.replace(/\s/g, '').length || 1

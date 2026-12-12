@@ -1,0 +1,175 @@
+{
+  "_nota": "Vocabulario cerrado de la ficha de plano. Los checks comparan sin tildes ni mayúsculas. Una celda puede llevar detalle después de « · » o « (», p. ej. «primer plano · aire invertido».",
+  "intenciones": [
+    "tension",
+    "revelacion",
+    "intimidad",
+    "euforia",
+    "contemplacion"
+  ],
+  "fuentes": [
+    "rodaje-persona",
+    "rodaje-objeto",
+    "pantalla",
+    "captura",
+    "generado-ia",
+    "3d",
+    "grafico",
+    "recorte+fondo"
+  ],
+  "fuentesDeRodaje": [
+    "rodaje-persona",
+    "rodaje-objeto",
+    "pantalla",
+    "recorte+fondo"
+  ],
+  "_hechos": "Un plano que muestra un hecho concreto de la historia («hecho:» en acción) tiene que ser objeto o pantalla grabados, o un detalle/inserto rodado. Ni un intertítulo (grafico) ni un fondo generado cuentan como hecho.",
+  "fuentesDeHecho": [
+    "rodaje-objeto",
+    "pantalla"
+  ],
+  "escalasDeHecho": [
+    "detalle",
+    "inserto"
+  ],
+  "escalas": [
+    "gran plano general",
+    "plano general",
+    "plano medio",
+    "primer plano",
+    "primerisimo primer plano",
+    "detalle",
+    "inserto"
+  ],
+  "_zonasTexto": "Dónde puede ir un texto en pantalla. Nunca sobre cara, barbilla, cuello ni torso del sujeto.",
+  "zonasTexto": [
+    "aire superior",
+    "aire inferior",
+    "aire izquierdo",
+    "aire derecho",
+    "franja superior",
+    "franja inferior",
+    "pantalla completa"
+  ],
+  "reencuadreMax": 1.3,
+  "holandesGrados": [
+    8,
+    15
+  ],
+  "cambioEjeMinGrados": 30,
+  "angulos": [
+    "normal",
+    "picado",
+    "contrapicado",
+    "cenital",
+    "holandes"
+  ],
+  "movimientos": [
+    "fijo",
+    "en mano",
+    "push-in",
+    "pull-out",
+    "paneo",
+    "travelling",
+    "orbital",
+    "whip pan"
+  ],
+  "paletas": [
+    "calida",
+    "fria",
+    "desaturada",
+    "monocromo",
+    "saturada",
+    "neutra"
+  ],
+  "transiciones": [
+    "corte",
+    "corte en beat",
+    "match cut",
+    "j-cut",
+    "l-cut",
+    "whip pan",
+    "speed ramp",
+    "smash cut",
+    "flash blanco",
+    "flash negro",
+    "barrido de color",
+    "fundido",
+    "desenfoque",
+    "letterbox",
+    "final"
+  ],
+  "_pantallas": "pantalla = un monitor, móvil o reflejo FILMADO con cámara (se ve el marco, el bisel o la mano); es rodaje. captura = la imagen plana de una pantalla o terminal; solo frontal (ángulo normal, sin eje, fijo o push-in), nunca girada en perspectiva. pantalla + captura juntas no pasan de pantallaMaxFraccion del metraje.",
+  "fuentesPantalla": [
+    "pantalla",
+    "captura"
+  ],
+  "pantallaMaxFraccion": 0.33,
+  "capturaMovimientos": [
+    "fijo",
+    "push-in"
+  ],
+  "_rodadoPorEscena": "Cada escena tiene al menos un plano rodado de verdad: manos, objeto, espacio o pantalla filmada.",
+  "fuentesRodadas": [
+    "rodaje-persona",
+    "rodaje-objeto",
+    "pantalla"
+  ],
+  "fuentesPersona": [
+    "rodaje-persona",
+    "recorte+fondo"
+  ],
+  "textoMaxCaracteresLinea": 22,
+  "textoMaxLineas": 3,
+  "_jerga": "Palabras y patrones que el espectador no técnico no entiende: no van en narración ni en texto. El material técnico queda de textura y la frase legible lo traduce.",
+  "jerga": [
+    "commit",
+    "git",
+    "merge",
+    "rebase",
+    "refactor",
+    "branch",
+    "deploy",
+    "repo",
+    "pull request",
+    "push",
+    "hash",
+    "log",
+    "build",
+    "release",
+    "npm",
+    "api",
+    "backend",
+    "frontend",
+    "stack"
+  ],
+  "_composicion": "Recurso de encuadre de cada plano: se escribe en acción como «composición: <recurso> — <qué cuenta>». Los de profundidad ponen algo entre la cámara y el sujeto.",
+  "recursosComposicion": [
+    "primer termino",
+    "marco dentro del marco",
+    "espacio negativo",
+    "a traves de",
+    "reflejo",
+    "silueta",
+    "sujeto al borde",
+    "simetria",
+    "simetria rota",
+    "lineas guia",
+    "capas",
+    "subjetivo",
+    "sobre el hombro",
+    "cambio de foco",
+    "escala contrastada",
+    "cenital mapa"
+  ],
+  "recursosProfundidad": [
+    "primer termino",
+    "marco dentro del marco",
+    "a traves de",
+    "reflejo",
+    "capas",
+    "sobre el hombro",
+    "cambio de foco"
+  ],
+  "composicionProfundidadMin": 0.3
+}

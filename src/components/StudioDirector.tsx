@@ -61,6 +61,7 @@ import { ToggleModoCreador } from './produccion/ToggleModoCreador';
 import { ControlTripo } from './produccion/ControlTripo';
 import { CamposEstilo } from './produccion/CamposEstilo';
 import { PanelConProceso } from './produccion/ProcesoEstilo';
+import type { ProgresoProceso } from '../etapasEstilo';
 import { useCapacidades } from '../useCapacidades';
 import { ajustarDuracion, capacidadesNativas, estiloDeMotor, valoresCamposPorDefecto, type Capacidades } from '../../resources/motor/interfaz/capacidades.mjs';
 import { PanelIdea } from './panels/PanelIdea';
@@ -467,6 +468,8 @@ interface StudioDirectorProps {
   onOpenVozSettings?: () => void;
   onOpenTallerEstilos?: () => void;
   onOpenTallerEstilosConSesion?: (sessionId: string) => void;
+  /** Reports the style process progress (shared with the title bar's stage bar). */
+  onProgresoProceso?: (datos: ProgresoProceso | null) => void;
 }
 
 export const StudioDirector: React.FC<StudioDirectorProps> = ({
@@ -489,7 +492,8 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
   onOpenCreadorSettings,
   onOpenVozSettings,
   onOpenTallerEstilos,
-  onOpenTallerEstilosConSesion
+  onOpenTallerEstilosConSesion,
+  onProgresoProceso
 }) => {
   const [copilotOpen, setCopilotOpen] = useState(false);
   const [inputText, setInputText] = useState('');
@@ -2015,7 +2019,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
             </div>
 
             {/* Contenido Dinámico de la Sección Activa */}
-            <PanelConProceso fase={activeSection} projectId={project.id} estiloId={project.estiloUsuarioId} capacidades={cap}>
+            <PanelConProceso fase={activeSection} projectId={project.id} estiloId={project.estiloUsuarioId} capacidades={cap} onProgreso={onProgresoProceso}>
             <div className="flex-1 overflow-y-auto min-w-0">
               {activeSection === 'idea' && (
                 <PanelIdea 

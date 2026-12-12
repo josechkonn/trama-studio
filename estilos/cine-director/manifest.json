@@ -1,0 +1,299 @@
+{
+  "schemaVersion": 1,
+  "id": "cine-director",
+  "nombre": "Cine de Director",
+  "descripcion": "Video cinematográfico donde la intención emocional manda: tres modos cerrados (Pulso, Tensión, Contemplativo) con prohibiciones, preproducción completa antes de grabar (tratamiento con límites, color script, guion técnico plano a plano, plan de rodaje con fondos y lista de tomas), rodaje propio de persona y objetos, fondos generados con continuidad de luz, recortes y montaje con criterio de direct",
+  "motorBase": "compositor",
+  "version": "2.6.0",
+  "icono": "claqueta",
+  "containsCode": true,
+  "minRuntimeVersion": "1.0.0",
+  "etapas": [
+    {
+      "nombre": "Idea",
+      "listo": "tratamiento.md",
+      "fase": "idea",
+      "copiar": true,
+      "secciones": [
+        {
+          "nombre": "Arranque: nunca pedir grabación primero",
+          "tipo": "reglas",
+          "archivo": "skills/arranque.md"
+        },
+        {
+          "nombre": "Modos y prohibiciones",
+          "tipo": "reglas",
+          "archivo": "skills/modos.md"
+        },
+        {
+          "nombre": "Intención emocional",
+          "tipo": "reglas",
+          "archivo": "skills/intencion.md"
+        },
+        {
+          "nombre": "Cómo se escribe el tratamiento",
+          "tipo": "reglas",
+          "archivo": "skills/tratamiento.md"
+        },
+        {
+          "nombre": "Plantilla",
+          "tipo": "plantilla",
+          "archivo": "plantillas/tratamiento.md"
+        },
+        {
+          "nombre": "Ejemplo aprobado",
+          "tipo": "referencia",
+          "archivo": "ejemplo/tension-renuncia/tratamiento.md"
+        },
+        {
+          "nombre": "Check de tratamiento",
+          "tipo": "check",
+          "archivo": "checks/tratamiento.mjs"
+        },
+        {
+          "nombre": "Color y etalonaje",
+          "tipo": "reglas",
+          "archivo": "skills/color.md"
+        },
+        {
+          "nombre": "Paletas por intención",
+          "tipo": "recursos",
+          "archivo": "recursos/paletas.md"
+        },
+        {
+          "nombre": "Tabla de intenciones (datos)",
+          "tipo": "recursos",
+          "archivo": "recursos/intenciones.json"
+        },
+        {
+          "nombre": "Plantilla",
+          "tipo": "plantilla",
+          "archivo": "plantillas/color.md"
+        },
+        {
+          "nombre": "Ejemplo aprobado",
+          "tipo": "referencia",
+          "archivo": "ejemplo/tension-renuncia/color.md"
+        },
+        {
+          "nombre": "Check de color",
+          "tipo": "check",
+          "archivo": "checks/color.mjs"
+        }
+      ]
+    },
+    {
+      "nombre": "Guion",
+      "listo": "guion.md",
+      "fase": "guion",
+      "copiar": true,
+      "secciones": [
+        {
+          "nombre": "Ficha de director por plano",
+          "tipo": "croquis",
+          "archivo": "skills/guion-tecnico.md"
+        },
+        {
+          "nombre": "Cámara, composición y luz",
+          "tipo": "reglas",
+          "archivo": "skills/camara-y-luz.md"
+        },
+        {
+          "nombre": "Encuadre, cambio de plano y texto",
+          "tipo": "reglas",
+          "archivo": "skills/encuadre.md"
+        },
+        {
+          "nombre": "Ritmo medido en las referencias",
+          "tipo": "referencia",
+          "archivo": "referencias/ritmo-medido.md"
+        },
+        {
+          "nombre": "Rangos por modo (datos)",
+          "tipo": "recursos",
+          "archivo": "recursos/modos.json"
+        },
+        {
+          "nombre": "Vocabulario cerrado (datos)",
+          "tipo": "recursos",
+          "archivo": "recursos/vocabulario.json"
+        },
+        {
+          "nombre": "Lentes del móvil",
+          "tipo": "recursos",
+          "archivo": "recursos/lentes-movil.md"
+        },
+        {
+          "nombre": "Plantilla",
+          "tipo": "plantilla",
+          "archivo": "plantillas/guion.md"
+        },
+        {
+          "nombre": "Ejemplo aprobado",
+          "tipo": "referencia",
+          "archivo": "ejemplo/tension-renuncia/guion.md"
+        },
+        {
+          "nombre": "Check de guion",
+          "tipo": "check",
+          "archivo": "checks/guion.mjs"
+        },
+        {
+          "nombre": "Plan de rodaje y fondos primero",
+          "tipo": "reglas",
+          "archivo": "skills/rodaje.md"
+        },
+        {
+          "nombre": "Fondos generados y recortes",
+          "tipo": "reglas",
+          "archivo": "skills/fondos-y-recortes.md"
+        },
+        {
+          "nombre": "Fórmulas de prompt",
+          "tipo": "recursos",
+          "archivo": "recursos/prompts-fondos.md"
+        },
+        {
+          "nombre": "Plantilla",
+          "tipo": "plantilla",
+          "archivo": "plantillas/rodaje.md"
+        },
+        {
+          "nombre": "Ejemplo aprobado",
+          "tipo": "referencia",
+          "archivo": "ejemplo/tension-renuncia/rodaje.md"
+        },
+        {
+          "nombre": "Hoja de rodaje",
+          "tipo": "checklist",
+          "archivo": "skills/rodaje.md"
+        },
+        {
+          "nombre": "Continuidad de luz",
+          "tipo": "reglas",
+          "archivo": "skills/camara-y-luz.md"
+        },
+        {
+          "nombre": "Plantilla",
+          "tipo": "plantilla",
+          "archivo": "plantillas/tomas.md"
+        },
+        {
+          "nombre": "Ejemplo aprobado",
+          "tipo": "referencia",
+          "archivo": "ejemplo/tension-renuncia/tomas.md"
+        },
+        {
+          "nombre": "Check de tomas y continuidad de luz",
+          "tipo": "check",
+          "archivo": "checks/tomas.mjs"
+        },
+        {
+          "nombre": "Pedir el material",
+          "tipo": "instrucciones",
+          "instrucciones": "Solo con checks/tomas.mjs en 0 y la lista aprobada por el creador: «Graba estas tomas y súbelas con el nombre de su número (T01_a, T01_b…)». Mientras graba, generar los fondos de rodaje.md › ## Fondos."
+        }
+      ]
+    },
+    {
+      "nombre": "Voz",
+      "listo": "audio/voz.wav",
+      "fase": "sonido",
+      "secciones": [
+        {
+          "nombre": "Voz y narración",
+          "tipo": "reglas",
+          "archivo": "skills/sonido.md"
+        },
+        {
+          "nombre": "Música, SFX y mezcla",
+          "tipo": "reglas",
+          "archivo": "skills/sonido.md"
+        },
+        {
+          "nombre": "BPM y SFX medidos",
+          "tipo": "referencia",
+          "archivo": "referencias/ritmo-medido.md"
+        }
+      ]
+    },
+    {
+      "nombre": "Video",
+      "listo": "out/video.mp4",
+      "fase": "video",
+      "secciones": [
+        {
+          "nombre": "Fondos, planos IA y recortes",
+          "tipo": "reglas",
+          "archivo": "skills/fondos-y-recortes.md"
+        },
+        {
+          "nombre": "Índice de material",
+          "tipo": "plantilla",
+          "archivo": "plantillas/material-indice.md",
+          "listo": "material/indice.md"
+        },
+        {
+          "nombre": "Check de material",
+          "tipo": "check",
+          "archivo": "checks/material.mjs"
+        },
+        {
+          "nombre": "Montaje y técnicas",
+          "tipo": "reglas",
+          "archivo": "skills/montaje.md"
+        },
+        {
+          "nombre": "Etalonaje",
+          "tipo": "reglas",
+          "archivo": "skills/color.md"
+        },
+        {
+          "nombre": "Mezcla final",
+          "tipo": "reglas",
+          "archivo": "skills/sonido.md"
+        },
+        {
+          "nombre": "Check del video (formato, ritmo medido, sonoridad)",
+          "tipo": "check",
+          "archivo": "checks/video.mjs"
+        },
+        {
+          "nombre": "Revisión sobre fotogramas",
+          "tipo": "plantilla",
+          "archivo": "plantillas/revision.md",
+          "listo": "out/revision.md"
+        },
+        {
+          "nombre": "Check de fotogramas (holandés, halo, texto, aire)",
+          "tipo": "check",
+          "archivo": "checks/fotogramas.mjs"
+        }
+      ]
+    },
+    {
+      "nombre": "Entrega",
+      "listo": "portada.png",
+      "fase": "entrega",
+      "secciones": [
+        {
+          "nombre": "Portada",
+          "tipo": "reglas",
+          "archivo": "skills/portada.md"
+        }
+      ]
+    }
+  ],
+  "reglas": {
+    "formatoDual": true,
+    "voz": "opcional",
+    "checksNativos": [
+      "audio",
+      "guion",
+      "contraste",
+      "formato"
+    ]
+  },
+  "creado": "2026-12-01T20:39:42.042Z",
+  "actualizado": "2026-12-04T01:05:59.954Z"
+}

@@ -10,7 +10,7 @@ import { TitleBar } from './components/TitleBar';
 import { NavigationRail, TabId } from './components/NavigationRail';
 import { StudioDirector } from './components/StudioDirector';
 import { capacidadesDeProyecto, type EstiloUsuarioConCapacidades } from './useCapacidades';
-import { etapasNativasSegunCapacidades } from './etapasEstilo';
+import { etapasNativasSegunCapacidades, type ProgresoProceso } from './etapasEstilo';
 import type { SettingsSection } from './components/SettingsModal';
 import { PrimerArranque } from './components/PrimerArranque';
 
@@ -287,6 +287,7 @@ export const App: React.FC = () => {
   ];
   });
 
+  const [progresoProceso, setProgresoProceso] = useState<{ projectId: string; datos: ProgresoProceso | null } | null>(null);
   const [activeProjectId, setActiveProjectId] = useState<string>(() => localStorage.getItem('trama_active_project') || projects[0].id);
 
   const projectsRef = React.useRef(projects);
@@ -656,7 +657,9 @@ export const App: React.FC = () => {
       });
 
       if (!res.ok || !res.body) {
-        throw new Error(`Error al sintetizar voz (${res.status})`);
+        // The gateway explains some refusals (e.g. a script with no voice-over); show that instead of the bare status.
+        const detalle = await res.json().then((j) => (typeof j?.error === 'string' ? j.error : ''), () => '');
+        throw new Error(detalle || `Error al sintetizar voz (${res.status})`);
       }
 
       const reader = res.body.getReader();
@@ -1120,6 +1123,8 @@ export const App: React.FC = () => {
     const pideIterarVideoLibre = hasNewMediaAttachment || pideEditarVideo || (
       !pideCopyOPregunta && (
         /\b(?:renderiz\w*|rehacer|rehace|regenera\w*|genera\w*|crea\w*|haz|vuelve\s+a\s+hacer|volver\s+a\s+hacer)\b[\s\S]{0,40}\b(?:el\s+video|otro\s+video|un\s+video|el\s+mp4|libre-salida|propio-salida)\b/i.test(cleanText)
+        // Una corrección directa («quita eso de…», «cambia la parte de…») sobre un video ya entregado es iterar ese video.
+        || /^\s*(?:(?:ok|vale|bueno|mira|oye|pero|y|porfa(?:vor)?)[\s,.:!]+)*(?:quita\w*|saca\w*|elimina\w*|borra\w*|cambia\w*|corrige\w*|arregla\w*|reemplaza\w*|sustituye\w*|agrega\w*|a[ñn]ade\w*|pon(?:le|lo|la)?|modifica\w*|ajusta\w*|acorta\w*|alarga\w*)\b/i.test(cleanText)
         || /\b(?:haz\s+el\s+gancho|hacer\s+el\s+gancho|darle\s+m[aá]s\s+dinamismo|m[aá]s\s+dinamismo|ajusta(?:r)?\s+(?:los\s+)?subt[ií]tulos|cambia\w*\s+(?:la\s+escena|las\s+escenas|el\s+estilo|la\s+m[uú]sica|los\s+subt[ií]tulos|el\s+ritmo|la\s+voz|el\s+audio)|sube\s+el\s+ritmo|reintentar\s+(?:generaci[oó]n\s+libre|edici[oó]n|y\s+corregir)|ya\s+sub[ií]\s+mi\s+grabaci[oó]n|edita(?:r)?\s+el\s+video|fase\s*4)\b/i.test(cleanText)
       )
     );
@@ -2340,6 +2345,7 @@ Puedes revisar el desglose en el panel central o elegir una opción rápida para
         totalWorkMs={totalWorkMs}
         activeWork={activeWork ? { label: activeWork.label, startedAt: activeWork.startedAt } : undefined}
         etapasEstilo={(activeProject.estiloUsuarioId ? activeProject.etapasEstilo : undefined) || etapasNativasSegunCapacidades(capDe(activeProject))}
+        progresoProceso={progresoProceso?.projectId === activeProject.id ? progresoProceso.datos : null}
       />
 
       {/* Cuerpo Principal: Navigation Rail + Vistas */}
@@ -2377,6 +2383,7 @@ Puedes revisar el desglose en el panel central o elegir una opción rápida para
               key={activeProject.id}
               darkMode={darkMode}
               project={activeProject}
+              onProgresoProceso={(datos) => setProgresoProceso({ projectId: activeProject.id, datos })}
               setProject={(val) => {
                 if (typeof val === 'function') {
                   updateProjectById(activeProject.id, val);

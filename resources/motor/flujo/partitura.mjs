@@ -201,6 +201,14 @@ function normalizarCamara(c) {
   return { desde, hasta, sigue: c?.sigue !== false }
 }
 
+/** «destacar» llega a veces como texto, número o lista mixta: siempre sale como lista de palabras sueltas. */
+export function listaDestacar(v) {
+  return [v].flat(Infinity)
+    .filter((x) => typeof x === 'string' || (typeof x === 'number' && Number.isFinite(x)))
+    .flatMap((x) => String(x).split(/[\s,;]+/))
+    .filter(Boolean)
+}
+
 function normalizarElemento(el, j, n, ids, errores, avisos) {
   const e = el && typeof el === 'object' ? { ...el } : {}
   const donde = `Escena ${n}, elemento ${e.id || j + 1}`
@@ -218,13 +226,21 @@ function normalizarElemento(el, j, n, ids, errores, avisos) {
   const entra = e.entra && typeof e.entra === 'object' ? { ...e.entra } : {}
   if (entra.como && !ENTRADAS.includes(entra.como)) errores.push(`${donde}: entrada «${entra.como}» desconocida (usa ${ENTRADAS.join(', ')}).`)
   e.entra = entra
+  if (e.destacar !== undefined) e.destacar = listaDestacar(e.destacar)
   e.acciones = (Array.isArray(e.acciones) ? e.acciones : []).map((a, k) => {
     if (!ACCIONES.includes(a?.hace)) errores.push(`${donde}, acción ${k + 1}: «${a?.hace}» desconocida (usa ${ACCIONES.join(', ')}).`)
     if (a?.en === undefined && a?.t === undefined) errores.push(`${donde}, acción ${k + 1} («${a?.hace}»): falta «en» (las palabras de la locución en que ocurre).`)
     return { ...a }
   })
   for (const t of [e.trato].flat().filter(Boolean)) if (!TRATOS.includes(t)) errores.push(`${donde}: trato «${t}» desconocido (usa ${TRATOS.join(', ')}).`)
+  if (e.tonos !== undefined && !Array.isArray(e.tonos)) e.tonos = typeof e.tonos === 'string' ? [e.tonos] : undefined
+  if (e.etiquetas !== undefined && !Array.isArray(e.etiquetas)) e.etiquetas = typeof e.etiquetas === 'string' ? [e.etiquetas] : undefined
+  if (e.datos !== undefined && !Array.isArray(e.datos)) e.datos = Number.isFinite(Number(e.datos)) ? [Number(e.datos)] : []
+  if (e.filas !== undefined && !Array.isArray(e.filas)) e.filas = []
+  if (e.puntos !== undefined && !Array.isArray(e.puntos)) e.puntos = []
+  if (e.partes !== undefined && !Array.isArray(e.partes)) e.partes = []
   if (Array.isArray(e.hijos)) e.hijos = e.hijos.map((h, k) => normalizarElemento(h, k, n, new Set(), errores, avisos))
+  else if (e.hijos !== undefined) delete e.hijos
   return e
 }
 

@@ -1,0 +1,48 @@
+{
+  "_nota": "Tabla de intención → decisiones permitidas. checks/guion.mjs la usa para exigir coherencia. Un plano puede romperla si su columna de acción incluye «ROMPE: motivo».",
+  "tension": {
+    "escalas": ["primer plano", "primerisimo primer plano", "detalle", "inserto", "plano medio"],
+    "angulos": ["holandes", "picado", "contrapicado", "normal", "cenital"],
+    "paletas": ["fria", "monocromo", "desaturada"],
+    "luz": "lateral dura, clave baja",
+    "kelvin": [5600, 7500],
+    "contraste": "alto",
+    "sonido": "silencio o grave sostenido; sin música rítmica"
+  },
+  "revelacion": {
+    "escalas": ["gran plano general", "plano general", "plano medio", "primer plano", "primerisimo primer plano", "detalle", "inserto"],
+    "angulos": ["normal", "picado", "contrapicado", "cenital", "holandes"],
+    "paletas": ["calida", "fria", "desaturada", "monocromo", "saturada", "neutra"],
+    "luz": "cambio de luz dentro del plano o corte de temperatura respecto al anterior",
+    "kelvin": [2800, 7500],
+    "contraste": "medio-alto",
+    "sonido": "cambio de sección musical o impacto en el corte"
+  },
+  "intimidad": {
+    "escalas": ["primerisimo primer plano", "primer plano", "detalle", "inserto"],
+    "angulos": ["normal"],
+    "paletas": ["calida", "neutra"],
+    "luz": "suave, motivada por ventana o práctica",
+    "kelvin": [2800, 4300],
+    "contraste": "bajo-medio",
+    "sonido": "voz cercana, música baja (−20 a −24 LUFS bajo la voz)"
+  },
+  "euforia": {
+    "escalas": ["gran plano general", "plano general", "plano medio", "primer plano", "primerisimo primer plano", "detalle", "inserto"],
+    "angulos": ["contrapicado", "normal", "picado", "cenital", "holandes"],
+    "paletas": ["saturada", "calida"],
+    "luz": "contraluz con halación",
+    "kelvin": [3200, 6500],
+    "contraste": "alto",
+    "sonido": "música alta, cortes de impacto en el beat"
+  },
+  "contemplacion": {
+    "escalas": ["gran plano general", "plano general", "plano medio", "detalle"],
+    "angulos": ["normal", "cenital"],
+    "paletas": ["desaturada", "neutra", "fria"],
+    "luz": "suave y difusa",
+    "kelvin": [4500, 6500],
+    "contraste": "bajo",
+    "sonido": "ambiente, pocas notas, menos de 100 BPM"
+  }
+}

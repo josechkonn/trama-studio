@@ -22,6 +22,8 @@ import { reglasEficiencia } from './resources/motor/eficiencia.mjs';
 import { seccionEstiloUsuario, aplicarCapacidadesAIntencion } from './resources/motor/estilo-usuario-runtime.mjs';
 import { mcpAjustesEstilo, leerAjustesEstilo, escribirAjustesEstilo } from './resources/motor/ajustes-estilo-mcp.mjs';
 import { leerProceso, resumenProcesoParaDirector } from './resources/motor/proceso-estilo.mjs';
+import { fijarAudioPlano } from './resources/motor/guion-audio.mjs';
+import { rutaGuionTecnico } from './resources/motor/galeria-planos.mjs';
 import { listarArchivosProyecto, rutaSegura } from './resources/motor/archivos-proyecto.mjs';
 import { leerAvanceEnDisco } from './resources/motor/avance-en-disco.mjs';
 import { mcpMesa, leerMesa } from './resources/motor/mesa-mcp.mjs';
@@ -114,7 +116,7 @@ import { crearMotorElevenLabs } from './resources/motor/voz-elevenlabs.mjs';
 import { crearMotorVoiceStudio, debeUsarRespaldoVoiceStudio } from './resources/motor/voz-voicestudio.mjs';
 import { crearMotorTripoWeb } from './tripo-web-engine.mjs';
 import { catalogoParaIA } from './resources/motor/fondos-catalogo.mjs';
-import { leerGuionDeDisco } from './resources/motor/guion-en-disco.mjs';
+import { leerGuionDeDisco, todosPlanosEscena } from './resources/motor/guion-en-disco.mjs';
 import { auditarGuion, REGLAS_COHERENCIA_GUION_COMPACTAS } from './resources/motor/verificar-guion.mjs';
 import { cambiarRaiz, leerPreferencias, guardarPreferencias, volumenDe, espacio, validarDestino, moverContenido, reescribirRutas, rutaVigente, rutaEnTrabajo, estaDentroDe, ARCHIVO_PROYECTOS } from './resources/motor/almacenamiento.mjs';
 import { prepararPerfil, perfilActual, reiniciarPerfil } from './resources/motor/hardware.mjs';
@@ -257,7 +259,8 @@ const PORT = process.env.PORT || 4949;
 const esLocal = (url) => { try { return ['localhost', '127.0.0.1', '[::1]'].includes(new URL(url).hostname); } catch { return false; } };
 app.use((req, res, next) => {
   const origin = req.headers.origin;
-  if (!esLocal(`http://${req.headers.host || ''}`) || (origin && !esLocal(origin))) return res.status(403).json({ success: false, error: 'Origen no permitido' });
+  // Sec-Fetch-Site cubre lo que no manda Origin (<video>/<img> incrustados por una web visitada en el navegador).
+  if (!esLocal(`http://${req.headers.host || ''}`) || (origin && !esLocal(origin)) || req.headers['sec-fetch-site'] === 'cross-site') return res.status(403).json({ success: false, error: 'Origen no permitido' });
   next();
 });
 app.use(cors({ origin: (origin, cb) => cb(null, !origin || esLocal(origin)) }));
@@ -1579,7 +1582,6 @@ app.get('/api/workspace/file', async (req, res) => {
 
     if (req.query.download === '1') res.attachment(basename(targetFile));
     res.setHeader('Accept-Ranges', 'bytes');
-    res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Content-Type', contentType);
 
     if (range) {
@@ -2208,6 +2210,17 @@ async function measureAudioDuration(filePath) {
 
 // Endpoint SSE /api/voice/synthesize-stream: Sintetiza la locución real en Google AI Studio o ElevenLabs (+ cifras.py)
 app.post('/api/voice/synthesize-stream', async (req, res) => {
+  // A script whose every shot uses its scene sound has no voice-over: never fall back to the full script text.
+  {
+    const { projectId: pid = 'default', customText: texto = '', escenas: lista = [], customWorkspacePath: espacio } = req.body || {};
+    if (!String(texto || '').trim()) {
+      let md = '';
+      try { md = readFileSync(rutaGuionTecnico(carpetaInvestigacion(pid, espacio || undefined)), 'utf8'); } catch {}
+      if (todosPlanosEscena({ escenas: lista, md })) {
+        return res.status(400).json({ error: 'Este guion no tiene voz en off: todos los planos usan el sonido de su escena.' });
+      }
+    }
+  }
   res.setHeader('Content-Type', 'text/event-stream');
   res.setHeader('Cache-Control', 'no-cache');
   res.setHeader('Connection', 'keep-alive');
@@ -2329,8 +2342,8 @@ app.post('/api/voice/synthesize-stream', async (req, res) => {
 
     const rawNarration = (String(customText || '').trim())
       || (Array.isArray(escenas) && escenas.length > 0
-        ? escenas.map((e) => e.locucion).join('\n\n')
-        : project.guionData?.escenas?.map((e) => e.locucion).join('\n\n'))
+        ? escenas.filter((e) => e?.audio !== 'escena').map((e) => e.locucion).join('\n\n')
+        : project.guionData?.escenas?.filter((e) => e?.audio !== 'escena').map((e) => e.locucion).join('\n\n'))
       || guionMd
       || project.guionData?.textoCompletoMd
       || leerGuionDeDisco(carpetaInvestigacion(projectId))?.voz.textoFonetico
@@ -5199,6 +5212,17 @@ const VOCES_DIRECTOR_SET = new Set([
 ]);
 
 /**
+ * Un proyecto «libre» con video entra a su rama (que itera sobre el MP4 previo con el mismo estilo) salvo que sea
+ * solo conversación. El cliente puede marcar chatOnly por error ante una corrección («quita eso de…»): si el
+ * clasificador ve un cambio del video, se itera igual en vez de caer al pipeline estándar (video genérico).
+ */
+function entraRamaLibre({ esLibre, hasVideo, chatOnly, intent }) {
+  if (!esLibre) return false;
+  if (!(hasVideo && chatOnly === true)) return true;
+  return intent === 'editar_video' || intent === 'montar_video';
+}
+
+/**
  * Analiza la intención del usuario en el Chat Director respetando la secuencia
  * estricta de etapas de TRAMA Studio: 1. idea -> 2. guion -> 3. voz -> 4. video -> 5. entrega.
  */
@@ -5644,6 +5668,24 @@ app.get('/api/ai/proceso-estilo', async (req, res) => {
     });
   } catch (error) {
     res.status(500).json({ success: false, error: error?.message || String(error) });
+  }
+});
+
+// Sets one shot's audio source («off» voice-over | «escena» recorded scene sound) in guiones/guion.md.
+app.post('/api/ai/plano-audio', async (req, res) => {
+  const { projectId, plano, audio } = req.body || {};
+  const numero = Number(plano);
+  if (!projectId || typeof projectId !== 'string') return res.status(400).json({ success: false, error: 'Falta projectId.' });
+  if (!Number.isInteger(numero) || numero < 1) return res.status(400).json({ success: false, error: 'Plano no válido.' });
+  if (audio !== 'off' && audio !== 'escena') return res.status(400).json({ success: false, error: 'Fuente de audio no válida: usa «off» o «escena».' });
+  try {
+    const ruta = rutaGuionTecnico(carpetaInvestigacion(projectId));
+    if (!existsSync(ruta)) return res.status(404).json({ success: false, error: 'Este proyecto todavía no tiene guion.' });
+    const md = await fs.readFile(ruta, 'utf8');
+    await fs.writeFile(ruta, fijarAudioPlano(md, numero, audio), 'utf8');
+    res.json({ success: true, ok: true, audio });
+  } catch (error) {
+    res.status(/no existe en el guion|tabla técnica/.test(error?.message || '') ? 404 : 500).json({ success: false, error: error?.message || String(error) });
   }
 });
 
@@ -6593,7 +6635,7 @@ async function generarConAcp(req,res,stream) {
     // ESTILO AUDIOVISUAL «LIBRE» (IA AUTÓNOMA SIN SKILLS DE TRAMA):
     // Respeta Parada 2 (Guion) salvo que el usuario ya haya aprobado el guion ('producir_libre'),
     // pedido modo directo ('modoDirecto') o esté iterando sobre un video ya renderizado ('hasVideo').
-    if (esLibre && !(directorState.hasVideo && body.chatOnly === true)) {
+    if (entraRamaLibre({ esLibre, hasVideo: directorState.hasVideo, chatOnly: body.chatOnly, intent: decidirIntencion().intent?.intent })) {
       const started = Date.now();
       const { baseModel, validEffort } = resolveAgyModel(body.model, body.effort);
       const sourceName = isClaudeCodeModel(body.model)
@@ -6699,8 +6741,11 @@ async function generarConAcp(req,res,stream) {
       body.promptTimeoutMs = Math.max(Number(body.promptTimeoutMs) || 0, 60 * 60 * 1000);
 
       const bins = detectarBinariosLocales();
-      const iteracionPrevio = projectCtx.renderPath
-        ? { videoPath: projectCtx.renderPath, revision: projectCtx.videoRevision || 1 }
+      // El estado en memoria se pierde al reiniciar la app: si falta renderPath, se itera sobre el MP4 entregado en disco.
+      const mp4EnDisco = join(cwd, 'libre-salida', 'video.mp4');
+      const videoPrevioLibre = projectCtx.renderPath || (directorState.hasVideo && existsSync(mp4EnDisco) ? mp4EnDisco : '');
+      const iteracionPrevio = videoPrevioLibre
+        ? { videoPath: videoPrevioLibre, revision: projectCtx.videoRevision || 1 }
         : null;
 
       // Si el usuario llegó aquí tras aprobar la recomendación del Modo Creador, conservar el concepto original + su decisión.
@@ -7587,4 +7632,4 @@ if (server) {
   server.keepAliveTimeout = 65_000;
 }
 
-export { buildTramaPrompt, resolveTramaSkillForStyle, clasificarIntencionDirector, esConsultaPostProyecto, buildFollowUpChatPrompt, buildContextualScriptEditSection, app, server };
+export { buildTramaPrompt, resolveTramaSkillForStyle, clasificarIntencionDirector, entraRamaLibre, esConsultaPostProyecto, buildFollowUpChatPrompt, buildContextualScriptEditSection, app, server };

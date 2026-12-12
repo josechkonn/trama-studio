@@ -63,3 +63,4 @@ build/win-redist/*.exe
 
 
 build/runtime/
+!estilos/*/skills/
