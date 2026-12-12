@@ -5212,6 +5212,17 @@ const VOCES_DIRECTOR_SET = new Set([
 ]);
 
 /**
+ * Un proyecto «libre» con video entra a su rama (que itera sobre el MP4 previo con el mismo estilo) salvo que sea
+ * solo conversación. El cliente puede marcar chatOnly por error ante una corrección («quita eso de…»): si el
+ * clasificador ve un cambio del video, se itera igual en vez de caer al pipeline estándar (video genérico).
+ */
+function entraRamaLibre({ esLibre, hasVideo, chatOnly, intent }) {
+  if (!esLibre) return false;
+  if (!(hasVideo && chatOnly === true)) return true;
+  return intent === 'editar_video' || intent === 'montar_video';
+}
+
+/**
  * Analiza la intención del usuario en el Chat Director respetando la secuencia
  * estricta de etapas de TRAMA Studio: 1. idea -> 2. guion -> 3. voz -> 4. video -> 5. entrega.
  */
@@ -6624,7 +6635,7 @@ async function generarConAcp(req,res,stream) {
     // ESTILO AUDIOVISUAL «LIBRE» (IA AUTÓNOMA SIN SKILLS DE TRAMA):
     // Respeta Parada 2 (Guion) salvo que el usuario ya haya aprobado el guion ('producir_libre'),
     // pedido modo directo ('modoDirecto') o esté iterando sobre un video ya renderizado ('hasVideo').
-    if (esLibre && !(directorState.hasVideo && body.chatOnly === true)) {
+    if (entraRamaLibre({ esLibre, hasVideo: directorState.hasVideo, chatOnly: body.chatOnly, intent: decidirIntencion().intent?.intent })) {
       const started = Date.now();
       const { baseModel, validEffort } = resolveAgyModel(body.model, body.effort);
       const sourceName = isClaudeCodeModel(body.model)
@@ -6730,8 +6741,11 @@ async function generarConAcp(req,res,stream) {
       body.promptTimeoutMs = Math.max(Number(body.promptTimeoutMs) || 0, 60 * 60 * 1000);
 
       const bins = detectarBinariosLocales();
-      const iteracionPrevio = projectCtx.renderPath
-        ? { videoPath: projectCtx.renderPath, revision: projectCtx.videoRevision || 1 }
+      // El estado en memoria se pierde al reiniciar la app: si falta renderPath, se itera sobre el MP4 entregado en disco.
+      const mp4EnDisco = join(cwd, 'libre-salida', 'video.mp4');
+      const videoPrevioLibre = projectCtx.renderPath || (directorState.hasVideo && existsSync(mp4EnDisco) ? mp4EnDisco : '');
+      const iteracionPrevio = videoPrevioLibre
+        ? { videoPath: videoPrevioLibre, revision: projectCtx.videoRevision || 1 }
         : null;
 
       // Si el usuario llegó aquí tras aprobar la recomendación del Modo Creador, conservar el concepto original + su decisión.
@@ -7618,4 +7632,4 @@ if (server) {
   server.keepAliveTimeout = 65_000;
 }
 
-export { buildTramaPrompt, resolveTramaSkillForStyle, clasificarIntencionDirector, esConsultaPostProyecto, buildFollowUpChatPrompt, buildContextualScriptEditSection, app, server };
+export { buildTramaPrompt, resolveTramaSkillForStyle, clasificarIntencionDirector, entraRamaLibre, esConsultaPostProyecto, buildFollowUpChatPrompt, buildContextualScriptEditSection, app, server };

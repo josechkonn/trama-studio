@@ -1123,6 +1123,8 @@ export const App: React.FC = () => {
     const pideIterarVideoLibre = hasNewMediaAttachment || pideEditarVideo || (
       !pideCopyOPregunta && (
         /\b(?:renderiz\w*|rehacer|rehace|regenera\w*|genera\w*|crea\w*|haz|vuelve\s+a\s+hacer|volver\s+a\s+hacer)\b[\s\S]{0,40}\b(?:el\s+video|otro\s+video|un\s+video|el\s+mp4|libre-salida|propio-salida)\b/i.test(cleanText)
+        // Una corrección directa («quita eso de…», «cambia la parte de…») sobre un video ya entregado es iterar ese video.
+        || /^\s*(?:(?:ok|vale|bueno|mira|oye|pero|y|porfa(?:vor)?)[\s,.:!]+)*(?:quita\w*|saca\w*|elimina\w*|borra\w*|cambia\w*|corrige\w*|arregla\w*|reemplaza\w*|sustituye\w*|agrega\w*|a[ñn]ade\w*|pon(?:le|lo|la)?|modifica\w*|ajusta\w*|acorta\w*|alarga\w*)\b/i.test(cleanText)
         || /\b(?:haz\s+el\s+gancho|hacer\s+el\s+gancho|darle\s+m[aá]s\s+dinamismo|m[aá]s\s+dinamismo|ajusta(?:r)?\s+(?:los\s+)?subt[ií]tulos|cambia\w*\s+(?:la\s+escena|las\s+escenas|el\s+estilo|la\s+m[uú]sica|los\s+subt[ií]tulos|el\s+ritmo|la\s+voz|el\s+audio)|sube\s+el\s+ritmo|reintentar\s+(?:generaci[oó]n\s+libre|edici[oó]n|y\s+corregir)|ya\s+sub[ií]\s+mi\s+grabaci[oó]n|edita(?:r)?\s+el\s+video|fase\s*4)\b/i.test(cleanText)
       )
     );

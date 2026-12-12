@@ -270,3 +270,57 @@ test('el índice de componentes propios acepta export por defecto o con nombre (
   assert.match(indice, /export default propios/)
   assert.match(indicePropios([]), /const propios: Record<string, unknown> = \{  \}/)
 })
+
+test('normalizarPartitura convierte destacar no-array en string[] válido sin perder palabras clave', () => {
+  const { partitura, errores } = normalizarPartitura({
+    escenas: [{
+      locucion: 'Cien mil apps nuevas cada día',
+      elementos: [
+        { id: 't1', tipo: 'texto', texto: 'Cien mil apps', destacar: 'cien mil', entra: { en: 'Cien' } },
+        { id: 't2', tipo: 'texto', texto: 'Solo 100 apps', destacar: 100, entra: { en: 'mil' } },
+        { id: 't3', tipo: 'texto', texto: 'Dato clave', destacar: true, entra: { en: 'apps' } },
+        { id: 't4', tipo: 'texto', texto: 'Uno dos tres', destacar: ['uno, dos', null, 3], entra: { en: 'nuevas' } },
+        { id: 't5', tipo: 'texto', texto: 'Texto normal', destacar: ['normal'], entra: { en: 'cada' } }
+      ]
+    }]
+  })
+  assert.deepEqual(errores, [])
+  const els = partitura.escenas[0].elementos
+  assert.deepEqual(els[0].destacar, ['cien', 'mil'])
+  assert.deepEqual(els[1].destacar, ['100'])
+  assert.deepEqual(els[2].destacar, [])
+  assert.deepEqual(els[3].destacar, ['uno', 'dos', '3'])
+  assert.deepEqual(els[4].destacar, ['normal'])
+})
+
+test('Texto.tsx renderiza sin fallar aunque destacar no sea un array (regresión map is not a function)', async () => {
+  const esbuild = await import('esbuild')
+  const React = (await import('react')).default
+  const { renderToStaticMarkup } = await import('react-dom/server')
+  const { createRequire } = await import('node:module')
+  const req = createRequire(import.meta.url)
+  const built = await esbuild.build({
+    entryPoints: [fileURLToPath(new URL('../resources/motor/flujo/composicion/kit/Texto.tsx', import.meta.url))],
+    bundle: true,
+    write: false,
+    format: 'cjs',
+    platform: 'node',
+    external: ['react']
+  })
+  const mod = { exports: {} }
+  new Function('require', 'module', 'exports', built.outputFiles[0].text)(req, mod, mod.exports)
+  const { Texto } = mod.exports
+  const paleta = { fondo: '#000000', texto: '#ffffff', acento: '#ff0055' }
+  const est = { visible: true, x: 0.5, y: 0.5, escala: 1, rot: 0, opacidad: 1, blur: 0, revelado: 1, resalte: 0, tx: 0, ty: 0, mezclaColor: 0 }
+  for (const destacar of ['clave', 'clave, dato', 100, true, { palabra: 'clave' }, ['clave', null, 100], ['clave'], undefined]) {
+    const html = renderToStaticMarkup(React.createElement(Texto, {
+      el: { id: 't', tipo: 'texto', texto: 'Dato clave 100', destacar, x: 0.5, y: 0.5, entra: { t: 0, como: 'aparece' }, acciones: [] },
+      est, paleta, fuente: 'Inter', t: 1
+    }))
+    assert.ok(html.includes('clave'), `debe renderizar texto con destacar=${JSON.stringify(destacar)}`)
+    if (destacar === 'clave' || destacar === 'clave, dato' || Array.isArray(destacar)) {
+      assert.ok(html.includes('#ff0055'), `debe resaltar con acento para destacar=${JSON.stringify(destacar)}`)
+    }
+  }
+})
+
