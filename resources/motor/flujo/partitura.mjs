@@ -233,14 +233,6 @@ function normalizarElemento(el, j, n, ids, errores, avisos) {
     return { ...a }
   })
   for (const t of [e.trato].flat().filter(Boolean)) if (!TRATOS.includes(t)) errores.push(`${donde}: trato «${t}» desconocido (usa ${TRATOS.join(', ')}).`)
-  if (e.destacar !== undefined) {
-    const lista = Array.isArray(e.destacar) ? e.destacar : [e.destacar]
-    e.destacar = lista.flatMap((v) => {
-      if (typeof v === 'string') return v.split(/[\s,;]+/).map((s) => s.trim()).filter(Boolean)
-      if (typeof v === 'number' && Number.isFinite(v)) return [String(v)]
-      return []
-    })
-  }
   if (e.tonos !== undefined && !Array.isArray(e.tonos)) e.tonos = typeof e.tonos === 'string' ? [e.tonos] : undefined
   if (e.etiquetas !== undefined && !Array.isArray(e.etiquetas)) e.etiquetas = typeof e.etiquetas === 'string' ? [e.etiquetas] : undefined
   if (e.datos !== undefined && !Array.isArray(e.datos)) e.datos = Number.isFinite(Number(e.datos)) ? [Number(e.datos)] : []
