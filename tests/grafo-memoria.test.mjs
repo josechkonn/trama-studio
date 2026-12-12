@@ -341,7 +341,8 @@ test('integración algoritmo + prompts + MCP creador-trama con Grafo de Memoria'
     })
     const enviar = (msg) => child.stdin.write(`${JSON.stringify(msg)}\n`)
     const esperarId = async (id) => {
-      for (let i = 0; i < 60; i++) {
+      // 15 s: arrancar el proceso MCP tarda bastante más que 3 s cuando la suite completa corre en paralelo.
+      for (let i = 0; i < 300; i++) {
         const hit = respuestas.find((r) => r.id === id)
         if (hit) return hit
         await new Promise((r) => setTimeout(r, 50))
