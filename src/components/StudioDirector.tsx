@@ -301,7 +301,7 @@ export const OperationsLog: React.FC<OperationsLogProps> = ({
 
           {isRunning ? (
             <span className="truncate">
-              {tools.length} {tools.length === 1 ? 'paso' : 'pasos'} · {activeMeta ? `${activeMeta.verb} ${activeMeta.detail}` : 'Trabajando'}
+              {tools.length} {tools.length === 1 ? 'paso' : 'pasos'} · {activeTool?.avance?.texto || (activeMeta ? `${activeMeta.verb} ${activeMeta.detail}` : 'Trabajando')}
             </span>
           ) : (
             <span className="truncate">
@@ -2060,6 +2060,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                   onSynthesizeVoice={onSynthesizeVoice}
                   onOpenVozSettings={onOpenVozSettings}
                   isGenerating={isGenerating}
+                  avanceVoz={liveTools.find((t) => t.status === 'running' && t.avance)?.avance}
                   modosPermitidos={cap.voz.modos}
                 />
               )}

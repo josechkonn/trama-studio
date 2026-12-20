@@ -790,6 +790,8 @@ export interface ToolCall {
   operation?: 'read' | 'write' | 'exec' | 'ai' | 'search';
   target?: string;
   progressText?: string;
+  /** Measured progress of a long step (voice generation). */
+  avance?: { porcentaje: number; texto: string };
   input: Record<string, any>;
   output?: string;
   /** Imágenes producidas por el paso (p. ej. poses generadas con Nano Banana). */

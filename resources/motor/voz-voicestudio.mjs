@@ -20,6 +20,7 @@ import {
   existsSync,
   mkdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   writeFileSync
 } from 'node:fs';
@@ -473,6 +474,11 @@ async function concatenarWavsVoiceStudio(entradas, salida) {
   }
 }
 
+/** File name of one finished batch: same text, voice and settings → same part, so an interrupted voice resumes from it. */
+export function nombreParteVoz({ texto, profileId, lang, speed, motor, instruct = '' }) {
+  return `${createHash('sha1').update(JSON.stringify({ v: 1, texto, profileId, lang, speed, motor, instruct })).digest('hex')}.wav`;
+}
+
 export function dividirTextoEnLotesVoiceStudio(texto, maxChars = 1500) {
   const limpio = String(texto || '').trim();
   if (!limpio || limpio.length <= maxChars) return limpio ? [limpio] : [];
@@ -653,6 +659,7 @@ export function crearMotorVoiceStudio(appSupportDir, { fetchImpl, userDataDir } 
   const carpetaVoz = join(appSupportDir, 'data', 'voz');
   const archivoConfig = join(carpetaVoz, 'voicestudio.json');
   const carpetaTmp = join(carpetaVoz, 'tmp-voicestudio');
+  const carpetaPartes = join(carpetaVoz, 'partes-voicestudio');
   mkdirSync(carpetaVoz, { recursive: true });
 
   const doFetch = (...args) => (fetchImpl || globalThis.fetch)(...args);
@@ -1052,6 +1059,8 @@ export function crearMotorVoiceStudio(appSupportDir, { fetchImpl, userDataDir } 
     const rawTmp = join(carpetaTmp, `gen_${Date.now()}_${Math.random().toString(36).slice(2, 7)}.wav`);
     const lotes = dividirTextoEnLotesVoiceStudio(textoLimpio, 1500);
     const lotesTmp = [];
+    const partes = [];
+    const totalLetras = lotes.reduce((n, l) => n + l.length, 0) || 1;
 
     const sintetizarLote = async (textoLote, destinoWav, indiceLote, totalLotes) => {
       // Fragmentos cortos evitan superar el timeout de 305s por fragmento en MPS (Apple Silicon) con num_step=40.
@@ -1106,11 +1115,16 @@ export function crearMotorVoiceStudio(appSupportDir, { fetchImpl, userDataDir } 
         const doneEv = await leerEventosNdjson(res, {
           onProgress: (ev) => {
             if (!onProgress) return;
-            if (totalLotes > 1 && ev?.tipo === 'fragmento') {
-              onProgress({ ...ev, lote: indiceLote + 1, totalLotes });
-            } else {
-              onProgress(ev);
-            }
+            // Overall fraction of the script already voiced, weighted by the length of each batch.
+            const previas = lotes.slice(0, indiceLote).reduce((n, l) => n + l.length, 0);
+            const hecho = ev.tipo === 'listo' ? 1 : ev.tipo === 'fragmento' && ev.total ? Math.min(1, ev.actual / ev.total) : 0;
+            const conAvance = ev.tipo !== 'aviso' && !(ev.tipo === 'fragmento' && !ev.total);
+            onProgress({
+              ...ev,
+              lote: indiceLote + 1,
+              totalLotes,
+              ...(conAvance ? { avance: Math.min(1, (previas + hecho * (lotes[indiceLote]?.length || 0)) / totalLetras) } : {})
+            });
           },
           motorElegido
         });
@@ -1187,15 +1201,31 @@ export function crearMotorVoiceStudio(appSupportDir, { fetchImpl, userDataDir } 
         for (let i = 0; i < lotes.length; i += 1) {
           const loteWav = join(carpetaTmp, `gen_${Date.now()}_${i}_${Math.random().toString(36).slice(2, 6)}.wav`);
           lotesTmp.push(loteWav);
+          const parte = join(carpetaPartes, nombreParteVoz({ texto: lotes[i], profileId: perfil.id, lang, speed, motor: motorElegido, instruct }));
+          partes.push(parte);
+          const segGuardados = existsSync(parte) ? segundosWav(readFileSync(parte)) : 0;
+          if (segGuardados > 0.3) {
+            // Voiced in an earlier run that was cut off.
+            copyFileSync(parte, loteWav);
+            metaDur += segGuardados;
+            const hechas = lotes.slice(0, i + 1).reduce((n, l) => n + l.length, 0);
+            onProgress?.({ tipo: 'recuperado', lote: i + 1, totalLotes: lotes.length, motor: motorElegido, avance: hechas / totalLetras });
+            continue;
+          }
           const r = await sintetizarLote(lotes[i], loteWav, i, lotes.length);
           metaDur += r.metaDur || 0;
           if (r.metaEngine) metaEngine = r.metaEngine;
+          mkdirSync(carpetaPartes, { recursive: true });
+          copyFileSync(loteWav, `${parte}.tmp`);
+          renameSync(`${parte}.tmp`, parte);
         }
         await concatenarWavsVoiceStudio(lotesTmp, rawTmp);
       }
 
       await masterizarAWavTrama({ entrada: rawTmp, salida });
       writeFileSync(archivoHuella, huella, 'utf8');
+      // The whole voice is saved: its parts are no longer needed.
+      for (const p of partes) rmSync(p, { force: true });
 
       const finalBuf = readFileSync(salida);
       const seg = segundosWav(finalBuf) || metaDur || 1;

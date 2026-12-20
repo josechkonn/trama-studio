@@ -46,6 +46,7 @@ import { crearConfigSonidoLibre, mcpSonido, OPENVERSE_WEB_URL, ClienteAudioLibre
 import { buscarMusicaYoutube } from './resources/motor/sonido/youtube-musica.mjs';
 import { elegirMusicaLibre } from './resources/motor/montaje-material/musica-auto.mjs';
 import { PERFILES, perfilDe, instruccionesSonido } from './resources/motor/sonido/perfiles.mjs';
+import { crearAvanceVoz } from './resources/motor/avance-voz.mjs';
 import { leerCredenciales, sanearCredenciales, sanearTexto } from './resources/motor/tutorial-web/credenciales.mjs';
 import {
   PROVEEDORES_CREADOR,
@@ -2445,9 +2446,15 @@ app.post('/api/voice/synthesize-stream', async (req, res) => {
       const vsInicio = Date.now();
       let ultimoProgresoMs = vsInicio;
       let ultimoMotorProg = '';
+      const avanceVoz = crearAvanceVoz();
+      const enviarAvanceVoz = () => {
+        const avance = avanceVoz.actual();
+        if (avance) sendEvent({ type: 'tool_progress', toolId: vsToolId, message: avance.texto, avance });
+      };
       const keepaliveTimer = setInterval(() => {
         if (runState.aborted || res.writableEnded) return;
         try { res.write(': keepalive\n\n'); } catch {}
+        enviarAvanceVoz();
         const ahora = Date.now();
         if (ahora - ultimoProgresoMs >= 28_000) {
           const seg = Math.round((ahora - vsInicio) / 1000);
@@ -2475,14 +2482,19 @@ app.post('/api/voice/synthesize-stream', async (req, res) => {
             if (runState.aborted || res.writableEnded) return;
             if (ev?.motor) ultimoMotorProg = ev.motor;
             ultimoProgresoMs = Date.now();
+            avanceVoz.registrar(ev);
+            enviarAvanceVoz();
+            const deLote = ev?.totalLotes > 1 ? ` de la parte ${ev.lote}/${ev.totalLotes}` : '';
             if (ev?.tipo === 'enviando') {
               sendEvent({ type: 'thinking_delta', delta: `\n🎛️ Enviando guion a VoiceStudio (${ev.motor || 'local'}) · Voz «${ev.voz || voiceName}»…` });
+            } else if (ev?.tipo === 'recuperado') {
+              sendEvent({ type: 'thinking_delta', delta: `\n↩︎ Parte ${ev.lote}/${ev.totalLotes} recuperada de la generación anterior` });
             } else if (ev?.tipo === 'inicio' && ev.total > 1) {
-              sendEvent({ type: 'thinking_delta', delta: `\n🔊 VoiceStudio (${ev.motor || 'local'}) inició síntesis en ${ev.total} fragmentos…` });
+              sendEvent({ type: 'thinking_delta', delta: `\n🔊 VoiceStudio (${ev.motor || 'local'}) inició síntesis en ${ev.total} fragmentos${deLote}…` });
             } else if (ev?.tipo === 'fragmento') {
               const suf = ev.total ? `${ev.actual}/${ev.total}` : `#${ev.actual}`;
-              sendEvent({ type: 'thinking_delta', delta: `\n✓ Fragmento ${suf} sintetizado en VoiceStudio (${ev.motor || 'local'})…` });
-            } else if (ev?.tipo === 'listo') {
+              sendEvent({ type: 'thinking_delta', delta: `\n✓ Fragmento ${suf}${deLote} sintetizado en VoiceStudio (${ev.motor || 'local'})…` });
+            } else if (ev?.tipo === 'listo' && (ev.lote || 1) === (ev.totalLotes || 1)) {
               sendEvent({ type: 'thinking_delta', delta: `\n🎚️ Audio local listo (${ev.duracion ? `${Number(ev.duracion).toFixed(1)}s` : 'OK'}), masterizando a -16.0 LUFS…` });
             }
           }

@@ -752,7 +752,7 @@ export const App: React.FC = () => {
             setLiveToolsFor(targetProjectId, [...accumulatedTools]);
           } else if (ev.type === 'tool_progress') {
             accumulatedTools = accumulatedTools.map((t) =>
-              t.id === ev.toolId ? { ...t, progressText: ev.message } : t
+              t.id === ev.toolId ? { ...t, progressText: ev.message, avance: ev.avance } : t
             );
             setLiveToolsFor(targetProjectId, [...accumulatedTools]);
           } else if (ev.type === 'tool_complete') {
