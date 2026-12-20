@@ -46,7 +46,7 @@ import { crearConfigSonidoLibre, mcpSonido, OPENVERSE_WEB_URL, ClienteAudioLibre
 import { buscarMusicaYoutube } from './resources/motor/sonido/youtube-musica.mjs';
 import { elegirMusicaLibre } from './resources/motor/montaje-material/musica-auto.mjs';
 import { PERFILES, perfilDe, instruccionesSonido } from './resources/motor/sonido/perfiles.mjs';
-import { leerCredenciales, sanearCredenciales } from './resources/motor/tutorial-web/credenciales.mjs';
+import { leerCredenciales, sanearCredenciales, sanearTexto } from './resources/motor/tutorial-web/credenciales.mjs';
 import {
   PROVEEDORES_CREADOR,
   leerConfigCreador,
@@ -7290,8 +7290,9 @@ async function generarConAcp(req,res,stream) {
         for (const nombre of nombres.filter(n => /\.(md|json|txt)$/i.test(n))) {
           const ruta = join(cwd, sub, nombre);
           try {
-            const caja = { texto: await fs.readFile(ruta, 'utf8') };
-            if (sanearCredenciales(caja, credenciales)) await fs.writeFile(ruta, caja.texto);
+            const texto = await fs.readFile(ruta, 'utf8');
+            const limpio = sanearTexto(texto, credenciales);
+            if (limpio !== texto) await fs.writeFile(ruta, limpio);
           } catch {}
         }
       }
