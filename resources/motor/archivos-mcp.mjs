@@ -16,7 +16,7 @@ import { homedir, platform } from 'node:os'
 import { join, basename, resolve, dirname, sep } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { servirMcp } from './mcp-stdio.mjs'
-import { buscarTexto, leerTexto, novedadesProyecto, proyectosDeCodigo, rutaProhibida } from './investigar-pc.mjs'
+import { buscarTexto, leerTexto, novedadesProyecto, proyectosDeCodigo, real, rutaProhibida } from './investigar-pc.mjs'
 
 const exec = promisify(execFile)
 const IMAGEN = /\.(png|jpe?g|webp|gif|avif|bmp|tiff?|svg)$/i
@@ -103,8 +103,8 @@ async function buscar({ consulta, tipo = 'cualquiera', limite = 25, carpeta }) {
 }
 
 async function listar({ ruta, solo_imagenes = false }) {
-  const p = resolve(ruta || '')
-  if (EXCLUIDAS.test(p + '/') || PROHIBIDAS.test(p)) throw new Error('Esa ubicación no se puede leer.')
+  const p = await real(ruta)
+  if (EXCLUIDAS.test(p + '/')) throw new Error('Esa ubicación no se puede leer.')
   const nombres = (await fs.readdir(p, { withFileTypes: true })).filter((e) => !e.name.startsWith('.'))
   const filas = []
   for (const e of nombres.slice(0, 300)) {
@@ -118,15 +118,22 @@ async function listar({ ruta, solo_imagenes = false }) {
 
 async function copiar({ origen, destino }, PROYECTO) {
   if (!PROYECTO) throw new Error('No hay carpeta de proyecto a la que copiar.')
-  const o = resolve(origen || '')
-  if (EXCLUIDAS.test(o) || PROHIBIDAS.test(o)) throw new Error('Ese origen no se puede copiar.')
-  if (!existsSync(o)) throw new Error(`No existe: ${o}`)
+  let o
+  try { o = await real(origen) } catch (e) { throw new Error(/no se puede/.test(e.message) ? 'Ese origen no se puede copiar.' : e.message) }
+  if (EXCLUIDAS.test(o)) throw new Error('Ese origen no se puede copiar.')
   const d = resolve(PROYECTO, destino || basename(o))
   if (d !== PROYECTO && !d.startsWith(PROYECTO + sep)) throw new Error('El destino debe estar dentro de la carpeta del proyecto.')
+  // The deepest existing folder of the destination, links resolved, must still be inside the project.
+  const raizReal = await fs.realpath(PROYECTO).catch(() => PROYECTO)
+  let existente = dirname(d)
+  while (!existsSync(existente) && existente !== dirname(existente)) existente = dirname(existente)
+  const padreReal = await fs.realpath(existente)
+  if (padreReal !== raizReal && !padreReal.startsWith(raizReal + sep)) throw new Error('El destino debe estar dentro de la carpeta del proyecto.')
   const st = await fs.stat(o)
   await fs.mkdir(st.isDirectory() ? d : dirname(d), { recursive: true })
   if (st.isDirectory()) {
-    await fs.cp(o, d, { recursive: true, filter: (s) => !EXCLUIDAS.test(s) && !PROHIBIDAS.test(s) })
+    // Links inside a copied folder are left out: they could point at anything on the disk.
+    await fs.cp(o, d, { recursive: true, filter: async (s) => !EXCLUIDAS.test(s) && !PROHIBIDAS.test(s) && !(await fs.lstat(s)).isSymbolicLink() })
   } else {
     await fs.copyFile(o, d)
   }

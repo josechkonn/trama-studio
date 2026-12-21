@@ -4,19 +4,20 @@
 import { execFile } from 'node:child_process';
 import { existsSync, promises as fs } from 'node:fs';
 import { homedir, platform } from 'node:os';
-import { basename, join, relative, resolve } from 'node:path';
+import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
 
 const exec = promisify(execFile);
 const barras = (p) => String(p).replace(/\\/g, '/');
-const PROHIBIDA = /(^|\/)(\.ssh|\.gnupg|\.aws|\.azure|\.kube|\.docker|\.password-store|secrets?|\.config\/(gcloud|gh))(\/|$)|\/Library\/(Keychains|Cookies|Messages|Mail|Application Support\/(Google|Firefox|Arc|BraveSoftware|Microsoft Edge|1Password|com\.apple))(\/|$)|\/AppData\/(Local|Roaming)\/(Google|Mozilla|Microsoft\/(Credentials|Protect)|1Password)(\/|$)|(^|\/)(\.env(\..*)?|\.netrc|\.npmrc|\.pypirc|\.git-credentials|credentials(\.json)?|id_(rsa|dsa|ecdsa|ed25519)[^/]*|Login Data|Cookies)$|\.(pem|key|p12|pfx|keychain|kdbx|jks)$/i;
+const PROHIBIDA = /(^|\/)(\.ssh|\.gnupg|\.aws|\.azure|\.kube|\.docker|\.password-store|secrets?|\.config\/(gcloud|gh))(\/|$)|\/Library\/(Keychains|Cookies|Messages|Mail|Application Support\/(Google|Firefox|Arc|BraveSoftware|Microsoft Edge|1Password|com\.apple))(\/|$)|\/AppData\/(Local|Roaming)\/(Google|Mozilla|Microsoft\/(Credentials|Protect)|1Password)(\/|$)|\/Library\/(Safari|Containers|Group Containers|Application Support\/(Slack|discord|WhatsApp|Signal|Telegram[^/]*))(\/|$)|\/\.local\/share\/keyrings(\/|$)|(^|\/)(\.env(\..*)?|\.netrc|\.npmrc|\.pypirc|\.pgpass|\.git-credentials|\.[a-z]*_history|credentials(\.json)?|id_(rsa|dsa|ecdsa|ed25519)[^/]*|Login Data|Cookies)$|\.(pem|key|p12|pfx|keychain|kdbx|jks)$/i;
 const SALTAR = new Set(['node_modules', '.git', 'Library', 'AppData', '$Recycle.Bin', 'dist', 'build', 'out', '.next', 'vendor', '__pycache__', '.venv', 'venv', 'Pods', 'DerivedData', '.Trash']);
 const norm = (t) => String(t).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
 
 /** True for paths that may hold secrets or other apps' private data. */
 export const rutaProhibida = (p) => PROHIBIDA.test(barras(p));
 
-async function real(ruta) {
+/** Real path of `ruta` (links resolved), refused when it or its target is private. */
+export async function real(ruta) {
   const p = resolve(String(ruta || ''));
   if (rutaProhibida(p)) throw new Error('Esa ubicación no se puede leer.');
   let r;
@@ -39,8 +40,10 @@ export async function raicesPorDefecto() {
 }
 
 // Git with every program a repository could define switched off: no hooks, no fsmonitor, no external diff or pager.
-const SEGURO = ['-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null', '-c', 'core.pager=cat', '-c', 'diff.external=', '--no-pager'];
-const PELIGRO = /^(filter\.|diff\..*\.(textconv|command)$|core\.(fsmonitor|hookspath|sshcommand|pager|editor|askpass|gitproxy)$|include\.|includeif\.)/i;
+const NADA = process.platform === 'win32' ? 'false' : '/usr/bin/false';
+const SEGURO = ['-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null', '-c', 'core.pager=cat', '-c', 'diff.external=', '-c', 'log.showSignature=false',
+  '-c', `gpg.program=${NADA}`, '-c', `gpg.openpgp.program=${NADA}`, '-c', `gpg.ssh.program=${NADA}`, '-c', `gpg.x509.program=${NADA}`, '--no-pager'];
+const PELIGRO = /^(filter\.|diff\..*\.(textconv|command)$|core\.(fsmonitor|hookspath|sshcommand|pager|editor|askpass|gitproxy)$|gpg\.|log\.showsignature$|include\.|includeif\.)/i;
 async function git(dir, args, timeout = 8000) {
   try {
     const { stdout } = await exec('git', [...SEGURO, '-C', dir, ...args], { timeout, maxBuffer: 8 * 1024 * 1024, env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0' } });
@@ -48,9 +51,18 @@ async function git(dir, args, timeout = 8000) {
   } catch { return ''; }
 }
 
+// A file of the project read only if it really lives inside it: a tracked link to a key never leaks through it.
+async function leerDentro(dir, nombre) {
+  try {
+    const base = await fs.realpath(dir), p = await fs.realpath(join(dir, nombre));
+    if (!p.startsWith(base + sep) || rutaProhibida(p)) return null;
+    return await fs.readFile(p, 'utf8');
+  } catch { return null; }
+}
+
 async function resumenReadme(dir) {
   for (const n of ['README.md', 'readme.md', 'README', 'README.txt']) {
-    const t = await fs.readFile(join(dir, n), 'utf8').catch(() => null);
+    const t = await leerDentro(dir, n);
     if (t) return (t.split('\n').map((l) => l.trim()).find((l) => l && !/^(#|!\[|<|\[!|---|```)/.test(l)) || '').slice(0, 160);
   }
   return '';
@@ -100,14 +112,16 @@ export async function novedadesProyecto({ ruta, desde = '30 days ago', max = 40 
   const etiquetas = (await git(raiz, ['tag', '--sort=-creatordate'])).split('\n').filter(Boolean).slice(0, 3);
   if (etiquetas.length) partes.push(`Versiones: ${etiquetas.join(', ')}`);
   // Unsaved work: only when the repository defines no program git would run to compute it.
-  const config = await git(raiz, ['config', '--local', '--name-only', '--list']);
-  if (config.split('\n').some((k) => PELIGRO.test(k.trim()))) partes.push('Sin guardar: no se consulta (el proyecto define programas propios de git).');
+  // Every scope the repository controls (its config, worktree config and anything they include), not only --local.
+  const config = await git(raiz, ['config', '--list', '--show-scope', '--name-only']);
+  const propias = config.split('\n').map((l) => l.trim().split(/\s+/)).filter(([alcance]) => alcance && !['global', 'system', 'command'].includes(alcance));
+  if (propias.some(([, k]) => PELIGRO.test(k || ''))) partes.push('Sin guardar: no se consulta (el proyecto define programas propios de git).');
   else {
     const estado = (await git(raiz, ['-c', 'core.untrackedCache=false', 'status', '--porcelain', '--no-renames'])).split('\n').filter(Boolean);
     if (estado.length) partes.push(`Sin guardar (${estado.length}): ${estado.slice(0, 15).map((l) => l.slice(3)).join(', ')}`);
   }
   for (const n of ['CHANGELOG.md', 'CHANGES.md', 'NEWS.md']) {
-    const t = await fs.readFile(join(raiz, n), 'utf8').catch(() => null);
+    const t = await leerDentro(raiz, n);
     if (t) { partes.push(`${n}:\n${t.split('\n').slice(0, 30).join('\n')}`); break; }
   }
   return partes.join('\n').slice(0, 20000);

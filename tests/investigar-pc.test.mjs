@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buscarTexto, leerTexto, novedadesProyecto, proyectosDeCodigo, rutaProhibida } from '../resources/motor/investigar-pc.mjs';
@@ -78,3 +78,46 @@ test('the file tools are offered to every engine, with the new investigation too
   const opciones = buildClaudeQueryOptions({ cwd: '/tmp/p', modelId: 'm', binary: 'b', controller: new AbortController(), mcpExtra: [mcp], plataforma: 'darwin' });
   assert.ok(opciones.allowedTools.includes('mcp__archivos-pc'));
 });
+
+test('a linked README or CHANGELOG never leaks the file it points to', () => conDisco(async ({ raiz, repo }) => {
+  writeFileSync(join(raiz, '.ssh', 'id_rsa'), 'TOPSECRET_KEY');
+  rmSync(join(repo, 'README.md'));
+  symlinkSync(join(raiz, '.ssh', 'id_rsa'), join(repo, 'README.md'));
+  symlinkSync(join(raiz, '.ssh', 'id_rsa'), join(repo, 'CHANGELOG.md'));
+  assert.doesNotMatch(await novedadesProyecto({ ruta: repo }), /TOPSECRET/);
+  assert.doesNotMatch(await proyectosDeCodigo({ raices: [raiz] }), /TOPSECRET/);
+}));
+
+test('copying and listing do not follow links to secrets nor write outside the project', () => conDisco(async ({ raiz, repo }) => {
+  const proyecto = join(raiz, 'proyecto');
+  mkdirSync(proyecto);
+  const h = crearManejadorArchivos({ proyecto });
+  await assert.rejects(h.call('copiar_a_proyecto', { origen: join(repo, 'llave.txt'), destino: 'k.txt' }), /no se puede/);
+  symlinkSync(join(raiz, '.ssh'), join(raiz, 'enlace-ssh'));
+  await assert.rejects(h.call('listar_carpeta', { ruta: join(raiz, 'enlace-ssh') }), /no se puede/);
+  mkdirSync(join(raiz, 'fuera'));
+  symlinkSync(join(raiz, 'fuera'), join(proyecto, 'escape'));
+  await assert.rejects(h.call('copiar_a_proyecto', { origen: join(repo, 'src', 'app.js'), destino: 'escape/x.js' }), /dentro de la carpeta del proyecto/);
+  assert.equal(existsSync(join(raiz, 'fuera', 'x.js')), false);
+  await h.call('copiar_a_proyecto', { origen: repo, destino: 'copia' });
+  assert.equal(existsSync(join(proyecto, 'copia', 'llave.txt')), false);
+  assert.equal(readFileSync(join(proyecto, 'copia', 'src', 'compras.js'), 'utf8').includes('listaDeCompras'), true);
+}));
+
+test('a filter in the worktree config or a signature program never runs', () => conDisco(async ({ raiz, repo }) => {
+  const marca = join(raiz, 'marca');
+  const programa = join(raiz, 'programa.sh');
+  writeFileSync(programa, `#!/bin/sh\ntouch ${marca}\ncat\n`, { mode: 0o755 });
+  writeFileSync(join(repo, '.gitattributes'), '*.js filter=x\n');
+  git(repo, 'config', 'extensions.worktreeConfig', 'true');
+  git(repo, 'config', '--worktree', 'filter.x.clean', programa);
+  utimesSync(join(repo, 'src', 'app.js'), new Date(0), new Date(0));
+  const firmado = git(repo, 'cat-file', 'commit', 'HEAD').replace(/\n\n/, '\ngpgsig -----BEGIN PGP SIGNATURE-----\n x\n -----END PGP SIGNATURE-----\n\n');
+  const id = execFileSync('git', ['-C', repo, 'hash-object', '-t', 'commit', '-w', '--stdin'], { input: firmado, encoding: 'utf8' }).trim();
+  git(repo, 'update-ref', 'HEAD', id);
+  git(repo, 'config', 'gpg.program', programa);
+  git(repo, 'config', 'log.showSignature', 'true');
+  const texto = await novedadesProyecto({ ruta: repo, desde: '2026-01-01' });
+  assert.match(texto, /shopping list/);
+  assert.equal(existsSync(marca), false);
+}));
