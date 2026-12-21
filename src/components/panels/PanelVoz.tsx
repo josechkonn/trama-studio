@@ -936,7 +936,7 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
   const progressRatio = duration > 0 ? Math.min(1, currentTime / duration) : 0;
 
   return (
-    <div className="flex-1 flex flex-col h-full overflow-y-auto p-4 sm:p-6 md:p-8 select-none animate-fadeIn min-w-0">
+    <div className="flex-1 flex flex-col h-full overflow-y-auto p-4 sm:p-6 md:p-8 animate-fadeIn min-w-0">
       <div className="w-full max-w-4xl mx-auto space-y-6 min-w-0">
 
         {/* Encabezado Superior con Acciones */}

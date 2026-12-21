@@ -916,7 +916,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-6 bg-black/50 backdrop-blur-sm select-none animate-fadeIn"
+      className="fixed inset-0 z-50 flex items-center justify-center p-6 bg-black/50 backdrop-blur-sm animate-fadeIn"
       onMouseDown={e => { if (e.target === e.currentTarget && !applying) onClose(); }}
     >
       <div className={`w-full max-w-4xl h-[min(680px,88vh)] rounded-modal border overflow-hidden flex ${t.shell}`}>

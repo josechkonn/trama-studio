@@ -90,7 +90,7 @@ export const PanelGuion: React.FC<PanelGuionProps> = ({
   };
 
   return (
-    <div className="flex-1 flex flex-col h-full overflow-y-auto p-4 sm:p-6 md:p-8 select-none animate-fadeIn min-w-0">
+    <div className="flex-1 flex flex-col h-full overflow-y-auto p-4 sm:p-6 md:p-8 animate-fadeIn min-w-0">
       <div className="w-full max-w-5xl mx-auto space-y-6 min-w-0">
         {/* Encabezado del Panel de Guion */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-800/80">

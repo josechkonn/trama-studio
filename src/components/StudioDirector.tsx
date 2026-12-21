@@ -1943,7 +1943,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
 
   return (
     <div
-      className="flex-1 flex flex-col h-full overflow-hidden select-none relative bg-transparent"
+      className="flex-1 flex flex-col h-full overflow-hidden relative bg-transparent"
       onDragEnter={alEntrarArrastre}
       onDragOver={alArrastrarEncima}
       onDragLeave={alSalirArrastre}

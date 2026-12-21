@@ -1,4 +1,4 @@
-import { app, BrowserWindow, shell, ipcMain, dialog } from 'electron';
+import { app, BrowserWindow, shell, ipcMain, dialog, Menu } from 'electron';
 import os from 'node:os';
 import { existsSync, lstatSync, readFileSync, readlinkSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -84,6 +84,16 @@ function createWindow() {
 
   mainWindow.once('ready-to-show', () => {
     mainWindow?.show();
+  });
+
+  // Right click: copy what is selected, paste into fields.
+  mainWindow.webContents.on('context-menu', (_e, p) => {
+    const items = [];
+    if (p.isEditable) items.push({ role: 'cut', label: 'Cortar', enabled: Boolean(p.selectionText) });
+    if (p.selectionText) items.push({ role: 'copy', label: 'Copiar' });
+    if (p.isEditable) items.push({ role: 'paste', label: 'Pegar' });
+    if (p.isEditable || p.selectionText) items.push({ type: 'separator' }, { role: 'selectAll', label: 'Seleccionar todo' });
+    if (items.length) Menu.buildFromTemplate(items).popup({ window: mainWindow });
   });
 
   // Never leave the studio page: a dropped file or a stray link would replace the whole interface.

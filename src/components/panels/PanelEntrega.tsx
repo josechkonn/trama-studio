@@ -53,7 +53,7 @@ export const PanelEntrega: React.FC<PanelEntregaProps> = ({
     : 'bg-light-elevated hover:border-light-border-strong border border-light-border text-[#141417]';
 
   return (
-    <div className="flex-1 flex flex-col h-full overflow-y-auto p-4 sm:p-6 md:p-8 select-none animate-fadeIn min-w-0">
+    <div className="flex-1 flex flex-col h-full overflow-y-auto p-4 sm:p-6 md:p-8 animate-fadeIn min-w-0">
       <div className="w-full max-w-5xl mx-auto space-y-6 min-w-0">
         <div className={`flex flex-wrap items-center justify-between gap-4 pb-4 border-b ${darkMode ? 'border-dark-border-subtle' : 'border-light-border-subtle'}`}>
           <div>
