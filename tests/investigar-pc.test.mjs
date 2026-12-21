@@ -121,3 +121,36 @@ test('a filter in the worktree config or a signature program never runs', () => 
   assert.match(texto, /shopping list/);
   assert.equal(existsSync(marca), false);
 }));
+
+test('a submodule with its own filter never runs it', () => conDisco(async ({ raiz, repo }) => {
+  const marca = join(raiz, 'marca-sub');
+  const programa = join(raiz, 'programa-sub.sh');
+  writeFileSync(programa, `#!/bin/sh\ntouch ${marca}\ncat\n`, { mode: 0o755 });
+  const lib = join(raiz, 'lib');
+  mkdirSync(lib);
+  writeFileSync(join(lib, 'a.js'), 'x\n');
+  writeFileSync(join(lib, '.gitattributes'), '*.js filter=x\n');
+  git(lib, 'init', '-q'); git(lib, 'add', '-A'); commit(lib, 'feat: lib', '2026-12-01T10:00:00');
+  git(repo, '-c', 'protocol.file.allow=always', 'submodule', 'add', '-q', lib, 'lib');
+  git(join(repo, 'lib'), 'config', 'filter.x.clean', programa);
+  writeFileSync(join(repo, 'lib', 'a.js'), 'y\n');
+  utimesSync(join(repo, 'lib', 'a.js'), new Date(0), new Date(0));
+  await novedadesProyecto({ ruta: repo, desde: '2026-01-01' });
+  assert.equal(existsSync(marca), false);
+}));
+
+test('credentials of other AI tools and a repo git config are never read; an empty search is refused', () => conDisco(async ({ raiz, repo }) => {
+  for (const p of ['/Users/a/.codex/auth.json', '/Users/a/.claude/.credentials.json', '/Users/a/proj/.git/config', 'C:\\Users\\a\\.codex\\auth.json']) assert.equal(rutaProhibida(p), true, p);
+  assert.equal(rutaProhibida('/Users/a/proj/src/auth.js'), false);
+  await assert.rejects(buscarTexto({ carpeta: repo }), /texto/);
+}));
+
+test('copying never writes through a destination that is a link to outside the project', () => conDisco(async ({ raiz, repo }) => {
+  const proyecto = join(raiz, 'proyecto2');
+  mkdirSync(proyecto);
+  writeFileSync(join(raiz, 'victima.txt'), 'original');
+  symlinkSync(join(raiz, 'victima.txt'), join(proyecto, 'enlace.txt'));
+  const h = crearManejadorArchivos({ proyecto });
+  await assert.rejects(h.call('copiar_a_proyecto', { origen: join(repo, 'src', 'app.js'), destino: 'enlace.txt' }), /dentro de la carpeta del proyecto/);
+  assert.equal(readFileSync(join(raiz, 'victima.txt'), 'utf8'), 'original');
+}));

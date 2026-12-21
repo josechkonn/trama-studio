@@ -9,7 +9,7 @@ import { promisify } from 'node:util';
 
 const exec = promisify(execFile);
 const barras = (p) => String(p).replace(/\\/g, '/');
-const PROHIBIDA = /(^|\/)(\.ssh|\.gnupg|\.aws|\.azure|\.kube|\.docker|\.password-store|secrets?|\.config\/(gcloud|gh))(\/|$)|\/Library\/(Keychains|Cookies|Messages|Mail|Application Support\/(Google|Firefox|Arc|BraveSoftware|Microsoft Edge|1Password|com\.apple))(\/|$)|\/AppData\/(Local|Roaming)\/(Google|Mozilla|Microsoft\/(Credentials|Protect)|1Password)(\/|$)|\/Library\/(Safari|Containers|Group Containers|Application Support\/(Slack|discord|WhatsApp|Signal|Telegram[^/]*))(\/|$)|\/\.local\/share\/keyrings(\/|$)|(^|\/)(\.env(\..*)?|\.netrc|\.npmrc|\.pypirc|\.pgpass|\.git-credentials|\.[a-z]*_history|credentials(\.json)?|id_(rsa|dsa|ecdsa|ed25519)[^/]*|Login Data|Cookies)$|\.(pem|key|p12|pfx|keychain|kdbx|jks)$/i;
+const PROHIBIDA = /(^|\/)(\.ssh|\.gnupg|\.aws|\.azure|\.kube|\.docker|\.password-store|secrets?|\.config\/(gcloud|gh))(\/|$)|\/Library\/(Keychains|Cookies|Messages|Mail|Application Support\/(Google|Firefox|Arc|BraveSoftware|Microsoft Edge|1Password|com\.apple))(\/|$)|\/AppData\/(Local|Roaming)\/(Google|Mozilla|Microsoft\/(Credentials|Protect)|1Password)(\/|$)|\/Library\/(Safari|Containers|Group Containers|Application Support\/(Slack|discord|WhatsApp|Signal|Telegram[^/]*))(\/|$)|\/\.local\/share\/keyrings(\/|$)|\/\.codex\/auth\.json$|\/\.claude\/\.credentials\.json$|\/\.git\/(config|modules\/.*\/config)$|(^|\/)(\.env(\..*)?|\.netrc|\.npmrc|\.pypirc|\.pgpass|\.git-credentials|\.[a-z]*_history|credentials(\.json)?|id_(rsa|dsa|ecdsa|ed25519)[^/]*|Login Data|Cookies)$|\.(pem|key|p12|pfx|keychain|kdbx|jks)$/i;
 const SALTAR = new Set(['node_modules', '.git', 'Library', 'AppData', '$Recycle.Bin', 'dist', 'build', 'out', '.next', 'vendor', '__pycache__', '.venv', 'venv', 'Pods', 'DerivedData', '.Trash']);
 const norm = (t) => String(t).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
 
@@ -117,7 +117,7 @@ export async function novedadesProyecto({ ruta, desde = '30 days ago', max = 40 
   const propias = config.split('\n').map((l) => l.trim().split(/\s+/)).filter(([alcance]) => alcance && !['global', 'system', 'command'].includes(alcance));
   if (propias.some(([, k]) => PELIGRO.test(k || ''))) partes.push('Sin guardar: no se consulta (el proyecto define programas propios de git).');
   else {
-    const estado = (await git(raiz, ['-c', 'core.untrackedCache=false', 'status', '--porcelain', '--no-renames'])).split('\n').filter(Boolean);
+    const estado = (await git(raiz, ['-c', 'core.untrackedCache=false', 'status', '--porcelain', '--no-renames', '--ignore-submodules=all'])).split('\n').filter(Boolean);
     if (estado.length) partes.push(`Sin guardar (${estado.length}): ${estado.slice(0, 15).map((l) => l.slice(3)).join(', ')}`);
   }
   for (const n of ['CHANGELOG.md', 'CHANGES.md', 'NEWS.md']) {
@@ -146,6 +146,7 @@ export async function leerTexto({ ruta, desde = 1, lineas = 400 } = {}) {
 /** Lines containing `texto` (case and accents ignored) in the text files under `carpeta`. */
 export async function buscarTexto({ carpeta, texto, max = 50, plazoMs = 8000 } = {}) {
   const base = await real(carpeta);
+  if (typeof texto !== 'string' || !texto.trim()) throw new Error('Falta el texto a buscar.');
   const busca = norm(texto).trim();
   if (busca.length < 2) throw new Error('Falta qué buscar.');
   const hasta = Date.now() + plazoMs, salida = [];

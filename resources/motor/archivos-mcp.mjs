@@ -129,6 +129,8 @@ async function copiar({ origen, destino }, PROYECTO) {
   while (!existsSync(existente) && existente !== dirname(existente)) existente = dirname(existente)
   const padreReal = await fs.realpath(existente)
   if (padreReal !== raizReal && !padreReal.startsWith(raizReal + sep)) throw new Error('El destino debe estar dentro de la carpeta del proyecto.')
+  // A destination that is already a link would make the copy write wherever it points.
+  if (await fs.lstat(d).then((x) => x.isSymbolicLink(), () => false)) throw new Error('El destino debe estar dentro de la carpeta del proyecto.')
   const st = await fs.stat(o)
   await fs.mkdir(st.isDirectory() ? d : dirname(d), { recursive: true })
   if (st.isDirectory()) {
