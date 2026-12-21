@@ -28,6 +28,7 @@ import { listarArchivosProyecto, rutaSegura } from './resources/motor/archivos-p
 import { leerAvanceEnDisco } from './resources/motor/avance-en-disco.mjs';
 import { mcpMesa, leerMesa } from './resources/motor/mesa-mcp.mjs';
 import { mcpReferenciasPlano } from './resources/motor/referencia-plano/mcp.mjs';
+import { mcpEscenaDigital } from './resources/motor/escena-digital/mcp.mjs';
 import { pideSintetizarVoz, pideGrabarVozPropia, nombraOtroPaso } from './resources/motor/director-voz.mjs';
 import { leerReferencias } from './resources/motor/referencia-plano/generar.mjs';
 import { leerEstiloUsuario } from './resources/motor/estilos-paquete.mjs';
@@ -3771,6 +3772,7 @@ async function ejecutarAcp(body,onEvent=()=>{},res=null,validateResponse=null,{k
       const camposPropios=est?.capacidades?.camposPropios||[];
       if(est?.capacidades?.paneles?.mesa)body={...body,mcpExtra:[...(body.mcpExtra||[]),...mcpMesa({proyecto:cwd})]};
       if(est?.capacidades?.paneles?.referencias)body={...body,mcpExtra:[...(body.mcpExtra||[]),...mcpReferenciasPlano({proyecto:cwd,appSupport:TRAMA_APP_SUPPORT,dirEstilo:join(workspaceConfig.rootPath||getDefaultWorkspace(),'estilos-usuario',est.manifest.id)})]};
+      if(est?.capacidades?.paneles?.material)body={...body,mcpExtra:[...(body.mcpExtra||[]),...mcpEscenaDigital({proyecto:cwd,formato:body.format})]};
       if(camposPropios.length){
         const mcp=mcpAjustesEstilo({proyecto:cwd,camposPropios});
         if(mcp.length){

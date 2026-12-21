@@ -18,7 +18,7 @@ import { resolverBinario } from '../plataforma.mjs';
 import { ffmpegBin, masterVideo } from '../medicion.mjs';
 import { estiloUsuarioParaManifest } from '../estilo-usuario-runtime.mjs';
 import { tieneCroma } from './croma.mjs';
-import { FPS, planosDeGuionTecnico, materialDeIndice, asignarMaterial, cronometrar, aplicarTramos, ritmoLegible, duracionEscena, desplazarVoz } from './plan.mjs';
+import { FPS, planosDeGuionTecnico, materialDeIndice, asignarMaterial, cronometrar, aplicarTramos, ritmoLegible, duracionEscena, desplazarVoz, esDigital } from './plan.mjs';
 import { paletasDeColor, filtroColor, filtroTexturas, transicionesDe, filtroPlano, frasesDe, tituloDeGuion, subtitulosAss, eventosSonido, composicionDePlano, esTomaEstatica } from './acabado.mjs';
 import { usaCineAdaptativo, documentosCine, grafoSubtitulosCine } from './subtitulos-cine.mjs';
 import { analizarEspacio } from './espacio.mjs';
@@ -27,6 +27,8 @@ import { extraerAudioEscena, componerVozEscena, palabrasDeEscena, fusionarPalabr
 import { mezclarSonido, leerPlan } from '../sonido/motor.mjs';
 import { idPerfilConKit } from '../sonido/perfiles.mjs';
 import { kitPorDefecto } from '../kit/catalogo.mjs';
+import { ajustarDigitales } from '../escena-digital/montaje.mjs';
+import { BANDA_SUBTITULOS } from '../escena-digital/esquema.mjs';
 
 const exec = promisify(execFile);
 const AQUI = dirname(fileURLToPath(import.meta.url)).replace(/app\.asar(?=[\\/]|$)/, 'app.asar.unpacked');
@@ -287,7 +289,8 @@ export function crearMontajeMaterial({ dirFor, transcribe, elegirTramos = null, 
 
       onEvent({ type: 'tool_start', tool: { id: 't_tramos', name: 'Tramos', target: 'el director elige el tramo de cada toma', status: 'running', input: {} } });
       for (const archivo of new Set(medido.planos.map((p) => p.archivo))) if (!(archivo in largos)) largos[archivo] = IMAGENES.has(extname(archivo).toLowerCase()) ? 0 : await duracion(join(body.researchPath, 'material', archivo));
-      const { montaje, origen } = await tramosDelDirector({ body, researchPath: body.researchPath, planos: medido.planos, largos, elegirTramos, onEvent, signal });
+      const filmados = medido.planos.filter((p) => !esDigital(p)); // a digital scene always starts at its first frame
+      const { montaje, origen } = await tramosDelDirector({ body, researchPath: body.researchPath, planos: filmados, largos, elegirTramos: filmados.length ? elegirTramos : null, onEvent, signal });
       // The director may end a scene shot (`hasta`) earlier or later than planned: the timeline is laid again with it.
       if (hayEscena && montaje) {
         const antes = medido.planos.filter((p) => p.audio === 'escena').map((p) => p.duracion);
@@ -301,6 +304,17 @@ export function crearMontajeMaterial({ dirFor, transcribe, elegirTramos = null, 
       const fin = montaje?.fin != null && Number.isFinite(Number(montaje.fin)) && Number(montaje.fin) < total ? Number(montaje.fin) : null;
       if (fin !== null) tramos.planos = recortarAlFin(tramos.planos, fin);
       onEvent({ type: 'tool_complete', toolId: 't_tramos', output: montaje ? `Tramos del director (${origen}).${tramos.avisos.length ? `\n⚠ ${tramos.avisos.join('\n⚠ ')}` : ''}` : `⚠ Sin tramos del director (${origen}): cada toma empieza al principio.` });
+
+      const formato = body.format === 'vertical' ? 'vertical' : 'horizontal';
+      const digitales = tramos.planos.filter(esDigital);
+      if (digitales.length) {
+        onEvent({ type: 'tool_start', tool: { id: 't_digital', name: 'Escenas digitales', target: `${digitales.length} en ${formato === 'vertical' ? '9:16' : '16:9'}, al ritmo de tu voz`, status: 'running', input: {} } });
+        const enMontaje = words.map((w) => ({ texto: w.text, t: desplazarVoz(w.start, medido.cortes) }));
+        const r = await ajustarDigitales({ proyecto: body.researchPath, planos: digitales, palabras: enMontaje, formato, signal });
+        medido.avisos.push(...r.avisos);
+        for (const p of tramos.planos) if (r.subtitulos.has(p.numero)) p.digital = { subtitulos: r.subtitulos.get(p.numero) };
+        onEvent({ type: 'tool_complete', toolId: 't_digital', output: `${r.hechas} ajustadas a la voz, ${digitales.length - r.hechas} sin cambios.${r.avisos.length ? `\n⚠ ${r.avisos.join('\n⚠ ')}` : ''}` });
+      }
 
       onEvent({ type: 'tool_start', tool: { id: 't_musica', name: 'Música', target: 'cama musical bajo tu voz', status: 'running', input: {} } });
       let musica = 'sin música';
@@ -317,7 +331,6 @@ export function crearMontajeMaterial({ dirFor, transcribe, elegirTramos = null, 
       }
       onEvent({ type: 'tool_complete', toolId: 't_musica', output: musica });
 
-      const formato = body.format === 'vertical' ? 'vertical' : 'horizontal';
       const { ancho, alto } = LIENZOS[formato];
       const manifest = {
         schema: 1, style: 'montaje-material', projectId: body.projectId, projectDir: dir,
@@ -325,10 +338,10 @@ export function crearMontajeMaterial({ dirFor, transcribe, elegirTramos = null, 
         format: formato, fps: FPS, width: ancho, height: alto,
         audio: { path: conVoz ? body.audioPath : null, duration: total, sha256: huella, ...(medido.cortes?.length ? { duracionVoz: totalVoz, cortes: medido.cortes } : {}) },
         ...(fin !== null ? { fin } : {}),
-        firmaTramos: firmaDe(medido.planos),
+        firmaTramos: firmaDe(medido.planos.filter((p) => !esDigital(p))),
         researchPath: body.researchPath,
         kit,
-        planos: tramos.planos.map((p) => ({ numero: p.numero, escena: p.escena, archivo: p.archivo, tipo: p.tipo, fuente: p.fuente, inicio: p.inicio, duracion: p.duracion, desde: p.desde, locucion: p.locucion, audio: p.audio || 'off', ...(p.dialogoEscena ? { dialogoEscena: p.dialogoEscena } : {}), movimiento: p.movimiento, texto: p.texto, transicion: p.transicion })),
+        planos: tramos.planos.map((p) => ({ numero: p.numero, escena: p.escena, archivo: p.archivo, tipo: p.tipo, fuente: p.fuente, inicio: p.inicio, duracion: p.duracion, desde: p.desde, locucion: p.locucion, audio: p.audio || 'off', ...(p.dialogoEscena ? { dialogoEscena: p.dialogoEscena } : {}), movimiento: p.movimiento, texto: p.texto, transicion: p.transicion, ...(p.digital ? { digital: p.digital } : {}) })),
         avisos: medido.avisos,
         production: { status: 'ready', engine: 'montaje-material', alignmentWarning: medido.avisos.length ? `${medido.avisos.length} planos sin anclar` : undefined }
       };
@@ -379,7 +392,9 @@ export function crearMontajeMaterial({ dirFor, transcribe, elegirTramos = null, 
         const dur = p.duracion.toFixed(3);
         const imagen = IMAGENES.has(extname(fuente).toLowerCase());
         // Scene grade, then the cut transitions and the in-shot push-in (acabado.mjs).
-        const acabado = [...filtroColor(paletas.get(p.escena), kit.color), ...filtroPlano({ duracion: p.duracion, entrada: transiciones[i], salida: transiciones[i + 1] || null, movimiento: p.movimiento, imagen, ancho, alto, config: kit.transiciones })];
+        // A digital scene already has its final colours and its own movement: neither grade nor push-in on top.
+        const digital = esDigital(p);
+        const acabado = [...(digital ? [] : filtroColor(paletas.get(p.escena), kit.color)), ...filtroPlano({ duracion: p.duracion, entrada: transiciones[i], salida: transiciones[i + 1] || null, movimiento: digital ? 'fijo' : p.movimiento, imagen, ancho, alto, config: kit.transiciones })];
         estaticas.push(esTomaEstatica(p.movimiento, { imagen, transforma: acabado.some((f) => f.startsWith('scale=')) }));
         const args = imagen
           ? ['-loop', '1', '-t', dur, '-i', fuente, '-vf', [encuadre, ...acabado].join(','), '-an', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-pix_fmt', 'yuv420p', '-t', dur]
@@ -446,7 +461,10 @@ export function crearMontajeMaterial({ dirFor, transcribe, elegirTramos = null, 
       } catch {}
       if (cortes.length) frases = frasesDe(fusionarPalabras({ voz: palabrasVoz, cortes, escena: palabrasEscena }), manifest.planos, kit.subtitulos);
       else frases = frasesDe(palabrasVoz, manifest.planos, kit.subtitulos);
+      // A digital scene writes its own words: no subtitle or title over it, unless the scene left the band for them.
+      frases = frases.filter((f) => { const p = manifest.planos[f.plano]; return !(p && esDigital(p) && !p.digital?.subtitulos); });
       const titulos = manifest.planos.flatMap((p, i) => {
+        if (esDigital(p)) return [];
         const t = tituloDeGuion(p.texto);
         return t ? [{ ...t, plano: i, inicio: p.inicio, fin: p.inicio + p.duracion }] : [];
       });
@@ -464,6 +482,7 @@ export function crearMontajeMaterial({ dirFor, transcribe, elegirTramos = null, 
         }
         const analisis = await espacio(frames, { signal: controller.signal });
         composiciones = analisis.map((a, i) => {
+          if (esDigital(manifest.planos[i])) { const { x0, y0, x1, y1 } = BANDA_SUBTITULOS[manifest.format]; return { ...composicionDePlano(null, manifest.format), cajas: [{ x0, y0, x1, y1, alinear: 'centro' }] }; }
           const comp = composicionDePlano(a, manifest.format, { estable: estatica[i] });
           if (!cine) return comp;
           const plano = manifest.planos[i] || {};
