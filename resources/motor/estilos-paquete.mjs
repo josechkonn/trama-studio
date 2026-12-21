@@ -270,6 +270,12 @@ export function verificarEstiloNativo({ manifest, skillMd = '', archivos = [], i
   } else {
     const vp = validarPlanificacion(planificacion, { archivos: rutas });
     if (!vp.valido) errores.push(...vp.problemas.map((p) => `planificacion.json: ${p}`));
+    // Styles that edit recorded material decide the medium of every shot and refuse stock shots (cine-director level).
+    const ids = vp.valido ? vp.planificacion.propias.map((p) => `${p.id} ${p.descripcion}`.toLowerCase()) : [];
+    if (estricto && vp.valido && interfaz?.paneles?.material) {
+      if (!ids.some((t) => /digital/.test(t) && /c[aá]mara/.test(t))) errores.push('planificacion.json: el estilo monta material grabado y no decide si cada toma va con cámara o digital. Añade en "propias" una dimensión «medio»: cámara o escena digital con los archivos reales, y por qué.');
+      if (!ids.some((t) => /otro video|gen[eé]ric|solo[- ]aqu/.test(t))) errores.push('planificacion.json: falta en "propias" una dimensión que obligue a cada toma a tener lo que no serviría para otro video (lugar, objeto o gesto propio de la historia).');
+    }
     if (estricto && vp.valido && !vp.planificacion.reglas.length) {
       errores.push('planificacion.json no lista reglas propias (luz, encuadre, técnica de cine y de edición): sin ellas cada escena se planificaría de forma genérica.');
     }
