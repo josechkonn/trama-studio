@@ -5264,6 +5264,14 @@ function clasificarIntencionDirector(topic = '', state = {}) {
     return { intent: hasGuion ? 'chat' : 'crear_guion', allowed: true, etapaActual };
   }
 
+  // 0. A question about what already exists (the script, a shot, a take, a style rule) is explained, never turned into
+  // the next document or an edit, unless it is a request phrased as a question («¿puedes cambiar…?»).
+  const pideCambioCortes = /^\s*¿?\s*(?:puedes|podr[ií]as|me\s+(?:puedes|podr[ií]as)|quiero\s+que|haz|cambia|pon|quita|a[ñn]ade|agrega)(?![a-záéíóúñ])/i.test(t);
+  const pideOtroVideo = /\b(?:un|otro|nuevo)\s+video\b|\bvideo\s+(?:sobre|de|acerca)\b|\bgui[oó]n\s+sobre\b/i.test(t);
+  const pideExplicacion = !pideCambioCortes && !pideOtroVideo && (hasIdea || hasGuion || hasVideo)
+    && /(?:^|[^a-záéíóúñ])(?:no\s+(?:entiendo|entend[ií]|me\s+queda\s+claro|s[eé]\s+(?:qu[eé]|c[oó]mo|por\s+qu[eé]))|expl[ií]ca(?:me|nos)|me\s+explicas|por\s+qu[eé]|qu[eé]\s+(?:significa|quiere\s+decir|es\s+(?:el|la|un|una|eso|esto))|a\s+qu[eé]\s+te\s+refieres|para\s+qu[eé]\s+(?:sirve|es)|c[oó]mo\s+(?:se\s+)?(?:graba|grabo|ruedo|filmo|hago|hace))(?![a-záéíóúñ])/i.test(t);
+  if (pideExplicacion) return { intent: 'chat', allowed: true, etapaActual, strictReadOnly: true, explicar: true };
+
   // 1. Consultas conversacionales, preguntas, copy para redes (TikTok, YouTube, Reels, Shorts, títulos, hashtags, dudas, opiniones)
   const pideCopyOPregunta = /\b(?:descripci[oó]n|descripciones|tiktok|reels?|shorts?|youtube|instagram|linkedin|twitter|x\.com|redes sociales|post|carrusel|copys?|caption|hashtags?|etiquetas|tags|t[ií]tulos? para|miniatura|thumbnail|resumen|explica|expl[ií]came|qu[eé] opinas|qu[eé] te parece|c[oó]mo subo|c[oó]mo publico|dame ideas de|me podr[ií]as dar|puedes darme|ay[uú]dame con)\b/i.test(t)
     || /^[¿?]|(?:\?\s*$)/i.test(t);
@@ -5557,6 +5565,17 @@ function parseAccionDirector(text = '') {
   return { limpio, directorAction };
 }
 
+// The creator asked about something already made or said they do not understand it: this turn only explains.
+function bloqueExplicar(cwd) {
+  return `
+
+EL USUARIO PREGUNTA O NO ENTIENDE ALGO: este turno es para explicárselo bien, no para avanzar.
+- Antes de responder abre los documentos reales del proyecto en ${cwd} (guion.md, tratamiento.md, color.md, rodaje.md, tomas.md, material/indice.md, referencias/ y guiones/) y cita el plano, la toma o la fila de la que hablas.
+- Explica con palabras sencillas qué significa cada término (escala, ángulo, lente, «solo aquí», «lugar», momentos de una escena digital…), por qué se decidió así y, si es una toma, cómo grabarla paso a paso. Usa ejemplos si ayudan y extiéndete lo que haga falta.
+- No reescribas documentos, no lances acciones ni pases a la siguiente etapa. Si al explicarlo ves algo que conviene cambiar, propónselo y espera a que lo pida.
+- Sus preguntas generales de cine, edición o de la app se responden con la misma libertad.`;
+}
+
 function buildFollowUpChatPrompt({ topic, style, format, projectContext = {}, state = {}, cwd, workspace = '', memoriaContexto = '', strictReadOnly = false, historial = [] }) {
   const titulo = projectContext.titulo || projectContext.guionData?.titulo || projectContext.ideaData?.tema || 'Proyecto actual';
   const premisa = projectContext.ideaData?.premisa || '';
@@ -5613,7 +5632,7 @@ IMPORTANTE — FUNCIONA COMO ASISTENTE IA COMPLETO EN CUALQUIER MOMENTO:
 - Si el usuario te pide recordar una regla o preferencia para futuros videos (p. ej. qué carpeta/versión de personaje usar según lo que pida), guárdala en una nota de memoria dentro de \`${workspace ? join(workspace, 'memoria') : join(cwd, 'memoria')}\` (o en la bóveda de memoria de TRAMA) para que todos los futuros videos la respeten.
 - NO sobrescribas ni regeneres por tu cuenta los archivos de producción del video actual (\`guiones/guion.md\`, \`guiones/segments.json\`, \`guiones/flujo.json\`, \`libre-salida/video.mp4\`) a menos que el usuario pida explícitamente editarlos.
 - NO devuelvas bloques JSON de guion ({ "idea": ..., "guion": ... }).
-- Responde directamente en el chat en español con formato Markdown claro y breve a lo que pide el usuario, apoyándote en el contexto real de su video.${instruccionesSecuencia}
+- Responde directamente en el chat en español con formato Markdown claro${state.explicar ? '' : ' y breve'} a lo que pide el usuario, apoyándote en el contexto real de su video.${instruccionesSecuencia}${state.explicar ? bloqueExplicar(cwd) : ''}
 
 CONTEXTO DEL PROYECTO ACTUAL:
 - Título: "${titulo}"
@@ -6964,7 +6983,7 @@ async function generarConAcp(req,res,stream) {
         style: body.style,
         format: body.format,
         projectContext: projectCtx,
-        state: directorState,
+        state: { ...directorState, explicar: Boolean(routeDecision.explicar) },
         cwd,
         workspace,
         memoriaContexto,
