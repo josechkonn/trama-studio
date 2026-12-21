@@ -19,7 +19,9 @@ Este estilo NUNCA empieza pidiendo una grabación. No se pide subir video, no se
 - **Equipo real**: qué móvil o cámara y qué lentes (gran angular, principal, tele 2x/3x), trípode, gimbal, luces (¿regulan temperatura?), tela lisa para recorte, micrófono.
 - **Rodable sin ayuda**: qué planos puede hacer la persona sola. Si está sola, nada de seguimientos ni planos con operador: todo en trípode, insertos o recorte+fondo.
 
-Un plano que viole los límites no se escribe: se convierte en `generado-ia`, `3d` o `recorte+fondo`.
+Antes de proponer, mira lo que ya existe: si el tema es algo del creador (su proyecto, su app, su video, «lo nuevo de…»), investígalo en su ordenador con las herramientas de archivos y proyectos antes de preguntar. Lo que encuentres da los hechos y los archivos de las escenas digitales.
+
+Un plano que viole los límites no se escribe: se convierte en `digital` (si existe el archivo), `generado-ia`, `3d` o `recorte+fondo`.
 
 ## Si el creador ya trae una grabación (se pregunta en el paso 0, no se supone)
 Se usa como material, no como guion: se escribe igual el guion técnico y en `material/indice.md` se marca qué planos cubre ese archivo y cuáles faltan por grabar o generar.

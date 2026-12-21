@@ -19,7 +19,10 @@ const fondos = new Map((fondosT?.rows || []).map(f => [norm(col(f, 'fondo')).mat
 for (const s of ['## locaciones', '## objetos', '## vestuario', '## equipo', '## orden de grabacion']) if (!norm(rod).includes(s)) errores.push(`rodaje.md: falta la sección «${s.replace('## ', '## ')}».`);
 
 const tm = leer(dir, 'tomas.md');
+const hayRodaje = [...planos.values()].some(p => vocab.fuentesDeRodaje.includes(p.fuente));
+const digitales = [...planos.values()].filter(p => p.fuente === 'digital').length;
 const t = tablaCon(tm, ['toma', 'planos', 'locacion', 'posicion', 'encuadre', 'lente', 'luz', 'que hago', 'que digo', 'grabar', 'fondo', 'variantes', 'hecha']);
+if (!hayRodaje) salir(0, [], [], 'tomas.md · nada que grabar: todo el video es digital o generado');
 if (!t || !t.rows.length) salir(1, ['tomas.md necesita la tabla | toma | planos | locación | posición de cámara | encuadre y altura | lente | luz | acción y gesto | qué digo o dónde miro | grabar (s) | fondo liso | variantes | hecha | (ver plantillas/tomas.md).']);
 
 const DIRS = ['izquierda', 'derecha', 'frontal', 'lateral', 'contraluz', 'cenital', 'abajo', 'arriba'];
@@ -74,7 +77,7 @@ for (const f of t.rows) {
   }
 }
 for (const [id, p] of planos) if (vocab.fuentesDeRodaje.includes(p.fuente) && !cubiertos.has(id)) errores.push(`El plano ${id} (${p.fuente}) no tiene toma en tomas.md.`);
-if (!hayObjeto) errores.push('La lista no tiene ninguna toma de objeto, pantalla o detalle: sin ellas el video solo muestra el ánimo, no la historia.');
+if (!hayObjeto && !digitales) errores.push('La lista no tiene ninguna toma de objeto, pantalla o detalle: sin ellas el video solo muestra el ánimo, no la historia.');
 // Shot references (paneles.referencias): each take should carry the distance and height from its reference sheet.
 let indiceRef = null;
 try { indiceRef = JSON.parse(leer(dir, 'referencias/indice.json', {obligatorio: false}) || 'null'); } catch {}
@@ -82,7 +85,8 @@ if (indiceRef?.planos?.length) {
   const sinRef = t.rows.filter(f => !/referencias\/p\d+/i.test(col(f, 'encuadre'))).map(f => col(f, 'toma'));
   if (sinRef.length) avisos.push(`Tomas sin su referencia de plano en «encuadre y altura de cámara» (referencias/P0N.png con distancia y altura): ${sinRef.join(', ')}.`);
 } else if (!indiceRef) avisos.push('No hay referencias de plano (referencias/indice.json): genéralas con generar_referencias antes de grabar.');
-if (posiciones.size < 2) errores.push(`Las tomas de la persona salen de ${posiciones.size} posición de cámara; hacen falta al menos 2 (P1, P2) con otro eje físico. Reencuadrar la misma toma no es un segundo ángulo.`);
+const conPersona = [...planos.values()].filter(p => vocab.fuentesPersona.includes(p.fuente)).length;
+if (conPersona > 1 && posiciones.size < 2) errores.push(`Las tomas de la persona salen de ${posiciones.size} posición de cámara; hacen falta al menos 2 (P1, P2) con otro eje físico. Reencuadrar la misma toma no es un segundo ángulo.`);
 const n = norm(tm);
 if (!n.includes('## checklist de rodaje')) errores.push('tomas.md: falta «## Checklist de rodaje».');
 if (!n.includes('## nomenclatura')) errores.push('tomas.md: falta «## Nomenclatura» (T01_a.mov, T01_b.mov…).');

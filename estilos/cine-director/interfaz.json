@@ -53,6 +53,28 @@
       "destino": "ambos"
     },
     {
+      "id": "mezcla",
+      "tipo": "select",
+      "etiqueta": "Mezcla",
+      "ayuda": "Cuánto puede contarse con escenas digitales en vez de cámara. En Auto, la IA elige plano a plano.",
+      "opciones": [
+        {
+          "valor": "auto",
+          "etiqueta": "Auto"
+        },
+        {
+          "valor": "mas-camara",
+          "etiqueta": "Más cámara"
+        },
+        {
+          "valor": "mas-digital",
+          "etiqueta": "Más digital"
+        }
+      ],
+      "defecto": "auto",
+      "destino": "ambos"
+    },
+    {
       "id": "punto-partida",
       "tipo": "select",
       "etiqueta": "Inicio",

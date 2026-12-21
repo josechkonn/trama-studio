@@ -12,3 +12,6 @@
 ## Reglas de paso
 - E1→E2: …
 - E2→E3: …
+
+## Escenas digitales
+Papel {#…}, tinta {#…}, acento {#…}, golpe {#…}: los mismos en todo el video, sacados de las paletas de arriba. Contraste ≥ 4,5:1 entre papel y tinta.

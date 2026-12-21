@@ -9,7 +9,7 @@ const dir = proyecto();
 const errores = [];
 const avisos = [];
 const g = tablaCon(leer(dir, 'guion.md'), ['#', 'fuente']);
-const planos = new Map(g.rows.map(f => [String(num(col(f, '#'))), norm(col(f, 'fuente'))]));
+const planos = new Map(g.rows.map(f => [String(num(col(f, '#'))), norm(col(f, 'fuente')).split(/ ·|\(/)[0].trim()]));
 const tomas = new Set((tablaCon(leer(dir, 'tomas.md'), ['toma', 'planos'])?.rows || []).map(f => col(f, 'toma').trim().toUpperCase()));
 
 const t = tablaCon(leer(dir, 'material/indice.md'), ['archivo', 'tipo', 'toma', 'planos']);
@@ -30,6 +30,6 @@ for (const f of t.rows) {
     conMaterial.add(String(Number(id)));
   }
 }
-for (const [id, fuente] of planos) if (!conMaterial.has(id)) errores.push(`El plano ${id} (${fuente}) no tiene ningún archivo en material/indice.md.`);
+for (const [id, fuente] of planos) if (!conMaterial.has(id)) errores.push(`El plano ${id} (${fuente}) no tiene ningún archivo en material/indice.md.${fuente === 'digital' ? ' Constrúyelo con la herramienta crear_escena_digital: lo guarda y lo anota sola.' : ''}`);
 
 salir(errores.length ? 1 : 0, errores, avisos, `material/indice.md · ${t.rows.length} archivos · ${conMaterial.size}/${planos.size} planos con material`);

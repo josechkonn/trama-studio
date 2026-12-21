@@ -13,6 +13,8 @@ En cuanto el guion técnico está aprobado se dibuja cómo se ve cada plano, par
 3. Las distancias y alturas de cámara que devuelve son las que se escriben en tomas.md («encuadre y altura de cámara»: «plano medio, cámara a 1,1 m y 1,6 m de altura · referencias/P03.png»). Si un plano cambia, se regenera su referencia.
 
 ## rodaje.md
+Los planos `digital` no se graban ni llevan toma ni referencia de plano: en rodaje.md se añade `## Escenas digitales` con | plano | momentos | archivos | dónde están |, y se construyen con `crear_escena_digital` (`skills/camara-o-digital.md`).
+
 Secciones obligatorias:
 1. `## Fondos` — tabla | fondo | planos | luz | K | prompt |. Uno por cada plano `recorte+fondo` (o compartido). Se escribe y se genera ANTES de grabar: su luz manda (ver `skills/camara-y-luz.md`).
 2. `## Locaciones` — numeradas, con qué planos van en cada una.
@@ -49,4 +51,4 @@ Al final: `## Checklist de rodaje` (batería, limpiar el lente, modo avión, blo
 
 ## Material (material/indice.md)
 | archivo | tipo | toma o fondo | planos | nota |
-Cada archivo enlazado a su toma (T01) o a su origen generado (F01 fondo, G01 plano IA, 3D01, GR01 gráfico, RC01 recorte procesado) y a sus planos. Todo plano del guion necesita al menos un archivo.
+Cada archivo enlazado a su toma (T01) o a su origen generado (F01 fondo, G01 plano IA, 3D01, GR01 gráfico, RC01 recorte procesado; GR + número de plano para las escenas digitales) y a sus planos. Todo plano del guion necesita al menos un archivo.

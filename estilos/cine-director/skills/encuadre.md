@@ -11,8 +11,8 @@ Reglas de plano, ángulo, composición y texto de Cine de Director. Valen para c
 ## Material grabado: no se fabrica un plano ampliando
 - Reencuadre digital máximo 1,3x sobre material grabado. Si hace falta más, se graba otra toma más cerca.
 - Cada escala sale de su propia toma. La persona se graba desde al menos 2 posiciones de cámara físicas (P1, P2).
-- Todo video incluye al menos un plano de objeto, pantalla o detalle rodado. Cada escena tiene al menos un plano rodado (manos, objeto, espacio o pantalla filmada).
-- Pantallas: «pantalla» es un monitor o móvil FILMADO (se ve marco, bisel, reflejo o mano) y puede ir en ángulo. «captura» es la imagen plana: solo frontal y llenando el cuadro, nunca girada en perspectiva ni con su borde flotando en negro. Las dos juntas no pasan del 33 % del metraje.
+- Cada escena tiene al menos un plano con algo de verdad: rodado (manos, objeto, espacio) o digital con los archivos reales. El medio se decide con `skills/camara-o-digital.md`; las escenas digitales no siguen estas reglas de encuadre, su composición la calcula el motor para 9:16 y 16:9.
+- Pantallas: solo con un motivo («medio: mano, reacción, lugar, aparato o directo»). «pantalla» es un monitor o móvil FILMADO (se ve marco, bisel, reflejo o mano) y puede ir en ángulo. «captura» es la imagen plana: solo frontal y llenando el cuadro, nunca girada en perspectiva ni con su borde flotando en negro. Las dos juntas no pasan del 33 % del metraje.
 - Si la persona abre y cierra el video, el plano de cierre cambia escala, ángulo o eje ≥ 30° respecto al de apertura: la transformación se ve en la cámara, no solo en el etalonaje.
 
 ## Historia en la imagen
