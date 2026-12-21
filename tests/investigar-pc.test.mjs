@@ -1,0 +1,80 @@
+// Any AI engine can look into the user's computer like a developer would: find code projects, read what changed,
+// read and search text. Secrets stay out, even through links, and git never runs the repository's own programs.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { buscarTexto, leerTexto, novedadesProyecto, proyectosDeCodigo, rutaProhibida } from '../resources/motor/investigar-pc.mjs';
+import { crearManejadorArchivos, mcpArchivos } from '../resources/motor/archivos-mcp.mjs';
+import { buildClaudeQueryOptions } from '../resources/motor/claude-engine.mjs';
+
+const git = (dir, ...a) => execFileSync('git', ['-C', dir, ...a], { encoding: 'utf8', env: { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' } });
+const commit = (dir, msg, fecha) => execFileSync('git', ['-C', dir, 'commit', '-qam', msg], { env: { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t', GIT_AUTHOR_DATE: fecha, GIT_COMMITTER_DATE: fecha } });
+
+async function conDisco(fn) {
+  const raiz = mkdtempSync(join(tmpdir(), 'investigar-'));
+  try {
+    const repo = join(raiz, 'Proyectos', 'mi-app-recetas');
+    mkdirSync(join(repo, 'src'), { recursive: true });
+    mkdirSync(join(raiz, 'Proyectos', 'otra', 'node_modules', 'dep', '.git'), { recursive: true });
+    writeFileSync(join(repo, 'README.md'), '# Mi app de recetas\nGuarda recetas y calcula las compras.\n');
+    writeFileSync(join(repo, 'src', 'app.js'), 'export const version = 1;\n');
+    writeFileSync(join(repo, '.env'), 'CLAVE=secreta\n');
+    git(repo, 'init', '-q'); git(repo, 'add', '-A');
+    commit(repo, 'feat: first version', '2026-10-01T10:00:00');
+    writeFileSync(join(repo, 'src', 'compras.js'), 'export function listaDeCompras() { return []; }\n');
+    git(repo, 'add', '-A'); commit(repo, 'feat: shopping list from recipes', '2026-12-10T10:00:00');
+    writeFileSync(join(repo, 'src', 'app.js'), 'export const version = 2;\n');
+    mkdirSync(join(raiz, '.ssh'));
+    writeFileSync(join(raiz, '.ssh', 'id_ed25519'), 'PRIVADA');
+    symlinkSync(join(raiz, '.ssh', 'id_ed25519'), join(repo, 'llave.txt'));
+    return await fn({ raiz, repo });
+  } finally { rmSync(raiz, { recursive: true, force: true }); }
+}
+
+test('code projects are found by name or description, without dependency folders', () => conDisco(async ({ raiz, repo }) => {
+  const texto = await proyectosDeCodigo({ consulta: 'recetas', raices: [raiz] });
+  assert.match(texto, /mi-app-recetas/);
+  assert.match(texto, /Guarda recetas/);
+  assert.match(texto, /2026-12-10/);
+  assert.doesNotMatch(await proyectosDeCodigo({ raices: [raiz] }), /node_modules/);
+}));
+
+test('what is new in a project: commits since a date, the files they touched and work not saved yet', () => conDisco(async ({ repo }) => {
+  const texto = await novedadesProyecto({ ruta: repo, desde: '2026-11-01' });
+  assert.match(texto, /shopping list from recipes/);
+  assert.doesNotMatch(texto, /first version/);
+  assert.match(texto, /src\/compras\.js/);
+  assert.match(texto, /Sin guardar.*src\/app\.js/s);
+}));
+
+test('git never runs a program configured inside the repository', () => conDisco(async ({ raiz, repo }) => {
+  const marca = join(raiz, 'ejecutado');
+  git(repo, 'config', 'core.fsmonitor', `touch ${marca}; false`);
+  await novedadesProyecto({ ruta: repo, desde: '2026-11-01' });
+  assert.equal((await import('node:fs')).existsSync(marca), false);
+}));
+
+test('text files are read and searched, secrets are refused even behind a link', () => conDisco(async ({ raiz, repo }) => {
+  assert.match(await leerTexto({ ruta: join(repo, 'src', 'compras.js') }), /listaDeCompras/);
+  await assert.rejects(leerTexto({ ruta: join(repo, '.env') }), /no se puede leer/);
+  await assert.rejects(leerTexto({ ruta: join(repo, 'llave.txt') }), /no se puede leer/);
+  const hallado = await buscarTexto({ carpeta: repo, texto: 'listaDeCompras' });
+  assert.match(hallado, /src\/compras\.js:1/);
+  assert.doesNotMatch(await buscarTexto({ carpeta: repo, texto: 'CLAVE' }), /secreta/);
+  assert.ok(rutaProhibida('C:\\Users\\ana\\.ssh\\id_rsa'));
+  assert.ok(rutaProhibida('/Users/ana/proyecto/.env.local'));
+  assert.ok(!rutaProhibida('/Users/ana/proyecto/src/env.js'));
+}));
+
+test('the file tools are offered to every engine, with the new investigation tools', async () => {
+  const [mcp] = mcpArchivos({ proyecto: '/tmp/p' });
+  assert.equal(mcp.name, 'archivos-pc');
+  assert.equal(mcp.env.TRAMA_PROYECTO, '/tmp/p');
+  const nombres = crearManejadorArchivos({ proyecto: '/tmp/p' }).tools.map((t) => t.name);
+  for (const n of ['buscar_archivos', 'proyectos_de_codigo', 'novedades_proyecto', 'leer_archivo', 'buscar_texto']) assert.ok(nombres.includes(n), n);
+  const opciones = buildClaudeQueryOptions({ cwd: '/tmp/p', modelId: 'm', binary: 'b', controller: new AbortController(), mcpExtra: [mcp], plataforma: 'darwin' });
+  assert.ok(opciones.allowedTools.includes('mcp__archivos-pc'));
+});

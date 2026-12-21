@@ -1,5 +1,7 @@
 /**
- * MCP `archivos-pc` de TRAMA Studio: le da a la IA ojos sobre los archivos del computador del usuario.
+ * MCP `archivos-pc` de TRAMA Studio: le da a la IA ojos sobre los archivos del computador del usuario, con cualquier
+ * motor (Claude, Codex, Antigravity). Además de archivos sueltos, investiga como lo haría un desarrollador: sus
+ * proyectos de código, qué cambió en ellos, y lee o busca texto («hazme un video con lo nuevo de X»).
  * Sirve para lo que el usuario pide por nombre («usa a Bity, sus imágenes están en gifrey cat mascot»):
  * la IA busca la carpeta o los archivos, los mira y los trae al proyecto, en vez de adivinar rutas.
  *
@@ -7,18 +9,19 @@
  * `TRAMA_PROYECTO`). Rechaza ubicaciones sensibles (llaves, contraseñas, datos de otras apps) y nunca entra
  * en la instalación antigua de FOCAL Studio. JavaScript sin paquetes; habla MCP por stdio, un JSON por renglón.
  */
-import { createInterface } from 'node:readline'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { promises as fs, existsSync } from 'node:fs'
 import { homedir, platform } from 'node:os'
-import { join, basename, extname, resolve, dirname, sep } from 'node:path'
+import { join, basename, resolve, dirname, sep } from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import { servirMcp } from './mcp-stdio.mjs'
+import { buscarTexto, leerTexto, novedadesProyecto, proyectosDeCodigo, rutaProhibida } from './investigar-pc.mjs'
 
 const exec = promisify(execFile)
-const PROYECTO = process.env.TRAMA_PROYECTO ? resolve(process.env.TRAMA_PROYECTO) : null
 const IMAGEN = /\.(png|jpe?g|webp|gif|avif|bmp|tiff?|svg)$/i
 const EXCLUIDAS = /(\/(FOCAL Studio|focal-studio|node_modules|\.git|\.Trash|\.cache|__pycache__)(\/|$))|(\/Library\/(Keychains|Cookies|Mail|Messages|Application Support\/(Google|Firefox|Arc|BraveSoftware|Microsoft Edge|com\.apple|1Password))(\/|$))|(\/\.(ssh|gnupg|aws|config\/gcloud)(\/|$))/i
-const PROHIBIDAS = /(\/\.ssh|\/\.gnupg|\/\.aws|\/Library\/Keychains|\/Library\/Cookies|\/Library\/Messages|\/Library\/Mail)(\/|$)|(^|\/)(id_rsa|id_ed25519)[^/]*$|\.(pem|key|keychain|p12)$/i
+const PROHIBIDAS = { test: rutaProhibida }
 
 const norm = (t) => String(t).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '')
 
@@ -113,7 +116,7 @@ async function listar({ ruta, solo_imagenes = false }) {
   return `${p}\n${filas.join('\n') || '(vacía)'}${nombres.length > 300 ? `\n… y ${nombres.length - 300} más` : ''}`
 }
 
-async function copiar({ origen, destino }) {
+async function copiar({ origen, destino }, PROYECTO) {
   if (!PROYECTO) throw new Error('No hay carpeta de proyecto a la que copiar.')
   const o = resolve(origen || '')
   if (EXCLUIDAS.test(o) || PROHIBIDAS.test(o)) throw new Error('Ese origen no se puede copiar.')
@@ -148,33 +151,42 @@ const HERRAMIENTAS = [
   }
 ]
 
-const LLAMADAS = { buscar_archivos: buscar, listar_carpeta: listar, copiar_a_proyecto: copiar }
-
-function responder(id, result) { process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id, result }) + '\n') }
-function fallar(id, code, message) { process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id, error: { code, message } }) + '\n') }
-
-createInterface({ input: process.stdin }).on('line', async (linea) => {
-  let m
-  try { m = JSON.parse(linea) } catch { return }
-  if (m.id === undefined) return
-  try {
-    if (m.method === 'initialize') {
-      return responder(m.id, { protocolVersion: m.params?.protocolVersion || '2024-11-05', capabilities: { tools: {} }, serverInfo: { name: 'archivos-pc', version: '1.0.0' } })
-    }
-    if (m.method === 'ping') return responder(m.id, {})
-    if (m.method === 'tools/list') return responder(m.id, { tools: HERRAMIENTAS })
-    if (m.method === 'tools/call') {
-      const f = LLAMADAS[m.params?.name]
-      if (!f) return fallar(m.id, -32602, `No existe la herramienta ${m.params?.name}`)
-      try {
-        const texto = await f(m.params.arguments || {})
-        return responder(m.id, { content: [{ type: 'text', text: texto }] })
-      } catch (e) {
-        return responder(m.id, { content: [{ type: 'text', text: `Error: ${e.message}` }], isError: true })
-      }
-    }
-    fallar(m.id, -32601, `Método no soportado: ${m.method}`)
-  } catch (e) {
-    fallar(m.id, -32603, e.message)
+HERRAMIENTAS.push(
+  {
+    name: 'proyectos_de_codigo',
+    description: 'Lista los proyectos de código del usuario (carpetas con historial git) en su carpeta personal y discos, del más reciente al más antiguo, con su descripción. Úsala SIEMPRE que el usuario hable de algo suyo («mi app», «lo nuevo de X», «el proyecto Y») antes de preguntarle: así sabes de qué habla.',
+    inputSchema: { type: 'object', properties: { consulta: { type: 'string', description: 'Palabras del nombre o de lo que hace; vacío para ver todos' }, raices: { type: 'array', items: { type: 'string' }, description: 'Opcional: carpetas donde buscar' } } }
+  },
+  {
+    name: 'novedades_proyecto',
+    description: 'Qué cambió en un proyecto de código: los cambios guardados desde una fecha (con los archivos que tocan), las versiones y el trabajo sin guardar. Es la base de un video sobre «lo nuevo». Luego lee los archivos que importen para entender qué hace cada cambio y cuéntalo en palabras de cualquiera.',
+    inputSchema: { type: 'object', properties: { ruta: { type: 'string', description: 'Ruta absoluta del proyecto' }, desde: { type: 'string', description: 'Fecha (2026-11-01) o «30 days ago». Por defecto, 30 días.' }, max: { type: 'number' } }, required: ['ruta'] }
+  },
+  {
+    name: 'leer_archivo',
+    description: 'Lee un archivo de texto del computador del usuario (código, notas, README, guiones), por tramos de líneas. No lee llaves, contraseñas ni datos de otras apps.',
+    inputSchema: { type: 'object', properties: { ruta: { type: 'string', description: 'Ruta absoluta' }, desde: { type: 'number', description: 'Primera línea (1 por defecto)' }, lineas: { type: 'number', description: 'Cuántas (400 por defecto)' } }, required: ['ruta'] }
+  },
+  {
+    name: 'buscar_texto',
+    description: 'Busca un texto dentro de los archivos de una carpeta (sin dependencias ni archivos binarios) y devuelve archivo, línea y contenido.',
+    inputSchema: { type: 'object', properties: { carpeta: { type: 'string', description: 'Ruta absoluta' }, texto: { type: 'string' }, max: { type: 'number' } }, required: ['carpeta', 'texto'] }
   }
-})
+)
+
+/** Tool handlers bound to one project folder (the only place `copiar_a_proyecto` writes to). */
+export function crearManejadorArchivos({ proyecto } = {}) {
+  const PROYECTO = proyecto ? resolve(proyecto) : null
+  const llamadas = { buscar_archivos: buscar, listar_carpeta: listar, copiar_a_proyecto: (a) => copiar(a, PROYECTO), proyectos_de_codigo: proyectosDeCodigo, novedades_proyecto: novedadesProyecto, leer_archivo: leerTexto, buscar_texto: buscarTexto }
+  return { tools: HERRAMIENTAS, call: async (nombre, args) => { const f = llamadas[nombre]; if (!f) throw new Error(`No existe la herramienta ${nombre}`); return f(args || {}) } }
+}
+
+/** The MCP server entry every engine receives (same shape as the other TRAMA MCP servers). */
+export function mcpArchivos({ proyecto } = {}) {
+  let script = fileURLToPath(import.meta.url)
+  if (script.includes('app.asar' + '/') && !script.includes('app.asar.unpacked')) script = script.replace('app.asar' + '/', 'app.asar.unpacked/')
+  return [{ name: 'archivos-pc', command: process.execPath, args: [script], env: { ELECTRON_RUN_AS_NODE: '1', ...(proyecto ? { TRAMA_PROYECTO: String(proyecto) } : {}) } }]
+}
+
+const esPrincipal = process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href
+if (esPrincipal) servirMcp({ nombre: 'archivos-pc', manejador: crearManejadorArchivos({ proyecto: process.env.TRAMA_PROYECTO }) })

@@ -853,13 +853,13 @@ export async function runAcpSession({
         let sessionRes = null, reanudada = false;
         if (reanudar?.sessionId) {
           try {
-            sessionRes = await rpc.request('session/load', { sessionId: reanudar.sessionId, cwd, mcpServers: [...mcpArchivosPc(cwd), ...mcpCompositor(cwd), ...mcpAcp(mcpExtra)] }, 180000);
+            sessionRes = await rpc.request('session/load', { sessionId: reanudar.sessionId, cwd, mcpServers: [...(mcpExtra.some(m => m.name === 'archivos-pc') ? [] : mcpArchivosPc(cwd)), ...mcpCompositor(cwd), ...mcpAcp(mcpExtra)] }, 180000);
             reanudada = true;
           } catch (error) {
             console.warn(`[ACP] No se pudo retomar la sesión ${reanudar.sessionId}; se abre una nueva:`, error.message);
           }
         }
-        if (!sessionRes) sessionRes = await rpc.request('session/new', { cwd, mcpServers: [...mcpArchivosPc(cwd), ...mcpCompositor(cwd), ...mcpAcp(mcpExtra)] }, 120000);
+        if (!sessionRes) sessionRes = await rpc.request('session/new', { cwd, mcpServers: [...(mcpExtra.some(m => m.name === 'archivos-pc') ? [] : mcpArchivosPc(cwd)), ...mcpCompositor(cwd), ...mcpAcp(mcpExtra)] }, 120000);
         sessionId = reanudada ? reanudar.sessionId : sessionRes.sessionId;
         onReady?.({rpc,sessionId,steer(text){
           if(isEnded)throw new Error('La sesión ya terminó.');

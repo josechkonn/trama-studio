@@ -20,6 +20,7 @@ import { buildFlujoPrompt, buildEdicionFlujoPrompt, identidadesRecientes } from 
 import { aprender, eliminarEstilo, guardarEstilo, leerEstilo, listarEstilos, promptDisenoEstilo, validarEstilo } from './resources/motor/estilos-propios.mjs';
 import { reglasEficiencia } from './resources/motor/eficiencia.mjs';
 import { seccionEstiloUsuario, aplicarCapacidadesAIntencion } from './resources/motor/estilo-usuario-runtime.mjs';
+import { mcpArchivos } from './resources/motor/archivos-mcp.mjs';
 import { mcpAjustesEstilo, leerAjustesEstilo, escribirAjustesEstilo } from './resources/motor/ajustes-estilo-mcp.mjs';
 import { leerProceso, resumenProcesoParaDirector } from './resources/motor/proceso-estilo.mjs';
 import { fijarAudioPlano } from './resources/motor/guion-audio.mjs';
@@ -221,6 +222,7 @@ const TRAMA_INSTRUCCIONES = [
   'Nunca muestres rutas de archivos o carpetas (C:\\Users…, /Users/…) ni enlaces a archivos locales: nombra el archivo o descríbelo ("el video final", "el guion").',
   'Responde corto, claro y humano en texto común: máximo 3-4 frases sin enlaces, negritas innecesarias ni formatos complejos, salvo que el usuario pida detalle.',
   'Trabaja en silencio todos los pasos que necesites sin contar pasos ni emitir avisos por número de acciones. Escribe UNA sola línea corta que empiece con "» " (máximo 15 palabras, texto común sin enlaces ni formato markdown) ÚNICAMENTE cuando alcances un hito real, cierres una etapa o encuentres un dato importante, por ejemplo "» Ya revisé el estilo del canal y definí el gancho de apertura." o "» Voz generada y sincronizada, paso a montar las escenas." Nunca digas frases mecánicas como "Completé X pasos" ni repitas esas líneas en la respuesta final.',
+  'Si el usuario habla de algo suyo (su proyecto, su app, su código, sus videos, «lo nuevo de…»), investígalo primero en su computadora con las herramientas de archivos-pc (proyectos_de_codigo, novedades_proyecto, leer_archivo, buscar_texto, buscar_archivos) y trabaja con lo que encuentres, como lo haría un desarrollador; pregunta solo lo que no se puede averiguar. Nunca leas llaves, contraseñas ni datos privados de otras apps.',
   TRAMA_OPCIONES_PROMPT
 ].join('\n\n');
 
@@ -3785,6 +3787,8 @@ async function ejecutarAcp(body,onEvent=()=>{},res=null,validateResponse=null,{k
       }
     }catch{}
   }
+  // Every engine can look into the user's computer (projects, what changed, text), not only Antigravity.
+  if(!(body.mcpExtra||[]).some(m=>m.name==='archivos-pc'))body={...body,mcpExtra:[...mcpArchivos({proyecto:cwd}),...(body.mcpExtra||[])]};
   const controller=new AbortController();
   const run={projectId,controller,steeredMessages:[],sendEvent:onEvent,aborted:false};
   activeRuns.set(projectId,run);
