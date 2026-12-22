@@ -64,6 +64,7 @@ FFmpeg is checked before a clip is asked for: without it the clip would be paid 
 - Files are uploaded with a name of their own, because Flow keeps the old ones and an earlier version of a take could be picked.
 - The new clip is recognised by its place: Flow puts the newest first and pushes the others down. It is finished when its card has the picture, the play icon and the download button. An earlier clip of the project is never delivered in its place.
 - «Descargar» opens a menu with a GIF, the original and an enlarged copy. TRAMA saves the original.
+- One connection at a time: a second one, even just to look, takes the downloads of the clip in progress. «Abrir Flow» and the rights notice bring the window forward through Chrome's local address, without connecting.
 - A card that stops without a known reason counts as `incierto`, not as a refusal: it may have been charged.
 - Every selector is in the `UI` object of `flow.mjs`, checked against the real page on 2026-12-22 with a real clip (Omni, 360p, 3 s, 3 credits). Reading the models changes the options of the prompt box but never sends anything. If Google changes the page, clips fail with `interfaz` before spending, and that object is what to fix.
 

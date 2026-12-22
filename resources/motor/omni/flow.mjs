@@ -291,7 +291,6 @@ async function subirArchivo(page, boton, ruta, puestos, { t, alAvanzar }) {
       // Confirming the rights over an image or video belongs to the user, not to TRAMA: it waits for their answer.
       preguntado = true;
       alAvanzar('permiso');
-      await page.bringToFront().catch(() => {});
       await dialogo.waitFor({ state: 'hidden', timeout: t.permiso }).catch(() => { throw new ErrorOmni('pedido', `Flow pide que confirmes algo antes de usar tu archivo: «${texto.replace(/\s+/g, ' ').slice(0, 160)}». Te dejé su ventana abierta: léelo, respóndelo tú y vuelve a pedir el clip. Con «Acepto» lo pregunta cada vez; con «Acepto. No volver a mostrar», solo una. No se gastó nada.`, { dejarAbierta: true }); });
       alAvanzar('preparando');
       limite = Date.now() + t.subida;
@@ -543,11 +542,11 @@ export class NavegadorFlow {
     return paginas.some((p) => p.type === 'page' && p.url.startsWith(URL_FLOW) && !fueraDeSesion(p.url) && p.title && !/^(https?:\/\/)?flow\.google\.com/.test(p.title));
   }
 
+  /** Brings the window forward without connecting to it: a second connection takes over the downloads of the clip in progress. */
   async mostrar(puerto) {
-    const browser = await this.conectar(puerto).catch(() => null);
-    const paginas = browser?.contexts()[0]?.pages() || [];
-    await (paginas.find((p) => p.url().startsWith(URL_FLOW)) || paginas[0])?.bringToFront().catch(() => {});
-    await browser?.close().catch(() => {});
+    const paginas = await fetch(`http://127.0.0.1:${puerto}/json/list`).then((r) => r.json()).catch(() => []);
+    const suya = paginas.find((p) => p.type === 'page' && p.url.startsWith(URL_FLOW)) || paginas.find((p) => p.type === 'page');
+    if (suya) await fetch(`http://127.0.0.1:${puerto}/json/activate/${suya.id}`).catch(() => {});
   }
 
   /** The balance and, when asked, the models of the account. Not being able to read the models does not lose the balance. */
@@ -563,7 +562,9 @@ export class NavegadorFlow {
       // With an old balance it is not known whether the account can pay: read it before preparing anything.
       const saldo = cuenta.saldo?.leido > Date.now() - DIA ? null : await leerSaldoEnPagina(page).catch(() => null);
       if (saldo && saldo.creditos < pedido.topeCreditos) throw new ErrorOmni('saldo', `Quedan ${saldo.creditos} créditos y el clip pide ${pedido.topeCreditos}. No se gastó nada.`);
-      const r = await generarEnPagina(page, pedido, { ...opciones, proyecto: cuenta.proyectoFlow || null });
+      // A notice only the user can answer: they have to see it.
+      const alAvanzar = (paso) => { if (paso === 'permiso') void this.mostrar(this.puerto(cuenta.id)); opciones.alAvanzar?.(paso); };
+      const r = await generarEnPagina(page, pedido, { ...opciones, alAvanzar, proyecto: cuenta.proyectoFlow || null });
       return { ...r, saldo: await leerSaldoEnPagina(page).catch(() => null) };
     });
   }

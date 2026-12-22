@@ -255,9 +255,11 @@ test('a retouch is priced with the take already in place, and accepting the righ
     await assert.rejects(generarEnPagina(page, pedido, {destino, tiempos: rapido}), (e) => e.motivo === 'pedido' && e.dejarAbierta && /Derechos/.test(e.message) && /respóndelo tú/.test(e.message));
     assert.equal(await page.evaluate(() => window.enviados || 0), 0);
     // The next clip of the queue does not wipe the notice the user was asked to answer.
-    const nav = enPagina(page);
+    let vistas = 0;
+    const nav = Object.assign(enPagina(page), {mostrar: async () => { vistas++; }});
     const cuenta = {id: 'cuenta-1', proyectoFlow: `${URL_FLOW}project/p1`, saldo: {creditos: 900, leido: Date.now()}};
     await assert.rejects(nav.generar(cuenta, pedido, {destino, tiempos: rapido}), (e) => e.dejarAbierta);
+    assert.equal(vistas, 1, 'the window comes forward for the notice');
     const suelto = {prompt: 'x', formato: 'vertical', segundos: 5, resolucion: '720p', modelo: 'Omni 1.2 Flash', topeCreditos: 15};
     await assert.rejects(nav.generar(cuenta, suelto, {destino, tiempos: rapido}), (e) => e.motivo === 'pedido' && /aviso/.test(e.message), 'and it does not go to the paid API because of that');
     assert.equal(await page.locator('mat-dialog-container').count(), 1);
@@ -327,6 +329,23 @@ test('the clip that comes out is the one just asked for, and nothing half known 
     caso('a clip without its picture yet is not finished', PAGINA("tarjeta.innerHTML='<mat-icon>play_circle</mat-icon>';setTimeout(()=>tarjeta.innerHTML=LISTA,800)"), /^CLIP New/),
     caso('a card that says nothing may have been charged', PAGINA("tarjeta.innerHTML='<mat-icon>play_circle</mat-icon>'"), /^incierto: (?!.*play_circle)/)
   ]);
+});
+
+test('«Abrir Flow» while a clip is being made does not take its download away', {skip: !exe, timeout: 60_000}, async () => {
+  const {chromium} = await import('playwright-core');
+  const {createServer} = await import('node:net');
+  const puerto = await new Promise((r) => { const s = createServer().listen(0, '127.0.0.1', () => { const {port} = s.address(); s.close(() => r(port)); }); });
+  const contexto = await chromium.launchPersistentContext(mkdtempSync(join(dir, 'perfil-')), {executablePath: exe, headless: true, args: [`--remote-debugging-port=${puerto}`]});
+  try {
+    await contexto.route('**/*', (r) => r.fulfill({contentType: 'text/html', body: PAGINA("tarjeta.textContent='12%';setTimeout(()=>tarjeta.innerHTML=LISTA,1500)")}));
+    const nav = Object.assign(new NavegadorFlow(dir, {responde: async () => true}), {asegurar: async () => puerto});
+    const destino = join(dir, 'mirado.mp4');
+    let mirado;
+    const alAvanzar = (p) => { if (p === 'generando') mirado = nav.mostrar(puerto); };
+    await nav.generar({id: 'cuenta-1', saldo: {creditos: 970, leido: Date.now()}}, {prompt: 'New', formato: 'vertical', segundos: 5, resolucion: '720p', modelo: 'Omni 1.2 Flash', topeCreditos: 15}, {destino, alAvanzar, tiempos: {...rapido, sinAvance: 5000}});
+    await mirado;
+    assert.equal(readFileSync(destino, 'utf8').trim(), 'CLIP New 9:16 5 0');
+  } finally { await contexto.close(); }
 });
 
 test('closing the Flow window halfway counts as possibly charged, not as a refused prompt', {skip: !exe, timeout: 60_000}, async () => {
