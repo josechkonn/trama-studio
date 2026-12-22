@@ -28,6 +28,7 @@ body{font-family:Inter,sans-serif;font-weight:600;letter-spacing:-.025em;line-he
 .caja .w{display:inline-block;white-space:pre}
 .reparto .grupo{white-space:nowrap}
 .caja.sobre{text-shadow:0 0 calc(var(--u)*.03) rgba(0,0,0,.5)}
+.caja.legible .w{paint-order:stroke fill;-webkit-text-stroke:.045em rgba(0,0,0,.85);text-shadow:0 .02em .08em rgba(0,0,0,.85)}
 .serif{font-family:Playfair,serif;font-style:italic;font-weight:500;letter-spacing:-.02em}
 .golpe{font-family:Anton,Impact,sans-serif;font-weight:400;text-transform:uppercase;line-height:1.06;letter-spacing:-.012em}
 .gruesa .golpe{font-family:Inter,sans-serif;font-weight:900;text-transform:none;line-height:.92;letter-spacing:-.055em}
@@ -60,8 +61,9 @@ const cuadro=(n,t)=>{const m=M[n-1];if(m.imagen)return m.imagen;const s=Math.max
  else{f=Math.floor(s*D.fps+1e-6);f=m.bucle?f%m.cuadros:Math.min(m.cuadros-1,f)}
  return m.carpeta+'/'+String(f+1).padStart(5,'0')+m.ext};
 const TRATO={color:[0,1,1,0],gris:[1,.92,1.06,0],oscuro:[1,.36,1.15,0],duotono:[1,.8,1.25,1]};
-/** Gray, light, contrast and tint of a clip; it goes darker when words are written on it. */
-const luces=(m,p)=>{const v=[...TRATO[p.trato]];if(p.pleno&&p.trato!=='oscuro'&&m.textos.length)v[1]*=.66;if(m.apagado)v[1]*=.4;return v};
+/** Gray, light, contrast and tint of a clip; it goes darker when words are written on it. Outlined lettering reads over
+ the clip as it is: grey and duotone keep their look, and «oscuro», which only dims for the words, lets it be seen. */
+const luces=(m,p)=>{const v=[...TRATO[p.trato]];if(p.fondoTexto)return p.trato==='oscuro'?[0,.86,1,0]:[v[0],.86,v[2],v[3]];if(p.pleno&&p.trato!=='oscuro'&&m.textos.length)v[1]*=.66;if(m.apagado)v[1]*=.4;return v};
 const actual=(t)=>{let k=0;C.forEach((m,i)=>{if(t>=m.t-1e-6)k=i});return k};
 const VIAJE=.52;
 
@@ -94,6 +96,7 @@ C.forEach((m,k)=>{
  m.textos.forEach((x)=>{
   const al={izq:'flex-start',der:'flex-end',centro:'center'}[x.al]||'flex-start',v={arriba:'flex-start',abajo:'flex-end',centro:'center'}[x.v]||'center';
   const caja=nuevo('caja'+(x.sobre?' sobre':'')+(x.reparto?' reparto':''),x.golpe||!x.pegado?capa:alta,'left:'+x.x+'px;top:'+x.y+'px;width:'+x.w+'px;height:'+x.h+'px;justify-content:'+(x.reparto?'space-between':al)+';align-items:'+(x.reparto?(vertical?'stretch':'center'):v)+(x.reparto&&vertical?';flex-direction:column':''));
+  if(m.contrasteLocal)caja.classList.add('legible');
   const poner=(ws,padre)=>ws.forEach((w,i)=>{const s=document.createElement('span');s.className='w'+(x.golpe?' golpe':w.serif?' serif':'');s.textContent=w.p;s.dataset.t=w.t;if(x.golpe)s.style.color=m.color.golpe;else if(w.serif&&x.acento!==false&&!m.sobreClip)s.style.color=m.color.acento;padre.append(s,i<ws.length-1?' ':'')});
   if(x.reparto){const n=Math.min(vertical?5:4,x.palabras.length),g=[];x.palabras.forEach((w,i)=>{const j=Math.min(n-1,Math.floor(i*n/x.palabras.length));(g[j]=g[j]||[]).push(w)});
    g.forEach((ws,i)=>{const d=nuevo('grupo',caja,vertical?'padding-left:'+[0,22,44,14,34][i]+'%':'');poner(ws,d)})}
@@ -128,6 +131,7 @@ window.__poner=async(t)=>{
  for(const n in piezas)ponerPieza(Number(n),t,k);
  C.forEach((q,i)=>{q._capa.style.display=q._alta.style.display=i===k?'block':'none'});
  for(const x of m.textos)for(const s of $$('.w',x._el)){const w=Number(s.dataset.t);
+  if(m.sostener){s.style.opacity=1;s.style.transform='none';s.style.filter='none';continue}
   if(x.golpe){const e=tramo(t,w,.2);s.style.opacity=t>=w-1e-6?1:0;s.style.transform='scale('+(1.16-.16*e)+')';s.style.filter=e<1?'blur('+(1-e)*u*.008+'px)':'none'}
   else{const e=tramo(t,w,.22);s.style.opacity=lim((t-w)/.1);s.style.transform='translateY('+.18*(1-e)+'em)'}}
  m.etiquetas.forEach((e,i)=>{const a=m.t+(m.corte==='viaje'?.3:.05)+i*.09;e._el.style.clipPath='inset(0 '+100*(1-tramo(t,a,.3))+'% 0 0)'});

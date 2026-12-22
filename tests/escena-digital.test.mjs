@@ -10,7 +10,7 @@ import {BANDA_SUBTITULOS, coloresDe, contraste, cuandoSeDice, LIENZOS, MARGEN_FI
 import {componer, repartirComparacion, temporizar, zonaUtil} from '../resources/motor/escena-digital/composicion.mjs';
 import {paginaEscena} from '../resources/motor/escena-digital/pagina.mjs';
 import {crearEscenaDigital, reajustarEscena, registrarEnIndice} from '../resources/motor/escena-digital/render.mjs';
-import {ajustarDigitales} from '../resources/motor/escena-digital/montaje.mjs';
+import {ajustarDigitales, describirDigital} from '../resources/motor/escena-digital/montaje.mjs';
 import {crearManejadorEscenaDigital, mcpEscenaDigital} from '../resources/motor/escena-digital/mcp.mjs';
 import {contenidoMcp} from '../resources/motor/mcp-stdio.mjs';
 import {planosDeGuionTecnico, materialDeIndice, asignarMaterial, aplicarTramos, esDigital} from '../resources/motor/montaje-material/plan.mjs';
@@ -156,6 +156,33 @@ test('montage: every digital scene is fitted to its shot, and one that cannot be
   await fs.rm(dir, {recursive: true, force: true});
 });
 
+test('the editor is told when each moment shows in the delivered shot, not when it was planned', async () => {
+  const dir = await fs.mkdtemp(join(os.tmpdir(), 'tiempos-digital-'));
+  try {
+    await fs.mkdir(join(dir, 'material', 'digital'), {recursive: true});
+    await fs.writeFile(join(dir, 'guion.md'), '| # | escena | t (s) | dur | fuente | narración |\n|---|---|---|---|---|---|\n| 2 | E1 | 0 | 6,00 | digital | «antes todo era así y hoy no» |\n');
+    const plano = {numero: 2, archivo: 'GR02.mp4', inicio: 10, duracion: 3};
+    const entregados = async (momentos, palabras) => {
+      await fs.writeFile(join(dir, 'material', 'digital', 'P02.json'), JSON.stringify({numero: 2, momentos}));
+      let entregado;
+      const crear = async ({spec}) => { const {valido, escena} = validarEscena(spec); if (!valido) throw new Error('sin sitio'); entregado = escena.momentos.map((m) => m.t); return {reutilizada: false, avisos: []}; };
+      await ajustarDigitales({proyecto: dir, planos: [plano], palabras, formato: 'vertical', crear});
+      const dicho = describirDigital(dir, plano, undefined, palabras);
+      assert.deepEqual(dicho.momentos.map((m) => m.t), entregado);
+      return dicho.momentos;
+    };
+    const dos = [{tipo: 'golpe', golpe: 'ANTES', marcas: [{tipo: 'circulo', palabra: 'ANTES', t: 1}]}, {tipo: 'golpe', golpe: 'HOY', al_decir: 'hoy', t: 4}];
+    const conVoz = await entregados(dos, [{texto: 'antes', t: 10.1}, {texto: 'hoy', t: 11.2}]);
+    assert.equal(conVoz[1].t, 1.2);
+    assert.equal(conVoz[0].marcas[0].t, 0.5);
+    assert.equal(conVoz[1].golpe, 'HOY');
+    const planeado = [{tipo: 'golpe', golpe: 'UNO'}, {tipo: 'golpe', golpe: 'DOS', t: 4}];
+    assert.equal((await entregados(planeado, []))[1].t, 2);
+    // Said too soon to leave room for the first one: the scene goes back to its planned rhythm, and so does what is told.
+    assert.ok((await entregados(dos, [{texto: 'hoy', t: 10.05}]))[1].t > 1);
+  } finally { await fs.rm(dir, {recursive: true, force: true}); }
+});
+
 test('montage: a shot whose source is digital takes its scene, starts it at 0 and ignores the filmed screen', () => {
   const planos = planosDeGuionTecnico(readFileSync(join(proyecto, 'guion.md'), 'utf8'));
   const material = materialDeIndice('| archivo | tipo | toma o fondo | planos | nota |\n|---|---|---|---|---|\n| T01_a.mov | rodaje | T01 | 1, 2 | mesa |\n| GR02.mp4 | escena digital | GR02 | 2 | comparación |\n| GR01.mp4 | escena digital | GR01 | 1 | vieja |\n');
@@ -214,4 +241,46 @@ test('a free page that fails is reported instead of rendered', {skip: !hayChrome
   await fs.writeFile(join(proyecto, 'material', 'digital', 'rota.html'), '<script>window.animar=()=>{noExiste()}</script>');
   await assert.rejects(crearEscenaDigital({proyecto, spec: {numero: 9, dur: 0.5, momentos: [{tipo: 'libre', pagina: 'material/digital/rota.html'}]}}), /noExiste/);
   assert.equal(existsSync(join(proyecto, 'material', 'GR09.mp4')), false);
+});
+
+test('an edited digital shot actually holds the white title on dark from first to last frame', {skip: !hayChrome}, async () => {
+  const spec = {numero: 2, dur: 1.2, momentos: [{tipo: 'golpe', golpe: 'UN MES', marcas: [{tipo: 'circulo', palabra: 'MES'}]}]};
+  await fs.mkdir(join(proyecto, 'material', 'digital'), {recursive: true});
+  await fs.writeFile(join(proyecto, 'material', 'digital', 'P02.json'), JSON.stringify(spec));
+  const opciones = {proyecto, planos: [{numero: 2, archivo: 'GR02.mp4', inicio: 18, duracion: 1.2}],
+    digitales: [{numero: 2, contraste: true, sinMarcas: true, sostener: [1]}], formato: 'vertical'};
+  assert.equal((await ajustarDigitales(opciones)).hechas, 1);
+  assert.equal((await ajustarDigitales(opciones)).hechas, 0);
+  for (const t of ['0', '1.16']) {
+    const {stdout} = await exec(ffmpeg, ['-v','error','-ss',t,'-i',join(proyecto,'material','GR02.mp4'),
+      '-frames:v','1','-vf','scale=108:192','-pix_fmt','gray','-f','rawvideo','-'], {encoding:'buffer'});
+    assert.equal(stdout.length, 108*192);
+    assert.ok(stdout[0] < 35 && stdout.filter(x => x > 220).length > 100);
+  }
+});
+
+test('CORTADO keeps the colour and detail of the underlying shot while the title stays readable', {skip: !hayChrome}, async () => {
+  const spec = {numero: 2, dur: 1.2, fuentes: [fuentes[0]], momentos: [{tipo:'golpe', fuente:1, golpe:'CORTADO'}]};
+  await crearEscenaDigital({proyecto, spec, edicion:{contraste:true}, registrar:false});
+  const {stdout} = await exec(ffmpeg, ['-v','error','-ss','0.6','-i',join(proyecto,'material','GR02.mp4'),
+    '-frames:v','1','-vf','scale=108:192','-pix_fmt','rgb24','-f','rawvideo','-'], {encoding:'buffer'});
+  assert.ok(stdout[0] > 150 && stdout[1] < 30, 'red background remains visible');
+  assert.ok(stdout.filter((v,i) => i%3 === 1 && v > 220).length > 100, 'white lettering');
+});
+
+test('readable text over a clip does not undo the grey or the tint its author gave it', {skip: !hayChrome}, async () => {
+  const fondo = async (trato, edicion) => {
+    const {hoja} = await crearEscenaDigital({proyecto, edicion, soloVista: true, instantes: [0.6], registrar: false,
+      spec: {numero: 2, dur: 1.2, colores: {acento: '#00ff00'}, fuentes: [fuentes[0]], momentos: [{tipo: 'golpe', fuente: 1, golpe: 'AYER', ...(trato ? {trato} : {})}]}});
+    const {stdout} = await exec(ffmpeg, ['-v', 'error', '-i', hoja, '-vf', 'crop=8:8:4:4,scale=1:1', '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-'], {encoding: 'buffer'});
+    return [...stdout];
+  };
+  for (const edicion of [undefined, {contraste: true}]) {
+    const [r, g, b] = await fondo('gris', edicion);
+    assert.ok(Math.abs(r - g) < 12 && Math.abs(g - b) < 12, `grey stays grey (${r},${g},${b})`);
+  }
+  const [r, g, b] = await fondo('duotono');
+  assert.ok(g > r + 80 && Math.abs(r - b) < 20, `the tint stays (${r},${g},${b})`);
+  const [r2, g2] = await fondo();
+  assert.ok(r2 > 150 && g2 < 30, `without a treatment the clip keeps its colour (${r2},${g2})`);
 });

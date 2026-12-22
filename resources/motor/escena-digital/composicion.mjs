@@ -241,6 +241,8 @@ export function componer(escena, medios, lienzo) {
   const Z = zonaUtil(lienzo, { subtitulos: escena.subtitulos });
   const ctx = { L: lienzo, Z, vertical, u, forma: (n) => medios[n - 1].aspecto, etiqueta: (n) => escena.fuentes[n - 1].etiqueta };
   return escena.momentos.map((m, i) => {
+    const ajuste = escena.edicion;
+    if (ajuste?.sinMarcas) m = { ...m, marcas: [] };
     const fin = escena.momentos[i + 1]?.t ?? escena.dur;
     const r = CONSTRUIR[m.tipo](m, ctx);
     const piezas = Object.fromEntries(Object.entries(r.piezas).map(([n, p]) => [n, redondo({ trato: m.trato, ...p })]));
@@ -250,10 +252,20 @@ export function componer(escena, medios, lienzo) {
     const textos = r.textos.map((t) => ({ ...redondo(t), palabras: palabrasDe(t.texto, t.serifBase) }));
     const todas = textos.flatMap((t) => t.palabras);
     temporizar(todas, { desde: m.t + espera, hasta: fin, voz: escena.palabras }).forEach((t, k) => { todas[k].t = Math.round(t * 1000) / 1000; });
+    const sostener = ajuste?.sostener?.includes(i + 1);
+    if (sostener) for (const palabra of todas) palabra.t = m.t;
+    // Keep the image in colour. Separate the lettering locally instead of stacking dimmers.
+    const contrasteLocal = !ajuste?.original && todas.length > 0 && (ajuste?.contraste || sobreClip || r.apagado);
+    if (contrasteLocal) {
+      Object.assign(color, { base: '#101010', tinta: '#FFFFFF', golpe: '#FFFFFF', acento: '#FFE785' });
+      for (const pieza of Object.values(piezas)) {
+        if (!pieza.delante && (pieza.pleno || r.apagado)) pieza.fondoTexto = true;
+      }
+    }
     const marco = Object.values(piezas).filter((p) => !p.pleno && !p.delante);
     const cajas = [...marco, ...(r.guiasExtra || [])].slice(0, 2);
     const guias = cajas.length ? guiasDe(cajas) : guiasDe(textos.filter((t) => t.golpe).slice(0, 1));
     const marcas = m.marcas.map((k) => ({ ...k, ...(k.palabra || !piezas[k.fuente] ? {} : { caja: zonaEnLienzo(k.zona, piezas[k.fuente], medios[k.fuente - 1].aspecto, escena.fuentes[k.fuente - 1].centro) }) }));
-    return { tipo: m.tipo, t: m.t, fin, corte: m.corte, color, sobreClip, piezas, textos, marcas, guias: m.tipo === 'mosaico' || m.tipo === 'libre' ? { v: [], h: [] } : guias, etiquetas: r.etiquetas || [], bloques: r.bloques || [], lista: r.lista || null, puntos: m.puntos, apagado: r.apagado || false };
+    return { tipo: m.tipo, t: m.t, fin, corte: m.corte, color, sobreClip, piezas, textos, marcas, sostener, contrasteLocal, guias: ajuste?.sinMarcas || m.tipo === 'mosaico' || m.tipo === 'libre' ? { v: [], h: [] } : guias, etiquetas: r.etiquetas || [], bloques: r.bloques || [], lista: r.lista || null, puntos: m.puntos, apagado: r.apagado || false };
   });
 }

@@ -28,7 +28,7 @@ import { dirigirMusica } from './direccion-musical.mjs';
 import { mezclarSonido, leerPlan } from '../sonido/motor.mjs';
 import { idPerfilConKit } from '../sonido/perfiles.mjs';
 import { kitPorDefecto } from '../kit/catalogo.mjs';
-import { ajustarDigitales } from '../escena-digital/montaje.mjs';
+import { ajustarDigitales, describirDigital, edicionesVigentes } from '../escena-digital/montaje.mjs';
 import { BANDA_SUBTITULOS } from '../escena-digital/esquema.mjs';
 
 const exec = promisify(execFile);
@@ -89,15 +89,63 @@ async function hacerTira(fuente, largo, salida) {
  */
 const firmaDe = (planos) => createHash('sha256').update(JSON.stringify(planos.map((p) => [p.numero, p.archivo, redondear(p.duracion, 2)]))).digest('hex').slice(0, 16);
 
-async function tramosDelDirector({ body, researchPath, planos, largos, elegirTramos, onEvent, signal }) {
+// Count encoded frames, rather than trusting the container duration (which includes audio).
+// A scene detector also reacts to flashes and animated titles, so only duration failures block export.
+export function comprobarCuadros(planos, cuadros, final, total, cortes) {
+  let acumulado = 0;
+  for (const [i, p] of planos.entries()) {
+    const n = cuadros[i];
+    acumulado += n;
+    if (!Number.isInteger(n) || n < 1 || Math.abs(n - Math.round(p.duracion * FPS)) > 1 ||
+        Math.abs(acumulado - Math.round((p.inicio + p.duracion) * FPS)) > 1) {
+      throw fallo(`Duración incorrecta en el plano ${p.numero}: ${n} fotogramas para ${p.duracion} s.`, 422);
+    }
+  }
+  if (!Number.isInteger(final) || final < 1 || Math.abs(final - Math.round(total * FPS)) > 1 || Math.abs(final - acumulado) > 1) {
+    throw fallo(`Duración final incorrecta: ${final} fotogramas para ${total} s.`, 422);
+  }
+  const avisos = [];
+  for (const t of cortes) {
+    const p = planos.find(p => t > p.inicio + 2 / FPS && t < p.inicio + p.duracion - 2 / FPS);
+    if (p) avisos.push(`Posible corte dentro del plano ${p.numero} en ${t.toFixed(2)} s.`);
+  }
+  return avisos;
+}
+
+async function verificarVideo(video, planos, tramos, total, signal) {
+  const cuadros = [];
+  for (const tramo of tramos) {
+    const { stdout } = await exec(resolverBinario('ffprobe'), ['-v', 'error', '-select_streams', 'v:0',
+      '-show_entries', 'stream=nb_frames', '-of', 'default=nw=1:nk=1', tramo], { signal });
+    cuadros.push(Number(stdout.trim()));
+  }
+  const { stdout } = await exec(ffmpegBin(), ['-nostdin', '-v', 'error', '-xerror', '-i', video, '-an',
+    '-vf', 'scale=320:-2,scdet=threshold=14,metadata=print:key=lavfi.scd.time:file=-',
+    '-progress', 'pipe:1', '-f', 'null', '-'], { signal, maxBuffer: 20 * 1024 * 1024 });
+  const final = Number([...stdout.matchAll(/^frame=(\d+)/gm)].at(-1)?.[1]);
+  const cortes = [...stdout.matchAll(/^lavfi\.scd\.time=([\d.]+)/gm)].map(m => Number(m[1]));
+  return comprobarCuadros(planos, cuadros, final, total, cortes);
+}
+
+/** The words of the voice-over in montage seconds: the inserted scenes push them later. */
+const vozEnMontaje = (words, cortes) => (words || []).map((w) => ({ texto: w.text, t: desplazarVoz(w.start, cortes) }));
+
+/**
+ * In-points of the filmed takes. What the creator asked for in the chat (`pedidos`: where the video ends and the visual
+ * edits of `digitales`) survives a new pick, and also a director who is missing or fails (`montaje` null).
+ */
+async function tramosDelDirector({ body, researchPath, planos, digitales, largos, elegirTramos, onEvent, signal }) {
   const destino = join(researchPath, 'material', 'montaje.json');
   const firma = firmaDe(planos);
   let montaje = null;
   try { montaje = JSON.parse(await fs.readFile(destino, 'utf8')); } catch {}
-  if (montaje?.firma === firma) return { montaje, origen: 'guardado' };
-  // Where the creator asked the video to end survives a new pick of in-points.
-  const finPrevio = montaje?.fin != null && Number.isFinite(Number(montaje.fin)) ? Number(montaje.fin) : null;
-  if (!elegirTramos) return { montaje: null, origen: 'sin director' };
+  const { vigentes, avisos } = edicionesVigentes(researchPath, digitales, montaje?.digitales);
+  const pedidos = {
+    ...(montaje?.fin != null && Number.isFinite(Number(montaje.fin)) ? { fin: Number(montaje.fin) } : {}),
+    ...(vigentes.length ? { digitales: vigentes } : {})
+  };
+  if (montaje?.firma === firma) return { montaje, origen: 'guardado', pedidos, avisos };
+  if (!elegirTramos) return { montaje: null, origen: 'sin director', pedidos, avisos };
   const tiras = {};
   try {
     await fs.mkdir(join(researchPath, 'material', 'tiras'), { recursive: true });
@@ -108,25 +156,29 @@ async function tramosDelDirector({ body, researchPath, planos, largos, elegirTra
     }
   } catch (e) {
     if (signal?.aborted) throw e;
-    return { montaje: null, origen: `no pude preparar las tiras de fotogramas (${e.message})` };
+    return { montaje: null, origen: `no pude preparar las tiras de fotogramas (${e.message})`, pedidos, avisos };
   }
   const pedido = {
     firma, destino: 'material/montaje.json',
     planos: planos.map((p) => ({ numero: p.numero, archivo: p.archivo, duracion: redondear(p.duracion, 2), largo: redondear(largos[p.archivo] || 0, 2), locucion: p.locucion, accion: p.accion, ...(tiras[p.archivo] || {}) }))
   };
   await fs.writeFile(join(researchPath, 'material', 'montaje-pedido.json'), JSON.stringify(pedido, null, 2));
-  // An old choice from another plan must never be read back as the director's answer.
-  await fs.rm(destino, { force: true });
+  // An old choice from another plan must never be read back as the director's answer: only what the creator asked for
+  // stays on disk, unsigned, so a cancelled or failed pick does not lose it.
+  const soloPedidos = Object.keys(pedidos).length ? JSON.stringify(pedidos, null, 2) : null;
+  const dejarPedidos = () => (soloPedidos ? fs.writeFile(destino, soloPedidos) : fs.rm(destino, { force: true }));
+  await dejarPedidos();
   try {
     await elegirTramos({ body, researchPath, pedido, onEvent, signal });
-    montaje = JSON.parse(await fs.readFile(destino, 'utf8'));
-    montaje.firma = firma;
-    if (finPrevio !== null) montaje.fin = finPrevio;
+    const respuesta = await fs.readFile(destino, 'utf8');
+    if (respuesta === soloPedidos) throw new Error('no dejó su respuesta');
+    montaje = { ...JSON.parse(respuesta), firma, fin: undefined, digitales: undefined, ...pedidos };
     await fs.writeFile(destino, JSON.stringify(montaje, null, 2));
-    return { montaje, origen: 'director' };
+    return { montaje, origen: 'director', pedidos, avisos };
   } catch (e) {
+    await dejarPedidos();
     if (signal?.aborted) throw e;
-    return { montaje: null, origen: `el director no eligió (${e.message})` };
+    return { montaje: null, origen: `el director no eligió (${e.message})`, pedidos, avisos };
   }
 }
 
@@ -150,6 +202,7 @@ async function editarMontajeEntregado({ body, prior, words, total, dir, editarMo
   const musicaActiva = Boolean(plan?.musica?.usar);
   // With scene shots the montage is longer than the voice: the editor works on the montage timeline (cuts inserted).
   const cortes = Array.isArray(prior.audio?.cortes) ? prior.audio.cortes : [];
+  const voz = vozEnMontaje(words, cortes);
   if (cortes.length) {
     let guardadas = null;
     try { guardadas = JSON.parse(await fs.readFile(join(dir, 'voz', 'palabras-escena.json'), 'utf8')); } catch {}
@@ -174,7 +227,8 @@ async function editarMontajeEntregado({ body, prior, words, total, dir, editarMo
     ffmpeg: ffmpegBin(),
     planos: prior.planos.map((p) => {
       const t = tiras.get(p.numero);
-      return { numero: p.numero, archivo: p.archivo, inicio: redondear(p.inicio, 2), duracion: redondear(p.duracion, 2), desde: p.desde, largo: t?.largo, locucion: p.locucion, texto: p.texto, accion: t?.accion, tira: t?.tira, tiempos: t?.tiempos };
+      const digital = esDigital(p) ? describirDigital(researchPath, p, montaje.digitales?.find(d => d.numero === p.numero), voz) : undefined;
+      return { digital, tipo: p.tipo, numero: p.numero, archivo: p.archivo, inicio: redondear(p.inicio, 2), duracion: redondear(p.duracion, 2), desde: p.desde, largo: t?.largo, locucion: p.locucion, texto: p.texto, accion: t?.accion, tira: t?.tira, tiempos: t?.tiempos };
     }),
     palabras: (words || []).map((w) => ({ texto: w.text, inicio: redondear(w.start, 2), fin: redondear(w.end, 2) }))
   };
@@ -188,7 +242,7 @@ async function editarMontajeEntregado({ body, prior, words, total, dir, editarMo
     if (signal?.aborted) throw e;
     throw fallo(`No apliqué ningún cambio: el editor no dejó su respuesta (${e.message}).`, 422);
   }
-  const r = aplicarEdicion({ montaje, edicion, planos: prior.planos, duracionVoz: total, musicaActiva });
+  const r = aplicarEdicion({ montaje, edicion, planos: pedido.planos, duracionVoz: total, musicaActiva });
   if (!r.cambios.length) throw fallo(`No apliqué ningún cambio: ${r.avisos.join('; ') || 'el editor no encontró qué cambiar en el montaje'}.`, 422);
   await fs.writeFile(destinoMontaje, JSON.stringify(r.montaje, null, 2));
   if (r.quitarMusica) {
@@ -291,7 +345,7 @@ export function crearMontajeMaterial({ dirFor, transcribe, elegirTramos = null, 
       onEvent({ type: 'tool_start', tool: { id: 't_tramos', name: 'Tramos', target: 'el director elige el tramo de cada toma', status: 'running', input: {} } });
       for (const archivo of new Set(medido.planos.map((p) => p.archivo))) if (!(archivo in largos)) largos[archivo] = IMAGENES.has(extname(archivo).toLowerCase()) ? 0 : await duracion(join(body.researchPath, 'material', archivo));
       const filmados = medido.planos.filter((p) => !esDigital(p)); // a digital scene always starts at its first frame
-      const { montaje, origen } = await tramosDelDirector({ body, researchPath: body.researchPath, planos: filmados, largos, elegirTramos: filmados.length ? elegirTramos : null, onEvent, signal });
+      const { montaje, origen, pedidos, avisos: sinEdicion } = await tramosDelDirector({ body, researchPath: body.researchPath, planos: filmados, digitales: medido.planos.filter(esDigital), largos, elegirTramos: filmados.length ? elegirTramos : null, onEvent, signal });
       // The director may end a scene shot (`hasta`) earlier or later than planned: the timeline is laid again with it.
       if (hayEscena && montaje) {
         const antes = medido.planos.filter((p) => p.audio === 'escena').map((p) => p.duracion);
@@ -301,8 +355,8 @@ export function crearMontajeMaterial({ dirFor, transcribe, elegirTramos = null, 
         else total = medido.total ?? total;
       }
       const tramos = aplicarTramos(medido.planos, montaje, largos);
-      medido.avisos.push(...tramos.avisos);
-      const fin = montaje?.fin != null && Number.isFinite(Number(montaje.fin)) && Number(montaje.fin) < total ? Number(montaje.fin) : null;
+      medido.avisos.push(...tramos.avisos, ...sinEdicion);
+      const fin = pedidos.fin < total ? pedidos.fin : null;
       if (fin !== null) tramos.planos = recortarAlFin(tramos.planos, fin);
       onEvent({ type: 'tool_complete', toolId: 't_tramos', output: montaje ? `Tramos del director (${origen}).${tramos.avisos.length ? `\n⚠ ${tramos.avisos.join('\n⚠ ')}` : ''}` : `⚠ Sin tramos del director (${origen}): cada toma empieza al principio.` });
 
@@ -310,8 +364,7 @@ export function crearMontajeMaterial({ dirFor, transcribe, elegirTramos = null, 
       const digitales = tramos.planos.filter(esDigital);
       if (digitales.length) {
         onEvent({ type: 'tool_start', tool: { id: 't_digital', name: 'Escenas digitales', target: `${digitales.length} en ${formato === 'vertical' ? '9:16' : '16:9'}, al ritmo de tu voz`, status: 'running', input: {} } });
-        const enMontaje = words.map((w) => ({ texto: w.text, t: desplazarVoz(w.start, medido.cortes) }));
-        const r = await ajustarDigitales({ proyecto: body.researchPath, planos: digitales, palabras: enMontaje, formato, signal });
+        const r = await ajustarDigitales({ proyecto: body.researchPath, planos: digitales, digitales: pedidos.digitales, palabras: vozEnMontaje(words, medido.cortes), formato, signal });
         medido.avisos.push(...r.avisos);
         for (const p of tramos.planos) if (r.subtitulos.has(p.numero)) p.digital = { subtitulos: r.subtitulos.get(p.numero) };
         onEvent({ type: 'tool_complete', toolId: 't_digital', output: `${r.hechas} ajustadas a la voz, ${digitales.length - r.hechas} sin cambios.${r.avisos.length ? `\n⚠ ${r.avisos.join('\n⚠ ')}` : ''}` });
@@ -544,6 +597,9 @@ export function crearMontajeMaterial({ dirFor, transcribe, elegirTramos = null, 
       }
       const videoPath = join(salidaDir, 'video.mp4');
       const sonoridad = await masterVideo(crudo, videoPath, { lufs: -14, peak: -1.5, signal: controller.signal });
+      send({ type: 'progress', stage: 'verify', progress: 0.97, message: 'Verificando fotogramas, cortes y duración de cada plano' });
+      const avisosVideo = await verificarVideo(videoPath, manifest.planos, tramos, total, controller.signal);
+      for (const message of avisosVideo) send({ type: 'progress', stage: 'verify', progress: 0.97, message });
       const out = join(manifest.researchPath, 'out');
       await fs.mkdir(out, { recursive: true });
       await fs.copyFile(videoPath, join(out, 'video.mp4'));
@@ -551,7 +607,7 @@ export function crearMontajeMaterial({ dirFor, transcribe, elegirTramos = null, 
         videoPath, videoUrl: `/api/workspace/file?path=${encodeURIComponent(videoPath)}`,
         duration: await duracion(videoPath), engine: 'montaje-material', fps: FPS, width: ancho, height: alto,
         sizeBytes: statSync(videoPath).size, revision: manifest.revision, exportedAt: new Date().toISOString(), planosReutilizados: reutilizados,
-        loudness: sonoridad, avisos: [...manifest.avisos, ...sonido.avisos, ...sonido.errores],
+        loudness: sonoridad, avisos: [...manifest.avisos, ...avisosVideo, ...sonido.avisos, ...sonido.errores],
         sonido: { musica: sonido.musica?.titulo || sonido.musica?.archivo || null, efectos: sonido.colocados, subtitulos: frases.length, titulos: titulos.length }, audioPath: manifest.audio.path, previewOnly: false
       };
       manifest.render = data;

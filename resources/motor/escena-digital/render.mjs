@@ -14,7 +14,7 @@ import { candidatosNavegador } from '../plataforma.mjs';
 import { planosDeGuionTecnico } from '../montaje-material/plan.mjs';
 import { tieneCroma } from '../montaje-material/croma.mjs';
 
-const VERSION = 2; // part of the cache key: raise it when the look of the scenes changes
+const VERSION = 4; // part of the cache key: raise it when the look of the scenes changes
 const AQUI = dirname(fileURLToPath(import.meta.url));
 const IMAGEN = /\.(png|jpe?g|webp|gif|svg)$/i;
 const dos = (n) => String(n).padStart(2, '0');
@@ -168,10 +168,11 @@ export function reajustarEscena(spec, { dur, voz = '', planeada = null, palabras
  * Builds the scene. With `soloVista` it only draws the asked instants. Returns { archivo, reutilizada, hoja, avisos }:
  * `hoja` is a JPEG with the frames of the start, middle and end, so the director judges the picture and not the spec.
  */
-export async function crearEscenaDigital({ proyecto, spec, formato = 'vertical', soloVista = false, instantes = null, registrar = true, signal } = {}) {
+export async function crearEscenaDigital({ proyecto, spec, edicion, formato = 'vertical', soloVista = false, instantes = null, registrar = true, signal } = {}) {
   const val = validarEscena(spec, planoDelGuion(proyecto, Number(spec?.numero)));
   if (!val.valido) throw new Error(`Escena digital no válida: ${val.problemas.join(' ')}`);
   const { escena } = val;
+  if (edicion) escena.edicion = edicion;
   const avisos = [...val.avisos];
   const lienzo = LIENZOS[formato === 'horizontal' ? 'horizontal' : 'vertical'];
   const total = escena.dur + MARGEN_FINAL;

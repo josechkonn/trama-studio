@@ -502,7 +502,8 @@ export async function mezclarSonido({ estilo, proyecto, skillsDir, soloVideo, vo
   if (!base) throw new Error(`El estilo «${estilo}» no tiene perfil sonoro.`)
   // Leave headroom for the loudest parts of a song, even at a reveal.
   const perfil = direccion.length ? { ...base, musica: { ...base.musica,
-    bajoVoz: Math.min(-15, base.musica.bajoVoz), hueco: Math.min(-8, base.musica.hueco) } } : base
+    bajoVoz: Math.min(-12.25, base.musica.bajoVoz), hueco: Math.min(-3, base.musica.hueco),
+    entrada: Math.min(0.08, base.musica.entrada), salida: Math.min(0.65, base.musica.salida) } } : base
   const planCrudo = await leerPlan(proyecto)
   const validado = planCrudo ? validarPlan(planCrudo, estilo, proyecto) : { errores: [], avisos: [], plan: null }
   const avisos = [...validado.avisos]
