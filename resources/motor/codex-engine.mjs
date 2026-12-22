@@ -2,21 +2,30 @@ import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { carpetasAplicacionesMac } from './plataforma.mjs';
 import { homedir } from 'node:os';
-import { join, delimiter } from 'node:path';
+import { posix, win32 } from 'node:path';
 import { createInterface } from 'node:readline';
 
 export const isCodexModel = model => typeof model === 'string' && model.startsWith('codex:');
-export function findCodexBinary() {
-  if (process.env.TRAMA_CODEX_BIN) return process.env.TRAMA_CODEX_BIN;
-  const executable = process.platform === 'win32' ? 'codex.exe' : 'codex';
-  const paths = (process.env.PATH || '').split(delimiter).map(dir => join(dir, executable));
-  for (const root of carpetasAplicacionesMac()) {
-    for (const app of ['Codex', 'ChatGPT']) {
-      paths.push(join(root, `${app}.app`, 'Contents/Resources/codex'));
-      paths.push(join(root, `${app}.app`, 'Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex'));
+export function findCodexBinary({ platform = process.platform, arch = process.arch, env = process.env, existe = existsSync } = {}) {
+  if (env.TRAMA_CODEX_BIN) return env.TRAMA_CODEX_BIN;
+  const windows = platform === 'win32';
+  const { join, delimiter } = windows ? win32 : posix;
+  const carpetas = (env.PATH || env.Path || '').split(delimiter);
+  const paths = carpetas.map(dir => join(dir, windows ? 'codex.exe' : 'codex'));
+  if (windows) {
+    // npm leaves a codex.cmd in the PATH, which cannot be started without a shell: the program is inside its package.
+    const interno = join('node_modules', '@openai', `codex-win32-${arch}`, 'vendor', `${arch === 'arm64' ? 'aarch64' : 'x86_64'}-pc-windows-msvc`, 'bin', 'codex.exe');
+    for (const dir of [...carpetas, ...(env.APPDATA ? [join(env.APPDATA, 'npm')] : [])].filter(Boolean)) paths.push(join(dir, 'node_modules', '@openai', 'codex', interno), join(dir, interno));
+  }
+  if (platform === 'darwin') {
+    for (const root of carpetasAplicacionesMac()) {
+      for (const app of ['Codex', 'ChatGPT']) {
+        paths.push(join(root, `${app}.app`, 'Contents/Resources/codex'));
+        paths.push(join(root, `${app}.app`, 'Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex'));
+      }
     }
   }
-  return paths.find(path => existsSync(path)) || null;
+  return paths.find(path => existe(path)) || null;
 }
 
 // Only the official CLI owns credentials; no tokens cross the HTTP/UI boundary.
