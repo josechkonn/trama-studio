@@ -47,6 +47,7 @@ const FORMATO = { vertical: 'crop_9_16', horizontal: 'crop_16_9' };
 const INUSUAL = /inusual|unusual|sospechos|suspicious|captcha|not a robot|no eres un robot/i;
 const SIN_SALDO = /(cr[eé]dit)[^.]{0,60}(insuficient|insufficient|not enough|agotad|out of)|(insuficient|insufficient|not enough|no tienes suficientes|sin|out of)[^.]{0,30}cr[eé]dit/i;
 const DESPACIO = /demasiad|too many|too quickly|m[aá]s tarde|try again later/i;
+const NEGADO = /pol[ií]tica|polic(y|ies)|violat|infring|no se pud|no pud|couldn.t|could not|\bfailed\b|falló|\berror\b/i;
 
 const numero = (s) => Number(s.replace(/[.,\s]/g, ''));
 const creditosEn = (texto) => { const m = String(texto).match(/(\d[\d.,]*)\s*(?:cr[eé]ditos?|credits?)\b/i); return m ? numero(m[1]) : null; };
@@ -338,24 +339,59 @@ async function costeFinal(page, t) {
 }
 
 /** Waits for the new card. It ends with the clip ready or with an ErrorOmni that says what Flow answered. */
-async function esperarClip(page, tarjeta, antes, t) {
+/**
+ * The clips of the project, newest first, as { texto, avanza, medio, hecha }. The text leaves out the icons, whose names are
+ * text too, and includes what only shows with the mouse over the card: it does not change because of the pointer.
+ */
+const leerTarjetas = (page) => page.locator(UI.tarjeta).evaluateAll((tarjetas) => tarjetas.map((x) => {
+  const iconos = [...x.querySelectorAll('mat-icon')].map((m) => m.textContent.trim());
+  const nodos = document.createTreeWalker(x, NodeFilter.SHOW_TEXT);
+  let texto = '';
+  while (nodos.nextNode()) if (!nodos.currentNode.parentElement.closest('mat-icon')) texto += ` ${nodos.currentNode.data}`;
+  texto = texto.replace(/\s+/g, ' ').trim();
+  const avanza = /\d+\s*%/.test(texto);
+  const medio = iconos.some((n) => /^play_(circle|arrow)$/.test(n)) && [...x.querySelectorAll('img, video')].some((m) => (m.tagName === 'IMG' ? m.naturalWidth : m.readyState) > 0);
+  return { texto, avanza, medio, hecha: medio && !avanza && iconos.includes('download') };
+})).catch(() => []);
+
+async function esperarClip(page, antes, t) {
   const inicio = Date.now();
-  let movido = Date.now();
-  let previo = antes;
+  let movido = inicio;
+  let previo = '';
+  let nuevo = false;
   for (;;) {
     if (page.isClosed()) throw new ErrorOmni('incierto', 'La ventana de Flow se cerró mientras se hacía el clip. Puede haberse cobrado: míralo con «Abrir Flow» antes de repetirlo.');
     const aviso = await leerAvisos(page);
     if (aviso && (INUSUAL.test(aviso) || SIN_SALDO.test(aviso) || DESPACIO.test(aviso))) throw errorDeAviso(aviso);
-    const texto = await tarjeta.innerText({ timeout: 2000 }).catch(() => '');
-    const nuevo = texto !== antes;
-    if (nuevo && !/\d+\s*%/.test(texto) && /play_arrow/.test(texto)) return;
-    if (texto !== previo) { movido = Date.now(); previo = texto; }
+    const ahora = await leerTarjetas(page);
+    const clip = ahora[0] || { texto: '' };
+    // The new clip pushes the others down. The count alone is not enough: Flow only draws the cards that fit in the window.
+    nuevo ||= ahora.length > antes.length || (ahora.length > 1 && clip.texto !== antes[0]?.texto && ahora[1].texto === antes[0]?.texto);
+    if (nuevo && clip.hecha) return;
+    const estado = JSON.stringify([nuevo, clip]);
+    if (estado !== previo) { movido = Date.now(); previo = estado; }
     const quieto = Date.now() - movido;
     if (!nuevo && quieto > t.aparece) throw aviso ? errorDeAviso(aviso) : new ErrorOmni('incierto', 'Envié el pedido y Flow no mostró el clip. Puede haberse cobrado: míralo con «Abrir Flow» antes de repetirlo.');
-    if (nuevo && quieto > t.sinAvance) throw /\d+\s*%/.test(texto) ? new ErrorOmni('incierto', 'Flow dejó de avanzar a mitad del clip. Míralo con «Abrir Flow» antes de repetirlo.') : errorDeAviso(texto);
+    if (nuevo && quieto > t.sinAvance) {
+      if (clip.avanza) throw new ErrorOmni('incierto', 'Flow dejó de avanzar a mitad del clip. Míralo con «Abrir Flow» antes de repetirlo.');
+      if (clip.medio) return; // it looks finished: the download has the last word
+      if ([NEGADO, INUSUAL, SIN_SALDO, DESPACIO].some((r) => r.test(clip.texto))) throw errorDeAviso(clip.texto);
+      throw new ErrorOmni('incierto', `Flow no terminó el clip ni dijo por qué${clip.texto ? ` («${clip.texto.slice(0, 120)}»)` : ''}. Puede haberse cobrado: míralo con «Abrir Flow» antes de repetirlo.`);
+    }
     if (Date.now() - inicio > t.termina) throw new ErrorOmni('incierto', 'Flow tardó más de 10 minutos. Míralo con «Abrir Flow» antes de repetirlo.');
     await esperar(Math.min(1000, t.aparece / 5));
   }
+}
+
+/** Saves a finished clip. Flow also offers a GIF and an enlarged copy: what was asked and paid for is the original. */
+export async function descargarClip(page, tarjeta, { resolucion, destino, t = TIEMPOS }) {
+  const opciones = page.getByRole('menuitem');
+  await tarjeta.click({ button: 'right', timeout: TIEMPOS.control });
+  await opciones.filter({ has: page.locator('mat-icon:text-is("download")') }).first().click({ timeout: TIEMPOS.control });
+  const original = opciones.filter({ hasText: new RegExp(`original|^\\s*${resolucion}`, 'i') }).first();
+  await original.waitFor({ timeout: TIEMPOS.control });
+  const [bajada] = await Promise.all([page.waitForEvent('download', { timeout: t.descarga }), original.click({ timeout: TIEMPOS.control })]);
+  await bajada.saveAs(destino);
 }
 
 /**
@@ -373,24 +409,18 @@ export async function generarEnPagina(page, pedido, { destino, proyecto = null, 
   if (!pedido.video) cabe();
   await adjuntar(page, pedido, { t, alAvanzar });
 
-  const tarjeta = page.locator(UI.tarjeta).first();
-  const antes = await tarjeta.innerText({ timeout: 2000 }).catch(() => '');
   await page.locator(UI.texto).first().click({ timeout: TIEMPOS.control });
   await page.keyboard.insertText(pedido.prompt.replace(/\s+/g, ' ').trim());
   creditos = await costeFinal(page, t);
   cabe();
+  const antes = await leerTarjetas(page);
   await clic(page, UI.enviar, 'el botón de enviar', { ultimo: true });
   alAvanzar('generando');
-  await esperarClip(page, tarjeta, antes, t);
+  await esperarClip(page, antes, t);
 
   alAvanzar('descargando');
   try {
-    await tarjeta.click({ button: 'right', timeout: TIEMPOS.control });
-    const [bajada] = await Promise.all([
-      page.waitForEvent('download', { timeout: t.descarga }),
-      page.getByRole('menuitem').filter({ has: page.locator('mat-icon:text-is("download")') }).first().click({ timeout: TIEMPOS.control })
-    ]);
-    await bajada.saveAs(destino);
+    await descargarClip(page, page.locator(UI.tarjeta).first(), { resolucion: pedido.resolucion, destino, t });
   } catch (e) {
     throw new ErrorOmni('incierto', `El clip está hecho en Flow (${creditos} créditos) pero no pude descargarlo (${String(e.message).split('\n')[0]}). Bájalo con «Abrir Flow»; no lo repito.`);
   }

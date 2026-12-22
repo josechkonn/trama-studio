@@ -101,13 +101,15 @@ test('the balance is read from the text of the Flow menu, in Spanish and English
 // A stand-in for the Flow page with the controls the driver uses, as they were in a real account on 2026-12-21: projects in
 // their own tab, an account panel that Escape does not close, two results per request, and a length bar that counts from 0.
 const CHIP = '<button class=chip-container onclick=this.remove()><img><mat-icon>cancel</mat-icon></button>';
+// A finished clip as Flow draws it: its icon, its picture, and a title and a download button that only show with the mouse over it.
+const LISTA = '<flow-video-tile><img class=thumbnail width=90 height=160 src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"><mat-icon>play_circle</mat-icon><button class=download-button style="visibility:hidden"><mat-icon>download</mat-icon></button><span style="visibility:hidden">Waves</span></flow-video-tile>';
 const PAGINA = (extra = '') => `<!doctype html><meta charset=utf-8><style>mat-icon{display:inline-block}</style>
 <button class="header-user-button" aria-label="Cuenta de Google: Ana (ana@x.test)" onclick="menu.hidden=!menu.hidden">A</button>
 <div id=menu hidden role=dialog style="position:fixed;inset:0;z-index:9;background:#fff"><button onclick="menu.hidden=true"><mat-icon>close</mat-icon></button><span>Ana</span><span>ana@x.test</span><span>PRO</span>
 <div><mat-icon>movie_filter_auto</mat-icon><div>970 créditos de Google Flow</div><div>Se restablece el 19 ene a la(s) 12:39 p.m.</div></div></div>
 <div id=portada><button><mat-icon>add</mat-icon></button><button role=tab><mat-icon>spark</mat-icon>Flujos rápidos</button><button role=tab onclick="proyectos.hidden=false"><mat-icon>grid_view</mat-icon>Proyectos</button>
 <div id=proyectos hidden><button class="projects-grid-new-project-button" onclick="location.href='${URL_FLOW}project/p1'"><mat-icon>add</mat-icon>Proyecto nuevo</button></div></div>
-<div id=avisos role=status></div><flow-tile-container id=tarjeta></flow-tile-container>
+<div id=avisos role=status></div><div id=rejilla></div>
 <div class="base-prompt-box"><div class="prompt-top-row" id=fila></div><button id=mas onclick="subir.hidden=false"><mat-icon>add</mat-icon></button>
 <div role=textbox contenteditable id=caja></div><button id=ajustes onclick="panel.hidden=!panel.hidden"><mat-icon>crop_9_16</mat-icon></button><button id=enviar><mat-icon>arrow_forward</mat-icon></button></div>
 <div id=panel hidden><button role=radio data-v><mat-icon>videocam</mat-icon></button><button role=radio><mat-icon>chrome_extension</mat-icon></button><button role=radio><mat-icon>crop_free</mat-icon></button>
@@ -117,12 +119,15 @@ const PAGINA = (extra = '') => `<!doctype html><meta charset=utf-8><style>mat-ic
 <div id=largo><span id=dice>8 s</span><input id=barra type=range min=0 max=12 value=5 oninput="s=+this.value+3;pon()"></div></div>
 <div id=conLargos hidden><button role=radio onclick="s=4;pon()">4s</button><button role=radio onclick="s=6;pon()">6s</button><button role=radio aria-checked=true onclick="s=8;pon()">8s</button></div><p id=coste>48 créditos</p></div>
 <div id=subir hidden class="cdk-overlay-pane"><button role=option onclick="window.vieja=1;pone();subir.hidden=true">${png.split(/[\\/]/).pop()} ${mp4.split(/[\\/]/).pop()}</button><button onclick="entrada.click()"><mat-icon>upload</mat-icon></button><input type=file id=entrada style="display:none" onchange="const b=document.createElement('button');b.setAttribute('role','option');const v=/mp4$/.test(this.files[0].name);b.textContent=this.files[0].name;let sube=true;setTimeout(()=>sube=false,400);b.onclick=()=>{if(sube)return;pone();subir.hidden=true;if(v){s=4;pon()}};subir.append(b)"></div>
-<div id=ctx hidden><button role=menuitem onclick="const a=document.createElement('a');a.download='x.mp4';a.href=window.URL.createObjectURL(new Blob(['CLIP '+caja.innerText+' '+f+' '+s+' '+fila.children.length+(m==='omni'?'':' '+m)]));a.click()"><mat-icon>download</mat-icon>Descargar</button></div>
-<script>const pone=()=>fila.insertAdjacentHTML('beforeend','${CHIP}');let r=3,s=8,f='',m='omni',n=2;if(location.pathname.includes('/project/'))portada.remove();function pon(){dice.textContent=s+' s';barra.value=s-3;coste.textContent=(m==='omni'?s*r:m==='veo'?10:0)*n+' créditos'}
+<div id=ctx hidden><button role=menuitem><mat-icon>play_movies</mat-icon>Agregar a escena</button><button role=menuitem aria-haspopup=menu onclick="sub.hidden=false"><mat-icon>download</mat-icon>Descargar</button></div>
+<div id=sub hidden><button role=menuitem onclick="baja('GIF')">270p<span>GIF animado</span></button><button role=menuitem onclick="baja()">720p<span>Tamaño original</span></button><button role=menuitem onclick="baja('BIG')">1080p<span>Reescalado</span></button></div>
+<script>const baja=(x)=>{const a=document.createElement('a');a.download='x.mp4';a.href=window.URL.createObjectURL(new Blob([cual.dataset.vieja?'OLD':x||'CLIP '+caja.innerText+' '+f+' '+s+' '+fila.children.length+(m==='omni'?'':' '+m)]));a.click()};
+const LISTA='${LISTA}',nueva=(html='')=>{const x=document.createElement('flow-tile-container');x.innerHTML=html;rejilla.prepend(x);return x};let tarjeta,cual;
+const pone=()=>fila.insertAdjacentHTML('beforeend','${CHIP}');let r=3,s=8,f='',m='omni',n=2;if(location.pathname.includes('/project/'))portada.remove();function pon(){dice.textContent=s+' s';barra.value=s-3;coste.textContent=(m==='omni'?s*r:m==='veo'?10:0)*n+' créditos'}
 function usa(x){m=x;s=8;modelos.hidden=true;deOmni.hidden=x!=='omni';conLargos.hidden=x!=='espera';pon()}
 document.addEventListener('keydown',e=>{if(e.key==='Escape'){panel.hidden=true}});
-tarjeta.addEventListener('contextmenu',e=>{e.preventDefault();ctx.hidden=false});
-enviar.onclick=()=>{window.enviados=(window.enviados||0)+1;${extra || "tarjeta.textContent='12%';setTimeout(()=>tarjeta.innerHTML='<mat-icon>play_arrow</mat-icon>listo',300)"}};</script>`;
+rejilla.addEventListener('contextmenu',e=>{e.preventDefault();cual=e.target.closest('flow-tile-container');ctx.hidden=false});
+enviar.onclick=()=>{window.enviados=(window.enviados||0)+1;tarjeta=nueva();${extra || "tarjeta.textContent='12%';setTimeout(()=>tarjeta.innerHTML=LISTA,300)"}};</script>`;
 
 const exe = candidatosNavegador().find((p) => existsSync(p));
 async function conPagina(html, fn) {
@@ -306,6 +311,22 @@ test('an old balance is read again before sending, and without credits nothing i
     await assert.rejects(nav.generar({id: 'cuenta-1', saldo: {creditos: 0, leido: Date.now() - 25 * 3600_000}}, pedido, {destino: join(dir, 'no.mp4'), tiempos: rapido}), (e) => e.motivo === 'saldo' && /2 créditos/.test(e.message));
     assert.equal(await page.evaluate(() => window.enviados || 0), 0);
   });
+});
+
+test('the clip that comes out is the one just asked for, and nothing half known is called a refusal', {skip: !exe, timeout: 60_000}, async (t) => {
+  const pedido = {prompt: 'New', formato: 'vertical', segundos: 8, resolucion: '720p', modelo: 'Omni 1.2 Flash', topeCreditos: 24};
+  const conViejo = (extra) => PAGINA(extra).replace('</script>', "if(!location.pathname.endsWith('/'))nueva(LISTA).dataset.vieja=1</script>");
+  const caso = (nombre, html, espera) => t.test(nombre, () => conPagina(html, async (page) => {
+    const destino = join(dir, `sale-${nombre.length}.mp4`);
+    const r = await generarEnPagina(page, pedido, {destino, tiempos: rapido}).then(() => readFileSync(destino, 'utf8').trim(), (e) => `${e.motivo}: ${e.message}`);
+    assert.match(r, espera);
+  }));
+  await Promise.all([
+    caso('an earlier clip of the project is not taken for the new one', conViejo("tarjeta.remove();setTimeout(()=>{tarjeta=nueva('12%');setTimeout(()=>tarjeta.innerHTML=LISTA,300)},700);rejilla.querySelector('span').style.visibility='visible'"), /^CLIP New/),
+    caso('if the new clip never shows, the earlier one is not delivered', conViejo('tarjeta.remove()'), /^incierto: .*no mostró/),
+    caso('a clip without its picture yet is not finished', PAGINA("tarjeta.innerHTML='<mat-icon>play_circle</mat-icon>';setTimeout(()=>tarjeta.innerHTML=LISTA,800)"), /^CLIP New/),
+    caso('a card that says nothing may have been charged', PAGINA("tarjeta.innerHTML='<mat-icon>play_circle</mat-icon>'"), /^incierto: (?!.*play_circle)/)
+  ]);
 });
 
 test('closing the Flow window halfway counts as possibly charged, not as a refused prompt', {skip: !exe, timeout: 60_000}, async () => {

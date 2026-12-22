@@ -62,7 +62,10 @@ FFmpeg is checked before a clip is asked for: without it the clip would be paid 
 - Files and text left in the box by an earlier request are taken out first. If a control TRAMA needs is missing (the length of Omni, for example), nothing is sent.
 - Uploading a video makes Flow ask about the rights over it. Accepting that belongs to the user: TRAMA brings the window forward and waits up to 3 minutes for their answer. After that the clip fails without spending, the window stays open on the notice, and no other job touches that account until it is answered. «Acepto. No volver a mostrar» is what keeps it from asking every time.
 - Files are uploaded with a name of their own, because Flow keeps the old ones and an earlier version of a take could be picked.
-- Every selector is in the `UI` object of `flow.mjs`, checked against the real page on 2026-12-21. Reading the models changes the options of the prompt box but never sends anything. If Google changes the page, clips fail with `interfaz` before spending, and that object is what to fix.
+- The new clip is recognised by its place: Flow puts the newest first and pushes the others down. It is finished when its card has the picture, the play icon and the download button. An earlier clip of the project is never delivered in its place.
+- «Descargar» opens a menu with a GIF, the original and an enlarged copy. TRAMA saves the original.
+- A card that stops without a known reason counts as `incierto`, not as a refusal: it may have been charged.
+- Every selector is in the `UI` object of `flow.mjs`, checked against the real page on 2026-12-22 with a real clip (Omni, 360p, 3 s, 3 credits). Reading the models changes the options of the prompt box but never sends anything. If Google changes the page, clips fail with `interfaz` before spending, and that object is what to fix.
 
 ## Where clips go
 
