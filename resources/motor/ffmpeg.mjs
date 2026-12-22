@@ -33,6 +33,13 @@ const FFPROBE_BIN = (() => {
   return 'ffprobe';
 })();
 
+let hay = false
+/** Whether FFmpeg and FFprobe can run here. Asked again until they can: the user may install them with TRAMA open. */
+export function hayFfmpeg() {
+  hay ||= [FFMPEG_BIN, FFPROBE_BIN].every((b) => spawnSync(b, ['-version']).status === 0)
+  return hay
+}
+
 /** Corre FFmpeg y devuelve su salida de errores (ahí escribe sus medidas). Falla si FFmpeg falla. */
 export function ffmpeg(args) {
   // -nostdin: dentro de un ciclo de la shell, FFmpeg se come la entrada del ciclo.
@@ -63,7 +70,7 @@ export function probar(archivo, extra = []) {
     encoding: 'utf8',
     maxBuffer: 64 * 1024 * 1024
   })
-  if (r.status !== 0) throw new Error(`FFprobe no pudo leer ${archivo}:\n${r.stderr}`)
+  if (r.status !== 0) throw new Error(`FFprobe no pudo leer ${archivo}:\n${r.stderr || r.error?.message || ''}`)
   return JSON.parse(r.stdout)
 }
 

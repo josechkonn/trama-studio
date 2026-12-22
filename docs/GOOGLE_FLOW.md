@@ -42,9 +42,11 @@ The per-video limit (120 credits and 3 USD by default) also counts the clips on 
 
 Google [does not bill 4xx and 5xx answers](https://aistudio.google.com/docs/billing), so those are not counted. An answer that arrives cut, a closed Flow window or closing TRAMA after sending are `incierto`. A clip that was still waiting when TRAMA closed cost nothing and says so.
 
+FFmpeg is checked before a clip is asked for: without it the clip would be paid and could not be saved.
+
 ## Rules of the Flow browser
 
-- A normal, visible Chrome window with one profile per account. No headless mode, no user-agent changes, no attempt to hide automation, no CAPTCHA solving.
+- A normal, visible window of Chrome (Edge on a Windows without Chrome) with one profile per account. No headless mode, no user-agent changes, no attempt to hide automation, no CAPTCHA solving.
 - The user signs in. TRAMA never sees the password and never accepts a notice for them.
 - The price shown by Flow is read before sending. If it is higher than expected, nothing is sent.
 - Every selector is in the `UI` object of `flow.mjs`. Reading the models changes the options of the prompt box but never sends anything. If Google changes the page, clips fail with `interfaz` before spending, and that object is what to fix.

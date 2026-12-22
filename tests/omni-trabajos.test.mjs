@@ -139,11 +139,12 @@ test('the limit of the video counts what is already on its way', async () => {
 test('only files of the project are sent to Google, and the request is checked before spending', () => {
   const {proyecto, cola} = montar();
   const fuera = join(raiz, 'privado.png'); writeFileSync(fuera, 'x');
-  symlinkSync(fuera, join(proyecto, 'enlace.png'));
+  // Windows only lets an administrator link files.
+  const enlaza = (() => { try { symlinkSync(fuera, join(proyecto, 'enlace.png')); return true; } catch (e) { if (process.platform !== 'win32') throw e; return false; } })();
   const pedir = (o) => () => cola.pedir({proyecto, tarea: 'generar', plano: 1, prompt: 'x', segundos: 4, ...o});
   assert.throws(pedir({primerCuadro: fuera}), /dentro del proyecto/);
   assert.throws(pedir({primerCuadro: '../../privado.png'}), /dentro del proyecto/);
-  assert.throws(pedir({referencias: ['enlace.png']}), /dentro del proyecto/);
+  if (enlaza) assert.throws(pedir({referencias: ['enlace.png']}), /dentro del proyecto/);
   assert.throws(pedir({prompt: ' '}), /prompt/);
   assert.throws(pedir({segundos: 40}), /3 a 15/);
   assert.throws(pedir({plano: undefined}), /plano|nombre/);
@@ -204,7 +205,7 @@ test('a material folder that is a link to another place is refused before spendi
   const m = montar();
   const ajena = mkdtempSync(join(raiz, 'ajena-'));
   rmSync(join(m.proyecto, 'material'), {recursive: true});
-  symlinkSync(ajena, join(m.proyecto, 'material'));
+  symlinkSync(ajena, join(m.proyecto, 'material'), 'junction');
   assert.throws(() => pide(m), /enlace a otra carpeta/);
   assert.deepEqual(readdirSync(ajena), []);
 });
@@ -275,4 +276,12 @@ test('the clip is made with the model asked, in the seconds that model has, and 
   await fin(m.cola, pide(m, {plano: 3}));
   assert.deepEqual(vistos, [['Veo 3.1 - Lite', 6, 10], ['Omni 1.2 Flash', 4, 12], ['Omni 1.2 Flash', 4, 12]]);
   assert.throws(() => pide(m, {plano: 5, modelo: 'sora'}), /No hay ningún modelo «sora»/);
+});
+
+test('without FFmpeg the clip could not be saved, so it is refused before spending', () => {
+  const m = montar();
+  m.cola.herramientas = () => false;
+  assert.throws(() => pide(m), /Falta FFmpeg.*No se gastó nada/);
+  assert.deepEqual(m.usadas, []);
+  assert.equal(m.cuentas.resumen().total.creditos, 50);
 });

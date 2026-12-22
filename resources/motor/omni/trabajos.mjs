@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
 import { registrarEnIndice } from '../escena-digital/render.mjs';
-import { probar } from '../ffmpeg.mjs';
+import { hayFfmpeg, probar } from '../ffmpeg.mjs';
 import { ffmpegBin } from '../medicion.mjs';
 import { materialDeIndice } from '../montaje-material/plan.mjs';
 import { generarConApi, mimeDe } from './api.mjs';
@@ -57,8 +57,8 @@ function enDisco(proyecto, salida) {
 }
 
 export class ColaOmni {
-  constructor({ cuentas, flow, api = generarConApi, carpeta, ahora = Date.now }) {
-    Object.assign(this, { cuentas, flow, api, ahora });
+  constructor({ cuentas, flow, api = generarConApi, carpeta, ahora = Date.now, herramientas = hayFfmpeg }) {
+    Object.assign(this, { cuentas, flow, api, ahora, herramientas });
     this.archivo = join(carpeta, 'data', 'omni', 'trabajos.json');
     this.oyentes = new Set();
     this.trabajos = [];
@@ -106,6 +106,7 @@ export class ColaOmni {
     if (!p.proyecto || !existsSync(proyecto)) throw new Error('Falta la carpeta del proyecto.');
     const prompt = String(p.prompt || '').trim();
     if (!prompt || prompt.length > 6000) throw new Error('Falta el prompt: describe qué se ve y qué pasa (en inglés, hasta 6000 caracteres).');
+    if (!this.herramientas()) throw new Error('Falta FFmpeg en este equipo y sin él no se puede guardar el clip. TRAMA lo instala en su primer arranque: ábrelo, instálalo y vuelve a pedirlo. No se gastó nada.');
     const plano = p.plano === undefined || p.plano === null ? null : Number(p.plano);
     if (plano !== null && (!Number.isInteger(plano) || plano < 1 || plano > 999)) throw new Error('«plano» es el número del plano en el guion.');
     const nombre = p.nombre ? String(p.nombre) : null;
