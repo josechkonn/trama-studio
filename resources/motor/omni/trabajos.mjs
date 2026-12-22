@@ -258,7 +258,8 @@ export class ColaOmni {
       if (motivo === 'incierto' && !t.interno.pagado) anotar();
       if (!this.seguirConOtra(t, cuenta, motivo, e)) Object.assign(t, { estado: 'error', paso: null, motivo, error: e.message });
     } finally {
-      rmSync(trabajo, { recursive: true, force: true });
+      // Windows can still hold a file for a moment: a temporary folder left behind must not hide how the clip ended.
+      try { rmSync(trabajo, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch {}
     }
   }
 
