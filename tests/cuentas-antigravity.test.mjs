@@ -391,3 +391,21 @@ test('the connector gets time to start on Windows, where its first answer took 4
     for (const [, espera] of codigo.matchAll(/request\('initialize', \{[\s\S]*?\n\s*\}, ([^)]*\)?)\);/g)) assert.match(espera, /esperaArranqueAcp|180000/);
   }
 });
+
+test('on Windows the connector gets the standard root certificates, which a fresh Windows does not have yet', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'acp-ca-'));
+  const previo = process.env.SSL_CERT_FILE;
+  delete process.env.SSL_CERT_FILE;
+  try {
+    const exe = path.join(dir, 'agy'); fs.writeFileSync(exe, '');
+    const { env } = lanzarAgyAcp(dir, exe, dir, 'win32');
+    const pem = fs.readFileSync(env.SSL_CERT_FILE, 'utf8');
+    assert.ok(pem.match(/-----BEGIN CERTIFICATE-----/g).length > 80);
+    assert.equal(lanzarAgyAcp(dir, exe, dir, 'darwin').env.SSL_CERT_FILE, undefined, 'elsewhere nothing changes');
+    process.env.SSL_CERT_FILE = '/mine.pem';
+    assert.equal(lanzarAgyAcp(dir, exe, dir, 'win32').env.SSL_CERT_FILE, '/mine.pem', 'the one the user set wins');
+  } finally {
+    if (previo === undefined) delete process.env.SSL_CERT_FILE; else process.env.SSL_CERT_FILE = previo;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

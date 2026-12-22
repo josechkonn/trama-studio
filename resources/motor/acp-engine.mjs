@@ -5,6 +5,7 @@ import { rm } from 'node:fs/promises';
 import { tmpdir, homedir } from 'node:os';
 import { dirname, join, extname, resolve } from 'node:path';
 import { randomBytes, createHash } from 'node:crypto';
+import { rootCertificates } from 'node:tls';
 import { promisify } from 'node:util';
 import { DIRECCION_IA } from './direccion-ia.mjs';
 import { fileURLToPath } from 'node:url';
@@ -540,7 +541,7 @@ export function buscarCliAntigravity({ dirs, platform = process.platform } = {})
 /**
  * Lanza el servidor ACP de Antigravity garantizando autenticación OAuth personal
  */
-export function lanzarAgyAcp(baseAppSupport = appDataDir(), binary = process.env.TRAMA_ACP_BIN, fallbackAppSupport = appDataDir()) {
+export function lanzarAgyAcp(baseAppSupport = appDataDir(), binary = process.env.TRAMA_ACP_BIN, fallbackAppSupport = appDataDir(), platform = process.platform) {
   const binName = nombreBinarioAcp();
   const harnessName = nombreHarnessAcp();
   const exeCandidates = [...new Set([
@@ -615,6 +616,16 @@ export function lanzarAgyAcp(baseAppSupport = appDataDir(), binary = process.env
     PYTHONUNBUFFERED: '1',
     ANTIGRAVITY_HARNESS_PATH: harness
   };
+
+  // The connector is a Python program: on Windows it only trusts the root certificates already in the system store, and a
+  // fresh Windows has not downloaded Google's yet, so every request failed with CERTIFICATE_VERIFY_FAILED. Node's list
+  // (Mozilla's) is added to the system one; certificates are still checked.
+  if (platform === 'win32' && !env.SSL_CERT_FILE && rootCertificates.length) {
+    const raices = join(datosAgy, 'certificados-raiz.pem');
+    const pem = `${rootCertificates.join('\n')}\n`;
+    if (!existsSync(raices) || readFileSync(raices, 'utf8') !== pem) writeFileSync(raices, pem);
+    env.SSL_CERT_FILE = raices;
+  }
 
   if (process.platform === 'linux' && args.length === 0) {
     args = ['--uid='];
