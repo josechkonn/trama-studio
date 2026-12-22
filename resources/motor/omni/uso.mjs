@@ -1,0 +1,27 @@
+// When a style may use Gemini Omni and what the AI is told about it: one text for the director and for every engine.
+
+/**
+ * A style uses Omni when its toolbox has «ia-video»; without a toolbox, when it edits filmed material. The creator can
+ * limit it with a selector of the style called «omni»: no · imposibles · imposibles-y-retoque.
+ */
+export function estiloUsaOmni(estilo, campos = {}) {
+  if (!estilo || campos?.omni === 'no') return false;
+  const activas = estilo.herramientas?.activas;
+  return Array.isArray(activas) ? activas.includes('ia-video') : Boolean(estilo.capacidades?.paneles?.material);
+}
+
+export function bloqueOmni(modo = 'imposibles-y-retoque') {
+  return `
+VIDEO CON GEMINI OMNI (MCP omni; gasta créditos reales de las cuentas del creador):
+- GENERAR (generar_escena_omni): solo planos que el creador no puede grabar: imposibles, peligrosos, de otra época o lugar, a otra escala, o que sus límites de rodaje no permiten. Lo que sí puede grabar se graba; lo que ya existe como archivo se enseña tal cual.
+${modo === 'imposibles' ? '- RETOCAR: el creador eligió que no retoques sus tomas. No uses retocar_toma_omni.' : '- RETOCAR (retocar_toma_omni): tomas ya grabadas que valen por la actuación y fallan en algo del entorno: un cable, un letrero, el fondo, la hora del día, el clima, un objeto que falta. Primero lo barato: recorte, color, velocidad u otra toma. No cambies la cara, el cuerpo ni lo que hizo la persona, y no uses el retoque para que parezca que pasó algo que no pasó.'}
+- Planéalo en el guion: esos planos llevan su motivo y su duración. Mira saldo_omni al escribirlo: si no alcanza, reduce segundos o cambia el medio, no lo descubras al final.
+- Antes de gastar por primera vez en un video, di al creador qué planos se generan o retocan y cuántos créditos o USD son en total, y espera su sí. Después no vuelvas a preguntar por esos mismos planos.
+- Prompt en inglés: sujeto y acción concretos, escala y ángulo, un solo movimiento de cámara, luz (dirección, dureza, temperatura), paleta del estilo y «no on-screen text, no captions, no logos». Un plano, una acción. La duración es la del plano más 1 s, nunca menos de 3 s.
+- Continuidad: usa primerCuadro (y ultimoCuadro) con un fotograma real de la toma vecina, o referencias con las imágenes del lugar u objeto. No generes a personas reales reconocibles.
+- El audio lo pone el montaje: los clips generados van sin su sonido salvo que el plano lo pida; un retoque conserva la voz real de la toma.
+- Mira la hoja de fotogramas que devuelve cada clip antes de darlo por bueno: manos, caras, texto deformado, continuidad. Un clip malo se rehace una sola vez con el prompt corregido; si vuelve a fallar, cambia el plano.
+- Si cambia de cuenta no hay que hacer nada: TRAMA sigue sola con la siguiente. Si no hay cuentas o saldo, dilo una vez (se conectan en Opciones → Gemini Omni) y ofrece la versión grabada, digital o 3D del plano.
+- Dónde queda: con «plano», material/G<plano>.mp4 y su fila en material/indice.md; un retoque, material/<toma>_omni.mp4, que el montaje usa en vez de la original; con «nombre», recursos/omni/<nombre>.mp4 para los motores que componen escenas: flujo = {tipo:'video', src:'recursos/omni/<nombre>.mp4'}; explicativo = scene.media {type:'video', path:<ruta absoluta>, loop:false}; video-propio = recurso con src; compositor o libre = <OffthreadVideo src={staticFile(...)} muted />.
+`;
+}

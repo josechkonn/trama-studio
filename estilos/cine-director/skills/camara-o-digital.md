@@ -6,7 +6,8 @@ Se lee al escribir el tratamiento y el guion. Este estilo no es «todo filmado»
 1. **¿Lo que hay que ver ya existe como archivo?** (un video, una foto, una captura, un mensaje, un dato). Entonces es **digital**: se ve entero, nítido y puede compararse. Filmar un monitor que lo reproduce solo le quita calidad.
 2. **¿La frase habla de algo que pasa en un lugar, pesa, se toca o le ocurre a una persona?** Entonces es **cámara**.
 3. **¿La cámara añade algo a una pantalla?** Solo entonces se filma: `mano` (alguien la usa y el gesto importa), `reacción` (cara y pantalla en el mismo cuadro), `lugar` (dónde está esa pantalla cuenta la historia), `aparato` (el aparato es el protagonista) o `directo` (pasa en ese momento y no hay archivo). Se escribe «medio: mano — el dedo que no se atreve a pulsar».
-4. **¿Es imposible de rodar y no existe?** `generado-ia`, `3d` o `recorte+fondo`.
+4. **¿Es imposible de rodar y no existe?** `generado-ia` (Gemini Omni), `3d` o `recorte+fondo`. En acción: «imposible: …» con el motivo real (otra época, otra escala, peligroso, un lugar al que no se llega). «Me ahorra grabarlo» no es un motivo.
+5. **¿La toma vale y solo falla algo del entorno?** Se graba igual y se retoca: «retoque: quitar el cable de la pared».
 
 | la frase dice… | medio | por qué |
 |---|---|---|
@@ -15,6 +16,8 @@ Se lee al escribir el tratamiento y el guion. Este estilo no es «todo filmado»
 | «lo borré todo a las tres de la mañana» | cámara | importa quién, dónde y el gesto |
 | «37 intentos» | digital · cifra o mosaico | la cantidad se entiende viéndola junta |
 | «se lo enseñé a mi madre» | cámara · pantalla, motivo reacción | su cara mientras lo ve |
+| «mi oficina era una jaula» | generado-ia | la oficina entera vista desde el techo no se puede grabar |
+| «y esa noche llovía» (la toma buena salió con sol) | cámara + retoque | la actuación es real; solo cambia el clima |
 | «esto es lo nuevo» | digital · lista | cada novedad con su archivo real |
 
 Mal: filmar el monitor para comparar dos videos. Mal: una escena digital con títulos bonitos y ningún archivo real. Mal: digital para lo que emociona por estar vivo.
@@ -32,6 +35,15 @@ Momentos: **frase** (el clip es una palabra más de la frase), **pleno** (llena 
 1. Con el guion aprobado: `previsualizar_escena_digital` por cada plano digital. Mira la imagen que devuelve y corrige.
 2. `crear_escena_digital`: deja material/GR<plano>.mp4 y su fila en material/indice.md. No lleva toma.
 3. En el montaje se vuelve a ajustar sola a la voz real y al formato elegido. Se escribe entera con su voz: no lleva subtítulos encima.
+
+## Planos con Gemini Omni
+El selector «Omni» manda: No · Solo imposibles · Imposibles y retoque. Herramientas: `saldo_omni`, `generar_escena_omni`, `retocar_toma_omni`, `estado_omni`.
+1. Al escribir el guion mira `saldo_omni`: 720p cuesta 3 créditos por segundo. Si no alcanza, menos segundos o menos planos, no peor idea.
+2. Con el guion aprobado, di qué planos se generan o retocan y el total de créditos. Espera el sí del creador.
+3. **Generar:** el prompt lleva la ficha del plano (escala, ángulo, movimiento, lente, luz, paleta) y el grano del estilo. Si sigue a una toma real, `primerCuadro` es un fotograma de esa toma: así no salta la luz ni el lugar.
+4. **Retocar:** solo el tramo que se usa (`desde`, `hasta`), una cosa por retoque, y escribe qué se queda igual. La cara, el cuerpo y lo que hizo la persona no se tocan. La toma original se conserva.
+5. Mira los fotogramas que devuelve la herramienta. Si está deformado, corrige el prompt y rehazlo una vez; si vuelve a fallar, cambia el medio.
+- Un generado entre dos planos reales dura poco (1–4 s) y no lleva la prueba de la historia: el «hecho» se ve en lo rodado o en lo digital, salvo que la escena entera sea imposible.
 
 ## Un solo idioma visual
 - Editorial y de cartel, no de aplicación: papel, tinta, un acento y un color de golpe (los de color.md › «Escenas digitales»), los mismos en todo el video. Una sola letra gigante.

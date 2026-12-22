@@ -13,6 +13,9 @@ import { ejecutarPlanificacion, escenasParaPlan, estiloParaPlan, seccionPlanEsce
 import { DIRECCION_IA } from './resources/motor/direccion-ia.mjs';
 import { searchRealNews } from './resources/motor/investigador.mjs';
 import { escucharAudio, leerAudioAdjunto } from './resources/motor/oido.mjs';
+import { registrarOmni } from './resources/motor/omni/rutas.mjs';
+import { mcpOmni } from './resources/motor/omni/mcp.mjs';
+import { bloqueOmni, estiloUsaOmni } from './resources/motor/omni/uso.mjs';
 import { APIS as APIS_RECURSOS, guardarApis, probarApi, resumenApis } from './resources/motor/apis-recursos.mjs';
 import { buildTutorialWebPrompt, mcpNavegador } from './resources/motor/tutorial-web/prompt.mjs';
 import { grabarCapturasDePlanes } from './resources/motor/grabacion-web.mjs';
@@ -3776,6 +3779,8 @@ async function ejecutarAcp(body,onEvent=()=>{},res=null,validateResponse=null,{k
       if(est?.capacidades?.paneles?.referencias)body={...body,mcpExtra:[...(body.mcpExtra||[]),...mcpReferenciasPlano({proyecto:cwd,appSupport:TRAMA_APP_SUPPORT,dirEstilo:join(workspaceConfig.rootPath||getDefaultWorkspace(),'estilos-usuario',est.manifest.id)})]};
       if(est?.capacidades?.paneles?.material)body={...body,mcpExtra:[...(body.mcpExtra||[]),...mcpEscenaDigital({proyecto:cwd,formato:body.format})]};
       if(camposPropios.length){
+      // Gemini Omni: only in the turns that build the video, not in the small internal jobs (cuts, quick edits).
+      if(estiloUsaOmni(est,body.camposEstilo) && !/^(tramos|edicion)-/.test(projectId))body={...body,text:`${body.text||''}\n${bloqueOmni(body.camposEstilo?.omni)}`,mcpExtra:[...(body.mcpExtra||[]),...mcpOmni({proyecto:cwd,formato:body.format,serverUrl:`http://127.0.0.1:${PORT}`})]};
         const mcp=mcpAjustesEstilo({proyecto:cwd,camposPropios});
         if(mcp.length){
           // The studio's current values win at the start of the turn; the AI's changes are collected at the end.
@@ -7465,6 +7470,9 @@ registrarLaboratorio(app, {
 });
 
 // APIs de recursos de la dirección de motion graphics (Configuración → APIs de recursos). Las claves no salen enteras.
+// Gemini Omni (Configuración → Gemini Omni): cuentas, saldo y clips.
+registrarOmni(app, { appSupport: APP_SUPPORT });
+
 app.get('/api/apis-recursos', (req, res) => res.json({ success: true, apis: resumenApis() }));
 app.post('/api/apis-recursos/:id', async (req, res) => {
   const id = req.params.id;

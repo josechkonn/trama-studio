@@ -114,3 +114,40 @@ test('digital shots need no take, but do need their clip in the material index',
     assert.equal(r.codigo, 0, r.salida);
   });
 });
+
+test('a scene that cannot be filmed may be fully generated when it says why; without the reason it still fails', () => {
+  const generada = (motivo) => [
+    ['| 1 | E1 | 0 | 3,6 | tensión | digital | — | — | — | — | — | fría |', `| 1 | E1 | 0 | 3,6 | tensión | generado-ia | plano medio | normal | fijo | 26 mm | dura lateral | fría | ${motivo}hecho: el horno se traga la calle; 3/5; composición: capas — x;`],
+    ['tensión | rodaje-objeto | inserto', 'tensión | generado-ia | inserto']
+  ];
+  const salida = (pares) => conProyecto('pulso-un-ano-de-pan', { 'guion.md': pares }, (dir) => check('guion', dir).salida);
+  assert.match(salida(generada('')), /Escena E1: no tiene nada de verdad.*imposible:/s);
+  assert.doesNotMatch(salida(generada('imposible: un horno del tamaño de la calle no existe; ')), /Escena E1:/);
+});
+
+test('the creator decides whether Omni is used, only for the impossible, or also to retouch takes', () => {
+  conProyecto('tension-renuncia', {}, (dir) => {
+    const con = (omni) => { writeFileSync(join(dir, 'ajustes-estilo.json'), JSON.stringify({ omni })); return check('guion', dir); };
+    assert.equal(con('imposibles').codigo, 0);
+    const no = con('no');
+    assert.equal(no.codigo, 1);
+    assert.match(no.salida, /Omni.*Plano.* 6/s);
+  });
+  conProyecto('tension-renuncia', { 'guion.md': [['solo aquí: traga saliva', 'retoque: quitar el cable de la pared; solo aquí: traga saliva']] }, (dir) => {
+    assert.equal(check('guion', dir).codigo, 0);
+    writeFileSync(join(dir, 'ajustes-estilo.json'), JSON.stringify({ omni: 'imposibles' }));
+    assert.match(check('guion', dir).salida, /retoque.*Plano.* 3/s);
+  });
+  const campo = JSON.parse(readFileSync(join(ESTILO, 'interfaz.json'), 'utf8')).camposPropios.find((c) => c.id === 'omni');
+  assert.deepEqual(campo.opciones.map((o) => o.valor), ['no', 'imposibles', 'imposibles-y-retoque']);
+  assert.equal(campo.defecto, 'imposibles-y-retoque');
+});
+
+test('a retouched take keeps its take id in the material index without naming complaints', () => {
+  conProyecto('tension-renuncia', {}, (dir) => {
+    mkdirSync(join(dir, 'material'));
+    for (const a of ['T01_a.mov', 'T01_a_omni.mp4']) writeFileSync(join(dir, 'material', a), '');
+    writeFileSync(join(dir, 'material', 'indice.md'), '| archivo | tipo | toma o fondo | planos | nota |\n|---|---|---|---|---|\n| T01_a.mov | rodaje | T01 | 1 | |\n| T01_a_omni.mp4 | rodaje retocado | T01 | 1 | |\n');
+    assert.doesNotMatch(check('material', dir).salida, /nomenclatura/);
+  });
+});

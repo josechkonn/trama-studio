@@ -75,6 +75,28 @@
       "destino": "ambos"
     },
     {
+      "id": "omni",
+      "tipo": "select",
+      "etiqueta": "Omni",
+      "ayuda": "Video con IA (gasta créditos de tus cuentas): solo lo que no puedes grabar, o también retocar tus tomas.",
+      "opciones": [
+        {
+          "valor": "no",
+          "etiqueta": "No"
+        },
+        {
+          "valor": "imposibles",
+          "etiqueta": "Solo imposibles"
+        },
+        {
+          "valor": "imposibles-y-retoque",
+          "etiqueta": "Imposibles y retoque"
+        }
+      ],
+      "defecto": "imposibles-y-retoque",
+      "destino": "ambos"
+    },
+    {
       "id": "punto-partida",
       "tipo": "select",
       "etiqueta": "Inicio",

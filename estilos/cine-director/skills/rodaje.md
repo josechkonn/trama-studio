@@ -13,7 +13,7 @@ En cuanto el guion técnico está aprobado se dibuja cómo se ve cada plano, par
 3. Las distancias y alturas de cámara que devuelve son las que se escriben en tomas.md («encuadre y altura de cámara»: «plano medio, cámara a 1,1 m y 1,6 m de altura · referencias/P03.png»). Si un plano cambia, se regenera su referencia.
 
 ## rodaje.md
-Los planos `digital` no se graban ni llevan toma ni referencia de plano: en rodaje.md se añade `## Escenas digitales` con | plano | momentos | archivos | dónde están |, y se construyen con `crear_escena_digital` (`skills/camara-o-digital.md`).
+Los planos `digital` no se graban ni llevan toma ni referencia de plano: en rodaje.md se añade `## Escenas digitales` con | plano | momentos | archivos | dónde están |, y se construyen con `crear_escena_digital` (`skills/camara-o-digital.md`). Los `generado-ia` tampoco se graban: van en `## Planos con IA` con | plano | por qué no se graba | segundos | créditos |, junto a las tomas que se retocarán.
 
 Secciones obligatorias:
 1. `## Fondos` — tabla | fondo | planos | luz | K | prompt |. Uno por cada plano `recorte+fondo` (o compartido). Se escribe y se genera ANTES de grabar: su luz manda (ver `skills/camara-y-luz.md`).

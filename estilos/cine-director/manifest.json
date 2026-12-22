@@ -4,7 +4,7 @@
   "nombre": "Cine de Director",
   "descripcion": "Video cinematográfico donde la intención emocional manda y cada plano elige su medio: cámara para lo que pasa y pesa, escena digital 2D para comparar, enseñar o enumerar archivos reales. Tres modos cerrados (Pulso, Tensión, Contemplativo), preproducción completa antes de grabar, tomas que solo sirven para esa historia, composición propia en 9:16 y 16:9, recortes y montaje con criterio de director.",
   "motorBase": "compositor",
-  "version": "2.7.0",
+  "version": "2.8.0",
   "icono": "claqueta",
   "containsCode": true,
   "minRuntimeVersion": "1.0.0",

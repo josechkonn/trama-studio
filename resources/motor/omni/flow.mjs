@@ -2,7 +2,7 @@
 // browser window with one profile per account; the user signs in there and TRAMA never sees the password.
 // Two rules: the browser never hides what it is, and a notice of unusual activity stops the work instead of dodging it.
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { join } from 'node:path';
 import { navegadoresSistema } from '../plataforma.mjs';
@@ -12,6 +12,7 @@ import { ErrorOmni } from './errores.mjs';
 export const URL_FLOW = 'https://flow.google.com/';
 const PUERTO = 'puerto-trama';
 const DIA = 86_400_000;
+const INACTIVA = 3 * 60_000;
 const TIEMPOS = { control: 15_000, asienta: 600, aparece: 60_000, sinAvance: 90_000, termina: 10 * 60_000, descarga: 5 * 60_000 };
 const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -256,6 +257,9 @@ export class NavegadorFlow {
     this.responde = responde || ((puerto) => fetch(`http://127.0.0.1:${puerto}/json/version`).then((r) => r.ok, () => false));
     this.puertoLibre = puertoLibre;
     this.plataforma = plataforma;
+    this.turno = Promise.resolve();
+    this.ocupado = false;
+    this.cierres = new Map(); // account id → timer that closes the window TRAMA opened
   }
 
   perfil(id) {
@@ -267,8 +271,13 @@ export class NavegadorFlow {
 
   /** Opens the window of the account if it is closed and returns its local port. */
   async asegurar(cuenta, { alFrente = false } = {}) {
+    // The user asked to see it: from now on they close it.
+    if (alFrente) { clearTimeout(this.cierres.get(cuenta.id)); this.cierres.delete(cuenta.id); }
     const previo = this.puerto(cuenta.id);
-    if (previo && await this.responde(previo)) return previo;
+    if (previo && await this.responde(previo)) {
+      if (alFrente) await this.mostrar(previo);
+      return previo;
+    }
     const exe = this.ejecutable();
     if (!exe) throw new ErrorOmni('interfaz', 'Para usar Google Flow hace falta Google Chrome (o Edge o Brave) instalado.');
     const perfil = this.perfil(cuenta.id);
@@ -283,19 +292,52 @@ export class NavegadorFlow {
     throw new ErrorOmni('interfaz', 'El navegador de Flow no abrió. No se gastó nada.');
   }
 
-  /** Runs `fn(page)` in the account's window. `cerrar` closes the window at the end. */
-  async con(cuenta, fn, { cerrar = false } = {}) {
-    const puerto = await this.asegurar(cuenta);
-    const { chromium } = await import('playwright-core');
-    const browser = await chromium.connectOverCDP(`http://127.0.0.1:${puerto}`);
+  /** Runs `fn(page)` in the account's window, one at a time: two jobs on the same page would mix. */
+  con(cuenta, fn) {
+    const turno = this.turno.then(async () => {
+      this.ocupado = true;
+      try { return await this.usar(cuenta, fn); } finally { this.ocupado = false; }
+    });
+    this.turno = turno.catch(() => {});
+    return turno;
+  }
+
+  async usar(cuenta, fn) {
+    clearTimeout(this.cierres.get(cuenta.id));
+    const abierta = await this.responde(this.puerto(cuenta.id));
+    if (!abierta) this.cierres.set(cuenta.id, null); // opened by TRAMA: TRAMA closes it
+    const browser = await this.conectar(await this.asegurar(cuenta));
     try {
       const contexto = browser.contexts()[0];
       const page = contexto.pages().find((p) => p.url().startsWith(URL_FLOW)) || await contexto.newPage();
       return await fn(page);
     } finally {
-      if (cerrar) await browser.newBrowserCDPSession().then((c) => c.send('Browser.close')).catch(() => {});
       await browser.close().catch(() => {});
+      if (this.cierres.has(cuenta.id)) this.cierres.set(cuenta.id, setTimeout(() => void this.cerrar(cuenta.id), INACTIVA).unref());
     }
+  }
+
+  async conectar(puerto) {
+    const { chromium } = await import('playwright-core');
+    return chromium.connectOverCDP(`http://127.0.0.1:${puerto}`);
+  }
+
+  async cerrar(id) {
+    clearTimeout(this.cierres.get(id));
+    this.cierres.delete(id);
+    const puerto = this.puerto(id);
+    if (!puerto || !await this.responde(puerto)) return;
+    const browser = await this.conectar(puerto).catch(() => null);
+    await browser?.newBrowserCDPSession().then((c) => c.send('Browser.close')).catch(() => {});
+    await browser?.close().catch(() => {});
+  }
+
+  /** Closes the window of a removed account and deletes its profile, with its Google session. */
+  async olvidar(id) {
+    const perfil = this.perfil(id);
+    await this.cerrar(id);
+    await esperar(800);
+    rmSync(perfil, { recursive: true, force: true, maxRetries: 5, retryDelay: 400 });
   }
 
   /** Whether the user already finished signing in, looking only at the address of the open tabs. */
@@ -305,7 +347,14 @@ export class NavegadorFlow {
     return paginas.some((p) => p.type === 'page' && p.url.startsWith(URL_FLOW) && !fueraDeSesion(p.url));
   }
 
-  leerSaldo(cuenta, opciones) { return this.con(cuenta, leerSaldoEnPagina, opciones); }
+  async mostrar(puerto) {
+    const browser = await this.conectar(puerto).catch(() => null);
+    const paginas = browser?.contexts()[0]?.pages() || [];
+    await (paginas.find((p) => p.url().startsWith(URL_FLOW)) || paginas[0])?.bringToFront().catch(() => {});
+    await browser?.close().catch(() => {});
+  }
+
+  leerSaldo(cuenta) { return this.con(cuenta, leerSaldoEnPagina); }
   generar(cuenta, pedido, opciones) {
     return this.con(cuenta, async (page) => {
       const r = await generarEnPagina(page, pedido, { ...opciones, proyecto: cuenta.proyectoFlow || null });

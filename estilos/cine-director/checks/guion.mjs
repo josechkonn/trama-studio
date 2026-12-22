@@ -183,23 +183,32 @@ for (let i = 1; i < planos.length; i++) {
 }
 
 // Story, not mood: every scene shows at least one concrete fact (object, screen or recorded detail) marked «hecho:».
+// A shot that nobody can film says why («imposible: …»): then it can carry its scene (Gemini Omni or 3D).
+const imposible = f => ['generado-ia', '3d'].includes(fuenteDe(f)) && nota(f, 'imposible').length > 3;
 const porEscena = {};
 for (const p of planos) (porEscena[norm(col(p.f, 'escena'))] ||= []).push(p.f);
 for (const [e, filas] of Object.entries(porEscena)) {
-  const ok = filas.some(f => /hecho:\s*\S/.test(norm(col(f, 'accion'))) && (vocab.fuentesDeHecho.includes(base(col(f, 'fuente'))) || (vocab.fuentesDeRodaje.includes(base(col(f, 'fuente'))) && vocab.escalasDeHecho.includes(base(col(f, 'escala'))))));
+  const ok = filas.some(f => /hecho:\s*\S/.test(norm(col(f, 'accion'))) && (imposible(f) || vocab.fuentesDeHecho.includes(base(col(f, 'fuente'))) || (vocab.fuentesDeRodaje.includes(base(col(f, 'fuente'))) && vocab.escalasDeHecho.includes(base(col(f, 'escala'))))));
   if (!ok) errores.push(`Escena ${e.toUpperCase()}: ningún plano muestra un hecho concreto de la historia. Marca en acción «hecho: …» un plano de ${vocab.fuentesDeHecho.join(' o ')}, o un ${vocab.escalasDeHecho.join('/')} rodado. Un intertítulo o un fondo generado no cuentan: si no hay material para contar el qué, falta rodaje.`);
 }
 
 // Every scene shows something real, filmed or digital with its own files; filmed screens stay under a third of the runtime.
 for (const [e, filas] of Object.entries(porEscena))
-  if (!filas.some(f => vocab.fuentesRodadas.includes(base(col(f, 'fuente')))))
-    errores.push(`Escena ${e.toUpperCase()}: no tiene nada de verdad: le falta un plano filmado o una escena digital con archivos reales (${vocab.fuentesRodadas.join(', ')}).`);
+  if (!filas.some(f => vocab.fuentesRodadas.includes(base(col(f, 'fuente'))) || imposible(f)))
+    errores.push(`Escena ${e.toUpperCase()}: no tiene nada de verdad: le falta un plano filmado o una escena digital con archivos reales (${vocab.fuentesRodadas.join(', ')}). Si de verdad no se puede grabar, el plano generado lo dice en acción: «imposible: …».`);
 const durPantalla = planos.filter(p => vocab.fuentesPantalla.includes(base(col(p.f, 'fuente')))).reduce((a, p) => a + (p.dur || 0), 0);
 if (reloj && durPantalla / reloj > vocab.pantallaMaxFraccion + 1e-6)
   errores.push(`Pantalla y capturas ocupan ${Math.round(100 * durPantalla / reloj)} % del metraje; máximo ${Math.round(100 * vocab.pantallaMaxFraccion)} %. Lo que ya existe como archivo pásalo a «digital»; lo demás, a rodaje de manos, objetos o espacio.`);
 
 // Medium balance chosen by the creator in the studio («mezcla»).
 const ajustes = (() => { try { return JSON.parse(leer(dir, 'ajustes-estilo.json', {obligatorio: false}) || '{}'); } catch { return {}; } })();
+// «Omni» selector: what may be generated or retouched with AI video.
+const generados = planos.filter(p => fuenteDe(p.f) === 'generado-ia').map(p => p.id);
+const retocados = planos.filter(p => nota(p.f, 'retoque')).map(p => p.id);
+if (ajustes.omni === 'no' && generados.length) errores.push(`El creador puso Omni en «No» y hay planos generados con IA (Planos ${generados.join(', ')}). Pásalos a cámara, digital o 3D.`);
+if (['no', 'imposibles'].includes(ajustes.omni) && retocados.length) errores.push(`El creador no quiere retoque con IA y lo piden los Planos ${retocados.join(', ')}. Quita «retoque: …» y resuélvelo en el rodaje.`);
+const sinRazon = planos.filter(p => fuenteDe(p.f) === 'generado-ia' && !imposible(p.f)).map(p => p.id);
+if (sinRazon.length) avisos.push(`Planos ${sinRazon.join(', ')}: generados con IA sin decir por qué no se graban. Escribe en acción «imposible: …»; si se pueden grabar, se graban.`);
 const mezcla = vocab.mezclas[ajustes.mezcla] || vocab.mezclas.auto;
 const parteDigital = reloj ? planos.filter(p => esDigital(p.f)).reduce((a, p) => a + (p.dur || 0), 0) / reloj : 0;
 if (parteDigital > mezcla.digital[1] + 1e-6 || parteDigital < mezcla.digital[0] - 1e-6)

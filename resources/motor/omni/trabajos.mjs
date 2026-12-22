@@ -91,7 +91,10 @@ export class ColaOmni {
       const hasta = Math.min(total, p.hasta === undefined || p.hasta === null ? total : Number(p.hasta));
       const dura = redondear(hasta - desde, 2);
       if (!(dura >= SEGUNDOS.min - 0.05 && dura <= SEGUNDOS.max)) throw new Error(`El tramo a retocar dura ${dura} s y Omni acepta de ${SEGUNDOS.min} a ${SEGUNDOS.max} s. Indica «desde» y «hasta» alrededor de lo que se va a usar.`);
-      const base = nombre || `${basename(video, extname(video))}_omni`;
+      // A take can cover several shots, and the piece that is retouched belongs to one of them.
+      const suyos = this.filaDe(proyecto, video)?.planos || [];
+      if (plano === null && suyos.length > 1) throw new Error(`Esa toma cubre los planos ${suyos.join(', ')}: di en «plano» para cuál es el retoque.`);
+      const base = nombre || `${basename(video, extname(video))}_omni${suyos.length > 1 ? `_p${dos(plano)}` : ''}`;
       // A retouch keeps the size Omni gives an edit: the length and the frame are those of the take.
       return { ...comun, tarea: 'retocar', video, desde, segundos: dura, resolucion: '720p', salida: `material/${base}.mp4`, sonido: p.sonido === 'nuevo' ? 'nuevo' : 'original' };
     }
@@ -105,7 +108,15 @@ export class ColaOmni {
     if ((p.referencias || []).length > 3) throw new Error('Como mucho 3 imágenes de referencia.');
     if (p.ultimoCuadro && segundos > 10) throw new Error('Con primer y último cuadro el clip dura como mucho 10 s.');
     const img = (a) => (a ? delProyecto(proyecto, a, 'image') : null);
-    return { ...comun, tarea: 'generar', segundos: Math.ceil(segundos - 0.001), resolucion, primerCuadro: img(p.primerCuadro), ultimoCuadro: img(p.ultimoCuadro), referencias: (p.referencias || []).map(img), salida: `material/${nombre || `G${dos(plano)}`}.mp4` };
+    return { ...comun, tarea: 'generar', segundos: Math.ceil(segundos - 0.001), resolucion, primerCuadro: img(p.primerCuadro), ultimoCuadro: img(p.ultimoCuadro), referencias: (p.referencias || []).map(img), salida: plano === null ? `recursos/omni/${nombre}.mp4` : `material/${nombre || `G${dos(plano)}`}.mp4` };
+  }
+
+  /** The row of a take in material/indice.md. */
+  filaDe(proyecto, video) {
+    const indice = join(proyecto, 'material', 'indice.md');
+    if (!existsSync(indice)) return null;
+    const archivo = relative(realpathSync(join(proyecto, 'material')), video);
+    return materialDeIndice(readFileSync(indice, 'utf8')).find((m) => m.archivo === archivo) || null;
   }
 
   pedir(p) {
@@ -215,7 +226,8 @@ export class ColaOmni {
     const { proyecto } = pedido;
     const destino = join(proyecto, pedido.salida);
     const nombre = basename(pedido.salida, '.mp4');
-    const guardados = join(proyecto, 'material', 'omni');
+    const carpeta = dirname(pedido.salida);
+    const guardados = join(proyecto, carpeta, carpeta.endsWith('omni') ? 'versiones' : 'omni');
     mkdirSync(guardados, { recursive: true });
     let final = crudo;
     if (pedido.tarea === 'retocar') {
@@ -236,7 +248,7 @@ export class ColaOmni {
     renameSync(junto, destino);
     const total = duracionDe(destino);
     t.duracion = redondear(total, 2);
-    t.hoja = `material/omni/${nombre}_vista.jpg`;
+    t.hoja = join(relative(proyecto, guardados), `${nombre}_vista.jpg`);
     await ff(['-i', destino, '-vf', `fps=${(4 / Math.max(total, 0.5)).toFixed(4)},scale=360:-2,tile=4x1:padding=6:color=gray`, '-frames:v', '1', '-q:v', '3', join(proyecto, t.hoja)]).catch(() => { t.hoja = null; });
 
     const archivo = basename(destino);
@@ -244,8 +256,7 @@ export class ColaOmni {
       if (pedido.plano !== null) registrarEnIndice(proyecto, { archivo, tipo: 'plano IA', id: `G${dos(pedido.plano)}`, planos: pedido.plano, nota: `Omni: ${pedido.prompt.slice(0, 160)}` });
       return;
     }
-    const indice = join(proyecto, 'material', 'indice.md');
-    const fila = existsSync(indice) ? materialDeIndice(readFileSync(indice, 'utf8')).find((m) => m.archivo === relative(join(proyecto, 'material'), t.interno.pedido.video)) : null;
+    const fila = this.filaDe(proyecto, t.interno.pedido.video);
     const planos = pedido.plano !== null ? [pedido.plano] : fila?.planos || [];
     if (planos.length) registrarEnIndice(proyecto, { archivo, tipo: 'rodaje retocado', id: fila?.toma || nombre.match(/^T\d{2}/i)?.[0].toUpperCase() || `G${dos(planos[0])}`, planos: planos.join(', '), nota: `Omni sobre ${basename(t.interno.pedido.video)}: ${pedido.prompt.slice(0, 140)}` });
   }

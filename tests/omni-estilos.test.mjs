@@ -1,0 +1,108 @@
+import assert from 'node:assert/strict';
+import {after, before, test} from 'node:test';
+import {copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync} from 'node:fs';
+import os from 'node:os';
+import {join} from 'node:path';
+import {execFile} from 'node:child_process';
+import {promisify} from 'node:util';
+import express from 'express';
+import {registrarOmni} from '../resources/motor/omni/rutas.mjs';
+import {crearManejadorOmni, mcpOmni} from '../resources/motor/omni/mcp.mjs';
+import {bloqueOmni, estiloUsaOmni} from '../resources/motor/omni/uso.mjs';
+import {ErrorOmni} from '../resources/motor/omni/errores.mjs';
+import {promptArquitectoEstilos} from '../resources/motor/laboratorio/taller-estilos.mjs';
+import {ffmpegBin} from '../resources/motor/medicion.mjs';
+
+let raiz, clip, servidor, url, omni, proyecto;
+const pagina = {correo: 'uno@x.test', creditos: 50, abierta: [], conectada: true};
+const flow = {
+  ocupado: false,
+  asegurar: async (c, o) => { pagina.abierta.push([c.id, o]); return 1; },
+  conSesion: async () => pagina.conectada,
+  leerSaldo: async () => ({creditos: pagina.creditos, renueva: Date.now() + 3600_000, correo: pagina.correo}),
+  generar: async (c, p, o) => { if (/RECHAZA/.test(p.prompt)) throw new ErrorOmni('rechazo', 'Flow no lo hizo'); copyFileSync(clip, o.destino); return {creditos: p.topeCreditos, saldo: null}; },
+  olvidar: async (id) => pagina.abierta.push(['olvidada', id])
+};
+before(async () => {
+  raiz = mkdtempSync(join(os.tmpdir(), 'omni-estilos-'));
+  proyecto = join(raiz, 'proyecto'); mkdirSync(join(proyecto, 'material'), {recursive: true});
+  clip = join(raiz, 'clip.mp4');
+  await promisify(execFile)(ffmpegBin(), ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=red:s=90x160:d=4:r=25', '-pix_fmt', 'yuv420p', clip]);
+  const app = express(); app.use(express.json());
+  omni = registrarOmni(app, {appSupport: raiz, flow, probarClave: async (k) => (k.endsWith('mala') ? {ok: false, error: 'Google no aceptó la clave.'} : {ok: true})});
+  servidor = app.listen(0, '127.0.0.1'); await new Promise((r) => servidor.once('listening', r));
+  url = `http://127.0.0.1:${servidor.address().port}`;
+});
+after(() => { servidor.close(); rmSync(raiz, {recursive: true, force: true}); });
+const pedir = async (ruta, body, method = body ? 'POST' : 'GET') => (await fetch(url + ruta, {method, ...(body ? {headers: {'content-type': 'application/json'}, body: JSON.stringify(body)} : {})})).json();
+
+test('a Google account is added, signed in by the user in its own window, and its balance shows up', async () => {
+  const alta = await pedir('/api/omni/cuentas', {tipo: 'flow', correo: 'uno@x.test'});
+  assert.equal(alta.success, true);
+  const id = alta.cuentas[0].id;
+  assert.deepEqual(pagina.abierta.at(-1), [id, {alFrente: true}]);
+  pagina.conectada = false;
+  assert.equal((await pedir(`/api/omni/cuentas/${id}/conexion`)).conexion, 'esperando');
+  pagina.conectada = true;
+  const lista = await pedir(`/api/omni/cuentas/${id}/conexion`);
+  assert.equal(lista.conexion, 'lista');
+  assert.equal(lista.total.creditos, 50);
+  // The same Google account under two names would count its credits twice.
+  const otra = await pedir('/api/omni/cuentas', {tipo: 'flow', correo: 'dos@x.test'});
+  const id2 = otra.cuentas[1].id;
+  const cruzada = await pedir(`/api/omni/cuentas/${id2}/conexion`);
+  assert.equal(cruzada.success, false);
+  assert.match(cruzada.error, /uno@x\.test/);
+  assert.equal(cruzada.total.creditos, 50);
+  await pedir(`/api/omni/cuentas/${id2}`, null, 'DELETE');
+  assert.deepEqual(pagina.abierta.at(-1), ['olvidada', id2]);
+});
+
+test('an API key is checked before saving it, needs a budget and never comes back whole', async () => {
+  assert.match((await pedir('/api/omni/cuentas', {tipo: 'api', clave: 'AIzaCLAVEDEPRUEBAmala', presupuestoUsd: 5})).error, /no aceptó/);
+  assert.match((await pedir('/api/omni/cuentas', {tipo: 'api', clave: 'AIzaCLAVEDEPRUEBA0001'})).error, /cuánto/i);
+  const r = await pedir('/api/omni/cuentas', {tipo: 'api', clave: 'AIzaCLAVEDEPRUEBA0001', presupuestoUsd: 5});
+  assert.equal(r.total.usd, 5);
+  assert.ok(!JSON.stringify(r).includes('CLAVEDEPRUEBA'));
+  await pedir(`/api/omni/cuentas/${r.cuentas.at(-1).id}`, null, 'DELETE');
+});
+
+test('the AI sees the balance, makes a shot, looks at its frames and hears why one failed', async () => {
+  const m = crearManejadorOmni({url, proyecto, formato: 'horizontal'});
+  assert.deepEqual(m.tools.map((t) => t.name), ['saldo_omni', 'generar_escena_omni', 'retocar_toma_omni', 'estado_omni']);
+  assert.match(await m.call('saldo_omni'), /50 créditos.*16 s de 720p/s);
+  const [texto, imagen] = await m.call('generar_escena_omni', {plano: 3, prompt: 'A whale over the city', segundos: 4});
+  assert.match(texto.text, /material\/G03\.mp4/);
+  assert.match(texto.text, /12 créditos/);
+  assert.equal(imagen.type, 'image');
+  assert.equal(omni.cola.listar(proyecto)[0].proyecto, proyecto);
+  const [suelto] = await m.call('generar_escena_omni', {nombre: 'olas', prompt: 'Waves', segundos: 3});
+  assert.match(suelto.text, /recursos\/omni\/olas\.mp4/);
+  assert.ok(existsSync(join(proyecto, 'recursos', 'omni', 'olas.mp4')));
+  await assert.rejects(() => m.call('generar_escena_omni', {plano: 5, prompt: 'RECHAZA', segundos: 3}), /Flow no lo hizo/);
+  await assert.rejects(() => m.call('generar_escena_omni', {plano: 6, prompt: 'x', segundos: 10}), /créditos/);
+});
+
+test('a style uses Omni when its toolbox has AI video, or when it edits material, unless the creator turned it off', () => {
+  assert.equal(estiloUsaOmni({herramientas: {activas: ['ia-video']}}), true);
+  assert.equal(estiloUsaOmni({herramientas: {activas: ['2d']}, capacidades: {paneles: {material: true}}}), false);
+  assert.equal(estiloUsaOmni({capacidades: {paneles: {material: true}}}), true);
+  assert.equal(estiloUsaOmni({capacidades: {}}), false);
+  assert.equal(estiloUsaOmni({herramientas: {activas: ['ia-video']}}, {omni: 'no'}), false);
+  assert.equal(estiloUsaOmni(null), false);
+  const [d] = mcpOmni({proyecto: '/p', formato: 'horizontal', serverUrl: 'http://127.0.0.1:1'});
+  assert.equal(d.name, 'omni');
+  assert.equal(d.env.TRAMA_PROYECTO, '/p');
+  assert.equal(d.env.TRAMA_FORMATO, 'horizontal');
+  assert.ok(existsSync(d.args[0]));
+});
+
+test('the rules say when to generate, when to retouch, and to agree the cost first', () => {
+  const texto = bloqueOmni();
+  for (const regla of [/no puede grabar/i, /retocar_toma_omni/, /saldo_omni/, /antes de gastar/i, /personas reales/i, /Opciones → Gemini Omni/]) assert.match(texto, regla);
+  assert.match(bloqueOmni('imposibles'), /no retoques/i);
+  const arquitecto = promptArquitectoEstilos({sesion: {borrador: {manifest: {motorBase: 'compositor'}}}, mensaje: 'un estilo'});
+  assert.match(arquitecto, /GEMINI OMNI/);
+  assert.match(arquitecto, /ia-video/);
+  assert.match(readFileSync(new URL('../server.mjs', import.meta.url), 'utf8'), /registrarOmni\(app/);
+});

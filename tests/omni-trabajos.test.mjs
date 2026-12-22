@@ -75,6 +75,17 @@ test('a retouched take goes to a new file with its real voice, and the montage p
   assert.equal(asignados[0].archivo, 'T04_a_omni.mp4');
 });
 
+test('retouching a piece of a take that covers several shots asks which one it is for', async () => {
+  const {proyecto, cola} = montar();
+  writeFileSync(join(proyecto, 'material', 'indice.md'), '| archivo | tipo | toma o fondo | planos | nota |\n|---|---|---|---|---|\n| T04_a.mp4 | rodaje | T04 | 7, 9 | — |\n');
+  const retoque = {proyecto, tarea: 'retocar', video: 'material/T04_a.mp4', desde: 0, hasta: 4, prompt: 'x'};
+  assert.throws(() => cola.pedir(retoque), /planos 7, 9.*«plano»/);
+  const t = await fin(cola, cola.pedir({...retoque, plano: 9}));
+  assert.equal(t.archivo, 'material/T04_a_omni_p09.mp4');
+  const {asignados} = asignarMaterial([{numero: 7, fuente: 'rodaje-persona'}, {numero: 9, fuente: 'rodaje-persona'}], materialDeIndice(readFileSync(join(proyecto, 'material', 'indice.md'), 'utf8')), () => true);
+  assert.deepEqual(asignados.map((a) => a.archivo), ['T04_a.mp4', 'T04_a_omni_p09.mp4']);
+});
+
 test('when an account runs out of balance the same clip goes on with the next one by itself', async () => {
   const {proyecto, cola, cuentas, ids, usadas} = montar({
     cuentasFlow: 3,
