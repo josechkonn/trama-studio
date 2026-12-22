@@ -109,5 +109,9 @@ test('the rules say when to generate, when to retouch, and to agree the cost fir
   const arquitecto = promptArquitectoEstilos({sesion: {borrador: {manifest: {motorBase: 'compositor'}}}, mensaje: 'un estilo'});
   assert.match(arquitecto, /GEMINI OMNI/);
   assert.match(arquitecto, /ia-video/);
-  assert.match(readFileSync(new URL('../server.mjs', import.meta.url), 'utf8'), /registrarOmni\(app/);
+  const servidor = readFileSync(new URL('../server.mjs', import.meta.url), 'utf8');
+  assert.match(servidor, /registrarOmni\(app/);
+  // A style without selectors of its own can use Omni too: its line goes before the block of the style's own fields.
+  const turno = servidor.slice(servidor.indexOf('async function ejecutarAcp'));
+  assert.ok(turno.indexOf('estiloUsaOmni(est') > 0 && turno.indexOf('estiloUsaOmni(est') < turno.indexOf('if(camposPropios.length){'));
 });

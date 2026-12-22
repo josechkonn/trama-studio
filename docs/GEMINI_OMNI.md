@@ -25,7 +25,9 @@ Prices are in `costos.mjs`. They were read on 2026-12-21; update them there when
 | `rechazo`, `pedido` | nobody else is asked: the request has to change |
 | `incierto` | it may have been charged, so it counts as spent and is never repeated by itself |
 
-The per-video limit (120 credits and 3 USD by default) also counts the clips on their way.
+The per-video limit (120 credits and 3 USD by default) also counts the clips on their way, and it is checked again when a clip moves to another source. What the clips being made will cost is set aside from the balance of their account, so two at once cannot overspend it.
+
+Google [does not bill 4xx and 5xx answers](https://aistudio.google.com/docs/billing), so those are not counted. An answer that arrives cut, a closed Flow window or closing TRAMA after sending are `incierto`. A clip that was still waiting when TRAMA closed cost nothing and says so.
 
 ## Rules of the Flow browser
 
@@ -38,7 +40,8 @@ The per-video limit (120 credits and 3 USD by default) also counts the clips on 
 
 - `generar_escena_omni` with `plano`: `material/G<shot>.mp4` and its row in `material/indice.md`. With `nombre`: `recursos/omni/<name>.mp4`, for the engines that compose scenes.
 - `retocar_toma_omni`: `material/<take>_omni.mp4` with the real voice of the take. The original stays, and the montage uses the retouched one.
-- Earlier versions of a clip are kept beside it: they were paid for.
+- Earlier versions of a clip are kept in `omni/` (or `versiones/`) beside it: they were paid for.
+- A filmed take is never replaced: asking for a clip with its name is refused before spending. The same goes for a `material/` folder that is a link to another place.
 
 ## Which styles use it
 

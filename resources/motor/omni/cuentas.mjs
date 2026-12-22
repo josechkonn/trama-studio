@@ -137,8 +137,9 @@ export class GestorCuentasOmni {
   /**
    * Who pays a clip of `segundos` at `resolucion`: { cuenta, coste } or { cuenta: null, motivo, vuelve }.
    * Among Flow accounts: the one whose credits expire first, then the one that is left with less, so nothing is wasted.
+   * `reservado`: what each account already owes to the clips being made. `cabe`: the limit of the video for that cost.
    */
-  elegir({ segundos, resolucion = '720p' }, { probadas = [], fuente = null } = {}) {
+  elegir({ segundos, resolucion = '720p' }, { probadas = [], fuente = null, reservado = {}, cabe = null } = {}) {
     const d = this.leer();
     const t = this.ahora();
     const usables = d.cuentas.filter((c) => c.activa && !probadas.includes(c.id) && (!fuente || c.tipo === fuente));
@@ -146,6 +147,7 @@ export class GestorCuentasOmni {
     const pausado = d.pausaFlow && d.pausaFlow.hasta > t;
     const trabas = new Map();
     const vuelven = [];
+    let tope = null;
     const puede = (c) => {
       const coste = costeDe(c.tipo, { segundos, resolucion });
       const no = (m, cuando = null) => { trabas.set(m, (trabas.get(m) || 0) + 1); if (cuando) vuelven.push(cuando); return null; };
@@ -156,9 +158,13 @@ export class GestorCuentasOmni {
         if (segundos > SEGUNDOS.sinPlan && c.plan === 'gratis') return no(`más de ${SEGUNDOS.sinPlan} s pide un plan de Google AI`);
       }
       if (c.descansa && (!c.descansa.hasta || c.descansa.hasta > t)) return no(c.descansa.motivo === 'saldo' ? 'sin créditos' : 'en espera por el límite de Google', c.descansa.hasta);
-      const queda = c.tipo === 'api' ? redondear(c.presupuestoUsd - c.gastadoUsd) : this.creditosDe(c);
+      const debe = reservado[c.id] || { creditos: 0, usd: 0 };
+      const leidos = this.creditosDe(c);
+      const queda = c.tipo === 'api' ? redondear(c.presupuestoUsd - c.gastadoUsd - debe.usd) : leidos === null ? null : leidos - debe.creditos;
       const cuesta = c.tipo === 'api' ? coste.usd : coste.creditos;
       if (queda !== null && queda < cuesta) return no(c.tipo === 'api' ? 'sin presupuesto en USD' : 'sin créditos suficientes', c.saldo?.renueva > t ? c.saldo.renueva : null);
+      const video = cabe?.(coste);
+      if (video && !video.cabe) { tope = video.motivo; return null; }
       return { cuenta: clonar(c), coste, queda, caduca: c.saldo?.renueva > t ? c.saldo.renueva : Infinity };
     };
     const lista = usables.map(puede).filter(Boolean).sort((a, b) =>
@@ -167,19 +173,23 @@ export class GestorCuentasOmni {
       || (a.caduca === b.caduca ? 0 : a.caduca - b.caduca)
       || (a.queda ?? 0) - (b.queda ?? 0));
     if (lista.length) return { cuenta: lista[0].cuenta, coste: lista[0].coste };
-    return { cuenta: null, vuelve: vuelven.length ? Math.min(...vuelven) : null, motivo: `Ninguna cuenta puede ahora: ${[...trabas].map(([m, n]) => (n > 1 ? `${m} (${n})` : m)).join('; ')}.` };
+    const motivo = trabas.size ? `Ninguna cuenta puede ahora: ${[...trabas].map(([m, n]) => (n > 1 ? `${m} (${n})` : m)).join('; ')}.` : '';
+    return { cuenta: null, tope, vuelve: vuelven.length ? Math.min(...vuelven) : null, motivo: [tope, motivo].filter(Boolean).join(' ') };
   }
 
-  /** Writes down a paid clip. `saldo` is the balance read afterwards in Flow, when there is one. */
+  /** Writes down a paid clip, also when its account was removed meanwhile. `saldo`: the balance read afterwards in Flow. */
   cobrar(id, coste, { proyecto = '', plano = null, segundos = 0, resolucion = '720p', tarea = 'generar', saldo = null } = {}) {
-    return this.cambiar(id, (c, d) => {
+    const d = this.leer();
+    const c = d.cuentas.find((x) => x.id === id);
+    if (c) {
       c.usada = this.ahora();
       if (c.tipo === 'api') c.gastadoUsd = redondear((c.gastadoUsd || 0) + coste.usd);
       else if (saldo) c.saldo = { ...saldo, leido: this.ahora() };
       else if (c.saldo) c.saldo.creditos = Math.max(0, c.saldo.creditos - coste.creditos);
-      d.gastos.push({ cuando: this.ahora(), cuenta: id, proyecto, plano, segundos, resolucion, tarea, ...coste });
-      d.gastos = d.gastos.slice(-MAX_GASTOS);
-    });
+    }
+    d.gastos.push({ cuando: this.ahora(), cuenta: id, proyecto, plano, segundos, resolucion, tarea, ...coste });
+    d.gastos = d.gastos.slice(-MAX_GASTOS);
+    this.guardar(d);
   }
 
   gastadoEn(proyecto) {

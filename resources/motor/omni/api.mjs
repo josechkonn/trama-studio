@@ -60,10 +60,16 @@ const dormir = (ms, signal) => new Promise((ok, mal) => {
 
 /** Makes or edits a clip and leaves it in `destino`. Returns { usd } with the real cost when Google reports it. */
 export async function generarConApi({ clave, pedido, destino, fetchImpl = fetch, pausa = dormir, signal, ahora = Date.now }) {
-  // The key travels only in the header and only to Google's API host.
+  // The key travels only in the header and only to Google's API host: a download that jumps elsewhere is followed without it.
   const pedir = async (url, init = {}) => {
     if (new URL(url).origin !== RAIZ) throw new ErrorOmni('incierto', 'Google devolvió una dirección de descarga que no es de su API; no envié la clave. El clip quedó en tu cuenta.');
-    return fetchImpl(url, { ...init, signal, headers: { 'x-goog-api-key': clave, ...(init.headers || {}) } });
+    let r = await fetchImpl(url, { ...init, signal, redirect: 'manual', headers: { 'x-goog-api-key': clave, ...(init.headers || {}) } });
+    for (let saltos = 0, desde = url; !init.method && saltos < 5 && r.status >= 300 && r.status < 400 && r.headers.get('location'); saltos++) {
+      desde = new URL(r.headers.get('location'), desde).href;
+      if (!desde.startsWith('https:')) break;
+      r = await fetchImpl(desde, { signal, redirect: 'manual' });
+    }
+    return r;
   };
   const leer = async (r) => { const c = await r.json().catch(() => ({})); if (!r.ok) throw errorDeApi(r.status, c, ahora()); return c; };
   const antes = async (fn) => { try { return await fn(); } catch (e) { throw e instanceof ErrorOmni ? e : new ErrorOmni(signal?.aborted ? 'pedido' : 'red', signal?.aborted ? 'Cancelado.' : `Sin conexión con Google antes de pedir el clip (${e.message}). No se gastó nada.`); } };
@@ -102,8 +108,14 @@ export async function generarConApi({ clave, pedido, destino, fetchImpl = fetch,
     try { r = await pedir(`${RAIZ}/v1beta/interactions`, { method: 'POST', body: JSON.stringify(cuerpo), headers: { 'Content-Type': 'application/json' } }); }
     // The request left and the answer never came: Google may have made it and charged it.
     catch (e) { throw e instanceof ErrorOmni ? e : new ErrorOmni('incierto', `Se cortó la conexión con Google mientras generaba (${e.message}). Puede haberse cobrado: no lo repito solo.`); }
-    try { respuesta = await leer(r); break; } catch (e) {
-      if (e.motivo !== 'red' || intento >= 3) throw e;
+    if (r.ok) {
+      try { respuesta = await r.json(); break; }
+      catch (e) { throw new ErrorOmni('incierto', `La respuesta de Google llegó cortada (${e.message}). Puede haberse cobrado: no lo repito solo.`); }
+    }
+    // Google does not bill 4xx or 5xx answers (aistudio.google.com/docs/billing). It advises to repeat 500 and 503; a 504
+    // would only run out of time again.
+    try { await leer(r); } catch (e) {
+      if (e.motivo !== 'red' || r.status === 504 || intento >= 3) throw e;
       await pausa(4000 * intento, signal);
     }
   }

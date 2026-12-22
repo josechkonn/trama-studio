@@ -128,3 +128,9 @@ test('a paused or removed account is not used, and a broken file does not lose t
   assert.match(g.elegir({segundos: 5, resolucion: '720p'}).motivo, /No hay cuentas/);
   assert.ok(readFileSync(g.archivo, 'utf8').startsWith('{'));
 });
+
+test('the file with the keys can only be read by its owner', {skip: process.platform === 'win32'}, () => {
+  const m = nuevo();
+  m.agregarApi({clave: 'AIzaCLAVEDEPRUEBA000', presupuestoUsd: 1});
+  assert.equal(statSync(m.archivo).mode & 0o777, 0o600);
+});

@@ -189,3 +189,37 @@ test('a page that is still loading or signed out does not count as signed in, an
     assert.equal(nav.ocupado, false);
   } finally { srv.close(); rmSync(raiz, {recursive: true, force: true}); }
 });
+
+test('an answer that arrives cut may have been charged; a redirect is followed without the key', async () => {
+  const pedido = {prompt: 'x', segundos: 3};
+  let veces = 0;
+  const cortada = async () => { veces++; return new Response('{"status":"comp', {status: 200}); };
+  await assert.rejects(generarConApi({clave: 'K', pedido, destino: join(dir, 'n.mp4'), fetchImpl: cortada, pausa: async () => {}}), (e) => e.motivo === 'incierto');
+  assert.equal(veces, 1, 'not asked again');
+  // Google does not bill 5xx answers: 500 and 503 are asked again, and a 504 would only run out of time once more.
+  for (const [status, total] of [[503, 3], [504, 1]]) {
+    let n = 0;
+    await assert.rejects(generarConApi({clave: 'K', pedido, destino: join(dir, 'n.mp4'), fetchImpl: async () => { n++; return json(status, {}); }, pausa: async () => {}}), (e) => e.motivo === 'red');
+    assert.equal(n, total);
+  }
+  const pedidas = [];
+  const conSalto = async (url, init = {}) => {
+    pedidas.push({url, init});
+    if (url.endsWith('/interactions')) return json(200, {status: 'completed', steps: [{content: [{type: 'video', uri: `${ARCHIVO}:download?alt=media`}]}]});
+    if (url === ARCHIVO) return json(200, {state: 'ACTIVE'});
+    if (url.startsWith('https://otro.example/')) return new Response('MP4');
+    return new Response(null, {status: 302, headers: {location: 'https://otro.example/v.mp4'}});
+  };
+  const destino = join(dir, 'salto.mp4');
+  await generarConApi({clave: 'K', pedido, destino, fetchImpl: conSalto, pausa: async () => {}});
+  assert.equal(readFileSync(destino, 'utf8'), 'MP4');
+  assert.ok(pedidas.every((p) => p.init.redirect === 'manual'));
+  assert.equal(new Headers(pedidas.at(-1).init.headers).get('x-goog-api-key'), null);
+});
+
+test('closing the Flow window halfway counts as possibly charged, not as a refused prompt', {skip: !exe, timeout: 60_000}, async () => {
+  await conPagina(PAGINA("tarjeta.textContent='12%'"), async (page) => {
+    const alAvanzar = (p) => { if (p === 'generando') setTimeout(() => page.close(), 150); };
+    await assert.rejects(generarEnPagina(page, {prompt: 'x', formato: 'vertical', segundos: 8, resolucion: '720p', topeCreditos: 24}, {destino: join(dir, 'no.mp4'), alAvanzar, tiempos: rapido}), (e) => e.motivo === 'incierto' && /ventana/.test(e.message));
+  });
+});

@@ -3778,9 +3778,9 @@ async function ejecutarAcp(body,onEvent=()=>{},res=null,validateResponse=null,{k
       if(est?.capacidades?.paneles?.mesa)body={...body,mcpExtra:[...(body.mcpExtra||[]),...mcpMesa({proyecto:cwd})]};
       if(est?.capacidades?.paneles?.referencias)body={...body,mcpExtra:[...(body.mcpExtra||[]),...mcpReferenciasPlano({proyecto:cwd,appSupport:TRAMA_APP_SUPPORT,dirEstilo:join(workspaceConfig.rootPath||getDefaultWorkspace(),'estilos-usuario',est.manifest.id)})]};
       if(est?.capacidades?.paneles?.material)body={...body,mcpExtra:[...(body.mcpExtra||[]),...mcpEscenaDigital({proyecto:cwd,formato:body.format})]};
-      if(camposPropios.length){
       // Gemini Omni: only in the turns that build the video, not in the small internal jobs (cuts, quick edits).
       if(estiloUsaOmni(est,body.camposEstilo) && !/^(tramos|edicion)-/.test(projectId))body={...body,text:`${body.text||''}\n${bloqueOmni(body.camposEstilo?.omni)}`,mcpExtra:[...(body.mcpExtra||[]),...mcpOmni({proyecto:cwd,formato:body.format,serverUrl:`http://127.0.0.1:${PORT}`})]};
+      if(camposPropios.length){
         const mcp=mcpAjustesEstilo({proyecto:cwd,camposPropios});
         if(mcp.length){
           // The studio's current values win at the start of the turn; the AI's changes are collected at the end.
@@ -7469,10 +7469,10 @@ registrarLaboratorio(app, {
   alCambiarDecisiones: (ws) => { try { sincronizarBovedaMarkdown({ workspaceRoot: ws, appSupportDir: APP_SUPPORT }); } catch {} }
 });
 
-// APIs de recursos de la dirección de motion graphics (Configuración → APIs de recursos). Las claves no salen enteras.
 // Gemini Omni (Configuración → Gemini Omni): cuentas, saldo y clips.
 registrarOmni(app, { appSupport: APP_SUPPORT });
 
+// APIs de recursos de la dirección de motion graphics (Configuración → APIs de recursos). Las claves no salen enteras.
 app.get('/api/apis-recursos', (req, res) => res.json({ success: true, apis: resumenApis() }));
 app.post('/api/apis-recursos/:id', async (req, res) => {
   const id = req.params.id;

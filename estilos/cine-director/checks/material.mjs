@@ -22,7 +22,7 @@ for (const f of t.rows) {
   const ref = col(f, 'toma').trim().toUpperCase();
   if (/^T\d{2}$/.test(ref)) {
     if (!tomas.has(ref)) errores.push(`«${a}» cita la toma ${ref}, que no está en tomas.md.`);
-    if (!new RegExp(`^${ref}_[ab](?![a-z0-9])`, 'i').test(a.split('/').pop())) avisos.push(`«${a}» no sigue la nomenclatura ${ref}_a / ${ref}_b.`);
+    if (!new RegExp(`^${ref}_[ab](_omni(_p\\d+)?)?\\b`, 'i').test(a.split('/').pop())) avisos.push(`«${a}» no sigue la nomenclatura ${ref}_a / ${ref}_b.`);
   } else if (!/^(F\d{2}|G\d{2}|3D\d{2}|GR\d{2}|RC\d{2})$/.test(ref)) errores.push(`«${a}»: la columna toma o fondo debe ser T01, F01 (fondo), G01 (generado), 3D01, GR01 (gráfico) o RC01 (recorte procesado).`);
   if (!tipo) errores.push(`«${a}»: falta el tipo.`);
   for (const id of (col(f, 'planos').match(/\d+/g) || [])) {

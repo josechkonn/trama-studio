@@ -162,3 +162,100 @@ test('without accounts it says what to do, and a restart does not leave clips "g
   assert.equal(reabierta.trabajo(t.id).estado, 'error');
   assert.match(reabierta.trabajo(t.id).error, /se cerró/);
 });
+
+const pide = (m, o) => m.cola.pedir({proyecto: m.proyecto, tarea: 'generar', plano: 1, prompt: 'x', segundos: 4, ...o});
+const enIndice = (m, ...filas) => writeFileSync(join(m.proyecto, 'material', 'indice.md'), ['| archivo | tipo | toma o fondo | planos | nota |', '|---|---|---|---|---|', ...filas, ''].join('\n'));
+
+test('a filmed take is never replaced, whatever name the clip asks for', async () => {
+  const m = montar();
+  enIndice(m, '| T04_a.mp4 | rodaje | T04 | 4 | — |');
+  const original = readFileSync(join(m.proyecto, 'material', 'T04_a.mp4'));
+  const indice = readFileSync(join(m.proyecto, 'material', 'indice.md'), 'utf8');
+  for (const o of [{plano: 4, nombre: 'T04_a'}, {plano: 4, nombre: 't04_A'}, {tarea: 'retocar', plano: 4, video: 'material/T04_a.mp4', desde: 0, hasta: 4, nombre: 'T04_a'}]) assert.throws(() => pide(m, o), /T04_a\.mp4 ya existe.*original/);
+  assert.equal(m.usadas.length, 0, 'nothing was spent');
+  // The take arrives while the clip is being made: the clip takes another name.
+  let soltar; const espera = new Promise((r) => { soltar = r; });
+  const n = montar({flow: async (c, p, o) => { await espera; copyFileSync(muda, o.destino); return {creditos: 12}; }});
+  const t = pide(n, {plano: 5, nombre: 'T05_b'});
+  copyFileSync(clip, join(n.proyecto, 'material', 'T05_b.mp4'));
+  enIndice(n, '| T05_b.mp4 | rodaje | T05 | 5 | — |');
+  soltar();
+  const r = await fin(n.cola, t);
+  assert.equal(r.archivo, 'material/T05_b_omni.mp4', r.error);
+  assert.deepEqual(readFileSync(join(n.proyecto, 'material', 'T05_b.mp4')), readFileSync(clip));
+  assert.deepEqual(readFileSync(join(m.proyecto, 'material', 'T04_a.mp4')), original);
+  assert.equal(readFileSync(join(m.proyecto, 'material', 'indice.md'), 'utf8'), indice);
+});
+
+test('a paid version is never overwritten, even when an older one was deleted', async () => {
+  const m = montar();
+  const guardados = join(m.proyecto, 'material', 'omni');
+  mkdirSync(guardados);
+  writeFileSync(join(guardados, 'G01_v2.mp4'), 'paid');
+  copyFileSync(muda, join(m.proyecto, 'material', 'G01.mp4'));
+  const t = await fin(m.cola, pide(m));
+  assert.equal(t.estado, 'lista', t.error);
+  assert.equal(readFileSync(join(guardados, 'G01_v2.mp4'), 'utf8'), 'paid');
+  assert.ok(existsSync(join(guardados, 'G01_v3.mp4')));
+});
+
+test('a material folder that is a link to another place is refused before spending', () => {
+  const m = montar();
+  const ajena = mkdtempSync(join(raiz, 'ajena-'));
+  rmSync(join(m.proyecto, 'material'), {recursive: true});
+  symlinkSync(ajena, join(m.proyecto, 'material'));
+  assert.throws(() => pide(m), /enlace a otra carpeta/);
+  assert.deepEqual(readdirSync(ajena), []);
+});
+
+test('the limit of the video also holds when a clip moves from Flow to the paid API', async () => {
+  const m = montar({claves: 1, flow: () => { throw new ErrorOmni('saldo', 'Flow dice que no quedan créditos.'); }});
+  m.cuentas.ajustar({topeUsdVideo: 0});
+  const t = await fin(m.cola, pide(m));
+  assert.equal(t.estado, 'error');
+  assert.match(t.error, /tope por video es 0/);
+  assert.deepEqual(m.usadas, ['c0@x.test'], 'the API was not asked');
+  // And the other way: a source over its limit does not hide the one that fits.
+  const n = montar({claves: 1});
+  n.cuentas.ajustar({topeUsdVideo: 0, preferir: 'api'});
+  assert.equal((await fin(n.cola, pide(n))).coste.creditos, 12);
+});
+
+test('two clips at once cannot spend more than what a key has left', async () => {
+  const m = montar({cuentasFlow: 0, claves: 1, api: async (o) => { await new Promise((r) => setTimeout(r, 60)); copyFileSync(muda, o.destino); return {usd: 0.28}; }});
+  m.cuentas.editar(m.ids[0], {presupuestoUsd: 0.3});
+  const a = pide(m);
+  assert.throws(() => pide(m, {plano: 2}), /sin presupuesto/);
+  assert.equal((await fin(m.cola, a)).estado, 'lista');
+  assert.equal(m.cuentas.gastadoEn(m.proyecto).usd, 0.28);
+});
+
+test('an account removed while its clip is made does not lose the clip, its cost or the queue', async () => {
+  const quitar = (m) => m.cuentas.eliminar(m.ids[0]);
+  const bien = montar({cuentasFlow: 0, claves: 1, api: async (o) => { quitar(bien); copyFileSync(muda, o.destino); return {usd: 0.28}; }});
+  const t = await fin(bien.cola, pide(bien));
+  assert.equal(t.estado, 'lista', t.error);
+  assert.equal(bien.cuentas.gastadoEn(bien.proyecto).usd, 0.28, 'the money is written down');
+  for (const motivo of ['saldo', 'sesion', 'limite']) {
+    const mal = montar({cuentasFlow: 0, claves: 2, api: async (o) => { if (mal.usadas.length === 1) { quitar(mal); throw new ErrorOmni(motivo, 'no'); } copyFileSync(muda, o.destino); return {usd: 0.28}; }});
+    const u = await fin(mal.cola, pide(mal));
+    assert.equal(u.estado, 'lista', `${motivo}: ${u.error}`);
+    assert.equal(mal.usadas.length, 2, 'the other key made it');
+  }
+});
+
+test('after a restart, what was sent counts as spent once and what was still waiting costs nothing', async () => {
+  const m = montar({flow: (c, p, o) => { o.alAvanzar('generando'); return new Promise(() => {}); }});
+  const enviado = pide(m);
+  const esperando = pide(m, {plano: 2});
+  await new Promise((r) => setTimeout(r, 50));
+  const abrir = () => new ColaOmni({cuentas: m.cuentas, carpeta: join(m.proyecto, '..', 'app'), flow: {}, api: async () => {}});
+  const otra = abrir();
+  assert.equal(otra.trabajo(enviado.id).motivo, 'incierto');
+  assert.match(otra.trabajo(esperando.id).error, /No se gastó nada/);
+  assert.equal(otra.trabajo(esperando.id).motivo, 'pedido');
+  assert.equal(m.cuentas.gastadoEn(m.proyecto).creditos, 12);
+  assert.equal(m.cuentas.resumen().total.creditos, 38);
+  abrir();
+  assert.equal(m.cuentas.gastadoEn(m.proyecto).creditos, 12, 'counted once');
+});

@@ -187,6 +187,7 @@ async function esperarClip(page, tarjeta, antes, t) {
   let movido = Date.now();
   let previo = antes;
   for (;;) {
+    if (page.isClosed()) throw new ErrorOmni('incierto', 'La ventana de Flow se cerró mientras se hacía el clip. Puede haberse cobrado: míralo con «Abrir Flow» antes de repetirlo.');
     const aviso = await leerAvisos(page);
     if (aviso && (INUSUAL.test(aviso) || SIN_SALDO.test(aviso) || DESPACIO.test(aviso))) throw errorDeAviso(aviso);
     const texto = await tarjeta.innerText({ timeout: 2000 }).catch(() => '');

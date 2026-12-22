@@ -149,5 +149,8 @@ test('a retouched take keeps its take id in the material index without naming co
     for (const a of ['T01_a.mov', 'T01_a_omni.mp4']) writeFileSync(join(dir, 'material', a), '');
     writeFileSync(join(dir, 'material', 'indice.md'), '| archivo | tipo | toma o fondo | planos | nota |\n|---|---|---|---|---|\n| T01_a.mov | rodaje | T01 | 1 | |\n| T01_a_omni.mp4 | rodaje retocado | T01 | 1 | |\n');
     assert.doesNotMatch(check('material', dir).salida, /nomenclatura/);
+    writeFileSync(join(dir, 'material', 'T01_a_2.mov'), '');
+    writeFileSync(join(dir, 'material', 'indice.md'), '| archivo | tipo | toma o fondo | planos | nota |\n|---|---|---|---|---|\n| T01_a_2.mov | rodaje | T01 | 1 | |\n');
+    assert.match(check('material', dir).salida, /T01_a_2\.mov» no sigue la nomenclatura/);
   });
 });
