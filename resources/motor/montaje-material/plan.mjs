@@ -98,7 +98,8 @@ export function asignarMaterial(planos, material, existe, { conCroma = () => fal
   const faltan = [];
   for (const plano of planos) {
     // The script decides the medium: a digital shot never falls back to a filmed screen, nor a filmed one to a scene.
-    const primero = (m) => (sinAcentos(plano.fuente || '').includes('digital') && esDigital(m) ? -1 : rango(m.tipo));
+    // A take retouched with Omni («rodaje retocado») goes before the take it comes from.
+    const primero = (m) => (sinAcentos(plano.fuente || '').includes('digital') && esDigital(m) ? -1 : rango(m.tipo) - (/retoca/.test(sinAcentos(m.tipo)) ? 0.5 : 0));
     const candidatos = material.filter((m) => m.planos.includes(plano.numero)).sort((a, b) => primero(a) - primero(b));
     const toma = candidatos.find((m) => rango(m.tipo) === 1 && propio(m.archivo) && existe(m.archivo));
     const elegido = candidatos.find((m) => propio(m.archivo) && existe(m.archivo) && !(rango(m.tipo) === 0 && toma && !conCroma(toma.archivo)));

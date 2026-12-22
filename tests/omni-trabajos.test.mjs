@@ -1,0 +1,153 @@
+import assert from 'node:assert/strict';
+import {after, before, test} from 'node:test';
+import {copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync} from 'node:fs';
+import os from 'node:os';
+import {join} from 'node:path';
+import {execFile} from 'node:child_process';
+import {promisify} from 'node:util';
+import {GestorCuentasOmni} from '../resources/motor/omni/cuentas.mjs';
+import {ErrorOmni} from '../resources/motor/omni/errores.mjs';
+import {ColaOmni} from '../resources/motor/omni/trabajos.mjs';
+import {asignarMaterial, materialDeIndice} from '../resources/motor/montaje-material/plan.mjs';
+import {ffmpegBin} from '../resources/motor/medicion.mjs';
+import {probar} from '../resources/motor/ffmpeg.mjs';
+
+const exec = promisify(execFile);
+const ff = (...a) => exec(ffmpegBin(), ['-v', 'error', '-y', ...a]);
+const HORA = 3600_000;
+let raiz, clip, muda;
+before(async () => {
+  raiz = mkdtempSync(join(os.tmpdir(), 'omni-cola-'));
+  clip = join(raiz, 'clip.mp4'); muda = join(raiz, 'muda.mp4');
+  await ff('-f', 'lavfi', '-i', 'color=c=red:s=90x160:d=8:r=25', '-f', 'lavfi', '-i', 'sine=f=440:d=8', '-shortest', '-pix_fmt', 'yuv420p', clip);
+  await ff('-f', 'lavfi', '-i', 'color=c=blue:s=90x160:d=4:r=25', '-pix_fmt', 'yuv420p', muda);
+});
+after(() => rmSync(raiz, {recursive: true, force: true}));
+
+// A fresh project + pool. `flow` and `api` are what each source does when asked.
+function montar({flow, api, cuentasFlow = 1, claves = 0, creditos = 50} = {}) {
+  const base = mkdtempSync(join(raiz, 'p-'));
+  const proyecto = join(base, 'proyecto');
+  mkdirSync(join(proyecto, 'material'), {recursive: true});
+  copyFileSync(clip, join(proyecto, 'material', 'T04_a.mp4'));
+  const cuentas = new GestorCuentasOmni(join(base, 'app'));
+  const ids = [];
+  for (let i = 0; i < cuentasFlow; i++) { const c = cuentas.agregarFlow({correo: `c${i}@x.test`}); cuentas.anotarSaldo(c.id, {creditos, renueva: Date.now() + (i + 1) * HORA}); ids.push(c.id); }
+  for (let i = 0; i < claves; i++) ids.push(cuentas.agregarApi({clave: `AIzaCLAVEDEPRUEBA${i}000`, presupuestoUsd: 10}).id);
+  const usadas = [];
+  const cola = new ColaOmni({
+    cuentas, carpeta: join(base, 'app'),
+    flow: {generar: async (c, p, o) => { usadas.push(c.correo); return flow ? flow(c, p, o) : (copyFileSync(muda, o.destino), {creditos: p.topeCreditos, saldo: null}); }},
+    api: async (o) => { usadas.push('api'); return api ? api(o) : (copyFileSync(muda, o.destino), {usd: 0.3}); }
+  });
+  return {proyecto, cuentas, cola, ids, usadas};
+}
+const fin = (cola, t) => cola.esperar(t.id, 20_000);
+
+test('an impossible shot becomes G<shot>.mp4 in the material, with its row, its frames and its cost', async () => {
+  const {proyecto, cuentas, cola} = montar();
+  const t = await fin(cola, cola.pedir({proyecto, tarea: 'generar', plano: 4, prompt: 'A city under water', segundos: 4.2}));
+  assert.equal(t.estado, 'lista', t.error);
+  assert.equal(t.archivo, 'material/G04.mp4');
+  assert.equal(t.coste.creditos, 15, 'rounded up to 5 seconds');
+  assert.ok(existsSync(join(proyecto, t.hoja)));
+  assert.match(readFileSync(join(proyecto, 'material', 'indice.md'), 'utf8'), /\| G04\.mp4 \| plano IA \| G04 \| 4 \|/);
+  assert.equal(cuentas.resumen().total.creditos, 35);
+  const otra = await fin(cola, cola.pedir({proyecto, tarea: 'generar', plano: 4, prompt: 'Otra versión', segundos: 3}));
+  assert.equal(otra.archivo, 'material/G04.mp4');
+  assert.ok(readdirSync(join(proyecto, 'material', 'omni')).some((f) => /^G04_v1\.mp4$/.test(f)), 'the previous version was paid: it is kept');
+});
+
+test('a retouched take goes to a new file with its real voice, and the montage prefers it over the original', async () => {
+  const {proyecto, cola} = montar();
+  const original = readFileSync(join(proyecto, 'material', 'T04_a.mp4'));
+  writeFileSync(join(proyecto, 'material', 'indice.md'), '| archivo | tipo | toma o fondo | planos | nota |\n|---|---|---|---|---|\n| T04_a.mp4 | rodaje | T04 | 7 | — |\n');
+  const t = await fin(cola, cola.pedir({proyecto, tarea: 'retocar', video: 'material/T04_a.mp4', desde: 2, hasta: 6, plano: 7, prompt: 'Remove the cable on the wall'}));
+  assert.equal(t.estado, 'lista', t.error);
+  assert.equal(t.archivo, 'material/T04_a_omni.mp4');
+  assert.deepEqual(readFileSync(join(proyecto, 'material', 'T04_a.mp4')), original);
+  const pistas = probar(join(proyecto, t.archivo)).streams.map((s) => s.codec_type);
+  assert.deepEqual(pistas.sort(), ['audio', 'video'], 'Omni gave a silent clip; the voice of the take is back');
+  assert.ok(Math.abs(Number(probar(join(proyecto, t.archivo)).format.duration) - 4) < 0.2);
+  const material = materialDeIndice(readFileSync(join(proyecto, 'material', 'indice.md'), 'utf8'));
+  assert.equal(material.length, 2);
+  const {asignados} = asignarMaterial([{numero: 7, fuente: 'rodaje-persona'}], material, () => true);
+  assert.equal(asignados[0].archivo, 'T04_a_omni.mp4');
+});
+
+test('when an account runs out of balance the same clip goes on with the next one by itself', async () => {
+  const {proyecto, cola, cuentas, ids, usadas} = montar({
+    cuentasFlow: 3,
+    flow: (c, p, o) => { if (c.correo === 'c0@x.test') throw new ErrorOmni('saldo', 'sin créditos'); if (c.correo === 'c1@x.test') throw new ErrorOmni('sesion', 'cerrada'); copyFileSync(muda, o.destino); return {creditos: p.topeCreditos}; }
+  });
+  const t = await fin(cola, cola.pedir({proyecto, tarea: 'generar', plano: 1, prompt: 'x', segundos: 4}));
+  assert.equal(t.estado, 'lista', t.error);
+  assert.deepEqual(usadas, ['c0@x.test', 'c1@x.test', 'c2@x.test']);
+  assert.equal(t.cuenta, 'c2@x.test');
+  const estado = Object.fromEntries(cuentas.resumen().cuentas.map((c) => [c.id, c]));
+  assert.equal(estado[ids[0]].descansa.motivo, 'saldo');
+  assert.equal(estado[ids[1]].sesion, 'cerrada');
+});
+
+test('an unusual activity notice or a request to slow down never jumps to another Flow account; the official API can go on', async () => {
+  for (const motivo of ['inusual', 'limite', 'interfaz']) {
+    const flow = () => { throw new ErrorOmni(motivo, 'aviso de Flow', {hasta: Date.now() + HORA}); };
+    const solo = montar({cuentasFlow: 3, flow});
+    const t = await fin(solo.cola, solo.cola.pedir({proyecto: solo.proyecto, tarea: 'generar', plano: 1, prompt: 'x', segundos: 4}));
+    assert.equal(t.estado, 'error');
+    assert.match(t.error, /aviso de Flow/);
+    assert.equal(solo.usadas.length, 1, motivo);
+    assert.equal(Boolean(solo.cuentas.resumen().pausaFlow), motivo === 'inusual');
+    const conApi = montar({cuentasFlow: 2, claves: 1, flow});
+    const u = await fin(conApi.cola, conApi.cola.pedir({proyecto: conApi.proyecto, tarea: 'generar', plano: 1, prompt: 'x', segundos: 4}));
+    assert.equal(u.estado, 'lista', u.error);
+    assert.deepEqual(conApi.usadas, ['c0@x.test', 'api']);
+  }
+});
+
+test('a rejected or possibly charged clip is never asked again by itself', async () => {
+  for (const motivo of ['rechazo', 'incierto', 'pedido']) {
+    const m = montar({cuentasFlow: 2, claves: 1, flow: () => { throw new ErrorOmni(motivo, 'no'); }});
+    const t = await fin(m.cola, m.cola.pedir({proyecto: m.proyecto, tarea: 'generar', plano: 1, prompt: 'x', segundos: 4}));
+    assert.equal(t.estado, 'error');
+    assert.equal(t.motivo, motivo);
+    assert.equal(m.usadas.length, 1);
+    assert.equal(m.cuentas.gastadoEn(m.proyecto).creditos, motivo === 'incierto' ? 12 : 0, 'an uncertain clip counts against the limit of the video');
+  }
+});
+
+test('the limit of the video counts what is already on its way', async () => {
+  const {proyecto, cola, cuentas} = montar({cuentasFlow: 2});
+  cuentas.ajustar({topeCreditosVideo: 20});
+  const a = cola.pedir({proyecto, tarea: 'generar', plano: 1, prompt: 'x', segundos: 4});
+  assert.throws(() => cola.pedir({proyecto, tarea: 'generar', plano: 2, prompt: 'x', segundos: 4}), /tope por video es 20/);
+  await fin(cola, a);
+});
+
+test('only files of the project are sent to Google, and the request is checked before spending', () => {
+  const {proyecto, cola} = montar();
+  const fuera = join(raiz, 'privado.png'); writeFileSync(fuera, 'x');
+  symlinkSync(fuera, join(proyecto, 'enlace.png'));
+  const pedir = (o) => () => cola.pedir({proyecto, tarea: 'generar', plano: 1, prompt: 'x', segundos: 4, ...o});
+  assert.throws(pedir({primerCuadro: fuera}), /dentro del proyecto/);
+  assert.throws(pedir({primerCuadro: '../../privado.png'}), /dentro del proyecto/);
+  assert.throws(pedir({referencias: ['enlace.png']}), /dentro del proyecto/);
+  assert.throws(pedir({prompt: ' '}), /prompt/);
+  assert.throws(pedir({segundos: 40}), /3 a 15/);
+  assert.throws(pedir({plano: undefined}), /plano|nombre/);
+  assert.throws(pedir({plano: undefined, nombre: '../x'}), /nombre/);
+  assert.throws(pedir({tarea: 'retocar', video: 'material/T04_a.mp4', desde: 1, hasta: 2}), /3 a 15/);
+  assert.throws(pedir({tarea: 'retocar', video: 'material/no.mp4'}), /No existe/);
+  assert.equal(cola.listar(proyecto).length, 0);
+});
+
+test('without accounts it says what to do, and a restart does not leave clips "generating" forever', async () => {
+  const {proyecto, cola} = montar({cuentasFlow: 0});
+  assert.throws(() => cola.pedir({proyecto, tarea: 'generar', plano: 1, prompt: 'x', segundos: 4}), /Opciones → Gemini Omni/);
+  const m = montar({flow: () => new Promise(() => {})});
+  const t = m.cola.pedir({proyecto: m.proyecto, tarea: 'generar', plano: 1, prompt: 'x', segundos: 4});
+  await new Promise((r) => setTimeout(r, 50));
+  const reabierta = new ColaOmni({cuentas: m.cuentas, carpeta: join(m.proyecto, '..', 'app'), flow: {}, api: async () => {}});
+  assert.equal(reabierta.trabajo(t.id).estado, 'error');
+  assert.match(reabierta.trabajo(t.id).error, /se cerró/);
+});
