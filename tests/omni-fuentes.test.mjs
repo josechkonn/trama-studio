@@ -1,0 +1,168 @@
+import assert from 'node:assert/strict';
+import {after, before, test} from 'node:test';
+import {existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
+import os from 'node:os';
+import {join} from 'node:path';
+import {cuerpoInteraccion, errorDeApi, generarConApi, medianochePacifico, usdDeUso} from '../resources/motor/omni/api.mjs';
+import {NavegadorFlow, URL_FLOW, generarEnPagina, leerSaldoEnPagina, saldoDeTexto} from '../resources/motor/omni/flow.mjs';
+import {candidatosNavegador} from '../resources/motor/plataforma.mjs';
+
+let dir, png, mp4;
+before(() => {
+  dir = mkdtempSync(join(os.tmpdir(), 'omni-fuentes-'));
+  png = join(dir, 'a.png'); mp4 = join(dir, 'toma.mp4');
+  writeFileSync(png, 'PNG'); writeFileSync(mp4, 'VIDEO-ORIGINAL');
+});
+after(() => rmSync(dir, {recursive: true, force: true}));
+
+const json = (status, cuerpo, headers = {}) => new Response(typeof cuerpo === 'string' ? cuerpo : JSON.stringify(cuerpo), {status, headers});
+const ARCHIVO = 'https://generativelanguage.googleapis.com/v1beta/files/abc';
+
+test('the request follows the documented shape of the Interactions API', () => {
+  assert.deepEqual(cuerpoInteraccion({prompt: 'A storm', segundos: 5, resolucion: '1080p', formato: 'vertical'}), {
+    model: 'gemini-omni-1.2-flash', input: 'A storm',
+    response_format: {type: 'video', delivery: 'uri', aspect_ratio: '9:16', resolution: '1080p', duration: '5s'}
+  });
+  const cuadros = cuerpoInteraccion({prompt: 'x', segundos: 5, formato: 'horizontal', imagenes: [{data: 'AA', mime_type: 'image/png'}], modo: 'cuadros'});
+  assert.equal(cuadros.input[0].type, 'image');
+  assert.equal(cuadros.input.at(-1).text, 'x');
+  assert.equal(cuadros.generation_config.video_config.task, 'image_to_video');
+  const retoque = cuerpoInteraccion({prompt: 'Remove the cable', videoUri: ARCHIVO});
+  assert.deepEqual(retoque.input[0], {type: 'video', uri: ARCHIVO});
+  assert.deepEqual(retoque.response_format, {type: 'video', delivery: 'uri'}, 'an edit keeps the length and frame of the take');
+  assert.equal(retoque.generation_config.video_config.task, 'edit');
+});
+
+test('a clip is asked, waited for and downloaded with the key only in the header', async () => {
+  const pedidas = [];
+  let mirado = 0;
+  const fetchImpl = async (url, init = {}) => {
+    pedidas.push({url, init});
+    if (url.endsWith('/interactions')) return json(200, {id: 'v1_x', status: 'completed', usage: {total_input_tokens: 100, output_tokens_by_modality: [{modality: 'video', tokens: 28960}]}, steps: [{type: 'model_output', content: [{type: 'video', mime_type: 'video/mp4', uri: `${ARCHIVO}:download?alt=media`}]}]});
+    if (url === ARCHIVO) return json(200, {state: mirado++ ? 'ACTIVE' : 'PROCESSING'});
+    return new Response('MP4');
+  };
+  const destino = join(dir, 'salida.mp4');
+  const r = await generarConApi({clave: 'CLAVE', pedido: {prompt: 'x', segundos: 5, resolucion: '720p', formato: 'vertical'}, destino, fetchImpl, pausa: async () => {}});
+  assert.equal(readFileSync(destino, 'utf8'), 'MP4');
+  assert.ok(Math.abs(r.usd - 0.348) < 0.001, `real cost from the tokens: ${r.usd}`);
+  assert.ok(pedidas.every((p) => !p.url.includes('CLAVE')));
+  assert.ok(pedidas.every((p) => new Headers(p.init.headers).get('x-goog-api-key') === 'CLAVE'));
+  assert.equal(usdDeUso(undefined), null);
+});
+
+test('a retouch uploads the take first and the key is never sent to another host', async () => {
+  const urls = [];
+  const fetchImpl = async (url, init = {}) => {
+    urls.push(url);
+    if (url.endsWith('/upload/v1beta/files')) return json(200, {}, {'x-goog-upload-url': 'https://generativelanguage.googleapis.com/upload/sesion'});
+    if (url.endsWith('/upload/sesion')) { assert.equal(String(init.body), 'VIDEO-ORIGINAL'); return json(200, {file: {name: 'files/abc', uri: ARCHIVO, state: 'PROCESSING'}}); }
+    if (url === ARCHIVO) return json(200, {state: 'ACTIVE'});
+    if (url.endsWith('/interactions')) { assert.equal(JSON.parse(init.body).input[0].uri, ARCHIVO); return json(200, {status: 'completed', steps: [{type: 'model_output', content: [{type: 'video', data: Buffer.from('NUEVO').toString('base64')}]}]}); }
+    throw new Error(`inesperada ${url}`);
+  };
+  const destino = join(dir, 'retocada.mp4');
+  await generarConApi({clave: 'K', pedido: {prompt: 'x', video: mp4}, destino, fetchImpl, pausa: async () => {}});
+  assert.equal(readFileSync(destino, 'utf8'), 'NUEVO');
+  const ajena = async (url) => (url.endsWith('/interactions') ? json(200, {status: 'completed', steps: [{type: 'model_output', content: [{type: 'video', uri: 'https://otro.example/x'}]}]}) : assert.fail('se envió la clave fuera'));
+  await assert.rejects(generarConApi({clave: 'K', pedido: {prompt: 'x', segundos: 3}, destino, fetchImpl: ajena, pausa: async () => {}}), /dirección/);
+});
+
+test('each API error says whether to change account, wait or stop', async () => {
+  const t = Date.UTC(2026, 11, 21, 12);
+  assert.equal(errorDeApi(402, {error: {code: 'payment_required', message: 'Your Prepay credit balance is depleted.'}}, t).motivo, 'saldo');
+  assert.equal(errorDeApi(401, {error: {message: 'bad key'}}, t).motivo, 'sesion');
+  const dia = errorDeApi(429, {error: {code: 'quota_exceeded', message: 'You have exceeded your daily quota.'}}, t);
+  assert.equal(dia.motivo, 'limite');
+  assert.equal(dia.hasta, Date.UTC(2026, 11, 22, 8), 'daily limits come back at midnight Pacific');
+  assert.equal(medianochePacifico(t), Date.UTC(2026, 11, 22, 8));
+  assert.ok(errorDeApi(429, {error: {code: 'rate_limit_exceeded'}}, t).hasta - t <= 60_000);
+  assert.equal(errorDeApi(400, {error: {message: 'Invalid duration'}}, t).motivo, 'pedido');
+  assert.equal(errorDeApi(503, {}, t).motivo, 'red');
+  const bloqueada = async () => json(200, {status: 'failed', errors: [{code: 'safety', message: 'blocked'}]});
+  await assert.rejects(generarConApi({clave: 'K', pedido: {prompt: 'x', segundos: 3}, destino: join(dir, 'n.mp4'), fetchImpl: bloqueada, pausa: async () => {}}), (e) => e.motivo === 'rechazo');
+  const cortada = async () => { throw new TypeError('fetch failed'); };
+  await assert.rejects(generarConApi({clave: 'K', pedido: {prompt: 'x', segundos: 3}, destino: join(dir, 'n.mp4'), fetchImpl: cortada, pausa: async () => {}}), (e) => e.motivo === 'incierto');
+});
+
+test('the balance is read from the text of the Flow menu, in Spanish and English', () => {
+  const t = new Date(2026, 11, 21, 10, 0).getTime();
+  assert.deepEqual(saldoDeTexto('Google AI Pro\n1,050 credits\nDaily credits refresh at 3:30 PM', t), {creditos: 1050, renueva: new Date(2026, 11, 21, 15, 30).getTime()});
+  assert.deepEqual(saldoDeTexto('26 créditos\nLos créditos diarios se renuevan a las 09:15', t), {creditos: 26, renueva: new Date(2026, 11, 22, 9, 15).getTime()});
+  assert.deepEqual(saldoDeTexto('0 créditos', t), {creditos: 0, renueva: null});
+  assert.equal(saldoDeTexto('Configuración', t), null);
+});
+
+// A stand-in for the Flow page with the controls the driver uses. The real page can only be checked with a signed-in account.
+const PAGINA = (extra = '') => `<!doctype html><meta charset=utf-8><style>mat-icon{display:inline-block}</style>
+<button class="header-user-button" aria-label="Cuenta de Google: Ana (ana@x.test)" onclick="menu.hidden=!menu.hidden">A</button>
+<div id=menu hidden><div><mat-icon>movie_filter_auto</mat-icon><div>50 créditos</div><div>Los créditos diarios se renuevan a las 23:59</div></div><div>ana@x.test</div></div>
+<button id=nuevo onclick="location.href='${URL_FLOW}project/p1'"><mat-icon>add</mat-icon></button>
+<div id=avisos role=status></div><flow-tile-container id=tarjeta></flow-tile-container>
+<div class="base-prompt-box"><div class="prompt-top-row" id=fila></div><button id=mas onclick="subir.hidden=false"><mat-icon>add</mat-icon></button>
+<div role=textbox contenteditable id=caja></div><button id=ajustes onclick="panel.hidden=!panel.hidden"><mat-icon>crop_9_16</mat-icon></button><button id=enviar><mat-icon>arrow_forward</mat-icon></button></div>
+<div id=panel hidden><button role=radio data-v><mat-icon>videocam</mat-icon></button><button role=radio><mat-icon>chrome_extension</mat-icon></button><button role=radio><mat-icon>crop_free</mat-icon></button>
+<button role=radio onclick="f='9:16'"><mat-icon>crop_9_16</mat-icon></button><button role=radio onclick="f='16:9'"><mat-icon>crop_16_9</mat-icon></button><button role=radio>x1</button>
+<button onclick="modelos.hidden=false"><mat-icon>arrow_drop_down</mat-icon></button><div id=modelos hidden><button role=menuitem onclick="modelos.hidden=true">Omni 1.2 Flash</button></div>
+<button role=radio onclick="r=1;pon()">360p</button><button role=radio onclick="r=3;pon()">720p</button>
+<div><span id=dice>8 s</span><div role=slider tabindex=0 onkeydown="s+=event.key==='ArrowRight'?1:event.key==='ArrowLeft'?-1:0;pon()">|</div></div><p id=coste>24 créditos</p></div>
+<div id=subir hidden class="cdk-overlay-pane"><button onclick="entrada.click()"><mat-icon>upload</mat-icon></button><input type=file id=entrada style="display:none" onchange="const b=document.createElement('button');b.setAttribute('role','option');b.textContent=this.files[0].name;b.onclick=()=>{fila.innerHTML='<img>';subir.hidden=true};subir.append(b)"></div>
+<div id=ctx hidden><button role=menuitem onclick="const a=document.createElement('a');a.download='x.mp4';a.href=window.URL.createObjectURL(new Blob(['CLIP '+caja.innerText+' '+f+' '+s+' '+fila.children.length]));a.click()"><mat-icon>download</mat-icon>Descargar</button></div>
+<script>let r=3,s=8,f='';function pon(){dice.textContent=s+' s';coste.textContent=(s*r)+' créditos'}
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){panel.hidden=true;menu.hidden=true}});
+tarjeta.addEventListener('contextmenu',e=>{e.preventDefault();ctx.hidden=false});
+enviar.onclick=()=>{window.enviados=(window.enviados||0)+1;${extra || "tarjeta.textContent='12%';setTimeout(()=>tarjeta.innerHTML='<mat-icon>play_arrow</mat-icon>listo',300)"}};</script>`;
+
+const exe = candidatosNavegador().find((p) => existsSync(p));
+async function conPagina(html, fn) {
+  const {chromium} = await import('playwright-core');
+  const browser = await chromium.launch({executablePath: exe, headless: true});
+  try {
+    const page = await browser.newPage();
+    await page.route('**/*', (r) => r.fulfill({contentType: 'text/html', body: html}));
+    return await fn(page);
+  } finally { await browser.close(); }
+}
+const rapido = {asienta: 60, aparece: 1500, sinAvance: 1500, descarga: 5000, control: 2000};
+
+test('Flow is driven end to end: format, seconds, reference, cost before sending, and download', {skip: !exe, timeout: 60_000}, async () => {
+  await conPagina(PAGINA(), async (page) => {
+    const s = await leerSaldoEnPagina(page);
+    assert.equal(s.creditos, 50);
+    assert.equal(s.correo, 'ana@x.test');
+    const destino = join(dir, 'flow.mp4');
+    const pasos = [];
+    const r = await generarEnPagina(page, {prompt: 'A storm over\nthe sea', formato: 'horizontal', segundos: 5, resolucion: '720p', referencias: [png], topeCreditos: 15}, {destino, alAvanzar: (p) => pasos.push(p), tiempos: rapido});
+    assert.equal(readFileSync(destino, 'utf8').trim(), 'CLIP A storm over the sea 16:9 5 1');
+    assert.equal(r.creditos, 15);
+    assert.deepEqual(pasos, ['preparando', 'generando', 'descargando']);
+  });
+});
+
+test('Flow never sends a clip that costs more than what was accepted', {skip: !exe, timeout: 60_000}, async () => {
+  await conPagina(PAGINA(), async (page) => {
+    await assert.rejects(generarEnPagina(page, {prompt: 'x', formato: 'vertical', segundos: 8, resolucion: '720p', topeCreditos: 10}, {destino: join(dir, 'no.mp4'), tiempos: rapido}), (e) => e.motivo === 'pedido' && /24/.test(e.message));
+    assert.equal(await page.evaluate(() => window.enviados || 0), 0);
+  });
+});
+
+test('an unusual activity notice, a spent balance and a changed page are told apart', {skip: !exe, timeout: 90_000}, async () => {
+  const pedido = {prompt: 'x', formato: 'vertical', segundos: 8, resolucion: '720p', topeCreditos: 24};
+  const correr = (html) => conPagina(html, (page) => generarEnPagina(page, pedido, {destino: join(dir, 'no.mp4'), tiempos: rapido}).then(() => null, (e) => e));
+  assert.equal((await correr(PAGINA("avisos.textContent='We noticed some unusual activity'"))).motivo, 'inusual');
+  assert.equal((await correr(PAGINA("avisos.textContent='No tienes suficientes créditos'"))).motivo, 'saldo');
+  assert.equal((await correr(PAGINA("tarjeta.textContent='This prompt might violate our policies'"))).motivo, 'rechazo');
+  const otra = await correr(PAGINA().replace('crop_9_16</mat-icon></button><button id=enviar', 'tune</mat-icon></button><button id=enviar'));
+  assert.equal(otra.motivo, 'interfaz');
+  assert.match(otra.message, /No se gastó nada/);
+});
+
+test('the browser is opened visible, with its own profile and without hiding what it is', async () => {
+  const lanzados = [];
+  const nav = new NavegadorFlow(dir, {ejecutable: () => '/Apps/Google Chrome.app/Contents/MacOS/Google Chrome', lanzar: (cmd, args) => lanzados.push([cmd, ...args].join(' ')), responde: async () => lanzados.length > 0, puertoLibre: async () => 5555, plataforma: 'darwin'});
+  await nav.asegurar({id: 'flow-1'}, {alFrente: true});
+  assert.match(lanzados[0], /user-data-dir=.*perfiles.flow-1/);
+  assert.match(lanzados[0], /flow\.google\.com/);
+  assert.doesNotMatch(lanzados[0], /headless|AutomationControlled|user-agent/i);
+  assert.throws(() => nav.perfil('../fuera'), /cuenta/);
+});

@@ -1,0 +1,222 @@
+// The accounts Gemini Omni can spend: Google accounts of Flow (credits, read from Flow itself) and Gemini API keys (the
+// money the user sets for each). Decides who pays each clip and keeps the ledger. Keys stay in TRAMA's data folder with
+// owner-only permissions and never reach the interface, a prompt or a project.
+import { randomBytes } from 'node:crypto';
+import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { PLANES, RESOLUCIONES, SEGUNDOS, costeDe, redondear, segundosQueAlcanzan } from './costos.mjs';
+
+const AJUSTES = { preferir: 'flow', resolucion: '720p', topeCreditosVideo: 120, topeUsdVideo: 3 };
+const MINUTO = 60_000;
+const DESCANSO_CREDITOS = 3 * 60 * MINUTO;
+const PAUSA_FLOW = 6 * 60 * MINUTO;
+const MAX_GASTOS = 3000;
+const clonar = (v) => JSON.parse(JSON.stringify(v));
+const enmascarar = (v) => `${v.slice(0, 4)}••••${v.slice(-4)}`;
+
+export class GestorCuentasOmni {
+  constructor(appSupport, { ahora = Date.now } = {}) {
+    this.archivo = join(appSupport, 'data', 'omni', 'cuentas.json');
+    this.ahora = ahora;
+  }
+
+  leer() {
+    let d = null;
+    if (existsSync(this.archivo)) {
+      try { d = JSON.parse(readFileSync(this.archivo, 'utf8')); }
+      catch { try { renameSync(this.archivo, `${this.archivo}.danado-${Date.now()}`); } catch {} }
+    }
+    return { cuentas: d?.cuentas || [], gastos: d?.gastos || [], pausaFlow: d?.pausaFlow || null, ajustes: { ...AJUSTES, ...(d?.ajustes || {}) } };
+  }
+
+  guardar(d) {
+    mkdirSync(dirname(this.archivo), { recursive: true });
+    const tmp = `${this.archivo}.${process.pid}.tmp`;
+    writeFileSync(tmp, JSON.stringify(d, null, 2), { mode: 0o600 });
+    try { chmodSync(tmp, 0o600); } catch {}
+    renameSync(tmp, this.archivo);
+  }
+
+  cambiar(id, fn) {
+    const d = this.leer();
+    const c = d.cuentas.find((x) => x.id === id);
+    if (!c) throw new Error('Esa cuenta de Omni ya no está.');
+    fn(c, d);
+    this.guardar(d);
+    return c;
+  }
+
+  sumar(cuenta) {
+    const d = this.leer();
+    if (d.cuentas.some((c) => (cuenta.clave ? c.clave === cuenta.clave : c.tipo === 'flow' && c.correo && c.correo === cuenta.correo))) throw new Error('Esa cuenta ya está agregada.');
+    const nueva = { id: `${cuenta.tipo}-${randomBytes(4).toString('hex')}`, activa: true, descansa: null, creada: this.ahora(), usada: 0, ...cuenta };
+    d.cuentas.push(nueva);
+    this.guardar(d);
+    return clonar(nueva);
+  }
+
+  /** A Google account for Flow. Its browser profile lives in TRAMA's data folder, named after the account id. */
+  agregarFlow({ correo = '', plan = 'gratis' } = {}) {
+    const limpio = String(correo).trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(limpio)) throw new Error('Escribe el correo de la cuenta de Google.');
+    if (!PLANES[plan]) throw new Error(`Plan desconocido. Usa: ${Object.keys(PLANES).join(', ')}.`);
+    return this.sumar({ tipo: 'flow', correo: limpio, nombre: limpio, plan, saldo: null, sesion: 'falta-leer' });
+  }
+
+  agregarApi({ clave = '', nombre = '', presupuestoUsd = 0 } = {}) {
+    const limpia = String(clave).trim();
+    if (!/^[\w.-]{16,200}$/.test(limpia)) throw new Error('La clave de API no parece completa.');
+    const previas = this.leer().cuentas.filter((c) => c.tipo === 'api').length;
+    return this.sumar({ tipo: 'api', clave: limpia, nombre: String(nombre).trim().slice(0, 60) || `API ${previas + 1}`, presupuestoUsd: this.dinero(presupuestoUsd), gastadoUsd: 0 });
+  }
+
+  dinero(v) {
+    const n = Number(v);
+    if (!Number.isFinite(n) || n < 0 || n > 100000) throw new Error('El presupuesto en USD debe ser un número de 0 en adelante.');
+    return redondear(n, 2);
+  }
+
+  claveDe(id) { return this.leer().cuentas.find((c) => c.id === id)?.clave || null; }
+  cuenta(id) { return this.leer().cuentas.find((c) => c.id === id) || null; }
+  activar(id, activa) { return this.cambiar(id, (c) => { c.activa = Boolean(activa); }); }
+  eliminar(id) { const d = this.leer(); d.cuentas = d.cuentas.filter((c) => c.id !== id); this.guardar(d); }
+
+  editar(id, { nombre, plan, presupuestoUsd } = {}) {
+    return this.cambiar(id, (c) => {
+      if (nombre !== undefined && String(nombre).trim()) c.nombre = String(nombre).trim().slice(0, 60);
+      if (plan !== undefined) { if (!PLANES[plan]) throw new Error('Plan desconocido.'); c.plan = plan; }
+      // A new budget is what is left from now on: the money already spent stays in the ledger.
+      if (presupuestoUsd !== undefined) { c.presupuestoUsd = this.dinero(presupuestoUsd); c.gastadoUsd = 0; if (c.descansa?.motivo === 'saldo') c.descansa = null; }
+    });
+  }
+
+  ajustar(cambios = {}) {
+    const d = this.leer();
+    const a = d.ajustes;
+    if (cambios.preferir !== undefined) { if (!['flow', 'api'].includes(cambios.preferir)) throw new Error('«preferir» es flow o api.'); a.preferir = cambios.preferir; }
+    if (cambios.resolucion !== undefined) { if (!RESOLUCIONES.includes(cambios.resolucion)) throw new Error(`La resolución es una de: ${RESOLUCIONES.join(', ')}.`); a.resolucion = cambios.resolucion; }
+    for (const k of ['topeCreditosVideo', 'topeUsdVideo']) {
+      if (cambios[k] === undefined) continue;
+      const n = Number(cambios[k]);
+      if (!Number.isFinite(n) || n < 0) throw new Error('El tope por video debe ser un número de 0 en adelante.');
+      a[k] = n;
+    }
+    this.guardar(d);
+    return clonar(a);
+  }
+
+  anotarSaldo(id, { creditos, renueva = null }) {
+    return this.cambiar(id, (c) => {
+      c.saldo = { creditos: Math.max(0, Math.round(Number(creditos) || 0)), renueva, leido: this.ahora() };
+      c.sesion = 'lista';
+      if (c.descansa?.motivo === 'saldo' && c.saldo.creditos >= SEGUNDOS.min) c.descansa = null;
+    });
+  }
+
+  sinSesion(id) { return this.cambiar(id, (c) => { c.sesion = 'cerrada'; }); }
+
+  /** The source said there is no balance left: rest until it renews. */
+  agotada(id, hasta = null) {
+    return this.cambiar(id, (c) => {
+      const t = this.ahora();
+      const renueva = c.saldo?.renueva > t ? c.saldo.renueva : null;
+      // An API key whose prepaid money is gone does not come back by itself: the user tops it up.
+      c.descansa = { motivo: 'saldo', hasta: hasta || (c.tipo === 'api' ? null : renueva || t + DESCANSO_CREDITOS) };
+    });
+  }
+
+  descansar(id, hasta, motivo = 'limite') { return this.cambiar(id, (c) => { c.descansa = { motivo, hasta }; }); }
+
+  /** Google noticed something it did not like. Every Flow account stops: insisting from another one is what gets them closed. */
+  pausarFlow(aviso) { const d = this.leer(); d.pausaFlow = { aviso: String(aviso || '').slice(0, 300), hasta: this.ahora() + PAUSA_FLOW }; this.guardar(d); }
+  reanudarFlow() { const d = this.leer(); d.pausaFlow = null; this.guardar(d); }
+
+  // Credits of the last reading, or null when unknown: never read, or already renewed since then.
+  creditosDe(c) { return !c.saldo || (c.saldo.renueva && c.saldo.renueva <= this.ahora()) ? null : c.saldo.creditos; }
+
+  /**
+   * Who pays a clip of `segundos` at `resolucion`: { cuenta, coste } or { cuenta: null, motivo, vuelve }.
+   * Among Flow accounts: the one whose credits expire first, then the one that is left with less, so nothing is wasted.
+   */
+  elegir({ segundos, resolucion = '720p' }, { probadas = [], fuente = null } = {}) {
+    const d = this.leer();
+    const t = this.ahora();
+    const usables = d.cuentas.filter((c) => c.activa && !probadas.includes(c.id) && (!fuente || c.tipo === fuente));
+    if (!usables.length) return { cuenta: null, vuelve: null, motivo: probadas.length ? 'Ninguna otra cuenta puede hacerlo.' : 'No hay cuentas de Omni conectadas. Agrégalas en Opciones → Gemini Omni.' };
+    const pausado = d.pausaFlow && d.pausaFlow.hasta > t;
+    const trabas = new Map();
+    const vuelven = [];
+    const puede = (c) => {
+      const coste = costeDe(c.tipo, { segundos, resolucion });
+      const no = (m, cuando = null) => { trabas.set(m, (trabas.get(m) || 0) + 1); if (cuando) vuelven.push(cuando); return null; };
+      if (!coste) return no(`Flow no genera en ${resolucion}`);
+      if (c.tipo === 'flow') {
+        if (pausado) return no('Flow está en pausa: Google avisó de actividad inusual', d.pausaFlow.hasta);
+        if (c.sesion === 'cerrada') return no('hay que volver a iniciar sesión en Flow');
+        if (segundos > SEGUNDOS.sinPlan && c.plan === 'gratis') return no(`más de ${SEGUNDOS.sinPlan} s pide un plan de Google AI`);
+      }
+      if (c.descansa && (!c.descansa.hasta || c.descansa.hasta > t)) return no(c.descansa.motivo === 'saldo' ? 'sin créditos' : 'en espera por el límite de Google', c.descansa.hasta);
+      const queda = c.tipo === 'api' ? redondear(c.presupuestoUsd - c.gastadoUsd) : this.creditosDe(c);
+      const cuesta = c.tipo === 'api' ? coste.usd : coste.creditos;
+      if (queda !== null && queda < cuesta) return no(c.tipo === 'api' ? 'sin presupuesto en USD' : 'sin créditos suficientes', c.saldo?.renueva > t ? c.saldo.renueva : null);
+      return { cuenta: clonar(c), coste, queda, caduca: c.saldo?.renueva > t ? c.saldo.renueva : Infinity };
+    };
+    const lista = usables.map(puede).filter(Boolean).sort((a, b) =>
+      (a.cuenta.tipo === d.ajustes.preferir ? 0 : 1) - (b.cuenta.tipo === d.ajustes.preferir ? 0 : 1)
+      || (a.queda === null ? 1 : 0) - (b.queda === null ? 1 : 0)
+      || (a.caduca === b.caduca ? 0 : a.caduca - b.caduca)
+      || (a.queda ?? 0) - (b.queda ?? 0));
+    if (lista.length) return { cuenta: lista[0].cuenta, coste: lista[0].coste };
+    return { cuenta: null, vuelve: vuelven.length ? Math.min(...vuelven) : null, motivo: `Ninguna cuenta puede ahora: ${[...trabas].map(([m, n]) => (n > 1 ? `${m} (${n})` : m)).join('; ')}.` };
+  }
+
+  /** Writes down a paid clip. `saldo` is the balance read afterwards in Flow, when there is one. */
+  cobrar(id, coste, { proyecto = '', plano = null, segundos = 0, resolucion = '720p', tarea = 'generar', saldo = null } = {}) {
+    return this.cambiar(id, (c, d) => {
+      c.usada = this.ahora();
+      if (c.tipo === 'api') c.gastadoUsd = redondear((c.gastadoUsd || 0) + coste.usd);
+      else if (saldo) c.saldo = { ...saldo, leido: this.ahora() };
+      else if (c.saldo) c.saldo.creditos = Math.max(0, c.saldo.creditos - coste.creditos);
+      d.gastos.push({ cuando: this.ahora(), cuenta: id, proyecto, plano, segundos, resolucion, tarea, ...coste });
+      d.gastos = d.gastos.slice(-MAX_GASTOS);
+    });
+  }
+
+  gastadoEn(proyecto) {
+    return this.leer().gastos.filter((g) => g.proyecto === proyecto).reduce((s, g) => ({ creditos: s.creditos + g.creditos, usd: redondear(s.usd + g.usd) }), { creditos: 0, usd: 0 });
+  }
+
+  /** The limit the user set for each video: the director cannot go over it by itself. `enCurso`: clips asked and not paid yet. */
+  cabeEnVideo(proyecto, coste, enCurso = { creditos: 0, usd: 0 }) {
+    const { ajustes } = this.leer();
+    const g = this.gastadoEn(proyecto);
+    const [va, pide, tope, u] = coste.usd ? [redondear(g.usd + enCurso.usd), coste.usd, ajustes.topeUsdVideo, 'USD'] : [g.creditos + enCurso.creditos, coste.creditos, ajustes.topeCreditosVideo, 'créditos'];
+    if (va + pide <= tope + 1e-9) return { cabe: true };
+    return { cabe: false, motivo: `Este video ya lleva ${va} ${u} en Omni, este clip pide ${pide} y el tope por video es ${tope}. El usuario puede subirlo en Opciones → Gemini Omni.` };
+  }
+
+  /** What the interface and the AI see: no keys. */
+  resumen() {
+    const d = this.leer();
+    const t = this.ahora();
+    const inicioDia = new Date(t); inicioDia.setHours(0, 0, 0, 0);
+    const cuentas = d.cuentas.map(({ clave, ...c }) => ({
+      ...c,
+      ...(clave ? { muestra: enmascarar(clave), quedaUsd: Math.max(0, redondear(c.presupuestoUsd - c.gastadoUsd)) } : { creditos: this.creditosDe(c), planNombre: PLANES[c.plan]?.nombre || c.plan }),
+      descansa: c.descansa && (!c.descansa.hasta || c.descansa.hasta > t) ? c.descansa : null
+    }));
+    const activas = cuentas.filter((c) => c.activa);
+    const flow = activas.filter((c) => c.tipo === 'flow');
+    const total = {
+      creditos: flow.reduce((s, c) => s + (c.creditos || 0), 0),
+      sinLeer: flow.filter((c) => c.creditos === null).length,
+      usd: redondear(activas.filter((c) => c.tipo === 'api').reduce((s, c) => s + c.quedaUsd, 0))
+    };
+    const hoy = d.gastos.filter((g) => g.cuando >= inicioDia.getTime());
+    return {
+      cuentas, ajustes: clonar(d.ajustes), pausaFlow: d.pausaFlow && d.pausaFlow.hasta > t ? d.pausaFlow : null,
+      total: { ...total, segundos: segundosQueAlcanzan(total) },
+      hoy: { clips: hoy.length, creditos: hoy.reduce((s, g) => s + g.creditos, 0), usd: redondear(hoy.reduce((s, g) => s + g.usd, 0)) }
+    };
+  }
+}

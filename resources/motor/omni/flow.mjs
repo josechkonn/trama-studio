@@ -1,0 +1,315 @@
+// Google Flow with the user's own accounts. Flow has no public API, so TRAMA works on its page in a normal, visible
+// browser window with one profile per account; the user signs in there and TRAMA never sees the password.
+// Two rules: the browser never hides what it is, and a notice of unusual activity stops the work instead of dodging it.
+import { spawn } from 'node:child_process';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:net';
+import { join } from 'node:path';
+import { navegadoresSistema } from '../plataforma.mjs';
+import { MODELO_FLOW } from './costos.mjs';
+import { ErrorOmni } from './errores.mjs';
+
+export const URL_FLOW = 'https://flow.google.com/';
+const PUERTO = 'puerto-trama';
+const DIA = 86_400_000;
+const TIEMPOS = { control: 15_000, asienta: 600, aparece: 60_000, sinAvance: 90_000, termina: 10 * 60_000, descarga: 5 * 60_000 };
+const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// Every control of the page the driver touches. When Google changes Flow, this is the only place to fix.
+const conIcono = (nombre, dentro = '') => `${dentro}button:has(mat-icon:text-is("${nombre}"))`;
+const CAJA = '.base-prompt-box ';
+const UI = {
+  cuenta: '.header-user-button',
+  creditos: 'mat-icon:text-is("movie_filter_auto")',
+  nuevoProyecto: conIcono('add'),
+  texto: `${CAJA}[role=textbox]`,
+  ajustes: `${CAJA}button:has(mat-icon:text-matches("^crop_"))`,
+  opcion: (icono) => `[role=radio]:has(mat-icon:text-is("${icono}"))`,
+  modelos: conIcono('arrow_drop_down'),
+  adjuntar: conIcono('add', CAJA),
+  huecos: `${CAJA}button.empty-chip`,
+  puestos: `${CAJA}.prompt-top-row img, ${CAJA}.prompt-top-row video`,
+  quitar: conIcono('cancel', CAJA),
+  subir: `.cdk-overlay-pane ${conIcono('upload')}`,
+  subido: (nombre) => `.cdk-overlay-pane [role=option]:has-text("${nombre}")`,
+  enviar: conIcono('arrow_forward'),
+  tarjeta: 'flow-tile-container',
+  avisos: '[role=alert], [role=status], mat-snack-bar-container',
+  dialogo: 'mat-dialog-container'
+};
+const FORMATO = { vertical: 'crop_9_16', horizontal: 'crop_16_9' };
+
+const INUSUAL = /inusual|unusual|sospechos|suspicious|captcha|not a robot|no eres un robot/i;
+const SIN_SALDO = /(cr[eé]dit)[^.]{0,60}(insuficient|insufficient|not enough|agotad|out of)|(insuficient|insufficient|not enough|no tienes suficientes|sin|out of)[^.]{0,30}cr[eé]dit/i;
+const DESPACIO = /demasiad|too many|too quickly|m[aá]s tarde|try again later/i;
+
+const numero = (s) => Number(s.replace(/[.,\s]/g, ''));
+const creditosEn = (texto) => { const m = String(texto).match(/(\d[\d.,]*)\s*(?:cr[eé]ditos?|credits?)\b/i); return m ? numero(m[1]) : null; };
+
+/** { creditos, renueva } from the text of the account menu; null when it does not speak of credits. */
+export function saldoDeTexto(texto, ahora = Date.now()) {
+  const lineas = String(texto).split('\n');
+  const i = lineas.findIndex((l) => creditosEn(l) !== null);
+  if (i < 0) return null;
+  const hora = lineas.slice(i).find((l) => /renu|refresh|renew|diari|daily/i.test(l) && /\d{1,2}:\d{2}/.test(l))?.match(/(\d{1,2}):(\d{2})\s*(?:([ap])\.?\s*m)?/i);
+  let renueva = null;
+  if (hora) {
+    const d = new Date(ahora);
+    d.setHours(hora[3] ? (Number(hora[1]) % 12) + (/p/i.test(hora[3]) ? 12 : 0) : Number(hora[1]), Number(hora[2]), 0, 0);
+    renueva = d.getTime() > ahora ? d.getTime() : d.getTime() + DIA;
+  }
+  return { creditos: creditosEn(lineas[i]), renueva };
+}
+
+const cambio = (que) => new ErrorOmni('interfaz', `No encontré ${que} en Flow (puede que Google haya cambiado la página). No se gastó nada.`);
+const clic = (page, selector, que, { ultimo = false, tiempo = TIEMPOS.control } = {}) => {
+  const l = page.locator(selector);
+  return (ultimo ? l.last() : l.first()).click({ timeout: tiempo }).catch(() => { throw cambio(que); });
+};
+const leerAvisos = (page) => page.locator(UI.avisos).allInnerTexts().then((t) => t.map((x) => x.trim()).filter(Boolean).join(' · '), () => '');
+
+function errorDeAviso(aviso) {
+  const corto = aviso.replace(/\s+/g, ' ').trim().slice(0, 220);
+  if (INUSUAL.test(aviso)) return new ErrorOmni('inusual', `Google avisó de actividad inusual en Flow: «${corto}». Paré todas las cuentas de Flow.`);
+  if (SIN_SALDO.test(aviso)) return new ErrorOmni('saldo', `Flow dice que no quedan créditos: «${corto}».`);
+  if (DESPACIO.test(aviso)) return new ErrorOmni('limite', `Flow pide esperar: «${corto}».`, { hasta: Date.now() + 30 * 60_000 });
+  return new ErrorOmni('rechazo', `Flow no hizo el clip: «${corto}».`);
+}
+
+const fueraDeSesion = (url) => /^https:\/\/accounts\.google\.com\//.test(url) || /^https:\/\/flow\.google\.com\/about\b/.test(url);
+
+async function ir(page, url) {
+  try { await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 60_000 }); }
+  catch (e) { throw new ErrorOmni('red', `Flow no cargó (${String(e.message).split('\n')[0]}). No se gastó nada.`); }
+  await page.waitForLoadState('networkidle', { timeout: 15_000 }).catch(() => {});
+  if (fueraDeSesion(page.url())) throw new ErrorOmni('sesion', 'La sesión de esta cuenta se cerró en Flow. Vuelve a conectarla en Opciones → Gemini Omni.');
+}
+
+/** { creditos, renueva, correo } of the signed-in account. */
+export async function leerSaldoEnPagina(page) {
+  if (!page.url().startsWith(URL_FLOW)) await ir(page, URL_FLOW);
+  await clic(page, UI.cuenta, 'el menú de la cuenta');
+  const icono = page.locator(UI.creditos).first();
+  await icono.waitFor({ timeout: TIEMPOS.control }).catch(() => { throw cambio('los créditos de la cuenta'); });
+  const texto = await icono.evaluate((el) => {
+    let e = el;
+    while (e.parentElement && e.parentElement !== document.body && !/\d+[\s\S]*\d{1,2}:\d{2}/.test(e.innerText)) e = e.parentElement;
+    return e.innerText;
+  });
+  const etiqueta = await page.locator(UI.cuenta).first().getAttribute('aria-label').catch(() => '');
+  const correo = `${etiqueta || ''} ${texto}`.match(/[^\s@()<>]+@[^\s@()<>]+\.[a-z]{2,}/i)?.[0]?.toLowerCase() || null;
+  await page.keyboard.press('Escape');
+  const saldo = saldoDeTexto(texto);
+  if (!saldo) throw cambio('los créditos de la cuenta');
+  return { ...saldo, correo };
+}
+
+async function ponerSegundos(page, segundos) {
+  const exacto = page.getByRole('radio', { name: new RegExp(`^${segundos}\\s*s$`) });
+  if (await exacto.count()) return exacto.first().click();
+  const barra = page.getByRole('slider').first();
+  const actual = () => barra.evaluate((el) => {
+    let e = el;
+    while (e.parentElement && !/\d+\s*s\b/.test(e.innerText)) e = e.parentElement;
+    return Number(e.innerText.match(/(\d+)\s*s\b/)?.[1]);
+  });
+  await barra.focus({ timeout: TIEMPOS.control }).catch(() => { throw cambio('la duración'); });
+  for (let i = 0; i < 20; i++) {
+    const va = await actual();
+    if (va === segundos) return undefined;
+    if (!Number.isFinite(va)) break;
+    await page.keyboard.press(va < segundos ? 'ArrowRight' : 'ArrowLeft');
+    await esperar(80);
+  }
+  throw cambio(`cómo poner ${segundos} s`);
+}
+
+/** Sets video, format, model, resolution and length, and returns the cost Flow shows, once it stops changing. */
+async function configurar(page, p, t) {
+  await clic(page, UI.ajustes, 'los ajustes del video', { tiempo: t.control });
+  await clic(page, UI.opcion('videocam'), 'la opción de video', { tiempo: t.control });
+  await clic(page, UI.opcion(p.primerCuadro ? 'crop_free' : 'chrome_extension'), 'el tipo de entrada', { tiempo: t.control });
+  await clic(page, UI.opcion(FORMATO[p.formato] || FORMATO.vertical), 'el formato', { ultimo: true, tiempo: t.control });
+  await page.getByRole('radio', { name: 'x1', exact: true }).click({ timeout: t.control }).catch(() => { throw cambio('la cantidad de resultados'); });
+  await clic(page, UI.modelos, 'la lista de modelos', { tiempo: t.control });
+  await page.getByRole('menuitem', { name: MODELO_FLOW }).first().click({ timeout: t.control }).catch(() => { throw cambio(`el modelo ${MODELO_FLOW}`); });
+  await page.getByRole('radio', { name: p.resolucion, exact: true }).click({ timeout: t.control }).catch(() => { throw cambio(`la resolución ${p.resolucion}`); });
+  // A retouch lasts what the take lasts: there is no length to choose.
+  if (!p.video) await ponerSegundos(page, p.segundos);
+  const coste = () => page.locator('[role=radio]').first().evaluate((el) => {
+    let e = el;
+    while (e.parentElement && e.parentElement !== document.body && !/cr[eé]dit/i.test(e.innerText)) e = e.parentElement;
+    return e.innerText;
+  }).then(creditosEn);
+  let ultimo = await coste();
+  for (let i = 0; i < 10; i++) {
+    await esperar(t.asienta);
+    const otro = await coste();
+    if (otro !== null && otro === ultimo) break;
+    ultimo = otro;
+  }
+  await page.keyboard.press('Escape');
+  if (ultimo === null) throw cambio('cuánto cuesta el clip');
+  return ultimo;
+}
+
+async function subirArchivo(page, boton, ruta) {
+  const nombre = ruta.split(/[\\/]/).pop();
+  await boton.click({ timeout: TIEMPOS.control }).catch(() => { throw cambio('dónde adjuntar archivos'); });
+  const [selector] = await Promise.all([page.waitForEvent('filechooser', { timeout: TIEMPOS.control }), page.locator(UI.subir).last().click({ timeout: TIEMPOS.control })]).catch(() => { throw cambio('el botón de subir'); });
+  await selector.setFiles(ruta);
+  await page.waitForTimeout(500);
+  const dialogo = await page.locator(UI.dialogo).first().innerText({ timeout: 500 }).catch(() => '');
+  // Confirming the rights over an image or video belongs to the user, not to TRAMA.
+  if (dialogo) throw new ErrorOmni('pedido', `Flow pide que confirmes algo antes de subir «${nombre}»: «${dialogo.replace(/\s+/g, ' ').slice(0, 160)}». Ábrelo con «Abrir Flow» y acéptalo tú. No se gastó nada.`);
+  const opcion = page.locator(UI.subido(nombre)).first();
+  await opcion.waitFor({ timeout: TIEMPOS.descarga }).catch(() => {});
+  await opcion.click({ timeout: TIEMPOS.control }).catch(async () => { throw new ErrorOmni('interfaz', `Flow no tomó «${nombre}»${await leerAvisos(page).then((a) => (a ? `: ${a}` : ''))}. No se gastó nada.`); });
+}
+
+async function adjuntar(page, p) {
+  while (await page.locator(UI.quitar).count()) await page.locator(UI.quitar).first().click({ timeout: 5000 });
+  if (p.primerCuadro) {
+    for (const ruta of [p.primerCuadro, p.ultimoCuadro].filter(Boolean)) await subirArchivo(page, page.locator(UI.huecos).first(), ruta);
+    return;
+  }
+  const archivos = p.video ? [p.video] : p.referencias || [];
+  for (const [i, ruta] of archivos.entries()) {
+    await subirArchivo(page, page.locator(UI.adjuntar).first(), ruta);
+    await page.locator(UI.puestos).nth(i).waitFor({ state: 'attached', timeout: TIEMPOS.control }).catch(() => { throw cambio(`«${ruta.split(/[\\/]/).pop()}» dentro del pedido`); });
+  }
+}
+
+/** Waits for the new card. It ends with the clip ready or with an ErrorOmni that says what Flow answered. */
+async function esperarClip(page, tarjeta, antes, t) {
+  const inicio = Date.now();
+  let movido = Date.now();
+  let previo = antes;
+  for (;;) {
+    const aviso = await leerAvisos(page);
+    if (aviso && (INUSUAL.test(aviso) || SIN_SALDO.test(aviso) || DESPACIO.test(aviso))) throw errorDeAviso(aviso);
+    const texto = await tarjeta.innerText({ timeout: 2000 }).catch(() => '');
+    const nuevo = texto !== antes;
+    if (nuevo && !/\d+\s*%/.test(texto) && /play_arrow/.test(texto)) return;
+    if (texto !== previo) { movido = Date.now(); previo = texto; }
+    const quieto = Date.now() - movido;
+    if (!nuevo && quieto > t.aparece) throw aviso ? errorDeAviso(aviso) : new ErrorOmni('incierto', 'Envié el pedido y Flow no mostró el clip. Puede haberse cobrado: míralo con «Abrir Flow» antes de repetirlo.');
+    if (nuevo && quieto > t.sinAvance) throw /\d+\s*%/.test(texto) ? new ErrorOmni('incierto', 'Flow dejó de avanzar a mitad del clip. Míralo con «Abrir Flow» antes de repetirlo.') : errorDeAviso(texto);
+    if (Date.now() - inicio > t.termina) throw new ErrorOmni('incierto', 'Flow tardó más de 10 minutos. Míralo con «Abrir Flow» antes de repetirlo.');
+    await esperar(Math.min(1000, t.aparece / 5));
+  }
+}
+
+/**
+ * One clip on an open page: configure, read the price, attach, send, wait and download to `destino`.
+ * Nothing is sent when it costs more than `pedido.topeCreditos`. Returns { creditos, proyecto }.
+ */
+export async function generarEnPagina(page, pedido, { destino, proyecto = null, alAvanzar = () => {}, tiempos = {} } = {}) {
+  const t = { ...TIEMPOS, ...tiempos };
+  alAvanzar('preparando');
+  await ir(page, proyecto || URL_FLOW);
+  const enProyecto = () => /\/project\//.test(page.url());
+  if (!enProyecto()) {
+    await clic(page, UI.nuevoProyecto, 'el botón de proyecto nuevo');
+    await page.waitForURL(/\/project\//, { timeout: 30_000 }).catch(() => { throw new ErrorOmni('interfaz', 'Flow no abrió un proyecto. Si es la primera vez con esta cuenta, usa «Abrir Flow» y acepta su aviso. No se gastó nada.'); });
+  }
+  const suyo = page.url().split('?')[0];
+  await page.locator(UI.texto).first().waitFor({ timeout: 30_000 }).catch(() => { throw cambio('la caja de texto'); });
+  const creditos = await configurar(page, pedido, t);
+  if (creditos > pedido.topeCreditos) throw new ErrorOmni('pedido', `Flow pide ${creditos} créditos y lo previsto eran ${pedido.topeCreditos}. No lo envié.`);
+  await adjuntar(page, pedido);
+
+  const tarjeta = page.locator(UI.tarjeta).first();
+  const antes = await tarjeta.innerText({ timeout: 2000 }).catch(() => '');
+  await page.locator(UI.texto).first().click({ timeout: TIEMPOS.control });
+  await page.keyboard.insertText(pedido.prompt.replace(/\s+/g, ' ').trim());
+  await clic(page, UI.enviar, 'el botón de enviar', { ultimo: true });
+  alAvanzar('generando');
+  await esperarClip(page, tarjeta, antes, t);
+
+  alAvanzar('descargando');
+  try {
+    await tarjeta.click({ button: 'right', timeout: TIEMPOS.control });
+    const [bajada] = await Promise.all([
+      page.waitForEvent('download', { timeout: t.descarga }),
+      page.getByRole('menuitem').filter({ has: page.locator('mat-icon:text-is("download")') }).first().click({ timeout: TIEMPOS.control })
+    ]);
+    await bajada.saveAs(destino);
+  } catch (e) {
+    throw new ErrorOmni('incierto', `El clip está hecho en Flow (${creditos} créditos) pero no pude descargarlo (${String(e.message).split('\n')[0]}). Bájalo con «Abrir Flow»; no lo repito.`);
+  }
+  return { creditos, proyecto: suyo };
+}
+
+const puertoLibreDefecto = () => new Promise((ok, mal) => {
+  const s = createServer();
+  s.once('error', mal);
+  s.listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => ok(port)); });
+});
+
+/** One browser window per account, each with its own profile in TRAMA's data folder. */
+export class NavegadorFlow {
+  constructor(appSupport, { ejecutable, lanzar, responde, puertoLibre = puertoLibreDefecto, plataforma = process.platform } = {}) {
+    this.raiz = join(appSupport, 'data', 'omni', 'perfiles');
+    this.ejecutable = ejecutable || (() => navegadoresSistema().find((p) => existsSync(p)));
+    this.lanzar = lanzar || ((cmd, args) => spawn(cmd, args, { detached: true, stdio: 'ignore' }).unref());
+    this.responde = responde || ((puerto) => fetch(`http://127.0.0.1:${puerto}/json/version`).then((r) => r.ok, () => false));
+    this.puertoLibre = puertoLibre;
+    this.plataforma = plataforma;
+  }
+
+  perfil(id) {
+    if (!/^[a-z0-9-]{3,40}$/i.test(String(id))) throw new Error('Id de cuenta no válido.');
+    return join(this.raiz, id);
+  }
+
+  puerto(id) { try { return Number(readFileSync(join(this.perfil(id), PUERTO), 'utf8')) || 0; } catch { return 0; } }
+
+  /** Opens the window of the account if it is closed and returns its local port. */
+  async asegurar(cuenta, { alFrente = false } = {}) {
+    const previo = this.puerto(cuenta.id);
+    if (previo && await this.responde(previo)) return previo;
+    const exe = this.ejecutable();
+    if (!exe) throw new ErrorOmni('interfaz', 'Para usar Google Flow hace falta Google Chrome (o Edge o Brave) instalado.');
+    const perfil = this.perfil(cuenta.id);
+    mkdirSync(perfil, { recursive: true });
+    const puerto = await this.puertoLibre();
+    writeFileSync(join(perfil, PUERTO), String(puerto));
+    const args = [`--remote-debugging-port=${puerto}`, `--user-data-dir=${perfil}`, '--no-first-run', '--no-default-browser-check', URL_FLOW];
+    // On macOS «-g» leaves the window behind the user's work: visible, without taking the focus.
+    if (this.plataforma === 'darwin') this.lanzar('open', [alFrente ? '-na' : '-gna', exe.replace(/\/Contents\/MacOS\/[^/]+$/, ''), '--args', ...args]);
+    else this.lanzar(exe, args);
+    for (let i = 0; i < 40; i++) { if (await this.responde(puerto)) return puerto; await esperar(500); }
+    throw new ErrorOmni('interfaz', 'El navegador de Flow no abrió. No se gastó nada.');
+  }
+
+  /** Runs `fn(page)` in the account's window. `cerrar` closes the window at the end. */
+  async con(cuenta, fn, { cerrar = false } = {}) {
+    const puerto = await this.asegurar(cuenta);
+    const { chromium } = await import('playwright-core');
+    const browser = await chromium.connectOverCDP(`http://127.0.0.1:${puerto}`);
+    try {
+      const contexto = browser.contexts()[0];
+      const page = contexto.pages().find((p) => p.url().startsWith(URL_FLOW)) || await contexto.newPage();
+      return await fn(page);
+    } finally {
+      if (cerrar) await browser.newBrowserCDPSession().then((c) => c.send('Browser.close')).catch(() => {});
+      await browser.close().catch(() => {});
+    }
+  }
+
+  /** Whether the user already finished signing in, looking only at the address of the open tabs. */
+  async conSesion(cuenta) {
+    const paginas = await fetch(`http://127.0.0.1:${this.puerto(cuenta.id)}/json/list`).then((r) => r.json(), () => null);
+    if (!paginas) return null;
+    return paginas.some((p) => p.type === 'page' && p.url.startsWith(URL_FLOW) && !fueraDeSesion(p.url));
+  }
+
+  leerSaldo(cuenta, opciones) { return this.con(cuenta, leerSaldoEnPagina, opciones); }
+  generar(cuenta, pedido, opciones) {
+    return this.con(cuenta, async (page) => {
+      const r = await generarEnPagina(page, pedido, { ...opciones, proyecto: cuenta.proyectoFlow || null });
+      return { ...r, saldo: await leerSaldoEnPagina(page).catch(() => null) };
+    });
+  }
+}
