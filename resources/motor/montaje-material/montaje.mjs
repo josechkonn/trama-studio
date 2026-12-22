@@ -24,6 +24,7 @@ import { usaCineAdaptativo, documentosCine, grafoSubtitulosCine } from './subtit
 import { analizarEspacio } from './espacio.mjs';
 import { aplicarEdicion, recortarAlFin } from './edicion.mjs';
 import { extraerAudioEscena, componerVozEscena, palabrasDeEscena, fusionarPalabras } from './escena-audio.mjs';
+import { dirigirMusica } from './direccion-musical.mjs';
 import { mezclarSonido, leerPlan } from '../sonido/motor.mjs';
 import { idPerfilConKit } from '../sonido/perfiles.mjs';
 import { kitPorDefecto } from '../kit/catalogo.mjs';
@@ -528,6 +529,7 @@ export function crearMontajeMaterial({ dirFor, transcribe, elegirTramos = null, 
       const archivoDireccion = join(manifest.researchPath, 'sonido', 'eventos.json');
       const direccion = existsSync(archivoDireccion) ? JSON.parse(await fs.readFile(archivoDireccion, 'utf8')) : undefined;
       const sonido = await mezclarSonido({
+        direccion: dirigirMusica(manifest.planos),
         estilo: idPerfilConKit(PERFIL_SONIDO, kit), proyecto: manifest.researchPath, skillsDir: SKILLS, soloVideo, voz,
         eventos: eventosSonido({ planos: manifest.planos, transiciones, frases, config: kit.sfx, direccion }), total, trabajo, salida: crudo, fps: FPS
       });
@@ -537,6 +539,9 @@ export function crearMontajeMaterial({ dirFor, transcribe, elegirTramos = null, 
       // The readable track travels beside the video (only the spoken ink, never geometry or decoration), so a later
       // audit of the reading (T6) does not have to guess which events are words.
       if (docs) await fs.writeFile(join(salidaDir, 'subtitulos-lectura.ass'), docs.lectura);
+      if (sonido.musica?.direccion) {
+        await fs.copyFile(join(trabajo, 'sonido-informe.json'), join(salidaDir, 'sonido-informe.json'));
+      }
       const videoPath = join(salidaDir, 'video.mp4');
       const sonoridad = await masterVideo(crudo, videoPath, { lufs: -14, peak: -1.5, signal: controller.signal });
       const out = join(manifest.researchPath, 'out');

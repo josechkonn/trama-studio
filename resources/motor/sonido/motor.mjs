@@ -294,7 +294,7 @@ export function actividadVoz(voz, sr = SR_MEDIR) {
  * La envolvente de ganancia de la música, una por cada 10 ms (lineal).
  * Retención tras cada palabra, huecos cortos siguen abajo, anticipa la bajada (`ataque`) y sube despacio.
  */
-export function envolvente({ activa, n, gBase, perfil }) {
+export function envolvente({ activa, n, gBase, perfil, direccion = [] }) {
   const m = perfil.musica
   const paso = VENTANA
   const ducha = new Uint8Array(n)
@@ -331,6 +331,20 @@ export function envolvente({ activa, n, gBase, perfil }) {
   const lineal = Float32Array.from(g, (d) => 10 ** (d / 20))
   for (let i = 0; i < Math.min(entrada, n); i++) lineal[i] *= i / entrada
   for (let i = 0; i < Math.min(salida, n); i++) lineal[n - 1 - i] *= i / salida
+  // Fade down before a cut and recover after it. Short shots share the available ramp time.
+  for (const [i, tramo] of direccion.entries()) {
+    const desde = Math.max(0, Math.round(tramo.inicio / paso))
+    const hasta = Math.min(n, Math.round(tramo.fin / paso))
+    const entrada = Math.min(0.4 / paso, (hasta - desde) / 2)
+    const salida = Math.min(0.22 / paso, (hasta - desde) / 2)
+    const antes = Math.min(tramo.nivel, direccion[i - 1]?.nivel ?? tramo.nivel)
+    const despues = Math.min(tramo.nivel, direccion[i + 1]?.nivel ?? tramo.nivel)
+    for (let j = desde; j < hasta; j++) {
+      const subir = antes + (tramo.nivel - antes) * (j - desde) / entrada
+      const bajar = despues + (tramo.nivel - despues) * (hasta - j) / salida
+      lineal[j] *= Math.min(tramo.nivel, subir, bajar)
+    }
+  }
   return { lineal, dB: g, ducha }
 }
 
@@ -338,7 +352,7 @@ export function envolvente({ activa, n, gBase, perfil }) {
  * Hace la pista de música ya mezclada (estéreo 48 kHz) a partir de la voz.
  * Devuelve { archivo, gBase, vozRef, musicaRef } o null si no hay música.
  */
-export async function mezclarMusica({ voz, musica, inicio = 0, total, perfil, salida }) {
+export async function mezclarMusica({ voz, musica, inicio = 0, total, perfil, salida, direccion = [] }) {
   if (!musica || !existsSync(musica)) return null
   const n = Math.ceil(total / VENTANA)
   const vozPcm = voz && existsSync(voz) ? await decodificar(voz, { dur: total }) : null
@@ -349,7 +363,7 @@ export async function mezclarMusica({ voz, musica, inicio = 0, total, perfil, sa
   if (!eMus.length) throw new Error('La pista de música está en silencio.')
   const musicaRef = mediana(eMus)
   const gBase = vozRef + perfil.musica.bajoVoz - musicaRef
-  const { lineal } = envolvente({ activa: act.activa, n, gBase, perfil })
+  const { lineal } = envolvente({ activa: act.activa, n, gBase, perfil, direccion })
   // la envolvente a 1 kHz (interpolada) y ffmpeg la multiplica por la música
   const k = 10
   const env = new Float32Array(n * k)
@@ -416,7 +430,7 @@ export async function comprobarEfectos({ eventos, sonidos, pista, estilo, fps = 
 }
 
 /** La música baja bajo la voz, sube en los silencios y nunca tapa la voz. Medido en las pistas reales. */
-export async function comprobarMusica({ voz, musicaOriginal, inicio = 0, musicaMezcla, total, perfil }) {
+export async function comprobarMusica({ voz, musicaOriginal, inicio = 0, musicaMezcla, total, perfil, direccion = [] }) {
   const errores = [], avisos = []
   const m = perfil.musica
   const mezcla = await decodificar(musicaMezcla, { dur: total })
@@ -445,20 +459,26 @@ export async function comprobarMusica({ voz, musicaOriginal, inicio = 0, musicaM
     if (j - i >= largo) for (let q = i + Math.round((m.liberacion + 0.2) / w); q < j - Math.round(m.ataque / w) - 1; q++) enHueco[q] = 1
     i = j
   }
+  // Compare ducking at equal score gain. The masking check still uses the actual mix.
+  const curva = direccion.length ? envolvente({ activa: null, n: Math.ceil(total / VENTANA), gBase: 0,
+    perfil: { musica: { ...m, hueco: m.bajoVoz, entrada: 0, salida: 0 } }, direccion }).lineal : null
+  const objetivos = []
   const gananciaVoz = [], gananciaHueco = [], relVoz = [], encima = [], relHueco = []
   for (let i = 0; i < nW; i++) {
     if (borde(i) || eOri[i] < -55) continue
-    const g = eMez[i] - eOri[i]
-    if (conVoz(i) && eVoz[i] > act.ref - 10) { gananciaVoz.push(g); relVoz.push(eMez[i] - act.ref); encima.push(eMez[i] - eVoz[i]) }
+    const nivel = curva ? curva[i * k + Math.floor(k / 2)] : 1
+    if (!(nivel > 0.05)) continue
+    const g = eMez[i] - eOri[i] - 20 * Math.log10(nivel)
+    if (conVoz(i) && eVoz[i] > act.ref - 10) { objetivos.push(m.bajoVoz + 20 * Math.log10(nivel)); gananciaVoz.push(g); relVoz.push(eMez[i] - act.ref); encima.push(eMez[i] - eVoz[i]) }
     else if (enHueco[i]) { gananciaHueco.push(g); relHueco.push(eMez[i] - act.ref) }
   }
   const met = { vozRef: r1(act.ref), ventanasConVoz: relVoz.length, ventanasHueco: relHueco.length }
   if (relVoz.length < 10) { avisos.push('Muy poca voz para medir la música bajo la voz.'); return { errores, avisos, metricas: met } }
   met.bajoVoz = r1(mediana(relVoz))
-  met.bajoVozObjetivo = m.bajoVoz
+  met.bajoVozObjetivo = r1(mediana(objetivos))
   met.musicaSobreVozP90 = r1(percentil(encima, 0.9))
   if (met.musicaSobreVozP90 > -6) errores.push(`La música tapa la voz: en el 10 % más fuerte queda a ${met.musicaSobreVozP90} dB de la voz (debe quedar al menos 6 dB por debajo).`)
-  if (Math.abs(met.bajoVoz - m.bajoVoz) > 4) avisos.push(`Bajo la voz la música queda a ${met.bajoVoz} dB (objetivo ${m.bajoVoz} dB): la pista cambia mucho de intensidad.`)
+  if (Math.abs(met.bajoVoz - met.bajoVozObjetivo) > 4) avisos.push(`Bajo la voz la música queda a ${met.bajoVoz} dB (objetivo ${met.bajoVozObjetivo} dB): la pista cambia mucho de intensidad.`)
   if (gananciaHueco.length >= 6) {
     met.subidaEnHuecos = r1(mediana(gananciaHueco) - mediana(gananciaVoz))
     met.subidaObjetivo = r1(m.hueco - m.bajoVoz)
@@ -477,9 +497,12 @@ export async function comprobarMusica({ voz, musicaOriginal, inicio = 0, musicaM
  *   eventos: [{ancla, tipo, vol?}] de la línea de tiempo del estilo
  *   musicaLegada: la pista que se dejaba antes en fuentes/musica.* (se usa si no hay plan)
  */
-export async function mezclarSonido({ estilo, proyecto, skillsDir, soloVideo, voz, eventos, total, trabajo, salida, musicaLegada = null, inicioMusica = null, fps = 30 }) {
-  const perfil = perfilDe(estilo)
-  if (!perfil) throw new Error(`El estilo «${estilo}» no tiene perfil sonoro.`)
+export async function mezclarSonido({ estilo, proyecto, skillsDir, soloVideo, voz, eventos, total, trabajo, salida, musicaLegada = null, inicioMusica = null, fps = 30, direccion = [] }) {
+  const base = perfilDe(estilo)
+  if (!base) throw new Error(`El estilo «${estilo}» no tiene perfil sonoro.`)
+  // Leave headroom for the loudest parts of a song, even at a reveal.
+  const perfil = direccion.length ? { ...base, musica: { ...base.musica,
+    bajoVoz: Math.min(-15, base.musica.bajoVoz), hueco: Math.min(-8, base.musica.hueco) } } : base
   const planCrudo = await leerPlan(proyecto)
   const validado = planCrudo ? validarPlan(planCrudo, estilo, proyecto) : { errores: [], avisos: [], plan: null }
   const avisos = [...validado.avisos]
@@ -494,7 +517,7 @@ export async function mezclarSonido({ estilo, proyecto, skillsDir, soloVideo, vo
   const musica = plan?.musica.usar ? plan.musica.archivo : !plan ? musicaLegada : null
   const inicio = plan?.musica.inicio || inicioMusica || 0
   let mus = null
-  if (usarMusica && musica) mus = await mezclarMusica({ voz, musica, inicio, total, perfil, salida: join(trabajo, 'musica-mezcla.wav') })
+  if (usarMusica && musica) mus = await mezclarMusica({ voz, musica, inicio, total, perfil, direccion, salida: join(trabajo, 'musica-mezcla.wav') })
 
   const entradas = ['-i', soloVideo, '-i', pista]
   const fuentes = ['[sfx]']
@@ -505,11 +528,11 @@ export async function mezclarSonido({ estilo, proyecto, skillsDir, soloVideo, vo
   await exec(ffmpegBin(), ['-nostdin', '-v', 'error', '-y', ...entradas, '-filter_complex', grafo, '-map', '0:v:0', '-map', '[aout]', '-c:v', 'copy', '-c:a', 'pcm_s16le', '-t', total.toFixed(3), salida], { maxBuffer: 64 * 1024 * 1024 })
 
   const ef = await comprobarEfectos({ eventos: colocados, sonidos, pista, estilo, fps })
-  const mu = mus ? await comprobarMusica({ voz, musicaOriginal: musica, inicio, musicaMezcla: mus.archivo, total, perfil }) : { errores: [], avisos: [], metricas: null }
+  const mu = mus ? await comprobarMusica({ voz, musicaOriginal: musica, inicio, musicaMezcla: mus.archivo, total, perfil, direccion }) : { errores: [], avisos: [], metricas: null }
   const informe = {
     estilo,
     plan: plan ? 'sonido/plan.json' : null,
-    musica: mus ? { archivo: musica, titulo: plan?.musica.titulo || null, motivo: plan?.musica.motivo || 'música de fuentes/', ...mus, ...mu.metricas } : { usar: false, motivo: plan?.musica.motivo || 'sin música' },
+    musica: mus ? { ...(direccion.length ? { direccion } : {}), archivo: musica, titulo: plan?.musica.titulo || null, motivo: plan?.musica.motivo || 'música de fuentes/', ...mus, ...mu.metricas } : { usar: false, motivo: plan?.musica.motivo || 'sin música' },
     // Las tomas que de verdad sonaron, cada una con su desfase y su ganancia (no solo la primera de la categoría).
     efectos: Object.fromEntries(Object.entries(sonidos).map(([c, s]) => [c, {
       origen: s.origen, titulo: s.titulo, archivo: s.archivo, desfase: s.offset, alinear: s.alinear,
