@@ -26,6 +26,7 @@ export function registrarOmni(app, { appSupport, flow = new NavegadorFlow(appSup
     if (flow.ocupado) throw new Error('Flow está ocupado con otra tarea. Prueba en un momento.');
     try {
       const s = await flow.leerSaldo(c, { conModelos });
+      if (!c.correo && !s.correo) throw new Error('Entraste en Flow, pero no pude leer qué cuenta es. Déjalo en su página principal y pulsa «Abrir Flow» para volver a intentarlo.');
       if (!c.correo && s.correo && cuentas.leer().cuentas.some((x) => x.tipo === 'flow' && x.correo === s.correo)) {
         cuentas.eliminar(c.id);
         await flow.olvidar(c.id);

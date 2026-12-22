@@ -62,7 +62,7 @@ export function crearManejadorOmni({ url, proyecto, formato = 'vertical' }) {
   };
   const contar = ({ trabajo: t }) => {
     if (t.estado === 'error') throw new Error(`${t.archivo} no salió: ${t.error}${t.motivo === 'incierto' ? ' No lo pidas otra vez sin que el creador lo revise.' : ''}`);
-    if (t.estado !== 'lista') return `${t.archivo}: ${t.estado === 'en-fila' ? 'espera su turno' : `se está haciendo (${t.paso || 'generando'})`} con id "${t.id}". Llama a estado_omni con ese id para esperarlo; mientras, sigue con lo que no lo necesita.`;
+    if (t.estado !== 'lista') return `${t.archivo}: ${t.estado === 'en-fila' ? 'espera su turno' : t.paso === 'permiso' ? 'Flow pide al creador que acepte un aviso en la ventana de Chrome que se abrió: díselo; sin su respuesta no sigue' : `se está haciendo (${t.paso || 'generando'})`} con id "${t.id}". Llama a estado_omni con ese id para esperarlo; mientras, sigue con lo que no lo necesita.`;
     const partes = [{ type: 'text', text: [`Listo: ${t.archivo} (${t.duracion} s, ${t.modelo}, ${decirCoste(t.coste)}, cuenta ${t.cuenta}).`, ...t.avisos.map((a) => `⚠ ${a}`), 'Mira los fotogramas: si algo está deformado o no cuenta el plano, corrige el prompt y rehazlo una sola vez.'].join('\n') }];
     if (t.hoja) partes.push({ type: 'image', data: readFileSync(join(proyecto, t.hoja)).toString('base64'), mimeType: 'image/jpeg' });
     return partes;

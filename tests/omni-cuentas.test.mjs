@@ -206,3 +206,15 @@ test('an account nobody has signed in to is never asked for a clip, and a monthl
     assert.ok(g.cuenta(nueva.id).descansa.hasta <= t + 86_400_000, 'the daily credits come before the monthly ones');
   } finally { rmSync(dir, {recursive: true, force: true}); }
 });
+
+test('a low balance read more than a day ago is tried again, after the accounts that surely can pay', () => {
+  const g = nuevo();
+  const a = g.agregarFlow({correo: 'a@x.test'});
+  g.anotarSaldo(a.id, {creditos: 0, renueva: reloj + 20 * 24 * HORA});
+  assert.equal(g.elegir({modelo: OMNI, segundos: 5}).cuenta, null);
+  reloj += 25 * HORA;
+  assert.equal(g.elegir({modelo: OMNI, segundos: 5}).cuenta.id, a.id, 'Flow gives credits every day: the job reads them before sending');
+  const b = g.agregarFlow({correo: 'b@x.test'});
+  g.anotarSaldo(b.id, {creditos: 100, renueva: null});
+  assert.equal(g.elegir({modelo: OMNI, segundos: 5}).cuenta.id, b.id);
+});

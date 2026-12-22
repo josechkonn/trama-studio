@@ -38,7 +38,7 @@ Prices are in `costos.mjs`. They were read on 2026-12-21; update them there when
 
 ## Who pays each clip
 
-`cuentas.mjs` picks the account that can pay, prefers the source the user chose, and spends first the credits that expire first. When a clip fails, `trabajos.mjs` acts on the reason:
+`cuentas.mjs` picks the account that can pay, prefers the source the user chose, and spends first the credits that expire first. A balance too low for the clip and read more than a day ago counts as unknown, because Flow gives credits every day: the job reads it before preparing anything. When a clip fails, `trabajos.mjs` acts on the reason:
 
 | Reason | What happens |
 |---|---|
@@ -58,8 +58,9 @@ FFmpeg is checked before a clip is asked for: without it the clip would be paid 
 
 - A normal, visible window of Chrome (Edge on a Windows without Chrome) with one profile per account. No headless mode, no user-agent changes, no attempt to hide automation, no CAPTCHA solving.
 - The user signs in. TRAMA never sees the password and never accepts a notice for them.
-- The price shown by Flow is read before sending, always for one result (Flow remembers x2 to x4 and multiplies the price). If it is higher than expected, nothing is sent. With files attached it is read again: a retouch is priced by the length of the take, which Flow only knows once it is in place.
-- Uploading a video makes Flow ask about the rights over it. Accepting that belongs to the user: TRAMA stops before spending, leaves the window open on that notice, and the clip is asked for again afterwards.
+- The price shown by Flow is read before sending, always for one result (Flow remembers x2 to x4 and multiplies the price). If it is higher than expected, nothing is sent. The price that decides is the last one, with files and text in place and unchanged for 3 seconds: a retouch is priced by the length of the take, which Flow measures after showing it.
+- Files and text left in the box by an earlier request are taken out first. If a control TRAMA needs is missing (the length of Omni, for example), nothing is sent.
+- Uploading a video makes Flow ask about the rights over it. Accepting that belongs to the user: TRAMA brings the window forward and waits up to 3 minutes for their answer. After that the clip fails without spending, the window stays open on the notice, and no other job touches that account until it is answered. «Acepto. No volver a mostrar» is what keeps it from asking every time.
 - Files are uploaded with a name of their own, because Flow keeps the old ones and an earlier version of a take could be picked.
 - Every selector is in the `UI` object of `flow.mjs`, checked against the real page on 2026-12-21. Reading the models changes the options of the prompt box but never sends anything. If Google changes the page, clips fail with `interfaz` before spending, and that object is what to fix.
 

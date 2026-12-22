@@ -8,6 +8,7 @@ import { MODELOS, MODELO_FLOW, PLANES, RESOLUCIONES, SEGUNDOS, clipDeFlow, coste
 
 const AJUSTES = { modelo: 'auto', preferir: 'flow', resolucion: '720p', topeCreditosVideo: 120, topeUsdVideo: 3 };
 const MINUTO = 60_000;
+const DIA = 24 * 60 * MINUTO;
 const DESCANSO_CREDITOS = 3 * 60 * MINUTO;
 const PAUSA_FLOW = 6 * 60 * MINUTO;
 const MAX_GASTOS = 3000;
@@ -149,7 +150,7 @@ export class GestorCuentasOmni {
       const t = this.ahora();
       const renueva = c.saldo?.renueva > t ? c.saldo.renueva : null;
       // An API key whose prepaid money is gone does not come back by itself: the user tops it up.
-      c.descansa = { motivo: 'saldo', hasta: hasta || (c.tipo === 'api' ? null : Math.min(renueva || t + DESCANSO_CREDITOS, t + 24 * 60 * MINUTO)) };
+      c.descansa = { motivo: 'saldo', hasta: hasta || (c.tipo === 'api' ? null : Math.min(renueva || t + DESCANSO_CREDITOS, t + DIA)) };
     });
   }
 
@@ -194,8 +195,10 @@ export class GestorCuentasOmni {
       if (c.descansa && (!c.descansa.hasta || c.descansa.hasta > t)) return no(c.descansa.motivo === 'saldo' ? 'sin créditos' : 'en espera por el límite de Google', c.descansa.hasta);
       const debe = reservado[c.id] || { creditos: 0, usd: 0 };
       const leidos = this.creditosDe(c);
-      const queda = c.tipo === 'api' ? redondear(c.presupuestoUsd - c.gastadoUsd - debe.usd) : leidos === null ? null : leidos - debe.creditos;
-      const clip = hechos.find((x) => queda === null || queda >= (c.tipo === 'api' ? x.coste.usd : x.coste.creditos));
+      let queda = c.tipo === 'api' ? redondear(c.presupuestoUsd - c.gastadoUsd - debe.usd) : leidos === null ? null : leidos - debe.creditos;
+      let clip = hechos.find((x) => queda === null || queda >= (c.tipo === 'api' ? x.coste.usd : x.coste.creditos));
+      // Flow gives credits every day: a low balance of yesterday is unknown today, and the job reads it before sending.
+      if (!clip && c.tipo === 'flow' && t - c.saldo.leido > DIA) { [clip] = hechos; queda = null; }
       if (!clip) return no(c.tipo === 'api' ? 'sin presupuesto en USD' : 'sin créditos suficientes', c.saldo?.renueva > t ? c.saldo.renueva : null);
       const video = cabe?.(clip.coste);
       if (video && !video.cabe) { tope = video.motivo; return null; }

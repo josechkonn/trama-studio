@@ -92,11 +92,15 @@ test('the balance is read from the text of the Flow menu, in Spanish and English
   assert.deepEqual(saldoDeTexto('970 créditos de Google Flow\nSe restablece el 19 ene a la(s) 12:39 p.m.', t), {creditos: 970, renueva: new Date(2027, 0, 19, 12, 39).getTime()});
   assert.deepEqual(saldoDeTexto('970 credits\nResets on Dec 28 at 9:05 AM', t), {creditos: 970, renueva: new Date(2026, 11, 28, 9, 5).getTime()});
   assert.deepEqual(saldoDeTexto('0 créditos', t), {creditos: 0, renueva: null});
+  const fin = new Date(2026, 11, 31, 10, 0).getTime();
+  assert.equal(saldoDeTexto('970 créditos\nSe restablece el 31 dic a la(s) 9:59 a.m.', fin).renueva, null, 'a moment ago is not next year');
+  assert.equal(saldoDeTexto('970 credits\nResets on Jan 2 at 9:05 AM', fin).renueva, new Date(2027, 0, 2, 9, 5).getTime());
   assert.equal(saldoDeTexto('Configuración', t), null);
 });
 
 // A stand-in for the Flow page with the controls the driver uses, as they were in a real account on 2026-12-21: projects in
 // their own tab, an account panel that Escape does not close, two results per request, and a length bar that counts from 0.
+const CHIP = '<button class=chip-container onclick=this.remove()><img><mat-icon>cancel</mat-icon></button>';
 const PAGINA = (extra = '') => `<!doctype html><meta charset=utf-8><style>mat-icon{display:inline-block}</style>
 <button class="header-user-button" aria-label="Cuenta de Google: Ana (ana@x.test)" onclick="menu.hidden=!menu.hidden">A</button>
 <div id=menu hidden role=dialog style="position:fixed;inset:0;z-index:9;background:#fff"><button onclick="menu.hidden=true"><mat-icon>close</mat-icon></button><span>Ana</span><span>ana@x.test</span><span>PRO</span>
@@ -110,11 +114,11 @@ const PAGINA = (extra = '') => `<!doctype html><meta charset=utf-8><style>mat-ic
 <button role=radio onclick="f='9:16'"><mat-icon>crop_9_16</mat-icon></button><button role=radio onclick="f='16:9'"><mat-icon>crop_16_9</mat-icon></button><button role=radio onclick="n=1;pon()">x1</button><button role=radio aria-checked=true onclick="n=2;pon()">x2</button>
 <button onclick="modelos.hidden=false"><mat-icon>arrow_drop_down</mat-icon></button><div id=modelos hidden><button role=menuitem onclick="usa('omni')"><mat-icon>volume_up</mat-icon><span>Omni 1.2 Flash</span></button><button role=menuitem onclick="usa('espera')"><mat-icon>volume_up</mat-icon><span>Veo 3.1 - Lite [Lower Priority]</span></button><button role=menuitem onclick="usa('veo')"><mat-icon>volume_up</mat-icon><span>Veo 3.1 - Lite</span><small>New</small></button></div>
 <div id=deOmni><button role=radio onclick="r=1;pon()">360p <mat-icon>info</mat-icon></button><button role=radio onclick="r=3;pon()">720p</button>
-<div><span id=dice>8 s</span><input id=barra type=range min=0 max=12 value=5 oninput="s=+this.value+3;pon()"></div></div>
+<div id=largo><span id=dice>8 s</span><input id=barra type=range min=0 max=12 value=5 oninput="s=+this.value+3;pon()"></div></div>
 <div id=conLargos hidden><button role=radio onclick="s=4;pon()">4s</button><button role=radio onclick="s=6;pon()">6s</button><button role=radio aria-checked=true onclick="s=8;pon()">8s</button></div><p id=coste>48 créditos</p></div>
-<div id=subir hidden class="cdk-overlay-pane"><button role=option onclick="window.vieja=1;fila.innerHTML='<img>';subir.hidden=true">${png.split(/[\\/]/).pop()} ${mp4.split(/[\\/]/).pop()}</button><button onclick="entrada.click()"><mat-icon>upload</mat-icon></button><input type=file id=entrada style="display:none" onchange="const b=document.createElement('button');b.setAttribute('role','option');const v=/mp4$/.test(this.files[0].name);b.textContent=this.files[0].name;let sube=true;setTimeout(()=>sube=false,400);b.onclick=()=>{if(sube)return;fila.innerHTML='<img>';subir.hidden=true;if(v){s=4;pon()}};subir.append(b)"></div>
+<div id=subir hidden class="cdk-overlay-pane"><button role=option onclick="window.vieja=1;pone();subir.hidden=true">${png.split(/[\\/]/).pop()} ${mp4.split(/[\\/]/).pop()}</button><button onclick="entrada.click()"><mat-icon>upload</mat-icon></button><input type=file id=entrada style="display:none" onchange="const b=document.createElement('button');b.setAttribute('role','option');const v=/mp4$/.test(this.files[0].name);b.textContent=this.files[0].name;let sube=true;setTimeout(()=>sube=false,400);b.onclick=()=>{if(sube)return;pone();subir.hidden=true;if(v){s=4;pon()}};subir.append(b)"></div>
 <div id=ctx hidden><button role=menuitem onclick="const a=document.createElement('a');a.download='x.mp4';a.href=window.URL.createObjectURL(new Blob(['CLIP '+caja.innerText+' '+f+' '+s+' '+fila.children.length+(m==='omni'?'':' '+m)]));a.click()"><mat-icon>download</mat-icon>Descargar</button></div>
-<script>let r=3,s=8,f='',m='omni',n=2;if(location.pathname.includes('/project/'))portada.remove();function pon(){dice.textContent=s+' s';barra.value=s-3;coste.textContent=(m==='omni'?s*r:m==='veo'?10:0)*n+' créditos'}
+<script>const pone=()=>fila.insertAdjacentHTML('beforeend','${CHIP}');let r=3,s=8,f='',m='omni',n=2;if(location.pathname.includes('/project/'))portada.remove();function pon(){dice.textContent=s+' s';barra.value=s-3;coste.textContent=(m==='omni'?s*r:m==='veo'?10:0)*n+' créditos'}
 function usa(x){m=x;s=8;modelos.hidden=true;deOmni.hidden=x!=='omni';conLargos.hidden=x!=='espera';pon()}
 document.addEventListener('keydown',e=>{if(e.key==='Escape'){panel.hidden=true}});
 tarjeta.addEventListener('contextmenu',e=>{e.preventDefault();ctx.hidden=false});
@@ -130,7 +134,11 @@ async function conPagina(html, fn) {
     return await fn(page);
   } finally { await browser.close(); }
 }
-const rapido = {asienta: 60, aparece: 1500, sinAvance: 1500, descarga: 5000, control: 2000};
+// The browser of an account whose window is already open on this page: no real one is launched.
+const enPagina = (page) => Object.assign(new NavegadorFlow(dir, {responde: async () => true}), {
+  asegurar: async () => 1, conectar: async () => ({contexts: () => [{pages: () => [page]}], close: async () => {}})
+});
+const rapido = {asienta: 60, aparece: 1500, sinAvance: 1500, descarga: 5000, control: 2000, firme: 500, permiso: 300};
 
 test('Flow is driven end to end: format, seconds, reference, cost before sending, and download', {skip: !exe, timeout: 60_000}, async () => {
   await conPagina(PAGINA(), async (page) => {
@@ -236,9 +244,66 @@ test('a retouch is priced with the take already in place, and accepting the righ
     assert.equal(readFileSync(destino, 'utf8').trim(), 'CLIP Remove the cable 9:16 4 1');
     await assert.rejects(generarEnPagina(page, {...pedido, topeCreditos: 11}, {destino, tiempos: rapido}), (e) => e.motivo === 'pedido' && /12/.test(e.message));
   });
-  const conAviso = PAGINA().replace('onchange="', `onchange="setTimeout(()=>document.body.insertAdjacentHTML('beforeend','<mat-dialog-container style=position:fixed;inset:0>Derechos para usar este video</mat-dialog-container>'),700);return;`);
+  const aviso = (alAceptar = '') => `document.body.insertAdjacentHTML('beforeend','<mat-dialog-container onclick=this.remove() style=position:fixed;inset:0;z-index:20>Derechos para usar este video</mat-dialog-container>')${alAceptar}`;
+  const conAviso = PAGINA().replace('onchange="', `onchange="setTimeout(()=>{${aviso()}},700);return;`);
   await conPagina(conAviso, async (page) => {
-    await assert.rejects(generarEnPagina(page, pedido, {destino, tiempos: rapido}), (e) => e.motivo === 'pedido' && e.dejarAbierta && /Derechos/.test(e.message) && /acéptalo tú/i.test(e.message));
+    await assert.rejects(generarEnPagina(page, pedido, {destino, tiempos: rapido}), (e) => e.motivo === 'pedido' && e.dejarAbierta && /Derechos/.test(e.message) && /respóndelo tú/.test(e.message));
+    assert.equal(await page.evaluate(() => window.enviados || 0), 0);
+    // The next clip of the queue does not wipe the notice the user was asked to answer.
+    const nav = enPagina(page);
+    const cuenta = {id: 'cuenta-1', proyectoFlow: `${URL_FLOW}project/p1`, saldo: {creditos: 900, leido: Date.now()}};
+    await assert.rejects(nav.generar(cuenta, pedido, {destino, tiempos: rapido}), (e) => e.dejarAbierta);
+    const suelto = {prompt: 'x', formato: 'vertical', segundos: 5, resolucion: '720p', modelo: 'Omni 1.2 Flash', topeCreditos: 15};
+    await assert.rejects(nav.generar(cuenta, suelto, {destino, tiempos: rapido}), (e) => e.motivo === 'pedido' && /aviso/.test(e.message), 'and it does not go to the paid API because of that');
+    assert.equal(await page.locator('mat-dialog-container').count(), 1);
+    await page.locator('mat-dialog-container').click();
+    assert.equal((await nav.generar(cuenta, suelto, {destino, tiempos: rapido})).creditos, 15);
+  });
+  // Saying no to the notice is a no: the take is not offered to another source.
+  await conPagina(PAGINA().replace('onchange="', `onchange="${aviso()};return;`), async (page) => {
+    const alAvanzar = (p) => { if (p === 'permiso') setTimeout(() => page.locator('mat-dialog-container').click(), 200); };
+    await assert.rejects(generarEnPagina(page, pedido, {destino, alAvanzar, tiempos: {...rapido, permiso: 5000, subida: 900}}), (e) => e.motivo === 'pedido' && /No se gastó nada/.test(e.message));
+    assert.equal(await page.evaluate(() => window.enviados || 0), 0);
+  });
+  // Answered in time, the same clip goes on by itself.
+  await conPagina(PAGINA().replace('onchange="', `onchange="${aviso()};`), async (page) => {
+    const pasos = [];
+    const alAvanzar = (p) => { pasos.push(p); if (p === 'permiso') setTimeout(() => page.locator('mat-dialog-container').click(), 300); };
+    await generarEnPagina(page, pedido, {destino, alAvanzar, tiempos: {...rapido, permiso: 5000}});
+    assert.deepEqual(pasos, ['preparando', 'permiso', 'preparando', 'generando', 'descargando']);
+  });
+});
+
+test('nothing goes out with an old price, leftovers of another request or a length that was not set', {skip: !exe, timeout: 60_000, concurrency: 3}, async (t) => {
+  const pedido = {prompt: 'New', formato: 'vertical', segundos: 5, resolucion: '720p', modelo: 'Omni 1.2 Flash', topeCreditos: 15};
+  const retoque = {...pedido, segundos: 8, tarea: 'retocar', video: mp4, topeCreditos: 24};
+  let n = 0;
+  const sale = (nombre, html, extra, clip) => t.test(nombre, () => conPagina(html, async (page) => {
+    const destino = join(dir, `limpio-${n++}.mp4`);
+    await generarEnPagina(page, {...pedido, ...extra}, {destino, tiempos: rapido});
+    assert.equal(readFileSync(destino, 'utf8').trim(), clip);
+  }));
+  const noSale = (nombre, html, extra, motivo, dice) => t.test(nombre, () => conPagina(html, async (page) => {
+    await assert.rejects(generarEnPagina(page, {...pedido, ...extra}, {destino: join(dir, 'no.mp4'), tiempos: rapido}), (e) => e.motivo === motivo && dice.test(e.message));
+    assert.equal(await page.evaluate(() => window.enviados || 0), 0);
+  }));
+  const tarde = (ms) => PAGINA().replace("deOmni.hidden=x!=='omni'", `deOmni.hidden=x!=='omni';largo.hidden=true;if(${ms})setTimeout(()=>largo.hidden=false,${ms})`);
+  await Promise.all([
+    noSale('Flow measures the take after showing it, and the price goes up a moment later', PAGINA().replace('if(v){s=4;pon()}', 'if(v)setTimeout(()=>{s=12;pon()},350)'), retoque, 'pedido', /36/),
+    noSale('a price that does not stop changing is no price', PAGINA().replace('if(v){s=4;pon()}', 'if(v)setInterval(()=>{s=s===4?5:4;pon()},40)'), retoque, 'interfaz', /cuesta/),
+    sale('a file and a text left by an earlier request are not part of this one', PAGINA().replace('function pon()', "if(location.pathname.includes('/project/')){pone();caja.textContent='Old draft'}function pon()"), {}, 'CLIP New 9:16 5 0'),
+    sale('a chip may hold a video and its picture: two references are two files', PAGINA().replaceAll('<img><mat-icon>cancel', '<video></video><img><mat-icon>cancel'), {referencias: [png, png]}, 'CLIP New 9:16 5 2'),
+    sale('the length control can be drawn late', tarde(700), {}, 'CLIP New 9:16 5 0'),
+    noSale('without the length control the clip would last whatever Flow remembers', tarde(0), {}, 'interfaz', /duración/)
+  ]);
+});
+
+test('an old balance is read again before sending, and without credits nothing is sent', {skip: !exe, timeout: 60_000}, async () => {
+  await conPagina(PAGINA().replace('970 créditos', '2 créditos'), async (page) => {
+    await page.goto(URL_FLOW);
+    const nav = enPagina(page);
+    const pedido = {prompt: 'x', formato: 'vertical', segundos: 5, resolucion: '720p', modelo: 'Omni 1.2 Flash', topeCreditos: 15};
+    await assert.rejects(nav.generar({id: 'cuenta-1', saldo: {creditos: 0, leido: Date.now() - 25 * 3600_000}}, pedido, {destino: join(dir, 'no.mp4'), tiempos: rapido}), (e) => e.motivo === 'saldo' && /2 créditos/.test(e.message));
     assert.equal(await page.evaluate(() => window.enviados || 0), 0);
   });
 });

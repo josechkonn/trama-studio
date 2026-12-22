@@ -10,7 +10,7 @@ const hora = (t: number) => {
   return d.toLocaleString('es', { ...dia, hour: '2-digit', minute: '2-digit' });
 };
 const plural = (n: number, uno: string, varios: string) => `${n} ${n === 1 ? uno : varios}`;
-const PASOS: Record<string, string> = { preparando: 'preparando', generando: 'generando', descargando: 'descargando', guardando: 'guardando' };
+const PASOS: Record<string, string> = { preparando: 'preparando', permiso: 'responde el aviso de Flow', generando: 'generando', descargando: 'descargando', guardando: 'guardando' };
 
 const estadoCuenta = (c: CuentaOmni): { ok: boolean; texto: string } => {
   if (!c.activa) return { ok: false, texto: 'Apagada' };

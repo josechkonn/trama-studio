@@ -71,7 +71,7 @@ export class ColaOmni {
   // TRAMA closed with this clip on its way. What was already sent may have been charged, so it counts as spent.
   interrumpido(t) {
     const fin = (motivo, error) => Object.assign(t, { estado: 'error', paso: null, motivo, error });
-    if (t.estado === 'en-fila' || t.paso === 'preparando') return fin('pedido', 'TRAMA se cerró antes de empezar este clip. No se gastó nada: pídelo otra vez.');
+    if (t.estado === 'en-fila' || ['preparando', 'permiso'].includes(t.paso)) return fin('pedido', 'TRAMA se cerró antes de empezar este clip. No se gastó nada: pídelo otra vez.');
     if (t.paso === 'guardando') return fin('incierto', 'TRAMA se cerró al guardar este clip, que ya está pagado. Si lo hizo Flow, bájalo de ahí en vez de repetirlo.');
     this.cuentas.cobrar(t.cuentaId, t.coste, t);
     return fin('incierto', 'TRAMA se cerró mientras se hacía este clip. Puede haberse cobrado: míralo en Flow antes de repetirlo.');

@@ -55,6 +55,15 @@ test('a Google account is added, signed in by the user in its own window, and it
   assert.deepEqual(pagina.lecturas, [true, false], 'the models are read when it connects, not at every look');
   assert.equal((await pedir('/api/omni/ajustes', {modelo: 'Omni 1.2 Flash'})).ajustes.modelo, 'Omni 1.2 Flash');
   await pedir('/api/omni/ajustes', {modelo: 'auto'});
+  // An account nobody could name never looks connected: it would show credits that cannot be used.
+  const sinNombre = await pedir('/api/omni/cuentas', {tipo: 'flow'});
+  pagina.correo = null;
+  const muda = await pedir(`/api/omni/cuentas/${sinNombre.abierta}/conexion`);
+  assert.equal(muda.success, false);
+  assert.match(muda.error, /qué cuenta es/);
+  assert.equal(muda.total.creditos, 50, 'its credits are not counted');
+  pagina.correo = 'uno@x.test';
+  await pedir(`/api/omni/cuentas/${sinNombre.abierta}`, null, 'DELETE');
   // While Flow works for another account its page is not touched.
   flow.ocupado = true;
   assert.equal((await pedir(`/api/omni/cuentas/${id}/conexion`)).conexion, 'esperando');

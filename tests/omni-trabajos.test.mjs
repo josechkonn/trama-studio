@@ -163,6 +163,13 @@ test('without accounts it says what to do, and a restart does not leave clips "g
   const reabierta = new ColaOmni({cuentas: m.cuentas, carpeta: join(m.proyecto, '..', 'app'), flow: {}, api: async () => {}});
   assert.equal(reabierta.trabajo(t.id).estado, 'error');
   assert.match(reabierta.trabajo(t.id).error, /se cerró/);
+  // Waiting for the user to answer a notice of Flow, nothing had been sent yet.
+  const n = montar({flow: (_c, _p, {alAvanzar}) => { alAvanzar('permiso'); return new Promise(() => {}); }});
+  const u = n.cola.pedir({proyecto: n.proyecto, tarea: 'generar', plano: 1, prompt: 'x', segundos: 4});
+  await new Promise((r) => setTimeout(r, 50));
+  const vuelta = new ColaOmni({cuentas: n.cuentas, carpeta: join(n.proyecto, '..', 'app'), flow: {}, api: async () => {}});
+  assert.match(vuelta.trabajo(u.id).error, /No se gastó nada/);
+  assert.equal(n.cuentas.gastadoEn(n.proyecto).creditos, 0);
 });
 
 const pide = (m, o) => m.cola.pedir({proyecto: m.proyecto, tarea: 'generar', plano: 1, prompt: 'x', segundos: 4, ...o});
