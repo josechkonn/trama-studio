@@ -125,7 +125,7 @@ import { crearCacheEstados } from './resources/motor/cache-estados.mjs';
 import { crearRuntimeVideo } from './resources/motor/runtime-video.mjs';
 import { asegurarPython, asegurarTranscripcion, estadoPython, estadoTranscripcion } from './resources/motor/python-piezas.mjs';
 import { asegurarReaVideo, estadoReaVideo } from './resources/motor/rea-video.mjs';
-import { abrir, tipoEnlaceCarpeta, appDataDir, workspaceDir, prepararPath, exportarBinarios, prepararAtajosAgente, resolverPython, pythonDeVenv } from './resources/motor/plataforma.mjs';
+import { abrir, tipoEnlaceCarpeta, appDataDir, workspaceDir, prepararPath, exportarBinarios, prepararAtajosAgente, resolverPython, pythonDeVenv, fueraDelAsar } from './resources/motor/plataforma.mjs';
 
 const execFileAsync = promisify(execFile);
 
@@ -165,7 +165,7 @@ const DENTRO_DE_ASAR = /\.asar[\\/]/;
 
 function resolveExternalPath(...segments) {
   const candidates = [
-    join(__dirname.replace(/app\.asar(?=[\\/]|$)/, 'app.asar.unpacked'), ...segments),
+    join(fueraDelAsar(__dirname), ...segments),
     ...(process.resourcesPath ? [join(process.resourcesPath, ...segments), join(process.resourcesPath, ...segments.slice(1))] : []),
     join(TRAMA_APP_SUPPORT, ...segments),
     join(__dirname, '..', ...segments),

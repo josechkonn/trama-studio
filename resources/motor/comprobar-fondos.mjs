@@ -11,10 +11,11 @@ import {createRequire} from 'node:module';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {fileURLToPath} from 'node:url';
+import { fueraDelAsar } from './plataforma.mjs';
 import {manifestConCamara, resolvePythonBin, browserExecutable, firmaRender, leerCache, guardarCache, borrarCache} from './dinamismo.mjs';
 
 const run = promisify(execFile);
-const unpacked = (rel) => fileURLToPath(new URL(rel, import.meta.url)).replace(/app\.asar(?=\/|$)/, 'app.asar.unpacked');
+const unpacked = (rel) => fueraDelAsar(fileURLToPath(new URL(rel, import.meta.url)));
 export const FONDOS_PY = unpacked('../python/procesos/fondos.py');
 
 /** Renderiza las variantes de cada escena y devuelve {passed, scenes, carpeta}. */

@@ -1,6 +1,6 @@
 import { spawn, spawnSync, execFile } from 'node:child_process';
 import { readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync, statSync, rmSync, chmodSync } from 'node:fs';
-import { appDataDir, carpetasHerramientas, nombreEjecutable } from './plataforma.mjs';
+import { appDataDir, carpetasHerramientas, nombreEjecutable, fueraDelAsar } from './plataforma.mjs';
 import { rm } from 'node:fs/promises';
 import { tmpdir, homedir } from 'node:os';
 import { dirname, join, extname, resolve } from 'node:path';
@@ -144,9 +144,7 @@ const ENV_ACP_EXCLUIR = /^(GEMINI_API_KEY|GOOGLE_API_KEY|GOOGLE_APPLICATION_CRED
 /** MCP `archivos-pc`: la IA busca y trae al proyecto archivos del computador del usuario (personajes, logos, fotos). */
 function mcpArchivosPc(cwd) {
   try {
-    let script = fileURLToPath(new URL('./archivos-mcp.mjs', import.meta.url));
-    // En la app empaquetada el motor vive fuera del asar (asarUnpack): un proceso hijo no puede leer dentro de él.
-    if (script.includes('app.asar' + '/') && !script.includes('app.asar.unpacked')) script = script.replace('app.asar' + '/', 'app.asar.unpacked/');
+    const script = fueraDelAsar(fileURLToPath(new URL('./archivos-mcp.mjs', import.meta.url)));
     if (!existsSync(script)) return [];
     return [{
       name: 'archivos-pc',
@@ -160,8 +158,7 @@ function mcpArchivosPc(cwd) {
 /** MCP `compositor-trama`: control atómico de capas, keyframes, cámara, color grading y shaders GLSL. */
 function mcpCompositor(cwd) {
   try {
-    let script = fileURLToPath(new URL('./composicion-mcp.mjs', import.meta.url));
-    if (script.includes('app.asar' + '/') && !script.includes('app.asar.unpacked')) script = script.replace('app.asar' + '/', 'app.asar.unpacked/');
+    const script = fueraDelAsar(fileURLToPath(new URL('./composicion-mcp.mjs', import.meta.url)));
     if (!existsSync(script)) return [];
     return [{
       name: 'compositor-trama',

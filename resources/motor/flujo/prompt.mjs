@@ -3,6 +3,7 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { fueraDelAsar } from '../plataforma.mjs'
 import { IDENTIDAD, TIPOGRAFIAS } from './partitura.mjs'
 import { seccionEstiloPropio } from '../estilos-propios.mjs'
 import { apisActivas } from '../apis-recursos.mjs'
@@ -11,7 +12,7 @@ import { REGLAS_COHERENCIA_GUION_COMPACTAS } from '../verificar-guion.mjs'
 /** Palabras por segundo de la voz de un motion graphics (ritmo de anuncio, ~165 por minuto, pausas recortadas). */
 export const PALABRAS_POR_SEGUNDO_FLUJO = 2.75
 
-const ruta = (rel) => fileURLToPath(new URL(rel, import.meta.url)).replace(/app\.asar(?=\/|$)/, 'app.asar.unpacked')
+const ruta = (rel) => fueraDelAsar(fileURLToPath(new URL(rel, import.meta.url)))
 
 /**
  * El look de los últimos videos Flujo del espacio de trabajo, en una línea cada uno: para que la IA no repita la

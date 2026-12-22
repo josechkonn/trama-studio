@@ -1,6 +1,7 @@
 // Prompt de la Fase 1 del estilo «Tutorial web»: la IA explora la web con el MCP navegador-trama, escribe el guion
 // con la locución y los pasos del cursor anclados a sus palabras, ensaya cada escena y entrega el JSON del proyecto.
 import { fileURLToPath } from 'node:url'
+import { fueraDelAsar } from '../plataforma.mjs'
 import { existsSync } from 'node:fs'
 
 /**
@@ -12,8 +13,7 @@ export const PALABRAS_POR_SEGUNDO_TUTORIAL = 3
 
 /** El MCP navegador-trama para el proyecto `cwd`, en el formato común {name, command, args, env} de los motores. */
 export function mcpNavegador(cwd, formato = 'horizontal') {
-  let script = fileURLToPath(new URL('../navegador-mcp.mjs', import.meta.url))
-  if (script.includes('app.asar/') && !script.includes('app.asar.unpacked')) script = script.replace('app.asar/', 'app.asar.unpacked/')
+  const script = fueraDelAsar(fileURLToPath(new URL('../navegador-mcp.mjs', import.meta.url)))
   if (!existsSync(script)) return []
   return [{ name: 'navegador-trama', command: process.execPath, args: [script], env: { ELECTRON_RUN_AS_NODE: '1', TRAMA_PROYECTO: String(cwd), TRAMA_FORMATO: formato === 'vertical' ? 'vertical' : 'horizontal' } }]
 }

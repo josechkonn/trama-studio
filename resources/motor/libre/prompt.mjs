@@ -7,10 +7,10 @@
 // final que la propia IA produzca y verifique.
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { fueraDelAsar } from '../plataforma.mjs'
 import { REGLAS_COHERENCIA_GUION } from '../verificar-guion.mjs'
 
-const VERIFICADOR_GUION = fileURLToPath(new URL('../verificar-guion.mjs', import.meta.url))
-  .replace(/app\.asar(?=\/|$)/, 'app.asar.unpacked')
+const VERIFICADOR_GUION = fueraDelAsar(fileURLToPath(new URL('../verificar-guion.mjs', import.meta.url)))
 
 export function buildLibrePrompt({
   instrucciones = '',

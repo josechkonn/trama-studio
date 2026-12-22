@@ -10,10 +10,11 @@
 //     horizontal, nada en el 5 % de los bordes ni en la esquina de abajo a la derecha (la duración).
 import { readFileSync, existsSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
+import { fueraDelAsar } from './plataforma.mjs'
 import { chromium } from 'playwright-core'
 
 const AMARILLO = '#FFE600'
-const fuente900 = fileURLToPath(new URL('./flujo/fuentes/Inter-900.woff2', import.meta.url)).replace(/app\.asar(?=[\\/]|$)/, 'app.asar.unpacked')
+const fuente900 = fueraDelAsar(fileURLToPath(new URL('./flujo/fuentes/Inter-900.woff2', import.meta.url)))
 const letra = (() => {
   for (const p of [fuente900, fuente900.replace('app.asar.unpacked', 'app.asar')]) {
     try { if (existsSync(p)) return `data:font/woff2;base64,${readFileSync(p).toString('base64')}` } catch {}

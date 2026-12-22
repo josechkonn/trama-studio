@@ -23,7 +23,7 @@
  */
 import fs from 'node:fs/promises'
 import { existsSync, realpathSync, statSync } from 'node:fs'
-import { resolverPython } from '../plataforma.mjs'
+import { resolverPython, fueraDelAsar } from '../plataforma.mjs'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
@@ -34,7 +34,7 @@ import { ffmpegBin, ffprobeBin } from '../medicion.mjs'
 import { mejorarVozEstudio } from './limpiar-voz.mjs'
 
 const exec = promisify(execFile)
-const MOTOR_DIR = dirname(fileURLToPath(import.meta.url)).replace(/app\.asar(?=\/|$)/, 'app.asar.unpacked')
+const MOTOR_DIR = fueraDelAsar(dirname(fileURLToPath(import.meta.url)))
 const FPS = 30
 const SR_AUDIO = 48000
 const MUESTRAS_POR_FRAME = SR_AUDIO / FPS // 1600 muestras exactas por frame
@@ -48,8 +48,7 @@ export function encontrarPythonSincronizacion() {
 }
 
 function rutaScriptPython() {
-  return fileURLToPath(new URL('../../python/procesos/sincronizar_audio.py', import.meta.url))
-    .replace(/app\.asar(?=\/|$)/, 'app.asar.unpacked')
+  return fueraDelAsar(fileURLToPath(new URL('../../python/procesos/sincronizar_audio.py', import.meta.url)))
 }
 
 function resolverEntradaSegura(dirReal, p) {

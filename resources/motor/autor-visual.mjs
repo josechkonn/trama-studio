@@ -1,6 +1,6 @@
 import fs from 'node:fs/promises';
 import {existsSync} from 'node:fs';
-import { ampliarPath, appDataDir, candidatosNavegador, resolverPython } from './plataforma.mjs';
+import { ampliarPath, appDataDir, candidatosNavegador, resolverPython, fueraDelAsar } from './plataforma.mjs';
 import {join} from 'node:path';
 import os from 'node:os';
 import {createHash,randomUUID} from 'node:crypto';
@@ -16,12 +16,28 @@ import {reglasEficiencia} from './eficiencia.mjs';
 const execFileAsync=promisify(execFile);
 
 function resolveUnpackedPath(relativeUrl) {
- return fileURLToPath(new URL(relativeUrl, import.meta.url)).replace(/app\.asar(?=\/|$)/, 'app.asar.unpacked');
+ return fueraDelAsar(fileURLToPath(new URL(relativeUrl, import.meta.url)));
 }
 
-function resolvePythonBin() {
- return resolverPython();
+const AUDITOR_PIXELES=resolveUnpackedPath('../python/procesos/auditar_render_3d.py');
+const LIMITE_AUDITORIA_MS=15*60*1000;
+
+/** Runs the pixel audit. A failure says what Python said: execFile's own message starts with the whole command line
+ * (every image path), which the UI cuts before the reason. */
+export async function auditarPixeles({pythonBin,imagenes,script=AUDITOR_PIXELES,timeout=LIMITE_AUDITORIA_MS}) {
+ try {
+  const {stdout}=await execFileAsync(pythonBin,[script,...imagenes],{maxBuffer:4*1024*1024,env:{...process.env,PATH:ampliarPath(process.env.PATH)},timeout});
+  return JSON.parse(stdout);
+ } catch(error) {
+  const motivo=error.killed&&error.code!=='ERR_CHILD_PROCESS_STDIO_MAXBUFFER'?`tardó más de ${Math.max(1,Math.round(timeout/60000))} min y se detuvo.`
+   :String(error.stderr||'').trim().slice(-1500)||(typeof error.code==='number'?`Python terminó con el código ${error.code}.`:error.message);
+  throw new Error(`Falló la auditoría visual del render 3D: ${motivo}`,{cause:error});
+ }
 }
+
+/** Fails in seconds, not after the whole render, when Python or the audit script cannot run. It runs the script with no
+ * images instead of looking for the file: inside app.asar Electron sees it, but Python cannot open it. */
+export const comprobarAuditoria=({pythonBin,script})=>auditarPixeles({pythonBin,script,imagenes:[],timeout:60*1000});
 
 function visualPlanEntries(plan) {
  const raw=Array.isArray(plan)?plan:plan?.scenes||plan?.escenas||plan;
@@ -33,7 +49,7 @@ function missingVisualScenes(entries,required) {
  return required.filter(scene=>!ids.has(String(scene.id)));
 }
 
-async function renderVisualAudit({dir,manifest,round,runId}) {
+async function renderVisualAudit({dir,manifest,round,runId,pythonBin}) {
  const require=createRequire(join(dir,'package.json'));
  const {bundle}=require('@remotion/bundler');
  const {selectComposition,renderStill,openBrowser}=require('@remotion/renderer');
@@ -94,10 +110,8 @@ async function renderVisualAudit({dir,manifest,round,runId}) {
   // El análisis en Python solo lee los PNG ya escritos: se devuelve como promesa para que corra mientras se renderiza el dinamismo.
   const analisis=(async()=>{
    // Los pisos se buscan sobre el render 3D en blanco: un fondo (horizonte, ciudad, planeta) no es un piso.
-   const auditScript=resolveUnpackedPath('../python/procesos/auditar_render_3d.py');
-   const pythonBin=resolvePythonBin();
    const envPy={...process.env,PATH:ampliarPath(process.env.PATH)};
-   const pixelsP=blancos.length?execFileAsync(pythonBin,[auditScript,...blancos],{maxBuffer:4*1024*1024,env:envPy}):Promise.resolve({stdout:'{"frames":[]}'});
+   const pixelsP=blancos.length?auditarPixeles({pythonBin,imagenes:blancos}):Promise.resolve({frames:[]});
    const fondosP=(async()=>{
     if(fondosPrevios)return fondosPrevios;
     try {
@@ -110,8 +124,8 @@ async function renderVisualAudit({dir,manifest,round,runId}) {
      return resultado;
     } catch(error) { console.warn('[autor-visual] No se pudieron comprobar los fondos:',error.message); return null; }
    })();
-   const [{stdout},fondos]=await Promise.all([pixelsP,fondosP]);
-   return {pixels:JSON.parse(stdout),fondos};
+   const [pixels,fondos]=await Promise.all([pixelsP,fondosP]);
+   return {pixels,fondos};
   })();
   analisis.catch(()=>{}); // se espera en auditar(); evita un rechazo sin manejar mientras tanto
   return {dir:auditDir,serveUrl,frames,geometry,analisis};
@@ -167,7 +181,7 @@ async function proyectoTieneFocal(dir) {
  return false;
 }
 
-export async function authorVisuals({dir,manifest,body,run,estiloSeccion=''}) {
+export async function authorVisuals({dir,manifest,body,run,estiloSeccion='',pythonBin=resolverPython()}) {
  const required=manifest.scenes.filter(s=>s.model3d);
  if(!required.length)return;
  const planPath=join(dir,'plan-visual.json');
@@ -188,11 +202,11 @@ export async function authorVisuals({dir,manifest,body,run,estiloSeccion=''}) {
   } catch {}
  }
  if(!alreadyValid) {
+  await comprobarAuditoria({pythonBin});
   const protectedFiles=['manifest.json','src/index.tsx','src/world.tsx','src/cinematografia.mjs','src/encuadre-escena.mjs','src/coreografia.tsx','src/fondos-kit.tsx','src/fondos-catalogo.mjs'];
   const originals=await Promise.all(protectedFiles.map(file=>fs.readFile(join(dir,file))));
   const hash=b=>createHash('sha256').update(b).digest('hex');
  const modelosScript=resolveUnpackedPath('../skills/modelos-3d/scripts/modelos.py');
- const pythonBin=resolvePythonBin();
  const skillDetalle=resolveUnpackedPath('../skills/modelado-threejs-detallado/SKILL.md');
  const skillBiblioteca=resolveUnpackedPath('../skills/modelos-3d/SKILL.md');
  const modeloReferencia=resolveUnpackedPath('../skills/modelos-3d/modelos/reloj-despertador/reloj-despertador.tsx');
@@ -270,7 +284,7 @@ Escenas requeridas: ${JSON.stringify(required.map(s=>({id:s.id,title:s.title,vis
  const firmaAuditada=async()=>hash(Buffer.from(await visualsHash(dir)+JSON.stringify(manifest.scenes)));
  const auditar=async round=>{
   const hashAuditado=await firmaAuditada();
-  const {analisis,...audit}=await renderVisualAudit({dir,manifest,round,runId});
+  const {analisis,...audit}=await renderVisualAudit({dir,manifest,round,runId,pythonBin});
   const [resultado,dinamismo]=await Promise.all([
    analisis,
    auditarDinamismo({dir,manifest,outDir:join(audit.dir,'dinamismo'),serveUrl:audit.serveUrl}).catch(error=>{console.warn('[autor-visual] No se pudo medir el dinamismo:',error.message);return null;})
