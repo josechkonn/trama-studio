@@ -124,6 +124,23 @@ test('descargar retries rate limits (429/503) with backoff, honoring Retry-After
   }
 })
 
+test('descargar retries a dropped connection a couple of times and names the reason when it gives up', async () => {
+  const cuerpo = Buffer.from('ok')
+  const dir = mkdtempSync(join(tmpdir(), 'trama-red-'))
+  const sinRed = () => Object.assign(new TypeError('fetch failed'), { cause: Object.assign(new Error('Connect Timeout Error'), { code: 'UND_ERR_CONNECT_TIMEOUT' }) })
+  let intentos = 0
+  try {
+    const cae1 = async () => { if (++intentos < 2) throw sinRed(); return new Response(cuerpo) }
+    await descargar('https://ejemplo.test/a', join(dir, 'a'), { sha256: sha(cuerpo), fetchImpl: cae1, esperar: async () => {} })
+    assert.equal(intentos, 2)
+    intentos = 0
+    await assert.rejects(descargar('https://ejemplo.test/b', join(dir, 'b'), { fetchImpl: async () => { intentos++; throw sinRed() }, esperar: async () => {} }), /ejemplo\.test\/b.*Connect Timeout Error/)
+    assert.equal(intentos, 3)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
 test('instalarFfmpeg falls back to the next mirror when a source fails', { skip: process.platform === 'win32' }, async () => {
   const dir = mkdtempSync(join(tmpdir(), 'trama-ff-'))
   const tar = empaquetar(dir)

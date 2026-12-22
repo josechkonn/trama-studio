@@ -42,7 +42,7 @@
 import fs from 'node:fs/promises'
 import { existsSync, realpathSync, statSync } from 'node:fs'
 import { argsH264Intermedio, perfilActual } from '../hardware.mjs'
-import { appDataDir, candidatosNavegador, tipoEnlaceCarpeta } from '../plataforma.mjs'
+import { appDataDir, candidatosNavegador, tipoEnlaceCarpeta, fueraDelAsar } from '../plataforma.mjs'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { createRequire } from 'node:module'
@@ -64,7 +64,7 @@ import {
 } from '../render-incremental.mjs'
 
 const exec = promisify(execFile)
-const MOTOR_DIR = dirname(fileURLToPath(import.meta.url)).replace(/app\.asar(?=\/|$)/, 'app.asar.unpacked')
+const MOTOR_DIR = fueraDelAsar(dirname(fileURLToPath(import.meta.url)))
 const FPS = 30
 const SR_AUDIO = 48000
 const MUESTRAS_POR_FRAME = SR_AUDIO / FPS // 1600 muestras exactas por frame

@@ -4,6 +4,7 @@ import { existsSync, readFileSync, writeFileSync, renameSync, mkdirSync } from '
 import { join, resolve, dirname } from 'node:path';
 import { createInterface } from 'node:readline';
 import { pathToFileURL, fileURLToPath } from 'node:url';
+import { fueraDelAsar } from './plataforma.mjs';
 
 export const ARCHIVO_AJUSTES = 'ajustes-estilo.json';
 
@@ -136,8 +137,7 @@ if (esPrincipal) {
 /** Descriptor for the engines' `mcpExtra` ({name, command, args, env}); empty when the style declares no controls. */
 export function mcpAjustesEstilo({ proyecto, camposPropios = [] }) {
   if (!proyecto || !camposPropios.length) return [];
-  let script = fileURLToPath(import.meta.url);
-  if (script.includes('app.asar/') && !script.includes('app.asar.unpacked')) script = script.replace('app.asar/', 'app.asar.unpacked/');
+  const script = fueraDelAsar(fileURLToPath(import.meta.url));
   return [{
     name: 'ajustes-estilo',
     command: process.execPath,

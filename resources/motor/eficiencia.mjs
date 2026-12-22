@@ -2,10 +2,11 @@
 // (resources/skills/ponytail) plus autoria-eficiente for the 3D visual author. Never lowers a quality bar.
 import { promises as fs } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { fueraDelAsar } from './plataforma.mjs';
 
 export const ROLES_EFICIENCIA = ['codigo', 'visual3d', 'planificador', 'director', 'chat'];
 
-const rutaSkill = (rel) => fileURLToPath(new URL(`../skills/${rel}`, import.meta.url)).replace(/app\.asar(?=\/|$)/, 'app.asar.unpacked');
+const rutaSkill = (rel) => fueraDelAsar(fileURLToPath(new URL(`../skills/${rel}`, import.meta.url)));
 const leer = (rel) => fs.readFile(rutaSkill(rel), 'utf8').catch(() => '');
 
 async function ponytailCodigo() {

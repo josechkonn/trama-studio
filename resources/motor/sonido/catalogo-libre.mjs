@@ -10,6 +10,7 @@
 import { promises as fs, existsSync, readFileSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { fueraDelAsar } from '../plataforma.mjs'
 
 export const OPENVERSE_API_URL = 'https://api.openverse.org/v1/audio/'
 export const OPENVERSE_WEB_URL = 'https://openverse.org/search/audio'
@@ -251,8 +252,7 @@ export function crearConfigSonidoLibre(appSupport, { fetchImpl } = {}) {
  * (por defecto), expone búsqueda y descarga directa de música y efectos sin copyright vía Openverse.
  */
 export function mcpSonido({ proyecto, estilo, libreActivo = true, licencia = 'comercial' }) {
-  let script = fileURLToPath(new URL('./sonido-mcp.mjs', import.meta.url))
-  if (script.includes('app.asar/') && !script.includes('app.asar.unpacked')) script = script.replace('app.asar/', 'app.asar.unpacked/')
+  const script = fueraDelAsar(fileURLToPath(new URL('./sonido-mcp.mjs', import.meta.url)))
   if (!existsSync(script)) return []
   const env = {
     ELECTRON_RUN_AS_NODE: '1',

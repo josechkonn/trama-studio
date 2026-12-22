@@ -11,6 +11,7 @@ import { createInterface } from 'node:readline'
 import { promises as fs, existsSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { fueraDelAsar } from '../plataforma.mjs'
 import {
   leerConfigCreador,
   estadoPublicoCreador,
@@ -490,10 +491,7 @@ const LLAMADAS = {
 
 /** Construye la entrada mcpExtra para Claude Code, Codex y Antigravity ACP. */
 export function mcpCreador({ proyecto, appSupport, workspace = '' }) {
-  let script = fileURLToPath(new URL('./creador-mcp.mjs', import.meta.url))
-  if (script.includes('app.asar/') && !script.includes('app.asar.unpacked')) {
-    script = script.replace('app.asar/', 'app.asar.unpacked/')
-  }
+  const script = fueraDelAsar(fileURLToPath(new URL('./creador-mcp.mjs', import.meta.url)))
   if (!existsSync(script)) return []
   const env = {
     ELECTRON_RUN_AS_NODE: '1',

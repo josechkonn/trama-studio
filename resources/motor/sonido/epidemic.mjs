@@ -11,6 +11,7 @@
 import { promises as fs, existsSync, readFileSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { fueraDelAsar } from '../plataforma.mjs'
 
 export const EPIDEMIC_URL = 'https://www.epidemicsound.com/a/mcp-service/mcp'
 export const EPIDEMIC_CLAVES_URL = 'https://www.epidemicsound.com/account/api-keys'
@@ -179,8 +180,7 @@ export function crearCuentaEpidemic(appSupport, { fetchImpl } = {}) {
  * propio del estilo y el plan; con cuenta añade la búsqueda y la descarga del catálogo.
  */
 export function mcpSonido({ proyecto, estilo, apiKey = null }) {
-  let script = fileURLToPath(new URL('./sonido-mcp.mjs', import.meta.url))
-  if (script.includes('app.asar/') && !script.includes('app.asar.unpacked')) script = script.replace('app.asar/', 'app.asar.unpacked/')
+  const script = fueraDelAsar(fileURLToPath(new URL('./sonido-mcp.mjs', import.meta.url)))
   if (!existsSync(script)) return []
   const env = { ELECTRON_RUN_AS_NODE: '1', TRAMA_PROYECTO: String(proyecto), TRAMA_ESTILO: String(estilo || '') }
   if (apiKey) env.EPIDEMIC_SOUND_MCP_API_KEY = apiKey

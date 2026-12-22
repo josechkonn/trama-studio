@@ -15,6 +15,7 @@ import { existsSync } from 'node:fs'
 import fs from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { fueraDelAsar } from '../plataforma.mjs'
 import { ffmpegBin, ffprobeBin, measureLoudness } from '../medicion.mjs'
 import { leerCuadros, medir, parpadeos, cuadrosRotos } from '../flujo/comprobar-movimiento.mjs'
 
@@ -61,7 +62,7 @@ export async function detectarSilenciosAudio(audioPath, { minDur = 0.35, noiseDb
 }
 
 export async function generarHojaRevision(videoPath, hojaOut) {
-  const hojaScript = fileURLToPath(new URL('../hoja.mjs', import.meta.url)).replace(/app\.asar(?=\/|$)/, 'app.asar.unpacked')
+  const hojaScript = fueraDelAsar(fileURLToPath(new URL('../hoja.mjs', import.meta.url)))
   await fs.mkdir(dirname(hojaOut), { recursive: true })
   if (existsSync(hojaScript)) {
     try {
