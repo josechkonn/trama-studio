@@ -77,8 +77,8 @@
     {
       "id": "omni",
       "tipo": "select",
-      "etiqueta": "Omni",
-      "ayuda": "Video con IA (gasta créditos de tus cuentas): solo lo que no puedes grabar, o también retocar tus tomas.",
+      "etiqueta": "Video con IA",
+      "ayuda": "Google Flow: Veo, Omni o el modelo que elijas en Opciones (gasta créditos de tus cuentas): solo lo que no puedes grabar, o también retocar tus tomas.",
       "opciones": [
         {
           "valor": "no",

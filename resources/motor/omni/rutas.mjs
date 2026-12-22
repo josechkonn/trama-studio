@@ -1,4 +1,4 @@
-// The studio's side of Gemini Omni: accounts, balance, limits and clips. Every answer carries the whole state, without keys.
+// The studio's side of Google Flow and its optional API: accounts, models, balance, limits and clips. Every answer carries the whole state, without keys.
 import { probarClave as probarClaveApi } from './api.mjs';
 import { PLANES } from './costos.mjs';
 import { GestorCuentasOmni } from './cuentas.mjs';
@@ -6,6 +6,7 @@ import { NavegadorFlow } from './flow.mjs';
 import { ColaOmni } from './trabajos.mjs';
 
 const ESPERA_MAX = 45;
+const DIA = 86_400_000; // how often the models of an account are read again by themselves
 
 export function registrarOmni(app, { appSupport, flow = new NavegadorFlow(appSupport), probarClave = probarClaveApi, api } = {}) {
   const cuentas = new GestorCuentasOmni(appSupport);
@@ -22,12 +23,13 @@ export function registrarOmni(app, { appSupport, flow = new NavegadorFlow(appSup
     return c;
   };
   // Reads the balance on Flow's own page; if the window belongs to another Google account it says so and writes nothing.
-  const leerSaldo = async (c) => {
+  const leerSaldo = async (c, { conModelos = !(c.modelos?.leido > Date.now() - DIA) } = {}) => {
     if (flow.ocupado) throw new Error('Flow está ocupado con otra tarea. Prueba en un momento.');
     try {
-      const s = await flow.leerSaldo(c);
+      const s = await flow.leerSaldo(c, { conModelos });
       if (s.correo && s.correo !== c.correo) throw new Error(`En la ventana de ${c.correo} entraste con ${s.correo}. Cierra esa sesión en la ventana y entra con ${c.correo}, o elimina esta cuenta y agrega la otra.`);
       cuentas.anotarSaldo(c.id, s);
+      if (s.modelos?.length) cuentas.anotarModelos(c.id, s.modelos, s.proyecto);
     } catch (e) {
       if (e.motivo === 'sesion') cuentas.sinSesion(c.id);
       throw e;
@@ -73,7 +75,7 @@ export function registrarOmni(app, { appSupport, flow = new NavegadorFlow(appSup
     await leerSaldo(c);
     return { ...estado(), conexion: 'lista' };
   }));
-  app.post('/api/omni/cuentas/:id/saldo', ruta(async ({ params }) => { await leerSaldo(flowDe(params.id)); return estado(); }));
+  app.post('/api/omni/cuentas/:id/saldo', ruta(async ({ params }) => { await leerSaldo(flowDe(params.id), { conModelos: true }); return estado(); }));
   app.post('/api/omni/ajustes', ruta(({ body }) => { cuentas.ajustar(body || {}); return estado(); }));
   app.post('/api/omni/reanudar', ruta(() => { cuentas.reanudarFlow(); return estado(); }));
 

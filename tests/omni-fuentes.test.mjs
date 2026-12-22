@@ -4,7 +4,7 @@ import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync}
 import os from 'node:os';
 import {join} from 'node:path';
 import {cuerpoInteraccion, errorDeApi, generarConApi, medianochePacifico, usdDeUso} from '../resources/motor/omni/api.mjs';
-import {NavegadorFlow, URL_FLOW, generarEnPagina, leerSaldoEnPagina, saldoDeTexto} from '../resources/motor/omni/flow.mjs';
+import {NavegadorFlow, URL_FLOW, generarEnPagina, leerModelosEnPagina, leerSaldoEnPagina, saldoDeTexto} from '../resources/motor/omni/flow.mjs';
 import {candidatosNavegador} from '../resources/motor/plataforma.mjs';
 
 let dir, png, mp4;
@@ -103,12 +103,14 @@ const PAGINA = (extra = '') => `<!doctype html><meta charset=utf-8><style>mat-ic
 <div role=textbox contenteditable id=caja></div><button id=ajustes onclick="panel.hidden=!panel.hidden"><mat-icon>crop_9_16</mat-icon></button><button id=enviar><mat-icon>arrow_forward</mat-icon></button></div>
 <div id=panel hidden><button role=radio data-v><mat-icon>videocam</mat-icon></button><button role=radio><mat-icon>chrome_extension</mat-icon></button><button role=radio><mat-icon>crop_free</mat-icon></button>
 <button role=radio onclick="f='9:16'"><mat-icon>crop_9_16</mat-icon></button><button role=radio onclick="f='16:9'"><mat-icon>crop_16_9</mat-icon></button><button role=radio>x1</button>
-<button onclick="modelos.hidden=false"><mat-icon>arrow_drop_down</mat-icon></button><div id=modelos hidden><button role=menuitem onclick="modelos.hidden=true">Omni 1.2 Flash</button></div>
-<button role=radio onclick="r=1;pon()">360p</button><button role=radio onclick="r=3;pon()">720p</button>
-<div><span id=dice>8 s</span><div role=slider tabindex=0 onkeydown="s+=event.key==='ArrowRight'?1:event.key==='ArrowLeft'?-1:0;pon()">|</div></div><p id=coste>24 créditos</p></div>
+<button onclick="modelos.hidden=false"><mat-icon>arrow_drop_down</mat-icon></button><div id=modelos hidden><button role=menuitem onclick="usa('omni')"><mat-icon>volume_up</mat-icon><span>Omni 1.2 Flash</span></button><button role=menuitem onclick="usa('espera')"><mat-icon>volume_up</mat-icon><span>Veo 3.1 - Lite [Lower Priority]</span></button><button role=menuitem onclick="usa('veo')"><mat-icon>volume_up</mat-icon><span>Veo 3.1 - Lite</span><small>New</small></button></div>
+<div id=deOmni><button role=radio onclick="r=1;pon()">360p</button><button role=radio onclick="r=3;pon()">720p</button>
+<div><span id=dice>8 s</span><div role=slider aria-valuemin=3 aria-valuemax=15 tabindex=0 onkeydown="s+=event.key==='ArrowRight'?1:event.key==='ArrowLeft'?-1:0;pon()">|</div></div></div>
+<div id=deVeo hidden><button role=radio onclick="s=4;pon()">4s</button><button role=radio onclick="s=6;pon()">6s</button><button role=radio aria-checked=true onclick="s=8;pon()">8s</button></div><p id=coste>24 créditos</p></div>
 <div id=subir hidden class="cdk-overlay-pane"><button onclick="entrada.click()"><mat-icon>upload</mat-icon></button><input type=file id=entrada style="display:none" onchange="const b=document.createElement('button');b.setAttribute('role','option');b.textContent=this.files[0].name;b.onclick=()=>{fila.innerHTML='<img>';subir.hidden=true};subir.append(b)"></div>
-<div id=ctx hidden><button role=menuitem onclick="const a=document.createElement('a');a.download='x.mp4';a.href=window.URL.createObjectURL(new Blob(['CLIP '+caja.innerText+' '+f+' '+s+' '+fila.children.length]));a.click()"><mat-icon>download</mat-icon>Descargar</button></div>
-<script>let r=3,s=8,f='';function pon(){dice.textContent=s+' s';coste.textContent=(s*r)+' créditos'}
+<div id=ctx hidden><button role=menuitem onclick="const a=document.createElement('a');a.download='x.mp4';a.href=window.URL.createObjectURL(new Blob(['CLIP '+caja.innerText+' '+f+' '+s+' '+fila.children.length+(m==='omni'?'':' '+m)]));a.click()"><mat-icon>download</mat-icon>Descargar</button></div>
+<script>let r=3,s=8,f='',m='omni';function pon(){dice.textContent=s+' s';coste.textContent=(m==='omni'?s*r:m==='veo'?10:0)+' créditos'}
+function usa(x){m=x;s=8;modelos.hidden=true;deOmni.hidden=x!=='omni';deVeo.hidden=x==='omni';pon()}
 document.addEventListener('keydown',e=>{if(e.key==='Escape'){panel.hidden=true;menu.hidden=true}});
 tarjeta.addEventListener('contextmenu',e=>{e.preventDefault();ctx.hidden=false});
 enviar.onclick=()=>{window.enviados=(window.enviados||0)+1;${extra || "tarjeta.textContent='12%';setTimeout(()=>tarjeta.innerHTML='<mat-icon>play_arrow</mat-icon>listo',300)"}};</script>`;
@@ -132,7 +134,7 @@ test('Flow is driven end to end: format, seconds, reference, cost before sending
     assert.equal(s.correo, 'ana@x.test');
     const destino = join(dir, 'flow.mp4');
     const pasos = [];
-    const r = await generarEnPagina(page, {prompt: 'A storm over\nthe sea', formato: 'horizontal', segundos: 5, resolucion: '720p', referencias: [png], topeCreditos: 15}, {destino, alAvanzar: (p) => pasos.push(p), tiempos: rapido});
+    const r = await generarEnPagina(page, {prompt: 'A storm over\nthe sea', formato: 'horizontal', segundos: 5, resolucion: '720p', modelo: 'Omni 1.2 Flash', referencias: [png], topeCreditos: 15}, {destino, alAvanzar: (p) => pasos.push(p), tiempos: rapido});
     assert.equal(readFileSync(destino, 'utf8').trim(), 'CLIP A storm over the sea 16:9 5 1');
     assert.equal(r.creditos, 15);
     assert.deepEqual(pasos, ['preparando', 'generando', 'descargando']);
@@ -141,13 +143,13 @@ test('Flow is driven end to end: format, seconds, reference, cost before sending
 
 test('Flow never sends a clip that costs more than what was accepted', {skip: !exe, timeout: 60_000}, async () => {
   await conPagina(PAGINA(), async (page) => {
-    await assert.rejects(generarEnPagina(page, {prompt: 'x', formato: 'vertical', segundos: 8, resolucion: '720p', topeCreditos: 10}, {destino: join(dir, 'no.mp4'), tiempos: rapido}), (e) => e.motivo === 'pedido' && /24/.test(e.message));
+    await assert.rejects(generarEnPagina(page, {prompt: 'x', formato: 'vertical', segundos: 8, resolucion: '720p', modelo: 'Omni 1.2 Flash', topeCreditos: 10}, {destino: join(dir, 'no.mp4'), tiempos: rapido}), (e) => e.motivo === 'pedido' && /24/.test(e.message));
     assert.equal(await page.evaluate(() => window.enviados || 0), 0);
   });
 });
 
 test('an unusual activity notice, a spent balance and a changed page are told apart', {skip: !exe, timeout: 90_000}, async () => {
-  const pedido = {prompt: 'x', formato: 'vertical', segundos: 8, resolucion: '720p', topeCreditos: 24};
+  const pedido = {prompt: 'x', formato: 'vertical', segundos: 8, resolucion: '720p', modelo: 'Omni 1.2 Flash', topeCreditos: 24};
   const correr = (html) => conPagina(html, (page) => generarEnPagina(page, pedido, {destino: join(dir, 'no.mp4'), tiempos: rapido}).then(() => null, (e) => e));
   assert.equal((await correr(PAGINA("avisos.textContent='We noticed some unusual activity'"))).motivo, 'inusual');
   assert.equal((await correr(PAGINA("avisos.textContent='No tienes suficientes créditos'"))).motivo, 'saldo');
@@ -220,6 +222,23 @@ test('an answer that arrives cut may have been charged; a redirect is followed w
 test('closing the Flow window halfway counts as possibly charged, not as a refused prompt', {skip: !exe, timeout: 60_000}, async () => {
   await conPagina(PAGINA("tarjeta.textContent='12%'"), async (page) => {
     const alAvanzar = (p) => { if (p === 'generando') setTimeout(() => page.close(), 150); };
-    await assert.rejects(generarEnPagina(page, {prompt: 'x', formato: 'vertical', segundos: 8, resolucion: '720p', topeCreditos: 24}, {destino: join(dir, 'no.mp4'), alAvanzar, tiempos: rapido}), (e) => e.motivo === 'incierto' && /ventana/.test(e.message));
+    await assert.rejects(generarEnPagina(page, {prompt: 'x', formato: 'vertical', segundos: 8, resolucion: '720p', modelo: 'Omni 1.2 Flash', topeCreditos: 24}, {destino: join(dir, 'no.mp4'), alAvanzar, tiempos: rapido}), (e) => e.motivo === 'incierto' && /ventana/.test(e.message));
+  });
+});
+
+test('the models of the account are read from Flow with their price and lengths, and any of them can be used', {skip: !exe, timeout: 60_000}, async () => {
+  await conPagina(PAGINA(), async (page) => {
+    const {modelos, proyecto} = await leerModelosEnPagina(page, {tiempos: rapido});
+    assert.equal(proyecto, `${URL_FLOW}project/p1`);
+    assert.deepEqual(modelos, [
+      {nombre: 'Omni 1.2 Flash', creditos: 24, segundos: 8, duraciones: null, minimo: 3, maximo: 15, resoluciones: ['360p', '720p']},
+      {nombre: 'Veo 3.1 - Lite [Lower Priority]', creditos: 0, segundos: 8, duraciones: [4, 6, 8], minimo: null, maximo: null, resoluciones: []},
+      {nombre: 'Veo 3.1 - Lite', creditos: 10, segundos: 8, duraciones: [4, 6, 8], minimo: null, maximo: null, resoluciones: []}
+    ]);
+    const destino = join(dir, 'veo.mp4');
+    const r = await generarEnPagina(page, {prompt: 'Rain', formato: 'vertical', segundos: 6, resolucion: '720p', modelo: 'Veo 3.1 - Lite', topeCreditos: 10}, {destino, proyecto, tiempos: rapido});
+    assert.equal(r.creditos, 10);
+    assert.equal(readFileSync(destino, 'utf8').trim(), 'CLIP Rain 9:16 6 0 veo', 'not the lower priority one, whose name starts the same');
+    await assert.rejects(generarEnPagina(page, {prompt: 'x', formato: 'vertical', segundos: 8, resolucion: '720p', modelo: 'Veo 9', topeCreditos: 10}, {destino, proyecto, tiempos: rapido}), (e) => e.motivo === 'interfaz' && /Veo 9/.test(e.message));
   });
 });

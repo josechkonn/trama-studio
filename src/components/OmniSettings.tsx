@@ -58,8 +58,9 @@ export const OmniSettings = ({ t, btnPrimary, btnGhost, inputCls }: { t: Theme; 
     return () => { vivo = false; window.clearTimeout(reloj); };
   }, [entrando, pedir]);
 
-  if (!estado) return <p className={`text-[13px] ${t.muted}`}>Leyendo las cuentas de Omni…</p>;
-  const { cuentas, total, hoy, ajustes, pausaFlow, planes, trabajos } = estado;
+  if (!estado) return <p className={`text-[13px] ${t.muted}`}>Leyendo las cuentas de Google Flow…</p>;
+  const { cuentas, modelos, total, hoy, ajustes, pausaFlow, planes, trabajos } = estado;
+  const modeloElegido = modelos.some(m => m.nombre === ajustes.modelo) ? ajustes.modelo : 'auto';
   const flow = cuentas.filter(c => c.tipo === 'flow');
   const api = cuentas.filter(c => c.tipo === 'api');
   const girando = (id: string, Icono: React.ElementType) => ocupado === id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Icono className="w-3.5 h-3.5" />;
@@ -93,7 +94,7 @@ export const OmniSettings = ({ t, btnPrimary, btnGhost, inputCls }: { t: Theme; 
   return (
     <>
       <p className={`text-[13px] ${t.muted}`}>
-        Genera escenas que no puedes grabar y retoca las que sí grabaste. Cuando una cuenta se queda sin créditos, TRAMA sigue con la siguiente.
+        Usa Veo, Omni o cualquier modelo de video que tengan tus cuentas de Google Flow para generar escenas que no puedes grabar y retocar las que sí grabaste. Cuando una cuenta se queda sin créditos, TRAMA sigue con la siguiente.
       </p>
 
       {pausaFlow && (
@@ -119,10 +120,7 @@ export const OmniSettings = ({ t, btnPrimary, btnGhost, inputCls }: { t: Theme; 
               <div className={`text-xs mt-1.5 ${t.muted}`}>en la API oficial</div>
             </div>
           )}
-          <div>
-            <div className="text-2xl font-semibold tabular-nums leading-none">{total.segundos} s</div>
-            <div className={`text-xs mt-1.5 ${t.muted}`}>de video en 720p{total.sinLeer ? ` · ${plural(total.sinLeer, 'cuenta', 'cuentas')} sin leer` : ''}</div>
-          </div>
+          {total.sinLeer > 0 && <div className={`text-xs ${t.muted}`}>{plural(total.sinLeer, 'cuenta', 'cuentas')} sin leer</div>}
         </div>
       </Group>
 
@@ -170,7 +168,22 @@ export const OmniSettings = ({ t, btnPrimary, btnGhost, inputCls }: { t: Theme; 
         </form>
       </Group>
 
-      <Group t={t} title="API oficial de Gemini (de pago)" footer="Unos 0,07 USD por segundo en 720p. Google no deja leer el saldo de una clave: TRAMA descuenta de la cantidad que escribas.">
+      <Group t={t} title="Modelo de video" footer={flow.some(c => c.modelos) ? 'Son los que Flow muestra en tus cuentas. Se vuelven a leer al actualizar el saldo.' : 'Al conectar una cuenta, TRAMA lee en Flow qué modelos tiene.'}>
+        <div role="radiogroup" aria-label="Modelo de video">
+          {[{ nombre: 'auto', detalle: 'El que gasta menos créditos y sirve para cada plano.', clips: 0 }, ...modelos].map(m => (
+            <label key={m.nombre} className="flex items-start gap-3 px-4 py-2.5 cursor-pointer">
+              <input type="radio" name="modelo-flow" className="mt-1 accent-trama-500" checked={modeloElegido === m.nombre} disabled={!!ocupado} onChange={() => void hacer('modelo', '/ajustes', { body: { modelo: m.nombre } })} />
+              <span className="flex-1 min-w-0">
+                <span className="block text-[13px] font-medium">{m.nombre === 'auto' ? 'Automático' : m.nombre}</span>
+                <span className={`block text-xs mt-0.5 ${t.muted}`}>{m.detalle || 'Precio sin leer'}</span>
+              </span>
+              {m.clips > 0 && <span className={`text-xs tabular-nums whitespace-nowrap mt-0.5 ${t.muted}`}>{plural(m.clips, 'clip', 'clips')} de 8 s</span>}
+            </label>
+          ))}
+        </div>
+      </Group>
+
+      <Group t={t} title="Opcional: API oficial de Gemini (de pago)" footer="Unos 0,07 USD por segundo en 720p. Google no deja leer el saldo de una clave: TRAMA descuenta de la cantidad que escribas.">
         {api.map(c => {
           const e = estadoCuenta(c);
           return (
@@ -196,20 +209,22 @@ export const OmniSettings = ({ t, btnPrimary, btnGhost, inputCls }: { t: Theme; 
       </Group>
 
       <Group t={t} title="Cómo gastar">
-        <Row t={t} title="Usar primero" hint="La otra entra cuando la primera no puede.">
-          {elegir(ajustes.preferir, [['flow', 'Flow'], ['api', 'API']], v => void hacer('preferir', '/ajustes', { body: { preferir: v } }), 'Qué usar primero')}
-        </Row>
-        <Row t={t} title="Resolución" hint="720p: 3 créditos por segundo. 360p: 1. En 1080p solo por la API.">
-          {elegir(ajustes.resolucion, [['360p', '360p'], ['720p', '720p'], ['1080p', '1080p']], v => void hacer('resolucion', '/ajustes', { body: { resolucion: v } }), 'Resolución')}
+        {api.length > 0 && (
+          <Row t={t} title="Usar primero" hint="La otra entra cuando la primera no puede.">
+            {elegir(ajustes.preferir, [['flow', 'Flow'], ['api', 'API']], v => void hacer('preferir', '/ajustes', { body: { preferir: v } }), 'Qué usar primero')}
+          </Row>
+        )}
+        <Row t={t} title="Resolución" hint={`360p solo lo hace Omni.${api.length ? ' 1080p, solo la API.' : ''}`}>
+          {elegir(ajustes.resolucion, [['360p', '360p'], ['720p', '720p'], ...(api.length || ajustes.resolucion === '1080p' ? [['1080p', '1080p'] as [string, string]] : [])], v => void hacer('resolucion', '/ajustes', { body: { resolucion: v } }), 'Resolución')}
         </Row>
         <Row t={t} title="Tope por video, en créditos" hint="La IA no puede pasarlo sola.">{numero('topeCreditosVideo', 'Tope de créditos por video')}</Row>
-        <Row t={t} title="Tope por video, en USD" hint="Solo para la API.">{numero('topeUsdVideo', 'Tope de USD por video')}</Row>
+        {api.length > 0 && <Row t={t} title="Tope por video, en USD" hint="Solo para la API.">{numero('topeUsdVideo', 'Tope de USD por video')}</Row>}
       </Group>
 
       {trabajos.length > 0 && (
         <Group t={t} title="Últimos clips">
           {trabajos.slice(0, 6).map(j => (
-            <Row key={j.id} t={t} title={j.archivo} hint={j.error || `${j.tarea === 'retocar' ? 'Retoque' : 'Generado'} · ${j.segundos} s · ${j.coste.usd ? `${j.coste.usd.toFixed(2)} USD` : `${j.coste.creditos} créditos`}${j.cuenta ? ` · ${j.cuenta}` : ''}`}>
+            <Row key={j.id} t={t} title={j.archivo} hint={j.error || `${j.tarea === 'retocar' ? 'Retoque' : 'Generado'}${j.modelo ? ` con ${j.modelo}` : ''} · ${j.segundos} s · ${j.coste.usd ? `${j.coste.usd.toFixed(2)} USD` : `${j.coste.creditos} créditos`}${j.cuenta ? ` · ${j.cuenta}` : ''}`}>
               <Status t={t} ok={j.estado === 'lista'}>{estadoTrabajo(j)}</Status>
               {j.estado === 'en-fila' && <button type="button" className={btnGhost} onClick={() => void hacer(`cancelar:${j.id}`, `/trabajos/${j.id}/cancelar`, { method: 'POST' })}>Cancelar</button>}
             </Row>

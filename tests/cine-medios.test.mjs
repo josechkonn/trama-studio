@@ -125,13 +125,13 @@ test('a scene that cannot be filmed may be fully generated when it says why; wit
   assert.doesNotMatch(salida(generada('imposible: un horno del tamaño de la calle no existe; ')), /Escena E1:/);
 });
 
-test('the creator decides whether Omni is used, only for the impossible, or also to retouch takes', () => {
+test('the creator decides whether AI video is used, only for the impossible, or also to retouch takes', () => {
   conProyecto('tension-renuncia', {}, (dir) => {
     const con = (omni) => { writeFileSync(join(dir, 'ajustes-estilo.json'), JSON.stringify({ omni })); return check('guion', dir); };
     assert.equal(con('imposibles').codigo, 0);
     const no = con('no');
     assert.equal(no.codigo, 1);
-    assert.match(no.salida, /Omni.*Plano.* 6/s);
+    assert.match(no.salida, /Video con IA.*Plano.* 6/s);
   });
   conProyecto('tension-renuncia', { 'guion.md': [['solo aquí: traga saliva', 'retoque: quitar el cable de la pared; solo aquí: traga saliva']] }, (dir) => {
     assert.equal(check('guion', dir).codigo, 0);

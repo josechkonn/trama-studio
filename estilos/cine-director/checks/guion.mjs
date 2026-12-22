@@ -183,7 +183,7 @@ for (let i = 1; i < planos.length; i++) {
 }
 
 // Story, not mood: every scene shows at least one concrete fact (object, screen or recorded detail) marked «hecho:».
-// A shot that nobody can film says why («imposible: …»): then it can carry its scene (Gemini Omni or 3D).
+// A shot that nobody can film says why («imposible: …»): then it can carry its scene (Google Flow or 3D).
 const imposible = f => ['generado-ia', '3d'].includes(fuenteDe(f)) && nota(f, 'imposible').length > 3;
 const porEscena = {};
 for (const p of planos) (porEscena[norm(col(p.f, 'escena'))] ||= []).push(p.f);
@@ -202,10 +202,10 @@ if (reloj && durPantalla / reloj > vocab.pantallaMaxFraccion + 1e-6)
 
 // Medium balance chosen by the creator in the studio («mezcla»).
 const ajustes = (() => { try { return JSON.parse(leer(dir, 'ajustes-estilo.json', {obligatorio: false}) || '{}'); } catch { return {}; } })();
-// «Omni» selector: what may be generated or retouched with AI video.
+// «Video con IA» selector: what may be generated or retouched with AI video.
 const generados = planos.filter(p => fuenteDe(p.f) === 'generado-ia').map(p => p.id);
 const retocados = planos.filter(p => nota(p.f, 'retoque')).map(p => p.id);
-if (ajustes.omni === 'no' && generados.length) errores.push(`El creador puso Omni en «No» y hay planos generados con IA (Planos ${generados.join(', ')}). Pásalos a cámara, digital o 3D.`);
+if (ajustes.omni === 'no' && generados.length) errores.push(`El creador puso «Video con IA» en «No» y hay planos generados con IA (Planos ${generados.join(', ')}). Pásalos a cámara, digital o 3D.`);
 if (['no', 'imposibles'].includes(ajustes.omni) && retocados.length) errores.push(`El creador no quiere retoque con IA y lo piden los Planos ${retocados.join(', ')}. Quita «retoque: …» y resuélvelo en el rodaje.`);
 const sinRazon = planos.filter(p => fuenteDe(p.f) === 'generado-ia' && !imposible(p.f)).map(p => p.id);
 if (sinRazon.length) avisos.push(`Planos ${sinRazon.join(', ')}: generados con IA sin decir por qué no se graban. Escribe en acción «imposible: …»; si se pueden grabar, se graban.`);

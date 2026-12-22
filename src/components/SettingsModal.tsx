@@ -816,7 +816,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     },
     {
       title: 'Video con IA',
-      items: [{ id: 'omni', label: 'Gemini Omni', icon: Clapperboard }]
+      items: [{ id: 'omni', label: 'Google Flow', icon: Clapperboard }]
     },
     {
       title: 'Audio',

@@ -11,6 +11,8 @@ export interface CuentaOmni {
   descansa: { motivo: 'saldo' | 'limite'; hasta: number | null } | null;
   // Flow
   correo?: string;
+  /** Video models Flow showed in this account; null until they are read. */
+  modelos?: string[] | null;
   plan?: string;
   creditos?: number | null;
   saldo?: { creditos: number; renueva: number | null; leido: number } | null;
@@ -26,6 +28,7 @@ export interface TrabajoOmni {
   estado: 'en-fila' | 'generando' | 'lista' | 'error';
   paso: string | null;
   tarea: 'generar' | 'retocar';
+  modelo?: string;
   archivo: string;
   segundos: number;
   coste: { creditos: number; usd: number };
@@ -34,9 +37,12 @@ export interface TrabajoOmni {
   creado: number;
 }
 
+export interface ModeloFlow { nombre: string; detalle: string; retoca: boolean; clips: number }
+
 export interface EstadoOmni {
   cuentas: CuentaOmni[];
-  ajustes: { preferir: 'flow' | 'api'; resolucion: string; topeCreditosVideo: number; topeUsdVideo: number };
+  modelos: ModeloFlow[];
+  ajustes: { modelo: string; preferir: 'flow' | 'api'; resolucion: string; topeCreditosVideo: number; topeUsdVideo: number };
   pausaFlow: { aviso: string; hasta: number } | null;
   total: { creditos: number; sinLeer: number; usd: number; segundos: number };
   hoy: { clips: number; creditos: number; usd: number };
@@ -46,7 +52,7 @@ export interface EstadoOmni {
 
 export type RespuestaOmni = EstadoOmni & { success: boolean; error?: string; abierta?: string; conexion?: 'cerrada' | 'esperando' | 'lista' };
 
-/** Accounts and balance of Gemini Omni. Every place that shows them is refreshed when any of them changes something. */
+/** Accounts, models and balance of Google Flow. Every place that shows them is refreshed when any of them changes something. */
 export function useOmni() {
   const [estado, setEstado] = useState<EstadoOmni | null>(null);
 

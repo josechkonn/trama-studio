@@ -6,7 +6,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import { createServer } from 'node:net';
 import { join } from 'node:path';
 import { navegadoresSistema } from '../plataforma.mjs';
-import { MODELO_FLOW } from './costos.mjs';
+import { modeloConocido } from './costos.mjs';
 import { ErrorOmni } from './errores.mjs';
 
 export const URL_FLOW = 'https://flow.google.com/';
@@ -27,6 +27,7 @@ const UI = {
   ajustes: `${CAJA}button:has(mat-icon:text-matches("^crop_"))`,
   opcion: (icono) => `[role=radio]:has(mat-icon:text-is("${icono}"))`,
   modelos: conIcono('arrow_drop_down'),
+  modelo: '[role=menuitem]:visible',
   adjuntar: conIcono('add', CAJA),
   huecos: `${CAJA}button.empty-chip`,
   puestos: `${CAJA}.prompt-top-row img, ${CAJA}.prompt-top-row video`,
@@ -83,7 +84,7 @@ async function ir(page, url) {
   try { await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 60_000 }); }
   catch (e) { throw new ErrorOmni('red', `Flow no cargó (${String(e.message).split('\n')[0]}). No se gastó nada.`); }
   await page.waitForLoadState('networkidle', { timeout: 15_000 }).catch(() => {});
-  if (fueraDeSesion(page.url())) throw new ErrorOmni('sesion', 'La sesión de esta cuenta se cerró en Flow. Vuelve a conectarla en Opciones → Gemini Omni.');
+  if (fueraDeSesion(page.url())) throw new ErrorOmni('sesion', 'La sesión de esta cuenta se cerró en Flow. Vuelve a conectarla en Opciones → Google Flow.');
 }
 
 /** { creditos, renueva, correo } of the signed-in account. */
@@ -105,15 +106,18 @@ export async function leerSaldoEnPagina(page) {
   return { ...saldo, correo };
 }
 
+const segundosDeBarra = (barra) => barra.evaluate((el) => {
+  let e = el;
+  while (e.parentElement && !/\d+\s*s\b/.test(e.innerText)) e = e.parentElement;
+  return Number(e.innerText.match(/(\d+)\s*s\b/)?.[1]);
+});
+
+// Some models offer their lengths as buttons (Veo: 4, 6 and 8 s) and others as a slider (Omni).
 async function ponerSegundos(page, segundos) {
   const exacto = page.getByRole('radio', { name: new RegExp(`^${segundos}\\s*s$`) });
   if (await exacto.count()) return exacto.first().click();
   const barra = page.getByRole('slider').first();
-  const actual = () => barra.evaluate((el) => {
-    let e = el;
-    while (e.parentElement && !/\d+\s*s\b/.test(e.innerText)) e = e.parentElement;
-    return Number(e.innerText.match(/(\d+)\s*s\b/)?.[1]);
-  });
+  const actual = () => segundosDeBarra(barra);
   await barra.focus({ timeout: TIEMPOS.control }).catch(() => { throw cambio('la duración'); });
   for (let i = 0; i < 20; i++) {
     const va = await actual();
@@ -125,18 +129,31 @@ async function ponerSegundos(page, segundos) {
   throw cambio(`cómo poner ${segundos} s`);
 }
 
-/** Sets video, format, model, resolution and length, and returns the cost Flow shows, once it stops changing. */
-async function configurar(page, p, t) {
-  await clic(page, UI.ajustes, 'los ajustes del video', { tiempo: t.control });
-  await clic(page, UI.opcion('videocam'), 'la opción de video', { tiempo: t.control });
-  await clic(page, UI.opcion(p.primerCuadro ? 'crop_free' : 'chrome_extension'), 'el tipo de entrada', { tiempo: t.control });
-  await clic(page, UI.opcion(FORMATO[p.formato] || FORMATO.vertical), 'el formato', { ultimo: true, tiempo: t.control });
-  await page.getByRole('radio', { name: 'x1', exact: true }).click({ timeout: t.control }).catch(() => { throw cambio('la cantidad de resultados'); });
+/** Opens the list of models and returns the name of each one, in order, as the user reads it. */
+async function abrirModelos(page, t) {
   await clic(page, UI.modelos, 'la lista de modelos', { tiempo: t.control });
-  await page.getByRole('menuitem', { name: MODELO_FLOW }).first().click({ timeout: t.control }).catch(() => { throw cambio(`el modelo ${MODELO_FLOW}`); });
-  await page.getByRole('radio', { name: p.resolucion, exact: true }).click({ timeout: t.control }).catch(() => { throw cambio(`la resolución ${p.resolucion}`); });
-  // A retouch lasts what the take lasts: there is no length to choose.
-  if (!p.video) await ponerSegundos(page, p.segundos);
+  const filas = page.locator(UI.modelo);
+  await filas.first().waitFor({ timeout: t.control }).catch(() => { throw cambio('la lista de modelos'); });
+  const textos = await filas.evaluateAll((els) => els.map((el) => {
+    const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    const partes = [];
+    while (w.nextNode()) { const x = w.currentNode.textContent.trim(); if (x && !w.currentNode.parentElement.closest('mat-icon')) partes.push(x); }
+    return partes;
+  }));
+  const nombres = [];
+  for (const partes of textos) nombres.push(nombres.includes(partes[0]) ? partes.join(' ') : partes[0] || '');
+  return nombres.map((n) => modeloConocido(n)?.nombre || n);
+}
+
+async function elegirModelo(page, nombre, t) {
+  const nombres = await abrirModelos(page, t);
+  const i = nombres.indexOf(nombre);
+  if (i < 0) throw new ErrorOmni('interfaz', `Esta cuenta no muestra el modelo ${nombre} en Flow. Muestra: ${nombres.join(', ')}. No se gastó nada.`);
+  await page.locator(UI.modelo).nth(i).click({ timeout: t.control }).catch(() => { throw cambio(`el modelo ${nombre}`); });
+}
+
+/** The cost Flow shows for what is configured, once it stops changing; null when it shows none. */
+async function leerCoste(page, t) {
   const coste = () => page.locator('[role=radio]').first().evaluate((el) => {
     let e = el;
     while (e.parentElement && e.parentElement !== document.body && !/cr[eé]dit/i.test(e.innerText)) e = e.parentElement;
@@ -149,9 +166,66 @@ async function configurar(page, p, t) {
     if (otro !== null && otro === ultimo) break;
     ultimo = otro;
   }
-  await page.keyboard.press('Escape');
-  if (ultimo === null) throw cambio('cuánto cuesta el clip');
   return ultimo;
+}
+
+/** Opens the project TRAMA works in, or a new one, ready to ask for clips. Returns its address. */
+async function abrirProyecto(page, proyecto) {
+  await ir(page, proyecto || URL_FLOW);
+  if (!/\/project\//.test(page.url())) {
+    await clic(page, UI.nuevoProyecto, 'el botón de proyecto nuevo');
+    await page.waitForURL(/\/project\//, { timeout: 30_000 }).catch(() => { throw new ErrorOmni('interfaz', 'Flow no abrió un proyecto. Si es la primera vez con esta cuenta, usa «Abrir Flow» y acepta su aviso. No se gastó nada.'); });
+  }
+  await page.locator(UI.texto).first().waitFor({ timeout: 30_000 }).catch(() => { throw cambio('la caja de texto'); });
+  return page.url().split('?')[0];
+}
+
+/**
+ * The video models this account has in Flow, each with the price, lengths and sizes its controls show, so a model Google
+ * adds tomorrow can be used without changing TRAMA. Nothing is generated. Returns { modelos, proyecto }.
+ */
+export async function leerModelosEnPagina(page, { proyecto = null, tiempos = {} } = {}) {
+  const t = { ...TIEMPOS, control: 5000, ...tiempos };
+  const suyo = await abrirProyecto(page, proyecto);
+  await clic(page, UI.ajustes, 'los ajustes del video', { tiempo: t.control });
+  await clic(page, UI.opcion('videocam'), 'la opción de video', { tiempo: t.control });
+  const modelos = [];
+  const nombres = await abrirModelos(page, t);
+  for (const [i, nombre] of nombres.entries()) {
+    if (i) await abrirModelos(page, t);
+    await page.locator(UI.modelo).nth(i).click({ timeout: t.control });
+    const creditos = await leerCoste(page, t);
+    const botones = (await page.locator('[role=radio]:visible').allInnerTexts()).map((x) => x.trim());
+    const duraciones = botones.map((x) => Number(x.match(/^(\d+)\s*s$/)?.[1])).filter(Boolean);
+    const barra = page.getByRole('slider').first();
+    const hayBarra = !duraciones.length && await barra.count() > 0;
+    const [minimo, maximo] = hayBarra ? await barra.evaluate((el) => [el.getAttribute('aria-valuemin') ?? el.min, el.getAttribute('aria-valuemax') ?? el.max].map((v) => Number(v) || null)) : [null, null];
+    const marcada = Number((await page.locator('[role=radio][aria-checked=true]:visible').allInnerTexts()).map((x) => x.trim().match(/^(\d+)\s*s$/)?.[1]).find(Boolean));
+    const segundos = hayBarra ? await segundosDeBarra(barra) || null : marcada || duraciones.at(-1) || null;
+    if (nombre) modelos.push({ nombre, creditos, segundos, duraciones: duraciones.length ? duraciones : null, minimo, maximo, resoluciones: botones.filter((x) => /^(\d{3,4}p|4k)$/i.test(x)) });
+  }
+  await page.keyboard.press('Escape');
+  return { modelos, proyecto: suyo };
+}
+
+/** Sets video, format, model, resolution and length, and returns the cost Flow shows. */
+async function configurar(page, p, t) {
+  await clic(page, UI.ajustes, 'los ajustes del video', { tiempo: t.control });
+  await clic(page, UI.opcion('videocam'), 'la opción de video', { tiempo: t.control });
+  await clic(page, UI.opcion(p.primerCuadro ? 'crop_free' : 'chrome_extension'), 'el tipo de entrada', { tiempo: t.control });
+  await clic(page, UI.opcion(FORMATO[p.formato] || FORMATO.vertical), 'el formato', { ultimo: true, tiempo: t.control });
+  await page.getByRole('radio', { name: 'x1', exact: true }).click({ timeout: t.control }).catch(() => { throw cambio('la cantidad de resultados'); });
+  await elegirModelo(page, p.modelo, t);
+  // A model with a single size does not show the choice.
+  const tamano = page.getByRole('radio', { name: p.resolucion, exact: true });
+  const unico = modeloConocido(p.modelo)?.resoluciones.length === 1 || (!modeloConocido(p.modelo) && p.resolucion === '720p' && !await tamano.count());
+  if (!unico) await tamano.click({ timeout: t.control }).catch(() => { throw cambio(`la resolución ${p.resolucion}`); });
+  // A retouch lasts what the take lasts: there is no length to choose.
+  if (!p.video) await ponerSegundos(page, p.segundos);
+  const creditos = await leerCoste(page, t);
+  await page.keyboard.press('Escape');
+  if (creditos === null) throw cambio('cuánto cuesta el clip');
+  return creditos;
 }
 
 async function subirArchivo(page, boton, ruta) {
@@ -209,14 +283,7 @@ async function esperarClip(page, tarjeta, antes, t) {
 export async function generarEnPagina(page, pedido, { destino, proyecto = null, alAvanzar = () => {}, tiempos = {} } = {}) {
   const t = { ...TIEMPOS, ...tiempos };
   alAvanzar('preparando');
-  await ir(page, proyecto || URL_FLOW);
-  const enProyecto = () => /\/project\//.test(page.url());
-  if (!enProyecto()) {
-    await clic(page, UI.nuevoProyecto, 'el botón de proyecto nuevo');
-    await page.waitForURL(/\/project\//, { timeout: 30_000 }).catch(() => { throw new ErrorOmni('interfaz', 'Flow no abrió un proyecto. Si es la primera vez con esta cuenta, usa «Abrir Flow» y acepta su aviso. No se gastó nada.'); });
-  }
-  const suyo = page.url().split('?')[0];
-  await page.locator(UI.texto).first().waitFor({ timeout: 30_000 }).catch(() => { throw cambio('la caja de texto'); });
+  const suyo = await abrirProyecto(page, proyecto);
   const creditos = await configurar(page, pedido, t);
   if (creditos > pedido.topeCreditos) throw new ErrorOmni('pedido', `Flow pide ${creditos} créditos y lo previsto eran ${pedido.topeCreditos}. No lo envié.`);
   await adjuntar(page, pedido);
@@ -359,7 +426,14 @@ export class NavegadorFlow {
     await browser?.close().catch(() => {});
   }
 
-  leerSaldo(cuenta) { return this.con(cuenta, leerSaldoEnPagina); }
+  /** The balance and, when asked, the models of the account. Not being able to read the models does not lose the balance. */
+  leerSaldo(cuenta, { conModelos = false } = {}) {
+    return this.con(cuenta, async (page) => {
+      const saldo = await leerSaldoEnPagina(page);
+      const m = conModelos ? await leerModelosEnPagina(page, { proyecto: cuenta.proyectoFlow || null }).catch((e) => ({ avisoModelos: e.message })) : {};
+      return { ...saldo, ...m };
+    });
+  }
   generar(cuenta, pedido, opciones) {
     return this.con(cuenta, async (page) => {
       const r = await generarEnPagina(page, pedido, { ...opciones, proyecto: cuenta.proyectoFlow || null });

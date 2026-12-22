@@ -6,7 +6,7 @@ Se lee al escribir el tratamiento y el guion. Este estilo no es «todo filmado»
 1. **¿Lo que hay que ver ya existe como archivo?** (un video, una foto, una captura, un mensaje, un dato). Entonces es **digital**: se ve entero, nítido y puede compararse. Filmar un monitor que lo reproduce solo le quita calidad.
 2. **¿La frase habla de algo que pasa en un lugar, pesa, se toca o le ocurre a una persona?** Entonces es **cámara**.
 3. **¿La cámara añade algo a una pantalla?** Solo entonces se filma: `mano` (alguien la usa y el gesto importa), `reacción` (cara y pantalla en el mismo cuadro), `lugar` (dónde está esa pantalla cuenta la historia), `aparato` (el aparato es el protagonista) o `directo` (pasa en ese momento y no hay archivo). Se escribe «medio: mano — el dedo que no se atreve a pulsar».
-4. **¿Es imposible de rodar y no existe?** `generado-ia` (Gemini Omni), `3d` o `recorte+fondo`. En acción: «imposible: …» con el motivo real (otra época, otra escala, peligroso, un lugar al que no se llega). «Me ahorra grabarlo» no es un motivo.
+4. **¿Es imposible de rodar y no existe?** `generado-ia` (Google Flow), `3d` o `recorte+fondo`. En acción: «imposible: …» con el motivo real (otra época, otra escala, peligroso, un lugar al que no se llega). «Me ahorra grabarlo» no es un motivo.
 5. **¿La toma vale y solo falla algo del entorno?** Se graba igual y se retoca: «retoque: quitar el cable de la pared».
 
 | la frase dice… | medio | por qué |
@@ -36,9 +36,9 @@ Momentos: **frase** (el clip es una palabra más de la frase), **pleno** (llena 
 2. `crear_escena_digital`: deja material/GR<plano>.mp4 y su fila en material/indice.md. No lleva toma.
 3. En el montaje se vuelve a ajustar sola a la voz real y al formato elegido. Se escribe entera con su voz: no lleva subtítulos encima.
 
-## Planos con Gemini Omni
-El selector «Omni» manda: No · Solo imposibles · Imposibles y retoque. Herramientas: `saldo_omni`, `generar_escena_omni`, `retocar_toma_omni`, `estado_omni`.
-1. Al escribir el guion mira `saldo_omni`: 720p cuesta 3 créditos por segundo. Si no alcanza, menos segundos o menos planos, no peor idea.
+## Planos con Google Flow (Veo, Omni…)
+El selector «Video con IA» manda: No · Solo imposibles · Imposibles y retoque. Herramientas: `saldo_omni`, `generar_escena_omni`, `retocar_toma_omni`, `estado_omni`.
+1. Al escribir el guion mira `saldo_omni`: dice qué modelos hay, qué cuestan y para cuántos clips alcanza. No elijas `modelo` salvo que el creador pida uno: sin él sale el más barato que sirve. Veo hace clips de 4, 6 u 8 s; Omni, de 3 a 15 s, y es el que retoca. Si no alcanza, menos segundos o menos planos, no peor idea.
 2. Con el guion aprobado, di qué planos se generan o retocan y el total de créditos. Espera el sí del creador.
 3. **Generar:** el prompt lleva la ficha del plano (escala, ángulo, movimiento, lente, luz, paleta) y el grano del estilo. Si sigue a una toma real, `primerCuadro` es un fotograma de esa toma: así no salta la luz ni el lugar.
 4. **Retocar:** solo el tramo que se usa (`desde`, `hasta`), una cosa por retoque, y escribe qué se queda igual. La cara, el cuerpo y lo que hizo la persona no se tocan. La toma original se conserva.

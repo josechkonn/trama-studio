@@ -1,4 +1,4 @@
-// The MCP `omni`: how a style's AI makes and retouches clips. It only talks to TRAMA's own server, which keeps the accounts
+// The MCP `omni`: how a style's AI makes and retouches clips with the models of Google Flow (Veo, Omni…). It only talks to TRAMA's own server, which keeps the accounts
 // and the queue. Each call waits 40 s at most (Codex cuts a tool at 60) and then gives an id to go on with estado_omni.
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -9,13 +9,14 @@ import { decirCoste } from './costos.mjs';
 const ESPERA = 40;
 const texto = (description) => ({ type: 'string', description });
 const cifra = (description) => ({ type: 'number', description });
+const MODELO = texto('Modelo de Flow para este clip («Veo 3.1 - Lite», «Omni 1.2 Flash» u otro de los que lista saldo_omni). Solo si el creador pidió uno o el plano lo necesita; sin él se usa el que eligió en Opciones, o el que gasta menos y sirve');
 const PROMPT = 'En inglés: sujeto y acción, escala y ángulo, un movimiento de cámara, luz y paleta';
 
 const HERRAMIENTAS = [
-  { name: 'saldo_omni', description: 'Cuántos créditos y USD quedan en las cuentas de Gemini Omni, para cuántos segundos alcanzan y cuánto lleva gastado este video. Úsala antes de planear planos generados o retocados.', inputSchema: { type: 'object', properties: {} } },
+  { name: 'saldo_omni', description: 'Cuántos créditos quedan en las cuentas de Google Flow, qué modelos de video hay (Veo, Omni…), cuánto cuesta cada uno, para cuántos clips alcanza y cuánto lleva gastado este video. Úsala antes de planear planos generados o retocados.', inputSchema: { type: 'object', properties: {} } },
   {
     name: 'generar_escena_omni',
-    description: 'Genera con Gemini Omni un plano que no se puede grabar (3 a 15 s; más de 10 s pide un plan de Google AI) y lo deja en el proyecto. Gasta saldo real: 3 créditos por segundo en 720p. Devuelve una hoja de fotogramas para revisarlo.',
+    description: 'Genera en Google Flow (Veo, Omni u otro modelo de la cuenta) un plano que no se puede grabar y lo deja en el proyecto. Gasta créditos reales: mira saldo_omni. De 3 a 15 s según el modelo: Veo hace 4, 6 u 8 s; más de 10 s pide un plan de Google AI. Devuelve una hoja de fotogramas para revisarlo.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -23,7 +24,8 @@ const HERRAMIENTAS = [
         nombre: texto('O un nombre corto (letras, números y guiones): deja recursos/omni/<nombre>.mp4'),
         prompt: texto(PROMPT),
         segundos: cifra('Duración del plano más 1 s, de 3 a 15'),
-        resolucion: { type: 'string', enum: ['360p', '720p', '1080p', '4k'], description: 'Por defecto la que eligió el usuario. 360p sirve para probar una idea barata; 1080p y 4k solo salen con clave de API' },
+        modelo: MODELO,
+        resolucion: { type: 'string', enum: ['360p', '720p', '1080p', '4k'], description: 'Por defecto la que eligió el usuario. 360p sirve para probar una idea barata y solo lo hace Omni; 1080p y 4k solo salen con clave de API' },
         formato: { type: 'string', enum: ['vertical', 'horizontal'], description: 'Por defecto el del proyecto' },
         primerCuadro: texto('Imagen del proyecto con la que empieza el clip (p. ej. un fotograma de la toma anterior)'),
         ultimoCuadro: texto('Imagen con la que termina (necesita primerCuadro; hasta 10 s)'),
@@ -34,7 +36,7 @@ const HERRAMIENTAS = [
   },
   {
     name: 'retocar_toma_omni',
-    description: 'Retoca con Gemini Omni un tramo de una toma grabada (3 a 15 s): quitar un cable, cambiar el fondo, la hora o el clima, añadir un objeto. Guarda una copia <toma>_omni.mp4 con la voz real; la original no se toca y el montaje usa la retocada.',
+    description: 'Retoca en Google Flow, con un modelo que edita video (Omni), un tramo de una toma grabada (3 a 15 s): quitar un cable, cambiar el fondo, la hora o el clima, añadir un objeto. Guarda una copia <toma>_omni.mp4 con la voz real; la original no se toca y el montaje usa la retocada.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -61,7 +63,7 @@ export function crearManejadorOmni({ url, proyecto, formato = 'vertical' }) {
   const contar = ({ trabajo: t }) => {
     if (t.estado === 'error') throw new Error(`${t.archivo} no salió: ${t.error}${t.motivo === 'incierto' ? ' No lo pidas otra vez sin que el creador lo revise.' : ''}`);
     if (t.estado !== 'lista') return `${t.archivo}: ${t.estado === 'en-fila' ? 'espera su turno' : `se está haciendo (${t.paso || 'generando'})`} con id "${t.id}". Llama a estado_omni con ese id para esperarlo; mientras, sigue con lo que no lo necesita.`;
-    const partes = [{ type: 'text', text: [`Listo: ${t.archivo} (${t.duracion} s, ${decirCoste(t.coste)}, cuenta ${t.cuenta}).`, ...t.avisos.map((a) => `⚠ ${a}`), 'Mira los fotogramas: si algo está deformado o no cuenta el plano, corrige el prompt y rehazlo una sola vez.'].join('\n') }];
+    const partes = [{ type: 'text', text: [`Listo: ${t.archivo} (${t.duracion} s, ${t.modelo}, ${decirCoste(t.coste)}, cuenta ${t.cuenta}).`, ...t.avisos.map((a) => `⚠ ${a}`), 'Mira los fotogramas: si algo está deformado o no cuenta el plano, corrige el prompt y rehazlo una sola vez.'].join('\n') }];
     if (t.hoja) partes.push({ type: 'image', data: readFileSync(join(proyecto, t.hoja)).toString('base64'), mimeType: 'image/jpeg' });
     return partes;
   };
@@ -69,13 +71,16 @@ export function crearManejadorOmni({ url, proyecto, formato = 'vertical' }) {
   const llamadas = {
     async saldo_omni() {
       const e = await pedir(`/api/omni?proyecto=${encodeURIComponent(proyecto)}`);
-      if (!e.cuentas.length) return 'No hay cuentas de Gemini Omni. El creador las conecta en Opciones → Gemini Omni; mientras tanto, planea esos planos grabados, digitales o en 3D.';
-      const { total, ajustes, gastado } = e;
+      if (!e.cuentas.length) return 'No hay cuentas de Google Flow. El creador las conecta en Opciones → Google Flow; mientras tanto, planea esos planos grabados, digitales o en 3D.';
+      const { total, ajustes, gastado, modelos } = e;
       return [
-        `Quedan ${total.creditos} créditos de Flow${total.usd ? ` y ${total.usd.toFixed(2)} USD de API` : ''}: alcanzan para ${total.segundos} s de 720p en total.${total.sinLeer ? ` ${total.sinLeer} cuenta(s) más sin saldo leído todavía.` : ''}`,
+        `Quedan ${total.creditos} créditos de Flow${total.usd ? ` y ${total.usd.toFixed(2)} USD de API` : ''}.${total.sinLeer ? ` ${total.sinLeer} cuenta(s) más sin saldo leído todavía.` : ''}`,
         ...e.cuentas.filter((c) => c.activa).map((c) => `- ${c.nombre}: ${c.tipo === 'api' ? `${c.quedaUsd.toFixed(2)} USD` : c.creditos === null ? 'saldo sin leer' : `${c.creditos} créditos (${c.planNombre})`}${c.sesion === 'cerrada' ? ' · hay que volver a entrar' : ''}${c.descansa ? ' · en espera' : ''}`),
+        'Modelos de video:',
+        ...modelos.map((m) => `- ${m.nombre}: ${m.detalle || 'precio sin leer'}. Alcanza para ${m.clips} clips de 8 s${m.nombre === ajustes.modelo ? ' · el que eligió el creador' : ''}`),
+        ajustes.modelo === 'auto' ? 'Sin «modelo», cada clip usa el que gasta menos y sirve para el plano.' : '',
         e.pausaFlow ? `Flow está en pausa: ${e.pausaFlow.aviso}` : '',
-        `Este video lleva ${gastado.creditos} créditos${gastado.usd ? ` y ${gastado.usd.toFixed(2)} USD` : ''} de un tope de ${ajustes.topeCreditosVideo} créditos y ${ajustes.topeUsdVideo} USD. Coste: 720p = 3 créditos/s (6 desde el segundo 11), 360p = 1 crédito/s.`
+        `Este video lleva ${gastado.creditos} créditos${gastado.usd ? ` y ${gastado.usd.toFixed(2)} USD` : ''} de un tope de ${ajustes.topeCreditosVideo} créditos${total.usd ? ` y ${ajustes.topeUsdVideo} USD` : ''}.`
       ].filter(Boolean).join('\n');
     },
     generar_escena_omni: crear('generar'),
@@ -83,7 +88,7 @@ export function crearManejadorOmni({ url, proyecto, formato = 'vertical' }) {
     async estado_omni({ id } = {}) {
       if (id) return contar(await pedir(`/api/omni/trabajos/${encodeURIComponent(id)}?espera=${ESPERA}`));
       const { trabajos } = await pedir(`/api/omni?proyecto=${encodeURIComponent(proyecto)}`);
-      return trabajos.map((t) => `${t.id} · ${t.archivo} · ${t.estado}${t.error ? `: ${t.error}` : ''}`).join('\n') || 'Este proyecto no tiene clips de Omni.';
+      return trabajos.map((t) => `${t.id} · ${t.archivo} · ${t.estado}${t.error ? `: ${t.error}` : ''}`).join('\n') || 'Este proyecto no tiene clips de Flow.';
     }
   };
   return {

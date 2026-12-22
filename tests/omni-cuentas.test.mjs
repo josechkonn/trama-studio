@@ -3,12 +3,15 @@ import {after, before, test} from 'node:test';
 import {mkdtempSync, readFileSync, rmSync, statSync} from 'node:fs';
 import os from 'node:os';
 import {join} from 'node:path';
-import {costeDe, segundosQueAlcanzan} from '../resources/motor/omni/costos.mjs';
+import {clipDeFlow, costeDe, resolverModelo, segundosQueAlcanzan} from '../resources/motor/omni/costos.mjs';
 import {GestorCuentasOmni} from '../resources/motor/omni/cuentas.mjs';
 
 let dir;
 let reloj;
 const HORA = 3600_000;
+const OMNI = 'Omni 1.2 Flash';
+const VEO = 'Veo 3.1 - Lite';
+// Most tests look at the balance with one model; «auto» has tests of its own.
 const nuevo = () => new GestorCuentasOmni(mkdtempSync(join(dir, 'g-')), {ahora: () => reloj});
 before(() => { dir = mkdtempSync(join(os.tmpdir(), 'omni-cuentas-')); reloj = Date.UTC(2026, 11, 21, 12); });
 after(() => rmSync(dir, {recursive: true, force: true}));
@@ -30,9 +33,9 @@ test('a request goes to the account that can pay it, using first what expires fi
   g.anotarSaldo(a.id, {creditos: 10, renueva: reloj + HORA});
   g.anotarSaldo(b.id, {creditos: 50, renueva: reloj + 5 * HORA});
   g.anotarSaldo(c.id, {creditos: 900, renueva: null});
-  assert.equal(g.elegir({segundos: 8, resolucion: '720p'}).cuenta.id, b.id, '10 credits are not enough; the daily ones go before the monthly ones');
-  assert.equal(g.elegir({segundos: 3, resolucion: '720p'}).cuenta.id, a.id, 'a short clip uses up what is left of the first one');
-  assert.equal(g.elegir({segundos: 12, resolucion: '720p'}).cuenta.id, c.id, 'more than 10 s needs a plan');
+  assert.equal(g.elegir({modelo: OMNI, segundos: 8, resolucion: '720p'}).cuenta.id, b.id, '10 credits are not enough; the daily ones go before the monthly ones');
+  assert.equal(g.elegir({modelo: OMNI, segundos: 3, resolucion: '720p'}).cuenta.id, a.id, 'a short clip uses up what is left of the first one');
+  assert.equal(g.elegir({modelo: OMNI, segundos: 12, resolucion: '720p'}).cuenta.id, c.id, 'more than 10 s needs a plan');
 });
 
 test('when the balance of an account runs out the next one takes over, and says when it comes back', () => {
@@ -78,10 +81,10 @@ test('Flow goes first unless the user prefers the API; 1080p can only be done by
   const f = g.agregarFlow({correo: 'a@x.test'});
   g.anotarSaldo(f.id, {creditos: 50, renueva: reloj + HORA});
   const k = g.agregarApi({clave: 'AIzaABCDEFGHIJKLMNOP', presupuestoUsd: 5});
-  assert.equal(g.elegir({segundos: 5, resolucion: '720p'}).cuenta.id, f.id);
-  assert.equal(g.elegir({segundos: 5, resolucion: '1080p'}).cuenta.id, k.id);
+  assert.equal(g.elegir({modelo: OMNI, segundos: 5, resolucion: '720p'}).cuenta.id, f.id);
+  assert.equal(g.elegir({modelo: OMNI, segundos: 5, resolucion: '1080p'}).cuenta.id, k.id);
   g.ajustar({preferir: 'api'});
-  assert.equal(g.elegir({segundos: 5, resolucion: '720p'}).cuenta.id, k.id);
+  assert.equal(g.elegir({modelo: OMNI, segundos: 5, resolucion: '720p'}).cuenta.id, k.id);
 });
 
 test('an unusual activity notice pauses every Flow account instead of jumping to another one', () => {
@@ -90,12 +93,12 @@ test('an unusual activity notice pauses every Flow account instead of jumping to
   const b = g.agregarFlow({correo: 'b@x.test'});
   for (const c of [a, b]) g.anotarSaldo(c.id, {creditos: 50, renueva: reloj + HORA});
   g.pausarFlow('Unusual activity');
-  const r = g.elegir({segundos: 5, resolucion: '720p'});
+  const r = g.elegir({modelo: OMNI, segundos: 5, resolucion: '720p'});
   assert.equal(r.cuenta, null);
   assert.match(r.motivo, /actividad inusual/i);
   assert.match(g.resumen().pausaFlow.aviso, /Unusual/);
   g.reanudarFlow();
-  assert.ok(g.elegir({segundos: 5, resolucion: '720p'}).cuenta);
+  assert.ok(g.elegir({modelo: OMNI, segundos: 5, resolucion: '720p'}).cuenta);
 });
 
 test('each video has its own limit and the ledger says what it has spent', () => {
@@ -119,13 +122,13 @@ test('a paused or removed account is not used, and a broken file does not lose t
   const f = g.agregarFlow({correo: 'a@x.test'});
   g.anotarSaldo(f.id, {creditos: 50, renueva: reloj + HORA});
   g.activar(f.id, false);
-  assert.equal(g.elegir({segundos: 5, resolucion: '720p'}).cuenta, null);
+  assert.equal(g.elegir({modelo: OMNI, segundos: 5, resolucion: '720p'}).cuenta, null);
   g.activar(f.id, true);
   g.sinSesion(f.id);
-  assert.match(g.elegir({segundos: 5, resolucion: '720p'}).motivo, /sesión/);
+  assert.match(g.elegir({modelo: OMNI, segundos: 5, resolucion: '720p'}).motivo, /sesión/);
   g.eliminar(f.id);
   assert.deepEqual(g.resumen().cuentas, []);
-  assert.match(g.elegir({segundos: 5, resolucion: '720p'}).motivo, /No hay cuentas/);
+  assert.match(g.elegir({modelo: OMNI, segundos: 5, resolucion: '720p'}).motivo, /No hay cuentas/);
   assert.ok(readFileSync(g.archivo, 'utf8').startsWith('{'));
 });
 
@@ -133,4 +136,54 @@ test('the file with the keys can only be read by its owner', {skip: process.plat
   const m = nuevo();
   m.agregarApi({clave: 'AIzaCLAVEDEPRUEBA000', presupuestoUsd: 1});
   assert.equal(statSync(m.archivo).mode & 0o777, 0o600);
+});
+
+test('each Flow model has its own lengths, sizes and price', () => {
+  assert.deepEqual(clipDeFlow({nombre: VEO}, {segundos: 5}), {segundos: 6, creditos: 10}, 'Veo makes 4, 6 or 8 s and charges per clip');
+  assert.equal(clipDeFlow({nombre: VEO}, {segundos: 8, plan: 'ultra'}).creditos, 5);
+  assert.equal(clipDeFlow({nombre: VEO}, {segundos: 4, referencias: ['a.png']}).segundos, 8, 'with references it is always 8 s');
+  assert.deepEqual(clipDeFlow({nombre: OMNI}, {segundos: 8}), {segundos: 8, creditos: 24});
+  for (const [modelo, pedido, por] of [[VEO, {segundos: 9}, /8 s/], [VEO, {segundos: 5, tarea: 'retocar'}, /no retoca/], [VEO, {segundos: 5, resolucion: '360p'}, /360p/], [OMNI, {segundos: 12}, /plan/], [OMNI, {segundos: 5, resolucion: '1080p'}, /1080p/]]) assert.match(clipDeFlow({nombre: modelo}, pedido).no, por);
+  // A model Google adds later: its limits and price are the ones read on the page.
+  const futuro = {nombre: 'Veo 4 - Fast', creditos: 20, segundos: 8, duraciones: [4, 8], resoluciones: ['720p', '1080p']};
+  assert.deepEqual(clipDeFlow(futuro, {segundos: 5, resolucion: '1080p'}), {segundos: 8, creditos: 20});
+  assert.match(clipDeFlow({nombre: 'Veo 4 - Fast'}, {segundos: 5}).no, /precio/);
+});
+
+test('automatic uses the model that spends less and can do the shot; a chosen one is respected', () => {
+  const g = nuevo();
+  const a = g.agregarFlow({correo: 'a@x.test'});
+  g.anotarSaldo(a.id, {creditos: 50, renueva: reloj + HORA});
+  const elige = (p) => { const r = g.elegir({tarea: 'generar', resolucion: '720p', ...p}); return [r.modelo, r.segundos, r.coste?.creditos]; };
+  assert.deepEqual(elige({segundos: 7}), [VEO, 8, 10]);
+  assert.deepEqual(elige({segundos: 3}), [OMNI, 3, 9]);
+  assert.deepEqual(elige({segundos: 10}), [OMNI, 10, 30]);
+  assert.deepEqual(elige({segundos: 5, tarea: 'retocar'}), [OMNI, 5, 15]);
+  assert.deepEqual(elige({segundos: 7, modelo: OMNI}), [OMNI, 7, 21]);
+  // What a model cannot do by nature goes to another one; what it cannot pay does not change the choice of the user.
+  assert.deepEqual(elige({segundos: 5, tarea: 'retocar', modelo: VEO}), [OMNI, 5, 15]);
+  g.anotarSaldo(a.id, {creditos: 12, renueva: reloj + HORA});
+  assert.equal(g.elegir({segundos: 8, modelo: OMNI}).cuenta, null);
+  assert.equal(g.elegir({segundos: 8}).modelo, VEO);
+});
+
+test('the models are those Flow shows in each account, and a clip goes to an account that has the chosen one', () => {
+  const g = nuevo();
+  const a = g.agregarFlow({correo: 'a@x.test'}); const b = g.agregarFlow({correo: 'b@x.test'});
+  for (const c of [a, b]) g.anotarSaldo(c.id, {creditos: 100, renueva: null});
+  g.anotarModelos(a.id, [{nombre: OMNI, creditos: 24, segundos: 8}]);
+  g.anotarModelos(b.id, [{nombre: OMNI, creditos: 24, segundos: 8}, {nombre: VEO, creditos: 10, segundos: 8}, {nombre: 'Veo 4 - Fast', creditos: 20, segundos: 8, duraciones: [4, 8]}]);
+  assert.equal(g.elegir({segundos: 8, modelo: VEO}).cuenta.id, b.id);
+  assert.equal(g.elegir({segundos: 8, modelo: 'Veo 4 - Fast'}).coste.creditos, 20);
+  assert.equal(g.elegir({segundos: 8}).modelo, VEO, 'a model TRAMA does not know is only used when it is asked for');
+  g.agotada(b.id);
+  assert.match(g.elegir({segundos: 8, modelo: VEO}).motivo, /no tiene Veo 3\.1 - Lite/);
+  const {modelos} = g.resumen();
+  assert.deepEqual(modelos.map((m) => m.nombre), [VEO, OMNI, 'Veo 4 - Fast']);
+  assert.equal(modelos[0].clips, 10, '100 credits are ten clips of 8 s');
+  assert.equal(modelos[1].retoca, true);
+  assert.equal(resolverModelo('veo', modelos), VEO);
+  assert.equal(resolverModelo('omni', modelos), OMNI);
+  assert.equal(resolverModelo('auto', modelos), null);
+  assert.throws(() => resolverModelo('sora', modelos), /Veo 3\.1 - Lite, Omni 1\.2 Flash, Veo 4 - Fast/);
 });

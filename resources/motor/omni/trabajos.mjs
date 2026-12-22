@@ -12,7 +12,7 @@ import { probar } from '../ffmpeg.mjs';
 import { ffmpegBin } from '../medicion.mjs';
 import { materialDeIndice } from '../montaje-material/plan.mjs';
 import { generarConApi, mimeDe } from './api.mjs';
-import { FORMATOS, RESOLUCIONES, SEGUNDOS, costeDe, redondear } from './costos.mjs';
+import { FORMATOS, RESOLUCIONES, SEGUNDOS, redondear, resolverModelo } from './costos.mjs';
 import { ErrorOmni } from './errores.mjs';
 
 const exec = promisify(execFile);
@@ -112,7 +112,11 @@ export class ColaOmni {
     if (nombre && !/^[\w-]{1,60}$/.test(nombre)) throw new Error('«nombre» lleva solo letras, números, guiones y guion bajo.');
     const formato = p.formato || 'vertical';
     if (!FORMATOS[formato]) throw new Error('«formato» es vertical u horizontal.');
-    const comun = { proyecto, prompt, plano, formato };
+    const { ajustes } = this.cuentas.leer();
+    const modelos = this.cuentas.modelos();
+    // A model asked for this clip must exist; the one in the settings may have been retired by Google.
+    const modelo = p.modelo ? resolverModelo(p.modelo, modelos) : modelos.find((m) => m.nombre === ajustes.modelo)?.nombre || null;
+    const comun = { proyecto, prompt, plano, formato, modelo };
     if (p.tarea === 'retocar') {
       const video = delProyecto(proyecto, p.video || '', 'video');
       const total = duracionDe(video);
@@ -130,7 +134,7 @@ export class ColaOmni {
     if (plano === null && !nombre) throw new Error('Di el «plano» del guion o un «nombre» para el clip.');
     const segundos = Math.max(Number(p.segundos) || 0, Number(p.segundos) > 0 ? SEGUNDOS.min : 0);
     if (!(segundos >= SEGUNDOS.min && segundos <= SEGUNDOS.max)) throw new Error(`Omni hace clips de ${SEGUNDOS.min} a ${SEGUNDOS.max} s.`);
-    const resolucion = p.resolucion || this.cuentas.leer().ajustes.resolucion;
+    const resolucion = p.resolucion || ajustes.resolucion;
     if (!RESOLUCIONES.includes(resolucion)) throw new Error(`La resolución es una de: ${RESOLUCIONES.join(', ')}.`);
     if (p.ultimoCuadro && !p.primerCuadro) throw new Error('«ultimoCuadro» necesita también «primerCuadro».');
     if (p.primerCuadro && p.referencias?.length) throw new Error('Usa «primerCuadro» o «referencias», no los dos.');
@@ -144,7 +148,7 @@ export class ColaOmni {
   destino(proyecto, salida) {
     carpetaPropia(proyecto, salida);
     const ya = enDisco(proyecto, salida);
-    if (ya && !this.generado(proyecto, ya)) throw new Error(`${ya} ya existe y no lo hizo Omni: el original no se toca. Usa otro «nombre».`);
+    if (ya && !this.generado(proyecto, ya)) throw new Error(`${ya} ya existe y no lo generó TRAMA: el original no se toca. Usa otro «nombre».`);
     return ya || salida;
   }
 
@@ -183,7 +187,7 @@ export class ColaOmni {
     if (this.trabajos.some((t) => !TERMINADO.has(t.estado) && t.proyecto === pedido.proyecto && t.archivo.toLowerCase() === pedido.salida.toLowerCase())) throw new Error(`Ya se está haciendo ${pedido.salida}. Espéralo con estado_omni.`);
     const t = {
       id: randomBytes(5).toString('hex'), estado: 'en-fila', paso: null, tarea: pedido.tarea, proyecto: pedido.proyecto, plano: pedido.plano, archivo: pedido.salida,
-      prompt: pedido.prompt.slice(0, 400), segundos: pedido.segundos, resolucion: pedido.resolucion, coste: eleccion.coste, cuenta: null, cuentaId: null, avisos: [], creado: this.ahora(),
+      prompt: pedido.prompt.slice(0, 400), modelo: eleccion.modelo, segundos: pedido.tarea === 'retocar' ? pedido.segundos : eleccion.segundos, resolucion: pedido.resolucion, coste: eleccion.coste, cuenta: null, cuentaId: null, avisos: [], creado: this.ahora(),
       interno: { pedido, probadas: [], fuente: null }
     };
     this.trabajos.push(t);
@@ -212,7 +216,7 @@ export class ColaOmni {
         continue;
       }
       if (ocupados(r.cuenta.tipo) >= CARRILES[r.cuenta.tipo]) continue;
-      Object.assign(t, { estado: 'generando', paso: 'preparando', cuenta: r.cuenta.correo || r.cuenta.nombre, cuentaId: r.cuenta.id, coste: r.coste });
+      Object.assign(t, { estado: 'generando', paso: 'preparando', cuenta: r.cuenta.correo || r.cuenta.nombre, cuentaId: r.cuenta.id, coste: r.coste, modelo: r.modelo, segundos: t.tarea === 'retocar' ? t.segundos : r.segundos });
       t.interno.tipo = r.cuenta.tipo;
       this.avisar();
       this.hacer(t, r)
@@ -222,9 +226,9 @@ export class ColaOmni {
     }
   }
 
-  async hacer(t, { cuenta, coste }) {
+  async hacer(t, { cuenta, coste, modelo }) {
     const { pedido } = t.interno;
-    const anotar = (real = coste, saldo = null) => this.cuentas.cobrar(cuenta.id, real, { proyecto: pedido.proyecto, plano: pedido.plano, segundos: pedido.segundos, resolucion: pedido.resolucion, tarea: pedido.tarea, saldo });
+    const anotar = (real = coste, saldo = null) => this.cuentas.cobrar(cuenta.id, real, { proyecto: pedido.proyecto, plano: pedido.plano, segundos: t.segundos, resolucion: pedido.resolucion, tarea: pedido.tarea, modelo, saldo });
     const trabajo = mkdtempSync(join(tmpdir(), 'trama-omni-'));
     try {
       const listo = await this.prepararToma(pedido, trabajo);
@@ -238,13 +242,14 @@ export class ColaOmni {
         t.coste = { creditos: 0, usd: usd ?? coste.usd };
         anotar(t.coste);
       } else {
-        const r = await this.flow.generar(cuenta, { ...listo, topeCreditos: coste.creditos }, { destino: crudo, alAvanzar });
+        const r = await this.flow.generar(cuenta, { ...listo, modelo, segundos: t.segundos, topeCreditos: coste.creditos }, { destino: crudo, alAvanzar });
         t.coste = { creditos: r.creditos ?? coste.creditos, usd: 0 };
         anotar(t.coste, r.saldo ? { creditos: r.saldo.creditos, renueva: r.saldo.renueva } : null);
         if (r.proyecto && this.cuentas.cuenta(cuenta.id)) this.cuentas.cambiar(cuenta.id, (c) => { c.proyectoFlow = r.proyecto; });
       }
       t.interno.pagado = true;
       alAvanzar('guardando');
+      if (pedido.modelo && pedido.modelo !== modelo) t.avisos.push(`${pedido.modelo} no sirve para este clip: lo hizo ${modelo}.`);
       await this.entregar(t, listo, crudo, trabajo);
       Object.assign(t, { estado: 'lista', paso: null, terminado: this.ahora() });
     } catch (e) {
@@ -319,11 +324,11 @@ export class ColaOmni {
 
     const archivo = basename(destino);
     if (pedido.tarea === 'generar') {
-      if (pedido.plano !== null) registrarEnIndice(proyecto, { archivo, tipo: 'plano IA', id: `G${dos(pedido.plano)}`, planos: pedido.plano, nota: `Omni: ${pedido.prompt.slice(0, 160)}` });
+      if (pedido.plano !== null) registrarEnIndice(proyecto, { archivo, tipo: 'plano IA', id: `G${dos(pedido.plano)}`, planos: pedido.plano, nota: `${t.modelo}: ${pedido.prompt.slice(0, 160)}` });
       return;
     }
     const fila = this.filaDe(proyecto, t.interno.pedido.video);
     const planos = pedido.plano !== null ? [pedido.plano] : fila?.planos || [];
-    if (planos.length) registrarEnIndice(proyecto, { archivo, tipo: 'rodaje retocado', id: fila?.toma || nombre.match(/^T\d{2}/i)?.[0].toUpperCase() || `G${dos(planos[0])}`, planos: planos.join(', '), nota: `Omni sobre ${basename(t.interno.pedido.video)}: ${pedido.prompt.slice(0, 140)}` });
+    if (planos.length) registrarEnIndice(proyecto, { archivo, tipo: 'rodaje retocado', id: fila?.toma || nombre.match(/^T\d{2}/i)?.[0].toUpperCase() || `G${dos(planos[0])}`, planos: planos.join(', '), nota: `${t.modelo} sobre ${basename(t.interno.pedido.video)}: ${pedido.prompt.slice(0, 140)}` });
   }
 }

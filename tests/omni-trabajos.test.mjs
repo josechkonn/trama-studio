@@ -25,12 +25,13 @@ before(async () => {
 after(() => rmSync(raiz, {recursive: true, force: true}));
 
 // A fresh project + pool. `flow` and `api` are what each source does when asked.
-function montar({flow, api, cuentasFlow = 1, claves = 0, creditos = 50} = {}) {
+function montar({flow, api, cuentasFlow = 1, claves = 0, creditos = 50, modelo = 'Omni 1.2 Flash'} = {}) {
   const base = mkdtempSync(join(raiz, 'p-'));
   const proyecto = join(base, 'proyecto');
   mkdirSync(join(proyecto, 'material'), {recursive: true});
   copyFileSync(clip, join(proyecto, 'material', 'T04_a.mp4'));
   const cuentas = new GestorCuentasOmni(join(base, 'app'));
+  cuentas.ajustar({modelo});
   const ids = [];
   for (let i = 0; i < cuentasFlow; i++) { const c = cuentas.agregarFlow({correo: `c${i}@x.test`}); cuentas.anotarSaldo(c.id, {creditos, renueva: Date.now() + (i + 1) * HORA}); ids.push(c.id); }
   for (let i = 0; i < claves; i++) ids.push(cuentas.agregarApi({clave: `AIzaCLAVEDEPRUEBA${i}000`, presupuestoUsd: 10}).id);
@@ -154,7 +155,7 @@ test('only files of the project are sent to Google, and the request is checked b
 
 test('without accounts it says what to do, and a restart does not leave clips "generating" forever', async () => {
   const {proyecto, cola} = montar({cuentasFlow: 0});
-  assert.throws(() => cola.pedir({proyecto, tarea: 'generar', plano: 1, prompt: 'x', segundos: 4}), /Opciones → Gemini Omni/);
+  assert.throws(() => cola.pedir({proyecto, tarea: 'generar', plano: 1, prompt: 'x', segundos: 4}), /Opciones → Google Flow/);
   const m = montar({flow: () => new Promise(() => {})});
   const t = m.cola.pedir({proyecto: m.proyecto, tarea: 'generar', plano: 1, prompt: 'x', segundos: 4});
   await new Promise((r) => setTimeout(r, 50));
@@ -258,4 +259,20 @@ test('after a restart, what was sent counts as spent once and what was still wai
   assert.equal(m.cuentas.resumen().total.creditos, 38);
   abrir();
   assert.equal(m.cuentas.gastadoEn(m.proyecto).creditos, 12, 'counted once');
+});
+
+test('the clip is made with the model asked, in the seconds that model has, and says when it had to be another', async () => {
+  const vistos = [];
+  const m = montar({modelo: 'auto', creditos: 200, flow: (c, p, o) => { vistos.push([p.modelo, p.segundos, p.topeCreditos]); copyFileSync(muda, o.destino); return {creditos: p.topeCreditos}; }});
+  const a = await fin(m.cola, pide(m, {segundos: 5, modelo: 'veo'}));
+  assert.equal(a.modelo, 'Veo 3.1 - Lite', a.error);
+  assert.equal(a.coste.creditos, 10);
+  assert.deepEqual(a.avisos, []);
+  const b = await fin(m.cola, pide(m, {plano: 2, tarea: 'retocar', video: 'material/T04_a.mp4', desde: 0, hasta: 4, modelo: 'veo'}));
+  assert.equal(b.modelo, 'Omni 1.2 Flash');
+  assert.match(b.avisos.join(), /Veo 3\.1 - Lite.*Omni 1\.2 Flash/);
+  m.cuentas.ajustar({modelo: 'Omni 1.2 Flash'});
+  await fin(m.cola, pide(m, {plano: 3}));
+  assert.deepEqual(vistos, [['Veo 3.1 - Lite', 6, 10], ['Omni 1.2 Flash', 4, 12], ['Omni 1.2 Flash', 4, 12]]);
+  assert.throws(() => pide(m, {plano: 5, modelo: 'sora'}), /No hay ningún modelo «sora»/);
 });

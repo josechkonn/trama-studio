@@ -14,12 +14,12 @@ import {promptArquitectoEstilos} from '../resources/motor/laboratorio/taller-est
 import {ffmpegBin} from '../resources/motor/medicion.mjs';
 
 let raiz, clip, servidor, url, omni, proyecto;
-const pagina = {correo: 'uno@x.test', creditos: 50, abierta: [], conectada: true};
+const pagina = {correo: 'uno@x.test', creditos: 50, abierta: [], lecturas: [], conectada: true};
 const flow = {
   ocupado: false,
   asegurar: async (c, o) => { pagina.abierta.push([c.id, o]); return 1; },
   conSesion: async () => pagina.conectada,
-  leerSaldo: async () => ({creditos: pagina.creditos, renueva: Date.now() + 3600_000, correo: pagina.correo}),
+  leerSaldo: async (c, o) => { pagina.lecturas.push(o.conModelos); return {creditos: pagina.creditos, renueva: Date.now() + 3600_000, correo: pagina.correo, ...(o.conModelos ? {proyecto: 'https://flow.google.com/project/p1', modelos: [{nombre: 'Omni 1.2 Flash', creditos: 24, segundos: 8}, {nombre: 'Veo 3.1 - Lite', creditos: 10, segundos: 8}]} : {})}; },
   generar: async (c, p, o) => { if (/RECHAZA/.test(p.prompt)) throw new ErrorOmni('rechazo', 'Flow no lo hizo'); copyFileSync(clip, o.destino); return {creditos: p.topeCreditos, saldo: null}; },
   olvidar: async (id) => pagina.abierta.push(['olvidada', id])
 };
@@ -47,6 +47,11 @@ test('a Google account is added, signed in by the user in its own window, and it
   const lista = await pedir(`/api/omni/cuentas/${id}/conexion`);
   assert.equal(lista.conexion, 'lista');
   assert.equal(lista.total.creditos, 50);
+  assert.deepEqual(lista.cuentas[0].modelos, ['Omni 1.2 Flash', 'Veo 3.1 - Lite'], 'what Flow offers to this account');
+  await pedir(`/api/omni/cuentas/${id}/conexion`);
+  assert.deepEqual(pagina.lecturas, [true, false], 'the models are read when it connects, not at every look');
+  assert.equal((await pedir('/api/omni/ajustes', {modelo: 'Omni 1.2 Flash'})).ajustes.modelo, 'Omni 1.2 Flash');
+  await pedir('/api/omni/ajustes', {modelo: 'auto'});
   // While Flow works for another account its page is not touched.
   flow.ocupado = true;
   assert.equal((await pedir(`/api/omni/cuentas/${id}/conexion`)).conexion, 'esperando');
@@ -75,12 +80,14 @@ test('an API key is checked before saving it, needs a budget and never comes bac
 test('the AI sees the balance, makes a shot, looks at its frames and hears why one failed', async () => {
   const m = crearManejadorOmni({url, proyecto, formato: 'horizontal'});
   assert.deepEqual(m.tools.map((t) => t.name), ['saldo_omni', 'generar_escena_omni', 'retocar_toma_omni', 'estado_omni']);
-  assert.match(await m.call('saldo_omni'), /50 créditos.*16 s de 720p/s);
+  assert.match(await m.call('saldo_omni'), /50 créditos.*Veo 3\.1 - Lite: 10 créditos.*5 clips.*Omni 1\.2 Flash.*2 clips/s);
   const [texto, imagen] = await m.call('generar_escena_omni', {plano: 3, prompt: 'A whale over the city', segundos: 4});
   assert.match(texto.text, /material\/G03\.mp4/);
-  assert.match(texto.text, /12 créditos/);
+  assert.match(texto.text, /Veo 3\.1 - Lite, 10 créditos/, 'the one that spends less');
+  const [conOmni] = await m.call('generar_escena_omni', {plano: 4, prompt: 'x', segundos: 4, modelo: 'Omni'});
+  assert.match(conOmni.text, /Omni 1\.2 Flash, 12 créditos/);
   assert.equal(imagen.type, 'image');
-  assert.equal(omni.cola.listar(proyecto)[0].proyecto, proyecto);
+  assert.equal(omni.cola.listar(proyecto).at(-1).proyecto, proyecto);
   const [suelto] = await m.call('generar_escena_omni', {nombre: 'olas', prompt: 'Waves', segundos: 3});
   assert.match(suelto.text, /recursos\/omni\/olas\.mp4/);
   assert.ok(existsSync(join(proyecto, 'recursos', 'omni', 'olas.mp4')));
@@ -104,10 +111,10 @@ test('a style uses Omni when its toolbox has AI video, or when it edits material
 
 test('the rules say when to generate, when to retouch, and to agree the cost first', () => {
   const texto = bloqueOmni();
-  for (const regla of [/no puede grabar/i, /retocar_toma_omni/, /saldo_omni/, /antes de gastar/i, /personas reales/i, /Opciones → Gemini Omni/]) assert.match(texto, regla);
+  for (const regla of [/no puede grabar/i, /retocar_toma_omni/, /saldo_omni/, /antes de gastar/i, /personas reales/i, /Opciones → Google Flow/, /Veo.*4, 6 u 8 s/, /«modelo»/]) assert.match(texto, regla);
   assert.match(bloqueOmni('imposibles'), /no retoques/i);
   const arquitecto = promptArquitectoEstilos({sesion: {borrador: {manifest: {motorBase: 'compositor'}}}, mensaje: 'un estilo'});
-  assert.match(arquitecto, /GEMINI OMNI/);
+  assert.match(arquitecto, /GOOGLE FLOW: Veo, Omni/);
   assert.match(arquitecto, /ia-video/);
   const servidor = readFileSync(new URL('../server.mjs', import.meta.url), 'utf8');
   assert.match(servidor, /registrarOmni\(app/);

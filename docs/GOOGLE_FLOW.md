@@ -1,15 +1,28 @@
-# Gemini Omni in TRAMA Studio
+# Google Flow in TRAMA Studio
 
-AI video for the two cases a camera cannot solve: shots that cannot be filmed, and filmed takes that need something changed around the person. Code: `resources/motor/omni/`.
+TRAMA uses the user's Google Flow accounts with any video model they have there: Veo, Omni or the ones Google adds. It is for the two cases a camera cannot solve: shots that cannot be filmed, and filmed takes that need something changed around the person. Code: `resources/motor/omni/`.
+
+## Models
+
+| Model | Lengths | Sizes | Cost | Retouches takes |
+|---|---|---|---|---|
+| Veo 3.1 - Lite | 4, 6 or 8 s (8 with references) | 720p | 10 credits per clip, 5 with Ultra | no |
+| Omni 1.2 Flash | 3 to 15 s; over 10 s needs a plan | 360p, 720p | 1 or 3 credits per second | yes |
+
+These two are the ones Google documents, in `MODELOS` of `costos.mjs` ([models](https://support.google.com/flow/answer/16352836), [credits](https://support.google.com/flow/answer/16526234)). What each account really has is read on its Flow page, with the price, lengths and sizes shown there: when it connects, when the balance is refreshed by hand, and once a day. A model that is not in the table can be chosen too, with what Flow showed for it.
+
+Who chooses, in this order: `modelo` in the call (the user asked for one, or the style needs it), the one in Opciones → Google Flow, or «Automático»: the documented model that spends less and can do that shot. The length goes up to the next one the model has. If no account could do the clip with the chosen model (Veo does not retouch), another one does it and the clip says so. Lack of credits never changes a chosen model.
 
 ## Two sources, one pool
+
+Flow is the main one. The API is optional, paid, and only has Omni.
 
 | | Google Flow | Official API |
 |---|---|---|
 | Access | the user's Google accounts, on Flow's own page (no public API exists) | `POST /v1beta/interactions`, `gemini-omni-1.2-flash` |
 | Balance | credits, read from Flow | the USD amount the user writes for each key (Google does not expose it) |
-| Cost at 720p | 3 credits/s, 6 from second 11 | about 0.07 USD/s |
-| Limits | 360p or 720p; over 10 s needs a Google AI plan | up to 4k, 3–15 s |
+| Cost at 720p | the table above; Omni, 6 credits/s from second 11 | about 0.07 USD/s |
+| Limits | those of each model | up to 4k, 3–15 s |
 
 Prices are in `costos.mjs`. They were read on 2026-12-21; update them there when Google changes them.
 
@@ -34,7 +47,7 @@ Google [does not bill 4xx and 5xx answers](https://aistudio.google.com/docs/bill
 - A normal, visible Chrome window with one profile per account. No headless mode, no user-agent changes, no attempt to hide automation, no CAPTCHA solving.
 - The user signs in. TRAMA never sees the password and never accepts a notice for them.
 - The price shown by Flow is read before sending. If it is higher than expected, nothing is sent.
-- Every selector is in the `UI` object of `flow.mjs`. If Google changes the page, clips fail with `interfaz` before spending, and that object is what to fix.
+- Every selector is in the `UI` object of `flow.mjs`. Reading the models changes the options of the prompt box but never sends anything. If Google changes the page, clips fail with `interfaz` before spending, and that object is what to fix.
 
 ## Where clips go
 
