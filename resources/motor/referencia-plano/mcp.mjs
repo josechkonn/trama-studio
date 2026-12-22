@@ -4,7 +4,7 @@ import { existsSync, readFileSync, writeFileSync, mkdirSync, realpathSync } from
 import { join, resolve, dirname } from 'node:path';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import { servirMcp } from '../mcp-stdio.mjs';
-import { appDataDir } from '../plataforma.mjs';
+import { appDataDir, fueraDelAsar } from '../plataforma.mjs';
 import { ESCALAS, ANGULOS, ORIENTACIONES, POSTURAS, LADOS_LUZ, ZONAS_TEXTO, MOVIMIENTOS, distanciaParaEscala, validarReferencias } from './esquema.mjs';
 import { generarReferencias, rasterizarConChrome, leerReferencias, CARPETA_REFERENCIAS } from './generar.mjs';
 import { OBJETOS, POSES_MANOS, cargarObjetosDeEstilo } from './objetos.mjs';
@@ -155,8 +155,7 @@ export function leerClaveGemini({ env = process.env, appSupport = appDataDir() }
 /** Descriptor for the engines' `mcpExtra` ({name, command, args, env}). Carries paths only, never the image key. */
 export function mcpReferenciasPlano({ proyecto, appSupport = '', dirEstilo = '' } = {}) {
   if (!proyecto) return [];
-  let script = fileURLToPath(import.meta.url);
-  if (script.includes('app.asar/') && !script.includes('app.asar.unpacked')) script = script.replace('app.asar/', 'app.asar.unpacked/');
+  const script = fueraDelAsar(fileURLToPath(import.meta.url));
   return [{
     name: 'referencias-plano',
     command: process.execPath,

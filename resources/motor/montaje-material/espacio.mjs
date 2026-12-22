@@ -1,9 +1,10 @@
 // Runs espacio-texto.py (rembg subject segmentation) on one frame per shot, so the words can sit in the free space.
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { fueraDelAsar } from '../plataforma.mjs';
 import { runProcess } from '../medicion.mjs';
 
-const PROCESOS = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'python', 'procesos').replace(/app\.asar(?=[\\/]|$)/, 'app.asar.unpacked');
+const PROCESOS = fueraDelAsar(join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'python', 'procesos'));
 
 /**
  * [frame paths] → one analysis per frame ({cobertura, caja, centro, cabeza, rejilla} or {error}). Uses TRAMA's

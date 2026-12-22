@@ -15,7 +15,7 @@ import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { existsSync } from 'node:fs'
 import { asegurarPython } from '../python-piezas.mjs'
-import { appDataDir, candidatosPython, resolverBinario, nombreEjecutable } from '../plataforma.mjs'
+import { appDataDir, candidatosPython, resolverBinario, nombreEjecutable, fueraDelAsar } from '../plataforma.mjs'
 import fs from 'node:fs/promises'
 import os from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
@@ -42,7 +42,7 @@ function encontrarPythonAudio() {
 }
 
 function rutaScript(rel) {
-  return fileURLToPath(new URL(rel, import.meta.url)).replace(/app\.asar(?=\/|$)/, 'app.asar.unpacked')
+  return fueraDelAsar(fileURLToPath(new URL(rel, import.meta.url)))
 }
 
 export async function mejorarVozEstudio(

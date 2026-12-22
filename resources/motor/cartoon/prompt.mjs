@@ -2,12 +2,13 @@
 // el guion con la fórmula de la skill, copia la plantilla del puente y escribe el corto (story.ts y lo que haga falta
 // del mundo y del reparto), lo audita con comprobar-historia, lo mira en fotos y entrega el JSON de TRAMA.
 import { fileURLToPath } from 'node:url'
+import { fueraDelAsar } from '../plataforma.mjs'
 import { REGLAS_COHERENCIA_GUION_COMPACTAS } from '../verificar-guion.mjs'
 
 /** Palabras por segundo de la voz (la referencia: 3,7 en inglés, rápida y pareja; en español ~3). */
 export const PALABRAS_POR_SEGUNDO_CARTOON = 3.0
 
-const ruta = (rel) => fileURLToPath(new URL(rel, import.meta.url)).replace(/app\.asar(?=\/|$)/, 'app.asar.unpacked')
+const ruta = (rel) => fueraDelAsar(fileURLToPath(new URL(rel, import.meta.url)))
 
 /** Los tiempos de la fórmula para una duración cualquiera (la skill la midió en cortos de 55–70 s). */
 export function formulaPara(segundos) {

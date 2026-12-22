@@ -4,6 +4,7 @@ import { readFileSync, writeFileSync, mkdirSync, renameSync, existsSync } from '
 import { join, resolve, dirname } from 'node:path';
 import { createInterface } from 'node:readline';
 import { pathToFileURL, fileURLToPath } from 'node:url';
+import { fueraDelAsar } from '../plataforma.mjs';
 import { HERRAMIENTAS_KIT, VERSION_KIT, listarPresets, presetsDeWorkspace, validarKit, resolverKit, resumenKitParaIA, guardarPresetUsuario } from './catalogo.mjs';
 import { guardarAprendizaje, listarAprendizajes } from './aprendizajes.mjs';
 
@@ -134,7 +135,6 @@ if (esPrincipal) {
 /** Descriptor for the engines' `mcpExtra` ({name, command, args, env}). */
 export function mcpKit({ carpetaEstilo, workspace }) {
   if (!carpetaEstilo || !workspace) return [];
-  let script = fileURLToPath(import.meta.url);
-  if (script.includes('app.asar/') && !script.includes('app.asar.unpacked')) script = script.replace('app.asar/', 'app.asar.unpacked/');
+  const script = fueraDelAsar(fileURLToPath(import.meta.url));
   return [{ name: 'kit-trama', command: process.execPath, args: [script], env: { ELECTRON_RUN_AS_NODE: '1', TRAMA_KIT_ESTILO: String(carpetaEstilo), TRAMA_KIT_WORKSPACE: String(workspace) } }];
 }

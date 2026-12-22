@@ -14,7 +14,7 @@ import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { resolverBinario } from '../plataforma.mjs';
+import { resolverBinario, fueraDelAsar } from '../plataforma.mjs';
 import { ffmpegBin, masterVideo } from '../medicion.mjs';
 import { estiloUsuarioParaManifest } from '../estilo-usuario-runtime.mjs';
 import { tieneCroma } from './croma.mjs';
@@ -29,7 +29,7 @@ import { idPerfilConKit } from '../sonido/perfiles.mjs';
 import { kitPorDefecto } from '../kit/catalogo.mjs';
 
 const exec = promisify(execFile);
-const AQUI = dirname(fileURLToPath(import.meta.url)).replace(/app\.asar(?=[\\/]|$)/, 'app.asar.unpacked');
+const AQUI = fueraDelAsar(dirname(fileURLToPath(import.meta.url)));
 const FUENTES = join(AQUI, 'fuentes');
 const SKILLS = join(AQUI, '..', '..', 'skills');
 const PERFIL_SONIDO = 'cine-director';

@@ -10,6 +10,7 @@ import { promisify } from 'node:util'
 import { createHash } from 'node:crypto'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { fueraDelAsar } from '../plataforma.mjs'
 import { detectarBinariosLocales } from './config.mjs'
 import { escucharAudio } from '../oido.mjs'
 
@@ -356,7 +357,7 @@ export async function analizarRitmoVideo(videoPath, carpetaSalida, { umbralEscen
   }
   if (transcribir && info.hasAudio) {
     try {
-      const dirProcesos = procesosDir || fileURLToPath(new URL('../../python/procesos', import.meta.url)).replace(/app\.asar(?=\/|$)/, 'app.asar.unpacked')
+      const dirProcesos = procesosDir || fueraDelAsar(fileURLToPath(new URL('../../python/procesos', import.meta.url)))
       const oido = await escucharAudio(ruta, { procesosDir: dirProcesos, nombre: 'referencia-viral' })
       const segs = Array.isArray(oido?.transcripcion?.segmentos) ? oido.transcripcion.segmentos : []
       transcripcion = {
