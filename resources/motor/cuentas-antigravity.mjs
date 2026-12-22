@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import { appDataDir } from './plataforma.mjs';
 import path from 'node:path';
 import os from 'node:os';
-import { RpcLineas, asegurarAgyAcp, lanzarAgyAcp, listarModelosAntigravity } from './acp-engine.mjs';
+import { RpcLineas, asegurarAgyAcp, esperaArranqueAcp, lanzarAgyAcp, listarModelosAntigravity } from './acp-engine.mjs';
 
 const SCOPES_DEFAULT = [
   'https://www.googleapis.com/auth/cloud-platform',
@@ -395,7 +395,7 @@ export class GestorCuentasAntigravity {
         protocolVersion: 1,
         clientCapabilities: { fs: { readTextFile: true, writeTextFile: false }, terminal: false },
         clientInfo: { name: 'trama-check', version: '1.0' }
-      }, 30000);
+      }, esperaArranqueAcp());
 
       await rpc.request('authenticate', { methodId: 'oauth-personal' }, 30000);
       const s = await rpc.request('session/new', { cwd: tempDir, mcpServers: [] }, 30000);
@@ -594,7 +594,7 @@ export class GestorCuentasAntigravity {
           protocolVersion: 1,
           clientCapabilities: { fs: { readTextFile: true, writeTextFile: false }, terminal: false },
           clientInfo: { name: 'zed', version: '0.0.0' }
-        }, 60000);
+        }, Math.max(60_000, esperaArranqueAcp()));
 
         await rpc.request('authenticate', { methodId: 'oauth-personal' }, 180000);
 

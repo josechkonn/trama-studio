@@ -8,6 +8,7 @@ import {
   ANTIGRAVITY_ACP_RELEASES,
   asegurarAgyAcp,
   buscarCliAntigravity,
+  esperaArranqueAcp,
   lanzarAgyAcp,
   nombreBinarioAcp,
   nombreHarnessAcp
@@ -378,5 +379,15 @@ test('offline with no saved catalog: one background attempt per minute, so the U
     assert.equal(tercera.actualizando, false);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('the connector gets time to start on Windows, where its first answer took 42 s', () => {
+  assert.ok(esperaArranqueAcp('win32') >= 90_000);
+  assert.equal(esperaArranqueAcp('darwin'), 30_000);
+  // Checking an account, signing in and reading the models wait the same for it to start.
+  for (const f of ['acp-engine', 'cuentas-antigravity']) {
+    const codigo = fs.readFileSync(new URL(`../resources/motor/${f}.mjs`, import.meta.url), 'utf8');
+    for (const [, espera] of codigo.matchAll(/request\('initialize', \{[\s\S]*?\n\s*\}, ([^)]*\)?)\);/g)) assert.match(espera, /esperaArranqueAcp|180000/);
   }
 });

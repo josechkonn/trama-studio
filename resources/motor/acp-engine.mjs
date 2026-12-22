@@ -22,6 +22,9 @@ export const ANTIGRAVITY_ACP_RELEASES = {
   'win32-arm64': { url: 'windows/agy-acp-server-1.4.1-windows-arm64.zip', sha256: '24c52bbc12aae20f55eb53d373669412d95a9c44fd59be4ea4e355918b91fbf7' }
 };
 
+/** How long the connector may take to say hello: on Windows it unpacks and the antivirus scans it (42 s measured). */
+export const esperaArranqueAcp = (platform = process.platform) => (platform === 'win32' ? 120_000 : 30_000);
+
 export function nombreBinarioAcp(platform = process.platform) {
   return platform === 'win32' ? 'agy_acp_server.exe' : 'agy_acp_server.par';
 }
@@ -442,7 +445,7 @@ export async function listarModelosAntigravity({ baseAppSupport, binary } = {}) 
       protocolVersion: 1,
       clientCapabilities: { fs: { readTextFile: true, writeTextFile: false }, terminal: false },
       clientInfo: { name: 'zed', version: '0.0.0' }
-    }, 30000);
+    }, esperaArranqueAcp());
     await rpc.request('authenticate', { methodId: 'oauth-personal' }, 30000);
     const s = await rpc.request('session/new', { cwd: tmpdir(), mcpServers: [] }, 30000);
     return catalogoAntigravity(s);
