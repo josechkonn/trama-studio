@@ -23,7 +23,7 @@ export function registrarOmni(app, { appSupport, flow = new NavegadorFlow(appSup
   };
   // Reads the balance on Flow's own page; if the window belongs to another Google account it says so and writes nothing.
   const leerSaldo = async (c) => {
-    if (flow.ocupado) throw new Error('Flow está haciendo un clip: el saldo se actualiza solo al terminar.');
+    if (flow.ocupado) throw new Error('Flow está ocupado con otra tarea. Prueba en un momento.');
     try {
       const s = await flow.leerSaldo(c);
       if (s.correo && s.correo !== c.correo) throw new Error(`En la ventana de ${c.correo} entraste con ${s.correo}. Cierra esa sesión en la ventana y entra con ${c.correo}, o elimina esta cuenta y agrega la otra.`);
@@ -69,7 +69,7 @@ export function registrarOmni(app, { appSupport, flow = new NavegadorFlow(appSup
   app.get('/api/omni/cuentas/:id/conexion', ruta(async ({ params }) => {
     const c = flowDe(params.id);
     const dentro = await flow.conSesion(c);
-    if (!dentro) return { ...estado(), conexion: dentro === null ? 'cerrada' : 'esperando' };
+    if (!dentro || flow.ocupado) return { ...estado(), conexion: dentro === null ? 'cerrada' : 'esperando' };
     await leerSaldo(c);
     return { ...estado(), conexion: 'lista' };
   }));

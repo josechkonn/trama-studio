@@ -47,6 +47,11 @@ test('a Google account is added, signed in by the user in its own window, and it
   const lista = await pedir(`/api/omni/cuentas/${id}/conexion`);
   assert.equal(lista.conexion, 'lista');
   assert.equal(lista.total.creditos, 50);
+  // While Flow works for another account its page is not touched.
+  flow.ocupado = true;
+  assert.equal((await pedir(`/api/omni/cuentas/${id}/conexion`)).conexion, 'esperando');
+  assert.match((await pedir(`/api/omni/cuentas/${id}/saldo`, {})).error, /ocupado/);
+  flow.ocupado = false;
   // The same Google account under two names would count its credits twice.
   const otra = await pedir('/api/omni/cuentas', {tipo: 'flow', correo: 'dos@x.test'});
   const id2 = otra.cuentas[1].id;

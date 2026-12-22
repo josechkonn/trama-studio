@@ -306,7 +306,10 @@ export class NavegadorFlow {
     clearTimeout(this.cierres.get(cuenta.id));
     const abierta = await this.responde(this.puerto(cuenta.id));
     if (!abierta) this.cierres.set(cuenta.id, null); // opened by TRAMA: TRAMA closes it
-    const browser = await this.conectar(await this.asegurar(cuenta));
+    const browser = await this.conectar(await this.asegurar(cuenta)).catch((e) => {
+      if (e instanceof ErrorOmni) throw e;
+      throw new ErrorOmni('interfaz', 'La ventana de Flow no responde. Mira si pide algo, ciérrala y vuelve a abrirla con «Abrir Flow». No se gastó nada.');
+    });
     try {
       const contexto = browser.contexts()[0];
       const page = contexto.pages().find((p) => p.url().startsWith(URL_FLOW)) || await contexto.newPage();
@@ -319,7 +322,7 @@ export class NavegadorFlow {
 
   async conectar(puerto) {
     const { chromium } = await import('playwright-core');
-    return chromium.connectOverCDP(`http://127.0.0.1:${puerto}`);
+    return chromium.connectOverCDP(`http://127.0.0.1:${puerto}`, { timeout: 20_000 });
   }
 
   async cerrar(id) {
@@ -344,7 +347,8 @@ export class NavegadorFlow {
   async conSesion(cuenta) {
     const paginas = await fetch(`http://127.0.0.1:${this.puerto(cuenta.id)}/json/list`).then((r) => r.json(), () => null);
     if (!paginas) return null;
-    return paginas.some((p) => p.type === 'page' && p.url.startsWith(URL_FLOW) && !fueraDeSesion(p.url));
+    // Until Flow answers, the tab already has its address but no title of its own: it may still send the user to sign in.
+    return paginas.some((p) => p.type === 'page' && p.url.startsWith(URL_FLOW) && !fueraDeSesion(p.url) && p.title && !/^(https?:\/\/)?flow\.google\.com/.test(p.title));
   }
 
   async mostrar(puerto) {

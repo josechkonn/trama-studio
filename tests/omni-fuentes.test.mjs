@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {after, before, test} from 'node:test';
-import {existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
+import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
 import os from 'node:os';
 import {join} from 'node:path';
 import {cuerpoInteraccion, errorDeApi, generarConApi, medianochePacifico, usdDeUso} from '../resources/motor/omni/api.mjs';
@@ -165,4 +165,27 @@ test('the browser is opened visible, with its own profile and without hiding wha
   assert.match(lanzados[0], /flow\.google\.com/);
   assert.doesNotMatch(lanzados[0], /headless|AutomationControlled|user-agent/i);
   assert.throws(() => nav.perfil('../fuera'), /cuenta/);
+});
+
+test('a page that is still loading or signed out does not count as signed in, and a frozen window does not block the queue', async () => {
+  const {createServer} = await import('node:http');
+  let paginas = [];
+  const srv = createServer((q, r) => r.end(q.url === '/json/list' ? JSON.stringify(paginas) : '{}')).listen(0, '127.0.0.1');
+  await new Promise((r) => srv.once('listening', r));
+  const raiz = mkdtempSync(join(os.tmpdir(), 'omni-sesion-'));
+  try {
+    const nav = new NavegadorFlow(raiz, {responde: async () => true});
+    const cuenta = {id: 'flow-aaaa'};
+    mkdirSync(nav.perfil(cuenta.id), {recursive: true});
+    writeFileSync(join(nav.perfil(cuenta.id), 'puerto-trama'), String(srv.address().port));
+    const con = async (url, title) => { paginas = [{type: 'page', url, title}]; return nav.conSesion(cuenta); };
+    assert.equal(await con(URL_FLOW, ''), false);
+    assert.equal(await con(URL_FLOW, 'flow.google.com'), false);
+    assert.equal(await con(`${URL_FLOW}about`, 'Google Flow - AI Creative Studio'), false);
+    assert.equal(await con('https://accounts.google.com/v3/signin', 'Sign in'), false);
+    assert.equal(await con(URL_FLOW, 'Google Flow'), true);
+    nav.conectar = async () => { throw new Error('Timeout 20000ms exceeded'); };
+    await assert.rejects(() => nav.leerSaldo(cuenta), (e) => e.motivo === 'interfaz' && /no responde/.test(e.message));
+    assert.equal(nav.ocupado, false);
+  } finally { srv.close(); rmSync(raiz, {recursive: true, force: true}); }
 });

@@ -2372,6 +2372,7 @@ Puedes revisar el desglose en el panel central o elegir una opción rápida para
           onNewProject={handleNewProject}
           onDeleteProject={handleDeleteProject}
           onOpenSettings={() => openSettingsAt(undefined)}
+          onOpenOmni={() => openSettingsAt('omni')}
           collapsed={menuPlegado}
           onToggleCollapsed={() => setMenuPlegado((v) => !v)}
         />
