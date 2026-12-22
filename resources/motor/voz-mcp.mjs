@@ -11,6 +11,7 @@ import { createInterface } from 'node:readline'
 import { existsSync, readFileSync, copyFileSync, mkdirSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { fueraDelAsar } from './plataforma.mjs'
 
 const URL_TRAMA = process.env.TRAMA_URL ?? 'http://127.0.0.1:4949'
 const ESPERA = 40
@@ -158,10 +159,7 @@ const LLAMADAS = {
 
 /** Construye la entrada mcpExtra `voz-trama` para Claude Code, Codex y Antigravity ACP. */
 export function mcpVoz({ serverUrl = 'http://127.0.0.1:4949' } = {}) {
-  let script = fileURLToPath(new URL('./voz-mcp.mjs', import.meta.url))
-  if (script.includes('app.asar/') && !script.includes('app.asar.unpacked')) {
-    script = script.replace('app.asar/', 'app.asar.unpacked/')
-  }
+  const script = fueraDelAsar(fileURLToPath(new URL('./voz-mcp.mjs', import.meta.url)))
   if (!existsSync(script)) return []
   return [{
     name: 'voz-trama',

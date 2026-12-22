@@ -5,7 +5,7 @@ import { join, delimiter, extname } from 'node:path';
 import { promisify } from 'node:util';
 import { query } from '@anthropic-ai/claude-agent-sdk';
 import { crearCacheEstados } from './cache-estados.mjs';
-import { prepararAtajosAgente } from './plataforma.mjs';
+import { prepararAtajosAgente, fueraDelAsar } from './plataforma.mjs';
 
 const execFileAsync = promisify(execFile);
 const require = createRequire(import.meta.url);
@@ -16,8 +16,7 @@ export function findClaudeBinary() {
   if (process.env.TRAMA_CLAUDE_BIN) return process.env.TRAMA_CLAUDE_BIN;
   const executable = process.platform === 'win32' ? 'claude.exe' : 'claude';
   try {
-    const bundled = require.resolve(`@anthropic-ai/claude-agent-sdk-${process.platform}-${process.arch}/${executable}`)
-      .replace(/app\.asar([\\/])/, 'app.asar.unpacked$1');
+    const bundled = fueraDelAsar(require.resolve(`@anthropic-ai/claude-agent-sdk-${process.platform}-${process.arch}/${executable}`));
     if (existsSync(bundled)) return bundled;
   } catch {}
   return (process.env.PATH || '').split(delimiter).map(dir => join(dir, executable)).find(path => existsSync(path)) || null;

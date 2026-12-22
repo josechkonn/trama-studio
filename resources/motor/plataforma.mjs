@@ -26,6 +26,14 @@ export function tipoEnlaceCarpeta(c) {
   return ctx(c).platform === 'win32' ? 'junction' : 'dir';
 }
 
+/**
+ * Path of a packaged file as an external program must receive it. Only Electron can read inside app.asar: Python,
+ * ffmpeg or an agent need the real file in app.asar.unpacked (`asarUnpack`). Accepts Windows and POSIX separators.
+ */
+export function fueraDelAsar(ruta) {
+  return String(ruta).replace(/app\.asar(?=[\\/]|$)/, 'app.asar.unpacked');
+}
+
 function ctx(c = {}) {
   return {
     platform: c.platform || process.platform,

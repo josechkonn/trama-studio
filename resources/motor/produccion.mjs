@@ -4,7 +4,7 @@ import {approvedScenes, collectProductionInputs, fingerprintInputs} from './prod
 import fs from 'node:fs/promises';
 import {existsSync, createReadStream} from 'node:fs';
 import { perfilActual } from './hardware.mjs';
-import { resolverBinario, tipoEnlaceCarpeta, ampliarPath, appDataDir, candidatosNavegador, resolverPython } from './plataforma.mjs';
+import { resolverBinario, tipoEnlaceCarpeta, ampliarPath, appDataDir, candidatosNavegador, resolverPython, fueraDelAsar } from './plataforma.mjs';
 import {join, resolve, extname, isAbsolute, relative, sep} from 'node:path';
 import {createHash, randomUUID} from 'node:crypto';
 import {createRequire} from 'node:module';
@@ -171,7 +171,7 @@ export function registrarProduccion(app,{workspaceRoot,runtimeRoot,motorDir,gene
   if (typeof id!=='string' || !id || id.length>200) throw failure('ID de proyecto inválido.');
   return join(rootFor(workspace),'video-projects',hash(id));
  };
- const resolvedMotorDir = (motorDir ? resolve(motorDir) : fileURLToPath(new URL('.',import.meta.url))).replace(/app\.asar(?=\/|$)/, 'app.asar.unpacked');
+ const resolvedMotorDir = fueraDelAsar(motorDir ? resolve(motorDir) : fileURLToPath(new URL('.',import.meta.url)));
  const procesosDir = resolve(resolvedMotorDir, '..', 'python', 'procesos');
  const templateFile = join(resolvedMotorDir, 'plantilla-video.tsx');
  const resolveValidRuntime = () => {

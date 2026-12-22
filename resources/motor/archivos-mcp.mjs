@@ -16,6 +16,7 @@ import { homedir, platform } from 'node:os'
 import { join, basename, resolve, dirname, sep } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { servirMcp } from './mcp-stdio.mjs'
+import { fueraDelAsar } from './plataforma.mjs'
 import { buscarTexto, leerTexto, novedadesProyecto, proyectosDeCodigo, real, rutaProhibida } from './investigar-pc.mjs'
 
 const exec = promisify(execFile)
@@ -192,8 +193,7 @@ export function crearManejadorArchivos({ proyecto } = {}) {
 
 /** The MCP server entry every engine receives (same shape as the other TRAMA MCP servers). */
 export function mcpArchivos({ proyecto } = {}) {
-  let script = fileURLToPath(import.meta.url)
-  if (script.includes('app.asar' + '/') && !script.includes('app.asar.unpacked')) script = script.replace('app.asar' + '/', 'app.asar.unpacked/')
+  const script = fueraDelAsar(fileURLToPath(import.meta.url))
   return [{ name: 'archivos-pc', command: process.execPath, args: [script], env: { ELECTRON_RUN_AS_NODE: '1', ...(proyecto ? { TRAMA_PROYECTO: String(proyecto) } : {}) } }]
 }
 

@@ -3,7 +3,7 @@
 import fs from 'node:fs/promises';
 import {existsSync} from 'node:fs';
 import { perfilActual } from './hardware.mjs';
-import { resolverPython, ampliarPath, buscarNavegador } from './plataforma.mjs';
+import { resolverPython, ampliarPath, buscarNavegador, fueraDelAsar } from './plataforma.mjs';
 import {join,resolve} from 'node:path';
 import os from 'node:os';
 import {createRequire} from 'node:module';
@@ -60,7 +60,7 @@ export async function guardarCache(dir,tipo,clave,carpeta,resultado){
  await fs.writeFile(cachePath(dir,tipo),JSON.stringify({clave,carpeta,resultado}));
 }
 
-const unpacked=rel=>fileURLToPath(new URL(rel,import.meta.url)).replace(/app\.asar(?=\/|$)/,'app.asar.unpacked');
+const unpacked=rel=>fueraDelAsar(fileURLToPath(new URL(rel,import.meta.url)));
 export const DINAMISMO_PY=unpacked('../python/procesos/dinamismo.py');
 
 export function resolvePythonBin(){

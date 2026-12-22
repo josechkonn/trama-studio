@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { servirMcp } from '../mcp-stdio.mjs';
+import { fueraDelAsar } from '../plataforma.mjs';
 import { decirCoste } from './costos.mjs';
 
 const ESPERA = 40;
@@ -100,8 +101,7 @@ export function crearManejadorOmni({ url, proyecto, formato = 'vertical' }) {
 /** Descriptor for the engines' `mcpExtra`. It carries the project and the server address, never an account. */
 export function mcpOmni({ proyecto, formato = 'vertical', serverUrl } = {}) {
   if (!proyecto) return [];
-  let script = fileURLToPath(import.meta.url);
-  if (script.includes('app.asar/') && !script.includes('app.asar.unpacked')) script = script.replace('app.asar/', 'app.asar.unpacked/');
+  const script = fueraDelAsar(fileURLToPath(import.meta.url));
   return [{ name: 'omni', command: process.execPath, args: [script], env: { ELECTRON_RUN_AS_NODE: '1', TRAMA_URL: serverUrl, TRAMA_PROYECTO: String(proyecto), TRAMA_FORMATO: formato === 'horizontal' ? 'horizontal' : 'vertical' } }];
 }
 
