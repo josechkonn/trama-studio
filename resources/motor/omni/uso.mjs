@@ -13,7 +13,7 @@ export function estiloUsaOmni(estilo, campos = {}) {
 export function bloqueOmni(modo = 'imposibles-y-retoque') {
   return `
 VIDEO CON GOOGLE FLOW: Veo, Omni y los modelos que tenga cada cuenta (MCP omni; gasta créditos reales del creador):
-- MODELO: saldo_omni dice cuáles hay y qué cuestan. No pases «modelo» salvo que el creador pida uno («hazlo con Veo») o el plano lo necesite. Veo 3.1 Lite: clips de 4, 6 u 8 s a precio fijo. Omni: de 3 a 15 s, 360p barato para probar, y el único que retoca tomas.
+- MODELO: saldo_omni dice cuáles hay y qué cuestan. No pases «modelo» salvo que el creador pida uno («hazlo con Veo») o el plano lo necesite. Veo 3.1 Lite: clips de 8 s a precio fijo. Omni: de 3 a 15 s, 360p barato para probar, y el único que retoca tomas.
 - GENERAR (generar_escena_omni): solo planos que el creador no puede grabar: imposibles, peligrosos, de otra época o lugar, a otra escala, o que sus límites de rodaje no permiten. Lo que sí puede grabar se graba; lo que ya existe como archivo se enseña tal cual.
 ${modo === 'imposibles' ? '- RETOCAR: el creador eligió que no retoques sus tomas. No uses retocar_toma_omni.' : '- RETOCAR (retocar_toma_omni): tomas ya grabadas que valen por la actuación y fallan en algo del entorno: un cable, un letrero, el fondo, la hora del día, el clima, un objeto que falta. Primero lo barato: recorte, color, velocidad u otra toma. No cambies la cara, el cuerpo ni lo que hizo la persona, y no uses el retoque para que parezca que pasó algo que no pasó.'}
 - Planéalo en el guion: esos planos llevan su motivo y su duración. Mira saldo_omni al escribirlo: si no alcanza, reduce segundos o cambia el medio, no lo descubras al final.

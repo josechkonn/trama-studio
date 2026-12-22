@@ -2,9 +2,10 @@
 // browser window with one profile per account; the user signs in there and TRAMA never sees the password.
 // Two rules: the browser never hides what it is, and a notice of unusual activity stops the work instead of dodging it.
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
-import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { basename, join } from 'node:path';
 import { navegadoresSistema } from '../plataforma.mjs';
 import { modeloConocido } from './costos.mjs';
 import { ErrorOmni } from './errores.mjs';
@@ -13,7 +14,7 @@ export const URL_FLOW = 'https://flow.google.com/';
 const PUERTO = 'puerto-trama';
 const DIA = 86_400_000;
 const INACTIVA = 3 * 60_000;
-const TIEMPOS = { control: 15_000, asienta: 600, aparece: 60_000, sinAvance: 90_000, termina: 10 * 60_000, descarga: 5 * 60_000 };
+const TIEMPOS = { control: 15_000, asienta: 600, aparece: 60_000, sinAvance: 90_000, termina: 10 * 60_000, subida: 3 * 60_000, descarga: 5 * 60_000 };
 const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // Every control of the page the driver touches. When Google changes Flow, this is the only place to fix.
@@ -22,7 +23,9 @@ const CAJA = '.base-prompt-box ';
 const UI = {
   cuenta: '.header-user-button',
   creditos: 'mat-icon:text-is("movie_filter_auto")',
-  nuevoProyecto: conIcono('add'),
+  cerrarCuenta: conIcono('close', '[role=dialog] '),
+  proyectos: '[role=tab]:has(mat-icon:text-is("grid_view"))',
+  nuevoProyecto: '.projects-grid-new-project-button',
   texto: `${CAJA}[role=textbox]`,
   ajustes: `${CAJA}button:has(mat-icon:text-matches("^crop_"))`,
   opcion: (icono) => `[role=radio]:has(mat-icon:text-is("${icono}"))`,
@@ -48,17 +51,30 @@ const DESPACIO = /demasiad|too many|too quickly|m[aá]s tarde|try again later/i;
 const numero = (s) => Number(s.replace(/[.,\s]/g, ''));
 const creditosEn = (texto) => { const m = String(texto).match(/(\d[\d.,]*)\s*(?:cr[eé]ditos?|credits?)\b/i); return m ? numero(m[1]) : null; };
 
+const MESES = ['ene|jan', 'feb', 'mar', 'abr|apr', 'may', 'jun', 'jul', 'ago|aug', 'sep|set', 'oct', 'nov', 'dic|dec'];
+// «el 19 ene» or «on Jan 19» → { mes, dia }; null when the text only gives an hour.
+function diaDeTexto(texto) {
+  for (const [mes, m] of MESES.entries()) {
+    const r = texto.match(new RegExp(`(\\d{1,2})\\s+(?:de\\s+)?(?:${m})[a-z]*\\b|\\b(?:${m})[a-z]*\\.?\\s+(\\d{1,2})\\b`, 'i'));
+    if (r) return { mes, dia: Number(r[1] || r[2]) };
+  }
+  return null;
+}
+
 /** { creditos, renueva } from the text of the account menu; null when it does not speak of credits. */
 export function saldoDeTexto(texto, ahora = Date.now()) {
   const lineas = String(texto).split('\n');
   const i = lineas.findIndex((l) => creditosEn(l) !== null);
   if (i < 0) return null;
-  const hora = lineas.slice(i).find((l) => /renu|refresh|renew|diari|daily/i.test(l) && /\d{1,2}:\d{2}/.test(l))?.match(/(\d{1,2}):(\d{2})\s*(?:([ap])\.?\s*m)?/i);
+  const hora = lineas.slice(i).find((l) => /renu|refresh|renew|diari|daily|restable|reset/i.test(l) && /\d{1,2}:\d{2}/.test(l))?.match(/^(.*?)(\d{1,2}):(\d{2})\s*(?:([ap])\.?\s*m)?/i);
   let renueva = null;
   if (hora) {
     const d = new Date(ahora);
-    d.setHours(hora[3] ? (Number(hora[1]) % 12) + (/p/i.test(hora[3]) ? 12 : 0) : Number(hora[1]), Number(hora[2]), 0, 0);
-    renueva = d.getTime() > ahora ? d.getTime() : d.getTime() + DIA;
+    const dia = diaDeTexto(hora[1]);
+    if (dia) d.setMonth(dia.mes, dia.dia);
+    d.setHours(hora[4] ? (Number(hora[2]) % 12) + (/p/i.test(hora[4]) ? 12 : 0) : Number(hora[2]), Number(hora[3]), 0, 0);
+    if (d.getTime() <= ahora) { if (dia) d.setFullYear(d.getFullYear() + 1); else d.setTime(d.getTime() + DIA); }
+    renueva = d.getTime();
   }
   return { creditos: creditosEn(lineas[i]), renueva };
 }
@@ -87,11 +103,11 @@ async function ir(page, url) {
   if (fueraDeSesion(page.url())) throw new ErrorOmni('sesion', 'La sesión de esta cuenta se cerró en Flow. Vuelve a conectarla en Opciones → Google Flow.');
 }
 
-/** { creditos, renueva, correo } of the signed-in account. */
+/** { creditos, renueva, correo, plan } of the signed-in account, all read in its own menu. */
 export async function leerSaldoEnPagina(page) {
   if (!page.url().startsWith(URL_FLOW)) await ir(page, URL_FLOW);
-  await clic(page, UI.cuenta, 'el menú de la cuenta');
   const icono = page.locator(UI.creditos).first();
+  if (!await icono.isVisible()) await clic(page, UI.cuenta, 'el menú de la cuenta');
   await icono.waitFor({ timeout: TIEMPOS.control }).catch(() => { throw cambio('los créditos de la cuenta'); });
   const texto = await icono.evaluate((el) => {
     let e = el;
@@ -99,11 +115,23 @@ export async function leerSaldoEnPagina(page) {
     return e.innerText;
   });
   const etiqueta = await page.locator(UI.cuenta).first().getAttribute('aria-label').catch(() => '');
-  const correo = `${etiqueta || ''} ${texto}`.match(/[^\s@()<>]+@[^\s@()<>]+\.[a-z]{2,}/i)?.[0]?.toLowerCase() || null;
-  await page.keyboard.press('Escape');
+  // Every loose text of the panel: the email and, next to it, the badge of the plan (none on a free account).
+  const sueltos = await icono.evaluate((el) => {
+    let e = el;
+    while (e.parentElement && e.parentElement !== document.body && !/@/.test(e.textContent)) e = e.parentElement;
+    const w = document.createTreeWalker(e, NodeFilter.SHOW_TEXT);
+    const partes = [];
+    while (w.nextNode()) partes.push(w.currentNode.textContent.trim());
+    return partes.filter(Boolean);
+  });
+  const correo = [etiqueta || '', ...sueltos].join(' ').match(/[^\s@()<>]+@[^\s@()<>]+\.[a-z]{2,}/i)?.[0]?.toLowerCase() || null;
+  const plan = sueltos.map((x) => x.match(/^(?:google\s+)?(?:ai\s+)?(plus|pro|ultra)$/i)?.[1]?.toLowerCase()).find(Boolean) || 'gratis';
+  // The panel covers the page and Escape does not close it.
+  const cerrar = page.locator(UI.cerrarCuenta).first();
+  await (await cerrar.isVisible() ? cerrar.click({ timeout: TIEMPOS.control }) : page.keyboard.press('Escape')).catch(() => {});
   const saldo = saldoDeTexto(texto);
   if (!saldo) throw cambio('los créditos de la cuenta');
-  return { ...saldo, correo };
+  return { ...saldo, correo, plan };
 }
 
 const segundosDeBarra = (barra) => barra.evaluate((el) => {
@@ -112,11 +140,12 @@ const segundosDeBarra = (barra) => barra.evaluate((el) => {
   return Number(e.innerText.match(/(\d+)\s*s\b/)?.[1]);
 });
 
-// Some models offer their lengths as buttons (Veo: 4, 6 and 8 s) and others as a slider (Omni).
+// Some models offer their lengths as buttons, others as a slider (Omni) and others do not let choose (Veo 3.1 - Lite).
 async function ponerSegundos(page, segundos) {
-  const exacto = page.getByRole('radio', { name: new RegExp(`^${segundos}\\s*s$`) });
+  const exacto = page.getByRole('radio', { name: new RegExp(`^${segundos}\\s*s\\b`) });
   if (await exacto.count()) return exacto.first().click();
   const barra = page.getByRole('slider').first();
+  if (!await barra.count() && !await page.getByRole('radio', { name: /^\d+\s*s\b/ }).count()) return undefined;
   const actual = () => segundosDeBarra(barra);
   await barra.focus({ timeout: TIEMPOS.control }).catch(() => { throw cambio('la duración'); });
   for (let i = 0; i < 20; i++) {
@@ -173,6 +202,7 @@ async function leerCoste(page, t) {
 async function abrirProyecto(page, proyecto) {
   await ir(page, proyecto || URL_FLOW);
   if (!/\/project\//.test(page.url())) {
+    await clic(page, UI.proyectos, 'la pestaña de proyectos');
     await clic(page, UI.nuevoProyecto, 'el botón de proyecto nuevo');
     await page.waitForURL(/\/project\//, { timeout: 30_000 }).catch(() => { throw new ErrorOmni('interfaz', 'Flow no abrió un proyecto. Si es la primera vez con esta cuenta, usa «Abrir Flow» y acepta su aviso. No se gastó nada.'); });
   }
@@ -189,6 +219,7 @@ export async function leerModelosEnPagina(page, { proyecto = null, tiempos = {} 
   const suyo = await abrirProyecto(page, proyecto);
   await clic(page, UI.ajustes, 'los ajustes del video', { tiempo: t.control });
   await clic(page, UI.opcion('videocam'), 'la opción de video', { tiempo: t.control });
+  await unResultado(page, t); // the price shown is for all the results asked for
   const modelos = [];
   const nombres = await abrirModelos(page, t);
   for (const [i, nombre] of nombres.entries()) {
@@ -196,17 +227,24 @@ export async function leerModelosEnPagina(page, { proyecto = null, tiempos = {} 
     await page.locator(UI.modelo).nth(i).click({ timeout: t.control });
     const creditos = await leerCoste(page, t);
     const botones = (await page.locator('[role=radio]:visible').allInnerTexts()).map((x) => x.trim());
-    const duraciones = botones.map((x) => Number(x.match(/^(\d+)\s*s$/)?.[1])).filter(Boolean);
+    const duraciones = botones.map((x) => Number(x.match(/^(\d+)\s*s\b/)?.[1])).filter(Boolean);
     const barra = page.getByRole('slider').first();
     const hayBarra = !duraciones.length && await barra.count() > 0;
-    const [minimo, maximo] = hayBarra ? await barra.evaluate((el) => [el.getAttribute('aria-valuemin') ?? el.min, el.getAttribute('aria-valuemax') ?? el.max].map((v) => Number(v) || null)) : [null, null];
-    const marcada = Number((await page.locator('[role=radio][aria-checked=true]:visible').allInnerTexts()).map((x) => x.trim().match(/^(\d+)\s*s$/)?.[1]).find(Boolean));
+    const marcada = Number((await page.locator('[role=radio][aria-checked=true]:visible').allInnerTexts()).map((x) => x.trim().match(/^(\d+)\s*s\b/)?.[1]).find(Boolean));
     const segundos = hayBarra ? await segundosDeBarra(barra) || null : marcada || duraciones.at(-1) || null;
-    if (nombre) modelos.push({ nombre, creditos, segundos, duraciones: duraciones.length ? duraciones : null, minimo, maximo, resoluciones: botones.filter((x) => /^(\d{3,4}p|4k)$/i.test(x)) });
+    // The bar may count from 0 while it shows 3 s: what it shows now says how far apart both are.
+    const [minimo, maximo] = hayBarra && segundos ? await barra.evaluate((el, s) => {
+      const de = (atributo, campo) => Number(el.getAttribute(atributo) ?? el[campo]);
+      const corre = s - de('aria-valuenow', 'value');
+      return [de('aria-valuemin', 'min') + corre, de('aria-valuemax', 'max') + corre].map((v) => v || null);
+    }, segundos) : [null, null];
+    if (nombre) modelos.push({ nombre, creditos, segundos, duraciones: duraciones.length ? duraciones : null, minimo, maximo, resoluciones: botones.map((x) => x.match(/^(\d{3,4}p|4k)\b/i)?.[1]).filter(Boolean) });
   }
   await page.keyboard.press('Escape');
   return { modelos, proyecto: suyo };
 }
+
+const unResultado = (page, t) => page.getByRole('radio', { name: 'x1', exact: true }).click({ timeout: t.control }).catch(() => { throw cambio('la cantidad de resultados'); });
 
 /** Sets video, format, model, resolution and length, and returns the cost Flow shows. */
 async function configurar(page, p, t) {
@@ -214,10 +252,10 @@ async function configurar(page, p, t) {
   await clic(page, UI.opcion('videocam'), 'la opción de video', { tiempo: t.control });
   await clic(page, UI.opcion(p.primerCuadro ? 'crop_free' : 'chrome_extension'), 'el tipo de entrada', { tiempo: t.control });
   await clic(page, UI.opcion(FORMATO[p.formato] || FORMATO.vertical), 'el formato', { ultimo: true, tiempo: t.control });
-  await page.getByRole('radio', { name: 'x1', exact: true }).click({ timeout: t.control }).catch(() => { throw cambio('la cantidad de resultados'); });
+  await unResultado(page, t);
   await elegirModelo(page, p.modelo, t);
   // A model with a single size does not show the choice.
-  const tamano = page.getByRole('radio', { name: p.resolucion, exact: true });
+  const tamano = page.getByRole('radio', { name: new RegExp(`^${p.resolucion}\\b`) });
   const unico = modeloConocido(p.modelo)?.resoluciones.length === 1 || (!modeloConocido(p.modelo) && p.resolucion === '720p' && !await tamano.count());
   if (!unico) await tamano.click({ timeout: t.control }).catch(() => { throw cambio(`la resolución ${p.resolucion}`); });
   // A retouch lasts what the take lasts: there is no length to choose.
@@ -228,31 +266,51 @@ async function configurar(page, p, t) {
   return creditos;
 }
 
-async function subirArchivo(page, boton, ruta) {
-  const nombre = ruta.split(/[\\/]/).pop();
+/** Uploads one file and puts it in the request; `puestos` is how many there must be once it is in. */
+async function subirArchivo(page, boton, ruta, puestos) {
+  const nombre = basename(ruta);
   await boton.click({ timeout: TIEMPOS.control }).catch(() => { throw cambio('dónde adjuntar archivos'); });
   const [selector] = await Promise.all([page.waitForEvent('filechooser', { timeout: TIEMPOS.control }), page.locator(UI.subir).last().click({ timeout: TIEMPOS.control })]).catch(() => { throw cambio('el botón de subir'); });
   await selector.setFiles(ruta);
-  await page.waitForTimeout(500);
-  const dialogo = await page.locator(UI.dialogo).first().innerText({ timeout: 500 }).catch(() => '');
-  // Confirming the rights over an image or video belongs to the user, not to TRAMA.
-  if (dialogo) throw new ErrorOmni('pedido', `Flow pide que confirmes algo antes de subir «${nombre}»: «${dialogo.replace(/\s+/g, ' ').slice(0, 160)}». Ábrelo con «Abrir Flow» y acéptalo tú. No se gastó nada.`);
   const opcion = page.locator(UI.subido(nombre)).first();
-  await opcion.waitFor({ timeout: TIEMPOS.descarga }).catch(() => {});
-  await opcion.click({ timeout: TIEMPOS.control }).catch(async () => { throw new ErrorOmni('interfaz', `Flow no tomó «${nombre}»${await leerAvisos(page).then((a) => (a ? `: ${a}` : ''))}. No se gastó nada.`); });
+  const limite = Date.now() + TIEMPOS.subida;
+  // The file is listed before it finishes uploading, and until then Flow ignores the click: insist until it is in place.
+  while (Date.now() < limite) {
+    // Confirming the rights over an image or video belongs to the user, not to TRAMA.
+    const dialogo = await page.locator(UI.dialogo).first().innerText({ timeout: 300 }).catch(() => '');
+    if (dialogo) throw new ErrorOmni('pedido', `Flow pide que confirmes algo antes de usar «${nombre}»: «${dialogo.replace(/\s+/g, ' ').slice(0, 160)}». Te dejé su ventana abierta: léelo, acéptalo tú y vuelve a pedir el clip. No se gastó nada.`, { dejarAbierta: true });
+    if (await page.locator(UI.puestos).count() >= puestos) return;
+    if (await opcion.isVisible()) await opcion.click({ timeout: 1000 }).catch(() => {});
+    await esperar(300);
+  }
+  throw new ErrorOmni('interfaz', `Flow no tomó «${nombre}»${await leerAvisos(page).then((a) => (a ? `: ${a}` : ''))}. No se gastó nada.`);
 }
 
+/** Leaves in the request only the files of this clip and returns how many there are. */
 async function adjuntar(page, p) {
   while (await page.locator(UI.quitar).count()) await page.locator(UI.quitar).first().click({ timeout: 5000 });
-  if (p.primerCuadro) {
-    for (const ruta of [p.primerCuadro, p.ultimoCuadro].filter(Boolean)) await subirArchivo(page, page.locator(UI.huecos).first(), ruta);
-    return;
-  }
-  const archivos = p.video ? [p.video] : p.referencias || [];
-  for (const [i, ruta] of archivos.entries()) {
-    await subirArchivo(page, page.locator(UI.adjuntar).first(), ruta);
-    await page.locator(UI.puestos).nth(i).waitFor({ state: 'attached', timeout: TIEMPOS.control }).catch(() => { throw cambio(`«${ruta.split(/[\\/]/).pop()}» dentro del pedido`); });
-  }
+  const archivos = p.primerCuadro ? [p.primerCuadro, p.ultimoCuadro].filter(Boolean) : p.video ? [p.video] : p.referencias || [];
+  if (!archivos.length) return 0;
+  // Flow keeps every file ever uploaded: with a name of its own, an older version of the take is never the one picked.
+  const copias = mkdtempSync(join(tmpdir(), 'trama-flow-'));
+  try {
+    for (const [i, ruta] of archivos.entries()) {
+      const copia = join(copias, `${Date.now().toString(36)}${i}-${basename(ruta)}`);
+      copyFileSync(ruta, copia);
+      await subirArchivo(page, page.locator(p.primerCuadro ? UI.huecos : UI.adjuntar).first(), copia, i + 1);
+    }
+  } finally { try { rmSync(copias, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch {} }
+  return archivos.length;
+}
+
+/** The cost Flow shows now, opening and closing its settings. */
+async function releerCoste(page, t) {
+  await clic(page, UI.ajustes, 'los ajustes del video', { tiempo: t.control });
+  await page.locator(UI.opcion('videocam')).first().waitFor({ timeout: t.control }).catch(() => { throw cambio('los ajustes del video'); });
+  const creditos = await leerCoste(page, t);
+  await page.keyboard.press('Escape');
+  if (creditos === null) throw cambio('cuánto cuesta el clip');
+  return creditos;
 }
 
 /** Waits for the new card. It ends with the clip ready or with an ErrorOmni that says what Flow answered. */
@@ -284,9 +342,11 @@ export async function generarEnPagina(page, pedido, { destino, proyecto = null, 
   const t = { ...TIEMPOS, ...tiempos };
   alAvanzar('preparando');
   const suyo = await abrirProyecto(page, proyecto);
-  const creditos = await configurar(page, pedido, t);
-  if (creditos > pedido.topeCreditos) throw new ErrorOmni('pedido', `Flow pide ${creditos} créditos y lo previsto eran ${pedido.topeCreditos}. No lo envié.`);
-  await adjuntar(page, pedido);
+  let creditos = await configurar(page, pedido, t);
+  const cabe = () => { if (creditos > pedido.topeCreditos) throw new ErrorOmni('pedido', `Flow pide ${creditos} créditos y lo previsto eran ${pedido.topeCreditos}. No lo envié.`); };
+  // Without the take in place, Flow prices a retouch by the length of its last clip: only the price read after counts.
+  if (!pedido.video) cabe();
+  if (await adjuntar(page, pedido)) { creditos = await releerCoste(page, t); cabe(); }
 
   const tarjeta = page.locator(UI.tarjeta).first();
   const antes = await tarjeta.innerText({ timeout: 2000 }).catch(() => '');
@@ -381,7 +441,11 @@ export class NavegadorFlow {
     try {
       const contexto = browser.contexts()[0];
       const page = contexto.pages().find((p) => p.url().startsWith(URL_FLOW)) || await contexto.newPage();
-      return await fn(page);
+      return await fn(page).catch(async (e) => {
+        // Flow asks the user something: from now on the window is theirs.
+        if (e.dejarAbierta) { this.cierres.delete(cuenta.id); await page.bringToFront().catch(() => {}); }
+        throw e;
+      });
     } finally {
       await browser.close().catch(() => {});
       if (this.cierres.has(cuenta.id)) this.cierres.set(cuenta.id, setTimeout(() => void this.cerrar(cuenta.id), INACTIVA).unref());
@@ -430,7 +494,7 @@ export class NavegadorFlow {
   leerSaldo(cuenta, { conModelos = false } = {}) {
     return this.con(cuenta, async (page) => {
       const saldo = await leerSaldoEnPagina(page);
-      const m = conModelos ? await leerModelosEnPagina(page, { proyecto: cuenta.proyectoFlow || null }).catch((e) => ({ avisoModelos: e.message })) : {};
+      const m = conModelos ? await leerModelosEnPagina(page, { proyecto: cuenta.proyectoFlow || null }).catch((e) => ({ avisoModelos: e.message, proyecto: /\/project\//.test(page.url()) ? page.url().split('?')[0] : null })) : {};
       return { ...saldo, ...m };
     });
   }

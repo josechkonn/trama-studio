@@ -5,7 +5,9 @@ import { Group, Row, Status, Switch, type Theme } from './piezasOpciones';
 
 const hora = (t: number) => {
   const d = new Date(t);
-  return d.toLocaleString('es', { ...(d.toDateString() === new Date().toDateString() ? {} : { weekday: 'short' }), hour: '2-digit', minute: '2-digit' });
+  // A weekday is only clear within the next few days; farther away it needs the date.
+  const dia: Intl.DateTimeFormatOptions = d.toDateString() === new Date().toDateString() ? {} : Math.abs(t - Date.now()) < 6 * 86_400_000 ? { weekday: 'short' } : { day: 'numeric', month: 'short' };
+  return d.toLocaleString('es', { ...dia, hour: '2-digit', minute: '2-digit' });
 };
 const plural = (n: number, uno: string, varios: string) => `${n} ${n === 1 ? uno : varios}`;
 const PASOS: Record<string, string> = { preparando: 'preparando', generando: 'generando', descargando: 'descargando', guardando: 'guardando' };
@@ -23,18 +25,18 @@ export const OmniSettings = ({ t, btnPrimary, btnGhost, inputCls }: { t: Theme; 
   const { estado, pedir } = useOmni();
   const [ocupado, setOcupado] = useState('');
   const [error, setError] = useState('');
+  const [aviso, setAviso] = useState('');
   const [entrando, setEntrando] = useState<string | null>(null);
-  const [correo, setCorreo] = useState('');
-  const [plan, setPlan] = useState('gratis');
   const [clave, setClave] = useState('');
   const [verClave, setVerClave] = useState(false);
   const [nombre, setNombre] = useState('');
   const [presupuesto, setPresupuesto] = useState('');
 
   const hacer = async (accion: string, ruta: string, init?: { method?: string; body?: unknown }): Promise<RespuestaOmni> => {
-    setOcupado(accion); setError('');
+    setOcupado(accion); setError(''); setAviso('');
     const d = await pedir(ruta, init);
     if (!d.success) setError(d.error || 'No se pudo.');
+    if (d.aviso) setAviso(d.aviso);
     if (d.abierta) setEntrando(d.abierta);
     setOcupado('');
     return d;
@@ -52,6 +54,7 @@ export const OmniSettings = ({ t, btnPrimary, btnGhost, inputCls }: { t: Theme; 
       if (d.success && d.conexion !== 'lista' && cerrada < 3) { reloj = window.setTimeout(mirar, 3000); return; }
       if (!d.success) setError(d.error || 'No se pudo leer la cuenta.');
       else if (d.conexion === 'cerrada') setError('La ventana se cerró antes de entrar. Pulsa «Abrir Flow» para seguir.');
+      if (d.aviso) setAviso(d.aviso);
       setEntrando(null);
     };
     let reloj = window.setTimeout(mirar, 3000);
@@ -59,7 +62,7 @@ export const OmniSettings = ({ t, btnPrimary, btnGhost, inputCls }: { t: Theme; 
   }, [entrando, pedir]);
 
   if (!estado) return <p className={`text-[13px] ${t.muted}`}>Leyendo las cuentas de Google Flow…</p>;
-  const { cuentas, modelos, total, hoy, ajustes, pausaFlow, planes, trabajos } = estado;
+  const { cuentas, modelos, total, hoy, ajustes, pausaFlow, trabajos } = estado;
   const modeloElegido = modelos.some(m => m.nombre === ajustes.modelo) ? ajustes.modelo : 'auto';
   const flow = cuentas.filter(c => c.tipo === 'flow');
   const api = cuentas.filter(c => c.tipo === 'api');
@@ -125,6 +128,7 @@ export const OmniSettings = ({ t, btnPrimary, btnGhost, inputCls }: { t: Theme; 
       </Group>
 
       {error && <p role="alert" className="text-[13px] text-rose-400">{error}</p>}
+      {aviso && <p role="status" className="text-[13px] text-amber-500">{aviso}</p>}
 
       <Group t={t} title="Cuentas de Google Flow" footer="Flow no tiene una vía oficial para otras apps: TRAMA maneja su página en una ventana de Chrome por cuenta. Google puede limitar las cuentas que se usen para esquivar sus topes. Si avisa de actividad inusual, TRAMA para todo Flow y no salta a otra cuenta.">
         {flow.map(c => {
@@ -134,17 +138,15 @@ export const OmniSettings = ({ t, btnPrimary, btnGhost, inputCls }: { t: Theme; 
               key={c.id}
               t={t}
               title={<span className="inline-flex items-center gap-2 flex-wrap">{c.nombre}<Status t={t} ok={e.ok}>{entrando === c.id ? 'Esperando a que entres…' : e.texto}</Status></span>}
-              hint={
+              hint={!c.correo ? 'Entra en la ventana de Chrome: el correo, el plan y los créditos aparecen solos.' :
                 <span className="tabular-nums">
+                  {c.saldo ? `${c.planNombre} · ` : ''}
                   {c.creditos === null || c.creditos === undefined ? 'Saldo sin leer' : `${c.creditos.toLocaleString('es')} créditos`}
                   {c.saldo?.renueva && c.saldo.renueva > Date.now() ? ` · se renueva ${hora(c.saldo.renueva)}` : ''}
                   {c.saldo ? ` · leído ${hora(c.saldo.leido)}` : ''}
                 </span>
               }
             >
-              <select value={c.plan} disabled={!!ocupado} aria-label={`Plan de ${c.nombre}`} onChange={ev => void hacer(`plan:${c.id}`, `/cuentas/${c.id}`, { body: { plan: ev.target.value } })} className={`${inputCls} !w-28 !font-sans`}>
-                {planes.map(p => <option key={p.id} value={p.id}>{p.nombre}</option>)}
-              </select>
               {c.sesion === 'lista'
                 ? <button type="button" className={btnGhost} disabled={!!ocupado} title="Leer el saldo en Flow" aria-label={`Actualizar el saldo de ${c.nombre}`} onClick={() => void hacer(`saldo:${c.id}`, `/cuentas/${c.id}/saldo`, { method: 'POST' })}>{girando(`saldo:${c.id}`, RefreshCw)}</button>
                 : null}
@@ -153,19 +155,10 @@ export const OmniSettings = ({ t, btnPrimary, btnGhost, inputCls }: { t: Theme; 
             </Row>
           );
         })}
-        <form
-          className="px-4 py-3 space-y-2"
-          onSubmit={async e => { e.preventDefault(); const d = await hacer('agregar', '/cuentas', { body: { tipo: 'flow', correo, plan } }); if (d.abierta || d.success) setCorreo(''); }}
-        >
-          <div className="flex gap-2">
-            <input type="email" value={correo} onChange={e => setCorreo(e.target.value)} placeholder="correo de la cuenta de Google" aria-label="Correo de la cuenta de Google" className={`${inputCls} flex-1`} autoComplete="off" spellCheck={false} />
-            <select value={plan} onChange={e => setPlan(e.target.value)} aria-label="Plan de la cuenta" className={`${inputCls} !w-28 !font-sans`}>
-              {planes.map(p => <option key={p.id} value={p.id}>{p.nombre}</option>)}
-            </select>
-            <button type="submit" className={correo.trim() ? btnPrimary : btnGhost} disabled={!correo.trim() || !!ocupado}>{girando('agregar', Plus)}Agregar</button>
-          </div>
-          <p className={`text-xs ${t.muted}`}>Se abre Chrome para que entres tú. TRAMA no ve tu contraseña.</p>
-        </form>
+        <div className="px-4 py-3 flex items-center gap-4">
+          <p className={`flex-1 text-xs ${t.muted}`}>Se abre Chrome y entras con tu cuenta de Google. TRAMA lee ahí tu correo, tu plan y tus créditos; no ve tu contraseña.</p>
+          <button type="button" className={`${btnPrimary} flex-shrink-0`} disabled={!!ocupado || !!entrando} onClick={() => void hacer('agregar', '/cuentas', { body: { tipo: 'flow' } })}>{girando('agregar', Plus)}Agregar cuenta</button>
+        </div>
       </Group>
 
       <Group t={t} title="Modelo de video" footer={flow.some(c => c.modelos) ? 'Son los que Flow muestra en tus cuentas. Se vuelven a leer al actualizar el saldo.' : 'Al conectar una cuenta, TRAMA lee en Flow qué modelos tiene.'}>

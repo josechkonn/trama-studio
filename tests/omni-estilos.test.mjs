@@ -14,12 +14,12 @@ import {promptArquitectoEstilos} from '../resources/motor/laboratorio/taller-est
 import {ffmpegBin} from '../resources/motor/medicion.mjs';
 
 let raiz, clip, servidor, url, omni, proyecto;
-const pagina = {correo: 'uno@x.test', creditos: 50, abierta: [], lecturas: [], conectada: true};
+const pagina = {correo: 'uno@x.test', plan: 'pro', creditos: 50, abierta: [], lecturas: [], conectada: true};
 const flow = {
   ocupado: false,
   asegurar: async (c, o) => { pagina.abierta.push([c.id, o]); return 1; },
   conSesion: async () => pagina.conectada,
-  leerSaldo: async (c, o) => { pagina.lecturas.push(o.conModelos); return {creditos: pagina.creditos, renueva: Date.now() + 3600_000, correo: pagina.correo, ...(o.conModelos ? {proyecto: 'https://flow.google.com/project/p1', modelos: [{nombre: 'Omni 1.2 Flash', creditos: 24, segundos: 8}, {nombre: 'Veo 3.1 - Lite', creditos: 10, segundos: 8}]} : {})}; },
+  leerSaldo: async (c, o) => { pagina.lecturas.push(o.conModelos); return {creditos: pagina.creditos, renueva: Date.now() + 3600_000, correo: pagina.correo, plan: pagina.plan, ...(pagina.aviso ? {avisoModelos: pagina.aviso, proyecto: 'https://flow.google.com/project/p9'} : o.conModelos ? {proyecto: 'https://flow.google.com/project/p1', modelos: [{nombre: 'Omni 1.2 Flash', creditos: 24, segundos: 8}, {nombre: 'Veo 3.1 - Lite', creditos: 10, segundos: 8}]} : {})}; },
   generar: async (c, p, o) => { if (/RECHAZA/.test(p.prompt)) throw new ErrorOmni('rechazo', 'Flow no lo hizo'); copyFileSync(clip, o.destino); return {creditos: p.topeCreditos, saldo: null}; },
   olvidar: async (id) => pagina.abierta.push(['olvidada', id])
 };
@@ -37,9 +37,11 @@ after(() => { servidor.close(); rmSync(raiz, {recursive: true, force: true}); })
 const pedir = async (ruta, body, method = body ? 'POST' : 'GET') => (await fetch(url + ruta, {method, ...(body ? {headers: {'content-type': 'application/json'}, body: JSON.stringify(body)} : {})})).json();
 
 test('a Google account is added, signed in by the user in its own window, and its balance shows up', async () => {
-  const alta = await pedir('/api/omni/cuentas', {tipo: 'flow', correo: 'uno@x.test'});
+  const alta = await pedir('/api/omni/cuentas', {tipo: 'flow'});
   assert.equal(alta.success, true);
   const id = alta.cuentas[0].id;
+  assert.equal(alta.cuentas[0].nombre, 'Cuenta nueva', 'nothing to type: Flow says whose it is');
+  assert.equal((await pedir('/api/omni/cuentas', {tipo: 'flow'})).cuentas.length, 1, 'pressing again goes on with the one that is waiting');
   assert.deepEqual(pagina.abierta.at(-1), [id, {alFrente: true}]);
   pagina.conectada = false;
   assert.equal((await pedir(`/api/omni/cuentas/${id}/conexion`)).conexion, 'esperando');
@@ -47,6 +49,7 @@ test('a Google account is added, signed in by the user in its own window, and it
   const lista = await pedir(`/api/omni/cuentas/${id}/conexion`);
   assert.equal(lista.conexion, 'lista');
   assert.equal(lista.total.creditos, 50);
+  assert.deepEqual([lista.cuentas[0].nombre, lista.cuentas[0].correo, lista.cuentas[0].plan, lista.cuentas[0].planNombre], ['uno@x.test', 'uno@x.test', 'pro', 'AI Pro']);
   assert.deepEqual(lista.cuentas[0].modelos, ['Omni 1.2 Flash', 'Veo 3.1 - Lite'], 'what Flow offers to this account');
   await pedir(`/api/omni/cuentas/${id}/conexion`);
   assert.deepEqual(pagina.lecturas, [true, false], 'the models are read when it connects, not at every look');
@@ -57,7 +60,22 @@ test('a Google account is added, signed in by the user in its own window, and it
   assert.equal((await pedir(`/api/omni/cuentas/${id}/conexion`)).conexion, 'esperando');
   assert.match((await pedir(`/api/omni/cuentas/${id}/saldo`, {})).error, /ocupado/);
   flow.ocupado = false;
-  // The same Google account under two names would count its credits twice.
+  // The same Google account twice would count its credits twice: the second one is taken away.
+  const repetida = await pedir('/api/omni/cuentas', {tipo: 'flow'});
+  const idRepetida = repetida.abierta;
+  const doble = await pedir(`/api/omni/cuentas/${idRepetida}/conexion`);
+  assert.equal(doble.success, false);
+  assert.match(doble.error, /uno@x\.test ya estaba/);
+  assert.equal(doble.cuentas.length, 1);
+  assert.deepEqual(pagina.abierta.at(-1), ['olvidada', idRepetida]);
+  // Not being able to read the models is said, and the project already opened is not lost.
+  pagina.aviso = 'No encontré la lista de modelos en Flow';
+  const aMedias = await pedir(`/api/omni/cuentas/${id}/saldo`, {});
+  assert.equal(aMedias.success, true);
+  assert.match(aMedias.aviso, /lista de modelos/);
+  assert.equal(omni.cuentas.cuenta(id).proyectoFlow, 'https://flow.google.com/project/p9');
+  assert.deepEqual(aMedias.cuentas[0].modelos, ['Omni 1.2 Flash', 'Veo 3.1 - Lite'], 'the ones read before stay');
+  pagina.aviso = null;
   const otra = await pedir('/api/omni/cuentas', {tipo: 'flow', correo: 'dos@x.test'});
   const id2 = otra.cuentas[1].id;
   const cruzada = await pedir(`/api/omni/cuentas/${id2}/conexion`);
@@ -111,7 +129,7 @@ test('a style uses Omni when its toolbox has AI video, or when it edits material
 
 test('the rules say when to generate, when to retouch, and to agree the cost first', () => {
   const texto = bloqueOmni();
-  for (const regla of [/no puede grabar/i, /retocar_toma_omni/, /saldo_omni/, /antes de gastar/i, /personas reales/i, /Opciones → Google Flow/, /Veo.*4, 6 u 8 s/, /«modelo»/]) assert.match(texto, regla);
+  for (const regla of [/no puede grabar/i, /retocar_toma_omni/, /saldo_omni/, /antes de gastar/i, /personas reales/i, /Opciones → Google Flow/, /Veo.*clips de 8 s/, /«modelo»/]) assert.match(texto, regla);
   assert.match(bloqueOmni('imposibles'), /no retoques/i);
   const arquitecto = promptArquitectoEstilos({sesion: {borrador: {manifest: {motorBase: 'compositor'}}}, mensaje: 'un estilo'});
   assert.match(arquitecto, /GOOGLE FLOW: Veo, Omni/);

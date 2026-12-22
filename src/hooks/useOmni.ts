@@ -10,10 +10,11 @@ export interface CuentaOmni {
   activa: boolean;
   descansa: { motivo: 'saldo' | 'limite'; hasta: number | null } | null;
   // Flow
-  correo?: string;
+  /** Read in Flow once the user is in; null until then. */
+  correo?: string | null;
   /** Video models Flow showed in this account; null until they are read. */
   modelos?: string[] | null;
-  plan?: string;
+  planNombre?: string;
   creditos?: number | null;
   saldo?: { creditos: number; renueva: number | null; leido: number } | null;
   sesion?: 'lista' | 'cerrada' | 'falta-leer';
@@ -46,11 +47,10 @@ export interface EstadoOmni {
   pausaFlow: { aviso: string; hasta: number } | null;
   total: { creditos: number; sinLeer: number; usd: number; segundos: number };
   hoy: { clips: number; creditos: number; usd: number };
-  planes: { id: string; nombre: string; diarios: number; mensuales: number }[];
   trabajos: TrabajoOmni[];
 }
 
-export type RespuestaOmni = EstadoOmni & { success: boolean; error?: string; abierta?: string; conexion?: 'cerrada' | 'esperando' | 'lista' };
+export type RespuestaOmni = EstadoOmni & { success: boolean; error?: string; abierta?: string; aviso?: string; conexion?: 'cerrada' | 'esperando' | 'lista' };
 
 /** Accounts, models and balance of Google Flow. Every place that shows them is refreshed when any of them changes something. */
 export function useOmni() {

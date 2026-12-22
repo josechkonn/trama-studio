@@ -6,12 +6,22 @@ TRAMA uses the user's Google Flow accounts with any video model they have there:
 
 | Model | Lengths | Sizes | Cost | Retouches takes |
 |---|---|---|---|---|
-| Veo 3.1 - Lite | 4, 6 or 8 s (8 with references) | 720p | 10 credits per clip, 5 with Ultra | no |
+| Veo 3.1 - Lite | 8 s | 720p | 10 credits per clip, 5 with Ultra | no |
 | Omni 1.2 Flash | 3 to 15 s; over 10 s needs a plan | 360p, 720p | 1 or 3 credits per second | yes |
 
 These two are the ones Google documents, in `MODELOS` of `costos.mjs` ([models](https://support.google.com/flow/answer/16352836), [credits](https://support.google.com/flow/answer/16526234)). What each account really has is read on its Flow page, with the price, lengths and sizes shown there: when it connects, when the balance is refreshed by hand, and once a day. A model that is not in the table can be chosen too, with what Flow showed for it.
 
 Who chooses, in this order: `modelo` in the call (the user asked for one, or the style needs it), the one in Opciones → Google Flow, or «Automático»: the documented model that spends less and can do that shot. The length goes up to the next one the model has. If no account could do the clip with the chosen model (Veo does not retouch), another one does it and the clip says so. Lack of credits never changes a chosen model.
+
+Google documents 4, 6 and 8 s for Veo 3.1 - Lite, but the real page of a Pro account (2026-12-21) offers no choice, so TRAMA counts on 8 s. A model that does show its lengths is used with them.
+
+## Adding an account
+
+Opciones → Google Flow → «Agregar cuenta». A Chrome window opens, the user signs in with Google, and TRAMA reads the rest in Flow's own account menu: email, plan, credits, when they renew, and the models. Nothing is typed. For another account, the same button again.
+
+- An account the user never finished signing in to stays as «Cuenta nueva», pays for nothing, and is the one the button opens next.
+- Signing in with an account that is already there adds nothing: TRAMA says which one it is and deletes the repeated session.
+- If the credits are read but the models are not, the account works and a notice says why.
 
 ## Two sources, one pool
 
@@ -48,8 +58,10 @@ FFmpeg is checked before a clip is asked for: without it the clip would be paid 
 
 - A normal, visible window of Chrome (Edge on a Windows without Chrome) with one profile per account. No headless mode, no user-agent changes, no attempt to hide automation, no CAPTCHA solving.
 - The user signs in. TRAMA never sees the password and never accepts a notice for them.
-- The price shown by Flow is read before sending. If it is higher than expected, nothing is sent.
-- Every selector is in the `UI` object of `flow.mjs`. Reading the models changes the options of the prompt box but never sends anything. If Google changes the page, clips fail with `interfaz` before spending, and that object is what to fix.
+- The price shown by Flow is read before sending, always for one result (Flow remembers x2 to x4 and multiplies the price). If it is higher than expected, nothing is sent. With files attached it is read again: a retouch is priced by the length of the take, which Flow only knows once it is in place.
+- Uploading a video makes Flow ask about the rights over it. Accepting that belongs to the user: TRAMA stops before spending, leaves the window open on that notice, and the clip is asked for again afterwards.
+- Files are uploaded with a name of their own, because Flow keeps the old ones and an earlier version of a take could be picked.
+- Every selector is in the `UI` object of `flow.mjs`, checked against the real page on 2026-12-21. Reading the models changes the options of the prompt box but never sends anything. If Google changes the page, clips fail with `interfaz` before spending, and that object is what to fix.
 
 ## Where clips go
 

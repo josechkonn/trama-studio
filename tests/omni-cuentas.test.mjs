@@ -139,9 +139,8 @@ test('the file with the keys can only be read by its owner', {skip: process.plat
 });
 
 test('each Flow model has its own lengths, sizes and price', () => {
-  assert.deepEqual(clipDeFlow({nombre: VEO}, {segundos: 5}), {segundos: 6, creditos: 10}, 'Veo makes 4, 6 or 8 s and charges per clip');
+  assert.deepEqual(clipDeFlow({nombre: VEO}, {segundos: 5}), {segundos: 8, creditos: 10}, 'Veo makes clips of 8 s and charges per clip');
   assert.equal(clipDeFlow({nombre: VEO}, {segundos: 8, plan: 'ultra'}).creditos, 5);
-  assert.equal(clipDeFlow({nombre: VEO}, {segundos: 4, referencias: ['a.png']}).segundos, 8, 'with references it is always 8 s');
   assert.deepEqual(clipDeFlow({nombre: OMNI}, {segundos: 8}), {segundos: 8, creditos: 24});
   for (const [modelo, pedido, por] of [[VEO, {segundos: 9}, /8 s/], [VEO, {segundos: 5, tarea: 'retocar'}, /no retoca/], [VEO, {segundos: 5, resolucion: '360p'}, /360p/], [OMNI, {segundos: 12}, /plan/], [OMNI, {segundos: 5, resolucion: '1080p'}, /1080p/]]) assert.match(clipDeFlow({nombre: modelo}, pedido).no, por);
   // A model Google adds later: its limits and price are the ones read on the page.
@@ -186,4 +185,24 @@ test('the models are those Flow shows in each account, and a clip goes to an acc
   assert.equal(resolverModelo('omni', modelos), OMNI);
   assert.equal(resolverModelo('auto', modelos), null);
   assert.throws(() => resolverModelo('sora', modelos), /Veo 3\.1 - Lite, Omni 1\.2 Flash, Veo 4 - Fast/);
+});
+
+test('an account nobody has signed in to is never asked for a clip, and a monthly reset does not put one to sleep for weeks', () => {
+  const dir = mkdtempSync(join(os.tmpdir(), 'omni-nueva-'));
+  try {
+    let t = Date.UTC(2026, 11, 21, 12);
+    const g = new GestorCuentasOmni(dir, {ahora: () => t});
+    const nueva = g.agregarFlow();
+    assert.equal(g.agregarFlow().id, nueva.id);
+    const r = g.elegir({segundos: 4, resolucion: '720p', tarea: 'generar'});
+    assert.equal(r.cuenta, null);
+    assert.match(r.motivo, /falta entrar/);
+    g.anotarSaldo(nueva.id, {creditos: 970, renueva: t + 29 * 86_400_000, correo: 'ana@x.test', plan: 'pro'});
+    assert.equal(g.elegir({segundos: 4, resolucion: '720p', tarea: 'generar'}).cuenta.correo, 'ana@x.test');
+    assert.equal(g.elegir({segundos: 12, resolucion: '720p', tarea: 'generar', modelo: 'Omni 1.2 Flash'}).segundos, 12, 'its plan allows more than 10 s');
+    g.anotarSaldo(nueva.id, {creditos: 5, renueva: t + 29 * 86_400_000});
+    assert.equal(g.cuenta(nueva.id).plan, 'pro', 'a reading without plan does not forget it');
+    g.agotada(nueva.id);
+    assert.ok(g.cuenta(nueva.id).descansa.hasta <= t + 86_400_000, 'the daily credits come before the monthly ones');
+  } finally { rmSync(dir, {recursive: true, force: true}); }
 });

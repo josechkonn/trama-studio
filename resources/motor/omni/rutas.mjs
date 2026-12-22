@@ -1,6 +1,5 @@
 // The studio's side of Google Flow and its optional API: accounts, models, balance, limits and clips. Every answer carries the whole state, without keys.
 import { probarClave as probarClaveApi } from './api.mjs';
-import { PLANES } from './costos.mjs';
 import { GestorCuentasOmni } from './cuentas.mjs';
 import { NavegadorFlow } from './flow.mjs';
 import { ColaOmni } from './trabajos.mjs';
@@ -13,7 +12,6 @@ export function registrarOmni(app, { appSupport, flow = new NavegadorFlow(appSup
   const cola = new ColaOmni({ cuentas, flow, carpeta: appSupport, ...(api ? { api } : {}) });
   const estado = (proyecto = null) => ({
     ...cuentas.resumen(),
-    planes: Object.entries(PLANES).map(([id, p]) => ({ id, ...p })),
     trabajos: cola.listar(proyecto).slice(0, 20),
     ...(proyecto ? { gastado: cuentas.gastadoEn(proyecto) } : {})
   });
@@ -22,14 +20,22 @@ export function registrarOmni(app, { appSupport, flow = new NavegadorFlow(appSup
     if (c?.tipo !== 'flow') throw new Error('Esa cuenta de Flow ya no está.');
     return c;
   };
-  // Reads the balance on Flow's own page; if the window belongs to another Google account it says so and writes nothing.
+  // Reads the balance, the plan and whose account it is on Flow's own page. If the window belongs to an account that is already
+  // here it says so and writes nothing. Returns { aviso } when the models could not be read.
   const leerSaldo = async (c, { conModelos = !(c.modelos?.leido > Date.now() - DIA) } = {}) => {
     if (flow.ocupado) throw new Error('Flow está ocupado con otra tarea. Prueba en un momento.');
     try {
       const s = await flow.leerSaldo(c, { conModelos });
-      if (s.correo && s.correo !== c.correo) throw new Error(`En la ventana de ${c.correo} entraste con ${s.correo}. Cierra esa sesión en la ventana y entra con ${c.correo}, o elimina esta cuenta y agrega la otra.`);
+      if (!c.correo && s.correo && cuentas.leer().cuentas.some((x) => x.tipo === 'flow' && x.correo === s.correo)) {
+        cuentas.eliminar(c.id);
+        await flow.olvidar(c.id);
+        throw new Error(`${s.correo} ya estaba agregada. Para sumar otra, pulsa «Agregar cuenta» y entra con un correo distinto.`);
+      }
+      if (c.correo && s.correo && s.correo !== c.correo) throw new Error(`En la ventana de ${c.correo} entraste con ${s.correo}. Cierra esa sesión en la ventana y entra con ${c.correo}, o elimina esta cuenta y agrega la otra.`);
       cuentas.anotarSaldo(c.id, s);
-      if (s.modelos?.length) cuentas.anotarModelos(c.id, s.modelos, s.proyecto);
+      if (s.modelos?.length || s.proyecto) cuentas.anotarModelos(c.id, s.modelos, s.proyecto);
+      if (s.avisoModelos) console.warn(`[Flow] ${s.avisoModelos}`);
+      return s.avisoModelos ? { aviso: `No pude leer qué modelos tiene la cuenta. ${s.avisoModelos}` } : {};
     } catch (e) {
       if (e.motivo === 'sesion') cuentas.sinSesion(c.id);
       throw e;
@@ -72,10 +78,10 @@ export function registrarOmni(app, { appSupport, flow = new NavegadorFlow(appSup
     const c = flowDe(params.id);
     const dentro = await flow.conSesion(c);
     if (!dentro || flow.ocupado) return { ...estado(), conexion: dentro === null ? 'cerrada' : 'esperando' };
-    await leerSaldo(c);
-    return { ...estado(), conexion: 'lista' };
+    const leido = await leerSaldo(c);
+    return { ...estado(), ...leido, conexion: 'lista' };
   }));
-  app.post('/api/omni/cuentas/:id/saldo', ruta(async ({ params }) => { await leerSaldo(flowDe(params.id), { conModelos: true }); return estado(); }));
+  app.post('/api/omni/cuentas/:id/saldo', ruta(async ({ params }) => { const leido = await leerSaldo(flowDe(params.id), { conModelos: true }); return { ...estado(), ...leido }; }));
   app.post('/api/omni/ajustes', ruta(({ body }) => { cuentas.ajustar(body || {}); return estado(); }));
   app.post('/api/omni/reanudar', ruta(() => { cuentas.reanudarFlow(); return estado(); }));
 

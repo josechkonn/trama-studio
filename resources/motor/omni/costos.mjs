@@ -34,14 +34,14 @@ export function costeDe(tipo, { segundos, resolucion = '720p' }) {
  * really has are read on its page: a model that is not here can be used too, with the limits and price Flow shows for it.
  */
 export const MODELOS = [
-  { nombre: 'Veo 3.1 - Lite', detalle: '10 créditos por clip de 4, 6 u 8 s (5 con Ultra)', duraciones: [4, 6, 8], resoluciones: ['720p'], conReferencias: 8, creditos: (s, r, plan) => (/^ultra/.test(plan) ? 5 : 10) },
+  { nombre: 'Veo 3.1 - Lite', detalle: '10 créditos por clip de 8 s (5 con Ultra)', duraciones: [8], resoluciones: ['720p'], creditos: (s, r, plan) => (/^ultra/.test(plan) ? 5 : 10) },
   { nombre: MODELO_FLOW, detalle: '3 créditos por segundo en 720p y 1 en 360p, de 3 a 15 s. Retoca tomas', retoca: true, minimo: SEGUNDOS.min, maximo: SEGUNDOS.max, resoluciones: Object.keys(CREDITOS_S), creditos: (s, r) => costeDe('flow', { segundos: s, resolucion: r }).creditos }
 ];
 const plano = (t) => String(t).toLowerCase().replace(/[^a-z0-9]/g, '');
 export const modeloConocido = (nombre) => MODELOS.find((m) => plano(m.nombre) === plano(nombre)) || null;
 
 /** The clip a model of Flow would make for a request, { segundos, creditos }, or { no } with the reason it cannot. */
-export function clipDeFlow(modelo, { segundos, resolucion = '720p', tarea = 'generar', plan = 'gratis', referencias = [] }) {
+export function clipDeFlow(modelo, { segundos, resolucion = '720p', tarea = 'generar', plan = 'gratis' }) {
   const n = modelo.nombre;
   const m = modeloConocido(n) || modelo;
   if (tarea === 'retocar' && !m.retoca) return { no: `${n} no retoca tomas` };
@@ -50,7 +50,7 @@ export function clipDeFlow(modelo, { segundos, resolucion = '720p', tarea = 'gen
   if (m.duraciones?.length) {
     const largos = [...m.duraciones].sort((a, b) => a - b);
     if (s > largos.at(-1)) return { no: `${n} llega a ${largos.at(-1)} s` };
-    s = referencias.length && m.conReferencias ? m.conReferencias : largos.find((x) => x >= s);
+    s = largos.find((x) => x >= s);
   } else {
     if (s > (m.maximo || SEGUNDOS.max)) return { no: `${n} llega a ${m.maximo || SEGUNDOS.max} s` };
     s = Math.max(s, m.minimo || SEGUNDOS.min);

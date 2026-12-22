@@ -89,29 +89,34 @@ test('the balance is read from the text of the Flow menu, in Spanish and English
   const t = new Date(2026, 11, 21, 10, 0).getTime();
   assert.deepEqual(saldoDeTexto('Google AI Pro\n1,050 credits\nDaily credits refresh at 3:30 PM', t), {creditos: 1050, renueva: new Date(2026, 11, 21, 15, 30).getTime()});
   assert.deepEqual(saldoDeTexto('26 créditos\nLos créditos diarios se renuevan a las 09:15', t), {creditos: 26, renueva: new Date(2026, 11, 22, 9, 15).getTime()});
+  assert.deepEqual(saldoDeTexto('970 créditos de Google Flow\nSe restablece el 19 ene a la(s) 12:39 p.m.', t), {creditos: 970, renueva: new Date(2027, 0, 19, 12, 39).getTime()});
+  assert.deepEqual(saldoDeTexto('970 credits\nResets on Dec 28 at 9:05 AM', t), {creditos: 970, renueva: new Date(2026, 11, 28, 9, 5).getTime()});
   assert.deepEqual(saldoDeTexto('0 créditos', t), {creditos: 0, renueva: null});
   assert.equal(saldoDeTexto('Configuración', t), null);
 });
 
-// A stand-in for the Flow page with the controls the driver uses. The real page can only be checked with a signed-in account.
+// A stand-in for the Flow page with the controls the driver uses, as they were in a real account on 2026-12-21: projects in
+// their own tab, an account panel that Escape does not close, two results per request, and a length bar that counts from 0.
 const PAGINA = (extra = '') => `<!doctype html><meta charset=utf-8><style>mat-icon{display:inline-block}</style>
 <button class="header-user-button" aria-label="Cuenta de Google: Ana (ana@x.test)" onclick="menu.hidden=!menu.hidden">A</button>
-<div id=menu hidden><div><mat-icon>movie_filter_auto</mat-icon><div>50 créditos</div><div>Los créditos diarios se renuevan a las 23:59</div></div><div>ana@x.test</div></div>
-<button id=nuevo onclick="location.href='${URL_FLOW}project/p1'"><mat-icon>add</mat-icon></button>
+<div id=menu hidden role=dialog style="position:fixed;inset:0;z-index:9;background:#fff"><button onclick="menu.hidden=true"><mat-icon>close</mat-icon></button><span>Ana</span><span>ana@x.test</span><span>PRO</span>
+<div><mat-icon>movie_filter_auto</mat-icon><div>970 créditos de Google Flow</div><div>Se restablece el 19 ene a la(s) 12:39 p.m.</div></div></div>
+<div id=portada><button><mat-icon>add</mat-icon></button><button role=tab><mat-icon>spark</mat-icon>Flujos rápidos</button><button role=tab onclick="proyectos.hidden=false"><mat-icon>grid_view</mat-icon>Proyectos</button>
+<div id=proyectos hidden><button class="projects-grid-new-project-button" onclick="location.href='${URL_FLOW}project/p1'"><mat-icon>add</mat-icon>Proyecto nuevo</button></div></div>
 <div id=avisos role=status></div><flow-tile-container id=tarjeta></flow-tile-container>
 <div class="base-prompt-box"><div class="prompt-top-row" id=fila></div><button id=mas onclick="subir.hidden=false"><mat-icon>add</mat-icon></button>
 <div role=textbox contenteditable id=caja></div><button id=ajustes onclick="panel.hidden=!panel.hidden"><mat-icon>crop_9_16</mat-icon></button><button id=enviar><mat-icon>arrow_forward</mat-icon></button></div>
 <div id=panel hidden><button role=radio data-v><mat-icon>videocam</mat-icon></button><button role=radio><mat-icon>chrome_extension</mat-icon></button><button role=radio><mat-icon>crop_free</mat-icon></button>
-<button role=radio onclick="f='9:16'"><mat-icon>crop_9_16</mat-icon></button><button role=radio onclick="f='16:9'"><mat-icon>crop_16_9</mat-icon></button><button role=radio>x1</button>
+<button role=radio onclick="f='9:16'"><mat-icon>crop_9_16</mat-icon></button><button role=radio onclick="f='16:9'"><mat-icon>crop_16_9</mat-icon></button><button role=radio onclick="n=1;pon()">x1</button><button role=radio aria-checked=true onclick="n=2;pon()">x2</button>
 <button onclick="modelos.hidden=false"><mat-icon>arrow_drop_down</mat-icon></button><div id=modelos hidden><button role=menuitem onclick="usa('omni')"><mat-icon>volume_up</mat-icon><span>Omni 1.2 Flash</span></button><button role=menuitem onclick="usa('espera')"><mat-icon>volume_up</mat-icon><span>Veo 3.1 - Lite [Lower Priority]</span></button><button role=menuitem onclick="usa('veo')"><mat-icon>volume_up</mat-icon><span>Veo 3.1 - Lite</span><small>New</small></button></div>
-<div id=deOmni><button role=radio onclick="r=1;pon()">360p</button><button role=radio onclick="r=3;pon()">720p</button>
-<div><span id=dice>8 s</span><div role=slider aria-valuemin=3 aria-valuemax=15 tabindex=0 onkeydown="s+=event.key==='ArrowRight'?1:event.key==='ArrowLeft'?-1:0;pon()">|</div></div></div>
-<div id=deVeo hidden><button role=radio onclick="s=4;pon()">4s</button><button role=radio onclick="s=6;pon()">6s</button><button role=radio aria-checked=true onclick="s=8;pon()">8s</button></div><p id=coste>24 créditos</p></div>
-<div id=subir hidden class="cdk-overlay-pane"><button onclick="entrada.click()"><mat-icon>upload</mat-icon></button><input type=file id=entrada style="display:none" onchange="const b=document.createElement('button');b.setAttribute('role','option');b.textContent=this.files[0].name;b.onclick=()=>{fila.innerHTML='<img>';subir.hidden=true};subir.append(b)"></div>
+<div id=deOmni><button role=radio onclick="r=1;pon()">360p <mat-icon>info</mat-icon></button><button role=radio onclick="r=3;pon()">720p</button>
+<div><span id=dice>8 s</span><input id=barra type=range min=0 max=12 value=5 oninput="s=+this.value+3;pon()"></div></div>
+<div id=conLargos hidden><button role=radio onclick="s=4;pon()">4s</button><button role=radio onclick="s=6;pon()">6s</button><button role=radio aria-checked=true onclick="s=8;pon()">8s</button></div><p id=coste>48 créditos</p></div>
+<div id=subir hidden class="cdk-overlay-pane"><button role=option onclick="window.vieja=1;fila.innerHTML='<img>';subir.hidden=true">${png.split(/[\\/]/).pop()} ${mp4.split(/[\\/]/).pop()}</button><button onclick="entrada.click()"><mat-icon>upload</mat-icon></button><input type=file id=entrada style="display:none" onchange="const b=document.createElement('button');b.setAttribute('role','option');const v=/mp4$/.test(this.files[0].name);b.textContent=this.files[0].name;let sube=true;setTimeout(()=>sube=false,400);b.onclick=()=>{if(sube)return;fila.innerHTML='<img>';subir.hidden=true;if(v){s=4;pon()}};subir.append(b)"></div>
 <div id=ctx hidden><button role=menuitem onclick="const a=document.createElement('a');a.download='x.mp4';a.href=window.URL.createObjectURL(new Blob(['CLIP '+caja.innerText+' '+f+' '+s+' '+fila.children.length+(m==='omni'?'':' '+m)]));a.click()"><mat-icon>download</mat-icon>Descargar</button></div>
-<script>let r=3,s=8,f='',m='omni';function pon(){dice.textContent=s+' s';coste.textContent=(m==='omni'?s*r:m==='veo'?10:0)+' créditos'}
-function usa(x){m=x;s=8;modelos.hidden=true;deOmni.hidden=x!=='omni';deVeo.hidden=x==='omni';pon()}
-document.addEventListener('keydown',e=>{if(e.key==='Escape'){panel.hidden=true;menu.hidden=true}});
+<script>let r=3,s=8,f='',m='omni',n=2;if(location.pathname.includes('/project/'))portada.remove();function pon(){dice.textContent=s+' s';barra.value=s-3;coste.textContent=(m==='omni'?s*r:m==='veo'?10:0)*n+' créditos'}
+function usa(x){m=x;s=8;modelos.hidden=true;deOmni.hidden=x!=='omni';conLargos.hidden=x!=='espera';pon()}
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){panel.hidden=true}});
 tarjeta.addEventListener('contextmenu',e=>{e.preventDefault();ctx.hidden=false});
 enviar.onclick=()=>{window.enviados=(window.enviados||0)+1;${extra || "tarjeta.textContent='12%';setTimeout(()=>tarjeta.innerHTML='<mat-icon>play_arrow</mat-icon>listo',300)"}};</script>`;
 
@@ -130,13 +135,17 @@ const rapido = {asienta: 60, aparece: 1500, sinAvance: 1500, descarga: 5000, con
 test('Flow is driven end to end: format, seconds, reference, cost before sending, and download', {skip: !exe, timeout: 60_000}, async () => {
   await conPagina(PAGINA(), async (page) => {
     const s = await leerSaldoEnPagina(page);
-    assert.equal(s.creditos, 50);
+    assert.equal(s.creditos, 970);
     assert.equal(s.correo, 'ana@x.test');
+    assert.equal(s.plan, 'pro', 'the plan is read too: nobody has to type it');
+    assert.equal(new Date(s.renueva).getDate(), 19);
+    assert.equal(await page.locator('#menu').isVisible(), false, 'the panel is closed: it covers the whole page');
     const destino = join(dir, 'flow.mp4');
     const pasos = [];
     const r = await generarEnPagina(page, {prompt: 'A storm over\nthe sea', formato: 'horizontal', segundos: 5, resolucion: '720p', modelo: 'Omni 1.2 Flash', referencias: [png], topeCreditos: 15}, {destino, alAvanzar: (p) => pasos.push(p), tiempos: rapido});
     assert.equal(readFileSync(destino, 'utf8').trim(), 'CLIP A storm over the sea 16:9 5 1');
     assert.equal(r.creditos, 15);
+    assert.equal(await page.evaluate(() => window.vieja), undefined, 'the file of today is used, not an older one with the same name');
     assert.deepEqual(pasos, ['preparando', 'generando', 'descargando']);
   });
 });
@@ -219,6 +228,21 @@ test('an answer that arrives cut may have been charged; a redirect is followed w
   assert.equal(new Headers(pedidas.at(-1).init.headers).get('x-goog-api-key'), null);
 });
 
+test('a retouch is priced with the take already in place, and accepting the rights over a video is left to the user', {skip: !exe, timeout: 60_000}, async () => {
+  const pedido = {prompt: 'Remove the cable', formato: 'vertical', segundos: 4, resolucion: '720p', modelo: 'Omni 1.2 Flash', tarea: 'retocar', video: mp4, topeCreditos: 12};
+  const destino = join(dir, 'retoque.mp4');
+  await conPagina(PAGINA(), async (page) => {
+    assert.equal((await generarEnPagina(page, pedido, {destino, tiempos: rapido})).creditos, 12, 'before the take is there, Flow shows the price of 8 s');
+    assert.equal(readFileSync(destino, 'utf8').trim(), 'CLIP Remove the cable 9:16 4 1');
+    await assert.rejects(generarEnPagina(page, {...pedido, topeCreditos: 11}, {destino, tiempos: rapido}), (e) => e.motivo === 'pedido' && /12/.test(e.message));
+  });
+  const conAviso = PAGINA().replace('onchange="', `onchange="setTimeout(()=>document.body.insertAdjacentHTML('beforeend','<mat-dialog-container style=position:fixed;inset:0>Derechos para usar este video</mat-dialog-container>'),700);return;`);
+  await conPagina(conAviso, async (page) => {
+    await assert.rejects(generarEnPagina(page, pedido, {destino, tiempos: rapido}), (e) => e.motivo === 'pedido' && e.dejarAbierta && /Derechos/.test(e.message) && /acéptalo tú/i.test(e.message));
+    assert.equal(await page.evaluate(() => window.enviados || 0), 0);
+  });
+});
+
 test('closing the Flow window halfway counts as possibly charged, not as a refused prompt', {skip: !exe, timeout: 60_000}, async () => {
   await conPagina(PAGINA("tarjeta.textContent='12%'"), async (page) => {
     const alAvanzar = (p) => { if (p === 'generando') setTimeout(() => page.close(), 150); };
@@ -233,12 +257,16 @@ test('the models of the account are read from Flow with their price and lengths,
     assert.deepEqual(modelos, [
       {nombre: 'Omni 1.2 Flash', creditos: 24, segundos: 8, duraciones: null, minimo: 3, maximo: 15, resoluciones: ['360p', '720p']},
       {nombre: 'Veo 3.1 - Lite [Lower Priority]', creditos: 0, segundos: 8, duraciones: [4, 6, 8], minimo: null, maximo: null, resoluciones: []},
-      {nombre: 'Veo 3.1 - Lite', creditos: 10, segundos: 8, duraciones: [4, 6, 8], minimo: null, maximo: null, resoluciones: []}
+      {nombre: 'Veo 3.1 - Lite', creditos: 10, segundos: null, duraciones: null, minimo: null, maximo: null, resoluciones: []}
     ]);
     const destino = join(dir, 'veo.mp4');
-    const r = await generarEnPagina(page, {prompt: 'Rain', formato: 'vertical', segundos: 6, resolucion: '720p', modelo: 'Veo 3.1 - Lite', topeCreditos: 10}, {destino, proyecto, tiempos: rapido});
+    const r = await generarEnPagina(page, {prompt: 'Rain', formato: 'vertical', segundos: 8, resolucion: '720p', modelo: 'Veo 3.1 - Lite', topeCreditos: 10}, {destino, proyecto, tiempos: rapido});
     assert.equal(r.creditos, 10);
-    assert.equal(readFileSync(destino, 'utf8').trim(), 'CLIP Rain 9:16 6 0 veo', 'not the lower priority one, whose name starts the same');
+    assert.equal(readFileSync(destino, 'utf8').trim(), 'CLIP Rain 9:16 8 0 veo', 'not the lower priority one, whose name starts the same');
+    await generarEnPagina(page, {prompt: 'Snow', formato: 'vertical', segundos: 6, resolucion: '720p', modelo: 'Veo 3.1 - Lite [Lower Priority]', topeCreditos: 0}, {destino, proyecto, tiempos: rapido});
+    assert.equal(readFileSync(destino, 'utf8').trim(), 'CLIP Snow 9:16 6 0 espera', 'a model with its lengths as buttons');
+    const chico = await generarEnPagina(page, {prompt: 'Fog', formato: 'vertical', segundos: 3, resolucion: '360p', modelo: 'Omni 1.2 Flash', topeCreditos: 3}, {destino, proyecto, tiempos: rapido});
+    assert.equal(chico.creditos, 3, 'the cheapest clip: 360p has an information icon next to its name');
     await assert.rejects(generarEnPagina(page, {prompt: 'x', formato: 'vertical', segundos: 8, resolucion: '720p', modelo: 'Veo 9', topeCreditos: 10}, {destino, proyecto, tiempos: rapido}), (e) => e.motivo === 'interfaz' && /Veo 9/.test(e.message));
   });
 });

@@ -274,7 +274,7 @@ test('the clip is made with the model asked, in the seconds that model has, and 
   assert.match(b.avisos.join(), /Veo 3\.1 - Lite.*Omni 1\.2 Flash/);
   m.cuentas.ajustar({modelo: 'Omni 1.2 Flash'});
   await fin(m.cola, pide(m, {plano: 3}));
-  assert.deepEqual(vistos, [['Veo 3.1 - Lite', 6, 10], ['Omni 1.2 Flash', 4, 12], ['Omni 1.2 Flash', 4, 12]]);
+  assert.deepEqual(vistos, [['Veo 3.1 - Lite', 8, 10], ['Omni 1.2 Flash', 4, 12], ['Omni 1.2 Flash', 4, 12]]);
   assert.throws(() => pide(m, {plano: 5, modelo: 'sora'}), /No hay ningún modelo «sora»/);
 });
 

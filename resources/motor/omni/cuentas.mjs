@@ -55,8 +55,12 @@ export class GestorCuentasOmni {
     return clonar(nueva);
   }
 
-  /** A Google account for Flow. Its browser profile lives in TRAMA's data folder, named after the account id. */
+  /**
+   * A Google account for Flow. Its browser profile lives in TRAMA's data folder, named after the account id. Whose it is and
+   * its plan are read in Flow once the user signs in; until then there is only one waiting.
+   */
   agregarFlow({ correo = '', plan = 'gratis' } = {}) {
+    if (!correo) return clonar(this.leer().cuentas.find((c) => c.tipo === 'flow' && !c.correo) || null) || this.sumar({ tipo: 'flow', correo: null, nombre: 'Cuenta nueva', plan, saldo: null, sesion: 'falta-leer' });
     const limpio = String(correo).trim().toLowerCase();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(limpio)) throw new Error('Escribe el correo de la cuenta de Google.');
     if (!PLANES[plan]) throw new Error(`Plan desconocido. Usa: ${Object.keys(PLANES).join(', ')}.`);
@@ -106,8 +110,10 @@ export class GestorCuentasOmni {
     return clonar(a);
   }
 
-  anotarSaldo(id, { creditos, renueva = null }) {
+  anotarSaldo(id, { creditos, renueva = null, correo = null, plan = null }) {
     return this.cambiar(id, (c) => {
+      if (correo && !c.correo) Object.assign(c, { correo, nombre: correo });
+      if (PLANES[plan] && !(plan === 'ultra' && c.plan === 'ultra-max')) c.plan = plan;
       c.saldo = { creditos: Math.max(0, Math.round(Number(creditos) || 0)), renueva, leido: this.ahora() };
       c.sesion = 'lista';
       if (c.descansa?.motivo === 'saldo' && c.saldo.creditos >= SEGUNDOS.min) c.descansa = null;
@@ -117,7 +123,7 @@ export class GestorCuentasOmni {
   /** The video models Flow showed in this account, and the project TRAMA works in. */
   anotarModelos(id, lista, proyecto = null) {
     return this.cambiar(id, (c) => {
-      c.modelos = { lista: lista.map((m) => ({ ...m, nombre: modeloConocido(m.nombre)?.nombre || m.nombre })), leido: this.ahora() };
+      if (lista?.length) c.modelos = { lista: lista.map((m) => ({ ...m, nombre: modeloConocido(m.nombre)?.nombre || m.nombre })), leido: this.ahora() };
       if (proyecto) c.proyectoFlow = proyecto;
     });
   }
@@ -143,7 +149,7 @@ export class GestorCuentasOmni {
       const t = this.ahora();
       const renueva = c.saldo?.renueva > t ? c.saldo.renueva : null;
       // An API key whose prepaid money is gone does not come back by itself: the user tops it up.
-      c.descansa = { motivo: 'saldo', hasta: hasta || (c.tipo === 'api' ? null : renueva || t + DESCANSO_CREDITOS) };
+      c.descansa = { motivo: 'saldo', hasta: hasta || (c.tipo === 'api' ? null : Math.min(renueva || t + DESCANSO_CREDITOS, t + 24 * 60 * MINUTO)) };
     });
   }
 
@@ -181,6 +187,7 @@ export class GestorCuentasOmni {
       const hechos = clips.filter((x) => !x.no).sort((a, b) => a.coste.creditos - b.coste.creditos);
       if (!hechos.length) return no([...new Set(clips.map((x) => x.no))].join(', '));
       if (c.tipo === 'flow') {
+        if (!c.correo) return no('falta entrar en la cuenta nueva');
         if (pausado) return no('Flow está en pausa: Google avisó de actividad inusual', d.pausaFlow.hasta);
         if (c.sesion === 'cerrada') return no('hay que volver a iniciar sesión en Flow');
       }
