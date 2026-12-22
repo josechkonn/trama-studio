@@ -89,12 +89,21 @@ export async function ffmpegCompleto(bin, { ejecutar = ejecutarPorDefecto } = {}
 /** Streams a URL to `destino`, verifying sha256. Writes to `<destino>.part` and renames only when valid. */
 const REINTENTABLES = new Set([429, 502, 503, 504]);
 const INTENTOS = 5;
+/** Fewer than for a busy server: without internet each try already waits for the connection to time out. */
+const INTENTOS_RED = 3;
 const esperarMs = (ms) => new Promise((ok) => setTimeout(ok, ms));
 
-/** GET with retries on rate limits and transient server errors, honoring Retry-After (capped at 30 s). */
+/** GET with retries on dropped connections, rate limits and transient server errors, honoring Retry-After (capped at 30 s). */
 async function pedir(url, { fetchImpl, esperar }) {
   for (let intento = 1; ; intento++) {
-    const res = await fetchImpl(url, { redirect: 'follow' });
+    let res;
+    try {
+      res = await fetchImpl(url, { redirect: 'follow' });
+    } catch (err) {
+      if (intento >= INTENTOS_RED) throw new Error(`No se pudo descargar ${url} (${err.cause?.message || err.message})`, { cause: err });
+      await esperar(2 ** intento * 1000);
+      continue;
+    }
     if (res.ok && res.body) return res;
     if (!REINTENTABLES.has(res.status) || intento >= INTENTOS) throw new Error(`No se pudo descargar ${url} (HTTP ${res.status})`);
     const segundos = Number(res.headers.get('retry-after'));
