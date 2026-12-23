@@ -287,6 +287,12 @@
       "patron": "asiente|sonri|media sonrisa"
     }
   ],
+  "_nombraArchivo": "Frases que prometen enseñar algo real del creador. Sobre un plano generado-ia o 3d fallan: se ve el archivo de verdad. «sin archivo: motivo» lo libera si no se conserva.",
+  "nombraArchivo": [
+    "\\basi (me |nos |le )?(salio|salia|quedo|quedaba|era|se ve|se veia)\\b",
+    "\\bmira(d|n)? (esto|este|esta|como (salio|quedo|era))\\b",
+    "\\b(mi|mis|el|la|este|esta|nuestro|nuestra) ((primer|primera|ultimo|ultima|nuevo|nueva|viejo|vieja|anterior|propio|propia) )?(video|corto|foto|captura|grabacion|pagina|web|app|aplicacion|logo|diseno|dibujo|cancion|portada|publicacion|post|mensaje|correo|boceto|prototipo)\\b"
+  ],
   "topicosMaxFraccion": 0.25,
   "_lugares": "Planos rodados → lugares distintos que hacen falta («lugar: …» en acción). Un rincón de la misma habitación visto igual no es otro lugar.",
   "lugaresMinimos": [

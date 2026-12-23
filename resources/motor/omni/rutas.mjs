@@ -7,9 +7,9 @@ import { ColaOmni } from './trabajos.mjs';
 const ESPERA_MAX = 45;
 const DIA = 86_400_000; // how often the models of an account are read again by themselves
 
-export function registrarOmni(app, { appSupport, flow = new NavegadorFlow(appSupport), probarClave = probarClaveApi, api } = {}) {
+export function registrarOmni(app, { appSupport, flow = new NavegadorFlow(appSupport), probarClave = probarClaveApi, api, retomar = true } = {}) {
   const cuentas = new GestorCuentasOmni(appSupport);
-  const cola = new ColaOmni({ cuentas, flow, carpeta: appSupport, ...(api ? { api } : {}) });
+  const cola = new ColaOmni({ cuentas, flow, carpeta: appSupport, retomar, ...(api ? { api } : {}) });
   const estado = (proyecto = null) => ({
     ...cuentas.resumen(),
     trabajos: cola.listar(proyecto).slice(0, 20),

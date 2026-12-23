@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {after, before, test} from 'node:test';
-import {copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync} from 'node:fs';
+import {copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
 import os from 'node:os';
 import {join} from 'node:path';
 import {execFile} from 'node:child_process';
@@ -8,7 +8,7 @@ import {promisify} from 'node:util';
 import express from 'express';
 import {registrarOmni} from '../resources/motor/omni/rutas.mjs';
 import {crearManejadorOmni, mcpOmni} from '../resources/motor/omni/mcp.mjs';
-import {bloqueOmni, estiloUsaOmni} from '../resources/motor/omni/uso.mjs';
+import {bloqueOmni, estiloUsaOmni, libreUsaOmni} from '../resources/motor/omni/uso.mjs';
 import {ErrorOmni} from '../resources/motor/omni/errores.mjs';
 import {promptArquitectoEstilos} from '../resources/motor/laboratorio/taller-estilos.mjs';
 import {ffmpegBin} from '../resources/motor/medicion.mjs';
@@ -148,4 +148,41 @@ test('the rules say when to generate, when to retouch, and to agree the cost fir
   // A style without selectors of its own can use Omni too: its line goes before the block of the style's own fields.
   const turno = servidor.slice(servidor.indexOf('async function ejecutarAcp'));
   assert.ok(turno.indexOf('estiloUsaOmni(est') > 0 && turno.indexOf('estiloUsaOmni(est') < turno.indexOf('if(camposPropios.length){'));
+});
+
+test('the creator\'s own answer in the Laboratorio wins over the toolbox and the engine', () => {
+  assert.equal(estiloUsaOmni({manifest: {googleFlow: true}, herramientas: {activas: ['2d']}}), true);
+  assert.equal(estiloUsaOmni({manifest: {googleFlow: false}, herramientas: {activas: ['ia-video']}}), false);
+  assert.equal(estiloUsaOmni({manifest: {googleFlow: false}, capacidades: {paneles: {material: true}}}), false);
+  assert.equal(estiloUsaOmni({manifest: {googleFlow: true}}, {omni: 'no'}), false);
+});
+
+test('a process that only imports the server leaves the clips and the spending of the running studio alone', () => {
+  const carpeta = mkdtempSync(join(os.tmpdir(), 'omni-ajeno-'));
+  try {
+    const datos = join(carpeta, 'data', 'omni');
+    mkdirSync(datos, {recursive: true});
+    const enCurso = JSON.stringify([{id: 'a1', estado: 'generando', paso: 'generando', proyecto: '/p', cuentaId: 'flow-1', coste: {creditos: 10, usd: 0}}]);
+    writeFileSync(join(datos, 'trabajos.json'), enCurso);
+    const {cuentas} = registrarOmni(express(), {appSupport: carpeta, retomar: false});
+    assert.equal(readFileSync(join(datos, 'trabajos.json'), 'utf8'), enCurso);
+    assert.equal(cuentas.gastadoEn('/p').creditos, 0);
+    registrarOmni(express(), {appSupport: carpeta});
+    assert.equal(cuentas.gastadoEn('/p').creditos, 10, 'the studio itself still settles what it left half done');
+  } finally { rmSync(carpeta, {recursive: true, force: true}); }
+  assert.match(readFileSync(new URL('../server.mjs', import.meta.url), 'utf8'), /registrarOmni\(app, \{[^}]*retomar: process\.env\.TRAMA_NO_LISTEN !== '1'/);
+});
+
+test('Libre uses Flow only while its switch is on, and never in the small internal jobs', () => {
+  assert.equal(libreUsaOmni({style: 'libre', googleFlow: true, projectId: 'proj_1'}), true);
+  assert.equal(libreUsaOmni({style: 'libre', googleFlow: false, projectId: 'proj_1'}), false);
+  assert.equal(libreUsaOmni({style: 'libre', projectId: 'proj_1'}), false);
+  assert.equal(libreUsaOmni({style: 'motion-flujo', googleFlow: true, projectId: 'proj_1'}), false);
+  assert.equal(libreUsaOmni({style: 'libre', estiloUsuarioId: 'mi-estilo', googleFlow: true, projectId: 'proj_1'}), false);
+  assert.equal(libreUsaOmni({style: 'libre', googleFlow: true, projectId: 'edicion-proj_1'}), false);
+  const texto = bloqueOmni('libre');
+  assert.match(texto, /GENERAR \(generar_escena_omni\)/);
+  assert.doesNotMatch(texto, /solo planos que el creador no puede grabar/);
+  assert.match(texto, /aprobar el guion/i);
+  assert.match(texto, /recursos\/omni\/<nombre>\.mp4/);
 });

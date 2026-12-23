@@ -163,6 +163,16 @@ test('Flow is driven end to end: format, seconds, reference, cost before sending
   });
 });
 
+test('a clip menu that does not open the first time is asked again: the clip is paid and the download is free', {skip: !exe, timeout: 60_000}, async () => {
+  const html = PAGINA().replace("cual=e.target.closest('flow-tile-container');", "if(!window.falló){window.falló=1;return}cual=e.target.closest('flow-tile-container');");
+  await conPagina(html, async (page) => {
+    const destino = join(dir, 'segundo-intento.mp4');
+    await generarEnPagina(page, {prompt: 'again', formato: 'horizontal', segundos: 5, resolucion: '720p', modelo: 'Omni 1.2 Flash', topeCreditos: 15}, {destino, tiempos: rapido});
+    assert.match(readFileSync(destino, 'utf8'), /^CLIP again/);
+    assert.equal(await page.evaluate(() => window.enviados), 1, 'the clip is not made twice');
+  });
+});
+
 test('Flow never sends a clip that costs more than what was accepted', {skip: !exe, timeout: 60_000}, async () => {
   await conPagina(PAGINA(), async (page) => {
     await assert.rejects(generarEnPagina(page, {prompt: 'x', formato: 'vertical', segundos: 8, resolucion: '720p', modelo: 'Omni 1.2 Flash', topeCreditos: 10}, {destino: join(dir, 'no.mp4'), tiempos: rapido}), (e) => e.motivo === 'pedido' && /24/.test(e.message));
@@ -297,7 +307,8 @@ test('nothing goes out with an old price, leftovers of another request or a leng
   const tarde = (ms) => PAGINA().replace("deOmni.hidden=x!=='omni'", `deOmni.hidden=x!=='omni';largo.hidden=true;if(${ms})setTimeout(()=>largo.hidden=false,${ms})`);
   await Promise.all([
     noSale('Flow measures the take after showing it, and the price goes up a moment later', PAGINA().replace('if(v){s=4;pon()}', 'if(v)setTimeout(()=>{s=12;pon()},350)'), retoque, 'pedido', /36/),
-    noSale('a price that does not stop changing is no price', PAGINA().replace('if(v){s=4;pon()}', 'if(v)setInterval(()=>{s=s===4?5:4;pon()},40)'), retoque, 'interfaz', /cuesta/),
+    // It never repeats a value: alternating two could be read as the same one every time on a loaded computer.
+    noSale('a price that does not stop changing is no price', PAGINA().replace('if(v){s=4;pon()}', 'if(v)setInterval(()=>{s++;pon()},40)'), retoque, 'interfaz', /cuesta/),
     sale('a file and a text left by an earlier request are not part of this one', PAGINA().replace('function pon()', "if(location.pathname.includes('/project/')){pone();caja.textContent='Old draft'}function pon()"), {}, 'CLIP New 9:16 5 0'),
     sale('a chip may hold a video and its picture: two references are two files', PAGINA().replaceAll('<img><mat-icon>cancel', '<video></video><img><mat-icon>cancel'), {referencias: [png, png]}, 'CLIP New 9:16 5 2'),
     sale('the length control can be drawn late', tarde(700), {}, 'CLIP New 9:16 5 0'),

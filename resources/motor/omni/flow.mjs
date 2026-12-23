@@ -385,12 +385,21 @@ async function esperarClip(page, antes, t) {
 /** Saves a finished clip. Flow also offers a GIF and an enlarged copy: what was asked and paid for is the original. */
 export async function descargarClip(page, tarjeta, { resolucion, destino, t = TIEMPOS }) {
   const opciones = page.getByRole('menuitem');
-  await tarjeta.click({ button: 'right', timeout: TIEMPOS.control });
-  await opciones.filter({ has: page.locator('mat-icon:text-is("download")') }).first().click({ timeout: TIEMPOS.control });
-  const original = opciones.filter({ hasText: new RegExp(`original|^\\s*${resolucion}`, 'i') }).first();
-  await original.waitFor({ timeout: TIEMPOS.control });
-  const [bajada] = await Promise.all([page.waitForEvent('download', { timeout: t.descarga }), original.click({ timeout: TIEMPOS.control })]);
-  await bajada.saveAs(destino);
+  // The menu sometimes does not open or closes by itself. The clip is already paid and downloading it is free: try again.
+  for (let intento = 1; ; intento++) {
+    try {
+      await tarjeta.click({ button: 'right', timeout: t.control });
+      await opciones.filter({ has: page.locator('mat-icon:text-is("download")') }).first().click({ timeout: t.control });
+      const original = opciones.filter({ hasText: new RegExp(`original|^\\s*${resolucion}`, 'i') }).first();
+      await original.waitFor({ timeout: t.control });
+      const [bajada] = await Promise.all([page.waitForEvent('download', { timeout: t.descarga }), original.click({ timeout: t.control })]);
+      return await bajada.saveAs(destino);
+    } catch (e) {
+      if (intento === 3 || page.isClosed()) throw e;
+      await page.keyboard.press('Escape').catch(() => {});
+      await esperar(t.asienta);
+    }
+  }
 }
 
 /**

@@ -15,7 +15,7 @@ import { searchRealNews } from './resources/motor/investigador.mjs';
 import { escucharAudio, leerAudioAdjunto } from './resources/motor/oido.mjs';
 import { registrarOmni } from './resources/motor/omni/rutas.mjs';
 import { mcpOmni } from './resources/motor/omni/mcp.mjs';
-import { bloqueOmni, estiloUsaOmni } from './resources/motor/omni/uso.mjs';
+import { bloqueOmni, estiloUsaOmni, libreUsaOmni } from './resources/motor/omni/uso.mjs';
 import { APIS as APIS_RECURSOS, guardarApis, probarApi, resumenApis } from './resources/motor/apis-recursos.mjs';
 import { buildTutorialWebPrompt, mcpNavegador } from './resources/motor/tutorial-web/prompt.mjs';
 import { grabarCapturasDePlanes } from './resources/motor/grabacion-web.mjs';
@@ -385,10 +385,10 @@ const produccion = registrarProduccion(app, {
       'Lee material/edicion-pedido.json: «notas» es el cambio pedido (y «historial» la conversación reciente); «planos» es el montaje actual, en orden, con su archivo, cuándo empieza en el video («inicio»), cuánto dura, el segundo de la toma donde empieza («desde»), el largo de la toma, lo que se dice, el texto en pantalla y una tira de fotogramas (campo «tira», con el segundo de cada fotograma en «tiempos»); «palabras» es la voz palabra por palabra con su segundo de inicio y fin; «musica» dice si hay música de fondo; «fin» es dónde termina hoy el video (null = al final de la voz, «duracionVoz»).',
       'Puedes cambiar lo siguiente:',
       '1. En qué segundo de su toma empieza un plano («desde»). Para elegirlo abre la tira de esa toma; si no basta, saca fotogramas con el ffmpeg de «ffmpeg» (p. ej. uno cada 0,5 s en material/tiras/detalle/) y míralos. «desde» no puede pasar de largo − duracion. «La escena anterior», «la última», «el plano de la silla»: identifícalos por su orden, su locución y su acción.',
-      '2. Quitar la música de fondo: «musica»: "quitar" (si no la tocan, "mantener").',
+      '2. La música de fondo: «musica»: "quitar" la quita y "mantener" la deja igual (úsalo si no la mencionan). Para poner otra canción que ya esté en el proyecto usa "cambiar" y en «pista» el nombre exacto de uno de los archivos de «musica.pistas» (la que suena ahora es «musica.archivo»); si la que piden no está en esa lista, dilo en «noPuedo».',
       '3. Dónde termina el video («fin», en segundos de la voz): búscalo en «palabras» y deja ~0,3 s después del fin de la última palabra que debe quedar. Si piden cortar hasta una frase o un texto en pantalla, termina justo ahí.',
       '4. Editar escenas digitales: lee «digital» de cada plano y elige por tiempo y texto; «t» es el segundo dentro del plano, así que en el video ese momento se ve en «inicio» + «t». En «digitales» incluye un objeto por plano editable, por ejemplo {"numero":7,"sinMarcas":true,"contraste":true,"sostener":[2]}. sinMarcas oculta círculos, trazos y guías; contraste oscurece los fondos con texto y usa letra clara. Aplica el mismo criterio a TODOS los planos afectados. Para prolongar un título, «sostener» contiene los números de los momentos (desde 1) que deben leerse completos desde su primer fotograma hasta el cambio de momento. Conserva los anteriores al añadir otros. No recortes el video ni cambies «desde» para prolongar un título. Omite campos no pedidos. Usa false o [] para desactivar. Si prefiere un plano como estaba originalmente, devuelve solo {"numero":7,"original":true} para ese plano: restaura el diseño y ritmo de su escena base, no versiones históricas.',
-      'Si piden algo que no se puede con estas herramientas (otra música, reescribir textos, mover planos de orden, cambiar la voz), no lo inventes: anótalo en «noPuedo» con una frase clara para el creador.',
+      'Si piden algo que no se puede con estas herramientas (una canción que no está en el proyecto, reescribir textos, mover planos de orden, cambiar la voz), no lo inventes: anótalo en «noPuedo» con una frase clara para el creador.',
       `Escribe ${pedido.destino} con este JSON y nada más: {"planos":[{"numero":23,"desde":12.4}],"digitales":[],"musica":"quitar","fin":40.2,"noPuedo":[],"resumen":"qué cambiaste en una frase"}. Incluye en «planos» solo los planos que cambian.`
     ].join('\n\n');
     onEvent({ type: 'tool_progress', toolId: 't_edicion', message: 'El editor revisa el montaje…' });
@@ -3792,6 +3792,8 @@ async function ejecutarAcp(body,onEvent=()=>{},res=null,validateResponse=null,{k
         }
       }
     }catch{}
+  }else if(libreUsaOmni({...body,projectId})){
+    body={...body,text:`${body.text||''}\n${bloqueOmni('libre')}`,mcpExtra:[...(body.mcpExtra||[]),...mcpOmni({proyecto:cwd,formato:body.format,serverUrl:`http://127.0.0.1:${PORT}`})]};
   }
   // Every engine can look into the user's computer (projects, what changed, text), not only Antigravity.
   if(!(body.mcpExtra||[]).some(m=>m.name==='archivos-pc'))body={...body,mcpExtra:[...mcpArchivos({proyecto:cwd}),...(body.mcpExtra||[])]};
@@ -7471,7 +7473,7 @@ registrarLaboratorio(app, {
 });
 
 // Google Flow (Opciones → Google Flow): cuentas, modelos, saldo y clips.
-registrarOmni(app, { appSupport: APP_SUPPORT });
+registrarOmni(app, { appSupport: APP_SUPPORT, retomar: process.env.TRAMA_NO_LISTEN !== '1' });
 
 // APIs de recursos de la dirección de motion graphics (Configuración → APIs de recursos). Las claves no salen enteras.
 app.get('/api/apis-recursos', (req, res) => res.json({ success: true, apis: resumenApis() }));

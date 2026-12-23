@@ -22,7 +22,7 @@ import {
 import { resolverCapacidades, resumenCatalogoParaIA } from '../interfaz/capacidades.mjs';
 import { PLANIFICACION_POR_DEFECTO, validarPlanificacion } from '../plan-escenas/esquema.mjs';
 import { resumenComposicionParaIA } from '../composicion/esquema.mjs';
-import { resumenHerramientasParaIA } from '../herramientas-estilo.mjs';
+import { PERFILES_HERRAMIENTAS, resumenHerramientasParaIA } from '../herramientas-estilo.mjs';
 import { parametrosDesdeReaVideo, resumenParametrosParaArquitecto } from '../kit/rea-parametros.mjs';
 
 const idSeguro = (id) => /^[a-z0-9_-]{4,80}$/i.test(String(id || ''));
@@ -374,6 +374,47 @@ export function materializarBorrador(ws, sesion) {
   return dir;
 }
 
+const CAMPO_OMNI = {
+  id: 'omni', tipo: 'select', etiqueta: 'Video con IA', destino: 'director', defecto: 'imposibles-y-retoque',
+  opciones: [
+    { valor: 'no', etiqueta: 'No usar' },
+    { valor: 'imposibles', etiqueta: 'Solo imposibles' },
+    { valor: 'imposibles-y-retoque', etiqueta: 'Imposibles y retoque' }
+  ]
+};
+
+/**
+ * Writes the creator's answer about Google Flow into the draft folder: the manifest, the toolbox and the selector under
+ * the chat say the same. It runs after every change to the package, so the AI cannot undo it. undefined = the AI decides.
+ */
+export function aplicarGoogleFlow(dir, usar) {
+  const editar = (archivo, cambiar) => {
+    const ruta = join(dir, archivo);
+    let datos;
+    try { datos = JSON.parse(readFileSync(ruta, 'utf8')); } catch { return; }
+    if (!datos || typeof datos !== 'object' || Array.isArray(datos)) return;
+    const antes = JSON.stringify(datos);
+    cambiar(datos);
+    if (JSON.stringify(datos) !== antes) writeFileSync(ruta, JSON.stringify(datos, null, 2));
+  };
+  editar('manifest.json', (m) => { if (typeof usar === 'boolean') m.googleFlow = usar; else delete m.googleFlow; });
+  if (typeof usar !== 'boolean') return;
+  editar('herramientas.json', (h) => {
+    // A profile adds its own tools when it is read: spell them out so that «ia-video» does not come back through it.
+    const activas = new Set([...(PERFILES_HERRAMIENTAS[h.perfil] || []), ...(Array.isArray(h.activas) ? h.activas : [])]);
+    if (activas.has('ia-video') === usar) return;
+    if (usar) activas.add('ia-video');
+    else { activas.delete('ia-video'); delete h.perfil; }
+    h.activas = [...activas];
+  });
+  editar('interfaz.json', (i) => {
+    const campos = Array.isArray(i.camposPropios) ? i.camposPropios : [];
+    const tiene = campos.some((c) => c?.id === 'omni');
+    if (usar && !tiene && campos.length < 12) i.camposPropios = [...campos, CAMPO_OMNI];
+    if (!usar && tiene) i.camposPropios = campos.filter((c) => c?.id !== 'omni');
+  });
+}
+
 // planificacion.json (parsed, INTERFAZ_INVALIDA or null) -> validated with defaults against the draft file list, or null.
 const planificacionDeBorrador = (cruda, archivos) => (cruda && cruda !== INTERFAZ_INVALIDA ? validarPlanificacion(cruda, { archivos }).planificacion : null);
 
@@ -420,6 +461,10 @@ export function catalogoEstructuraNativa(skillsDir) {
 export function promptArquitectoEstilos({ mensaje, borrador, historial = '', intensidad = 'medium', referenciaVideo = null, referenciasVideo = null, decisionesCouncil = [], carpeta = '', catalogoNativo = '', motorDir = '' }) {
   const manifestActual = borrador?.manifest || {};
   const skillActual = borrador?.skillMd || '';
+  const usaFlow = manifestActual.googleFlow;
+  const decisionFlow = typeof usaFlow !== 'boolean'
+    ? 'Decide tú si este estilo la enciende: sirve'
+    : `El creador ya decidió que este estilo ${usaFlow ? 'SÍ' : 'NO'} usa Google Flow (\`googleFlow\` en manifest.json): respétalo, no lo cambies y ${usaFlow ? 'adapta skills, guion y etapas para aprovecharlo' : 'quita de skills, guion y etapas lo que dependa de él'}. Sirve`;
   const archivosActuales = Array.isArray(borrador?.archivosExtra) ? borrador.archivosExtra : [];
   const refs = Array.isArray(referenciasVideo) && referenciasVideo.length > 0
     ? referenciasVideo.filter((r) => r?.videoMdResumen)
@@ -509,7 +554,7 @@ Todo estilo debe declarar en su SKILL.md y en la skill de arranque de su primera
 18. CÁMARA O DIGITAL, Y NADA DE PLANOS DE ARCHIVO. En un estilo que graba o monta material, cada plano elige el medio que mejor lo cuenta y sus reglas lo dicen: lo que ya existe como archivo (comparar dos videos, enseñar fotos, una cifra, «lo nuevo») va como escena digital 2D con los archivos reales —herramientas \`formato_escena_digital\`, \`previsualizar_escena_digital\` y \`crear_escena_digital\` (MCP escena-digital, se enciende con paneles.material), con fuente «digital» en el guion y su clip GR<plano> en material/indice.md—; lo que pasa en un lugar, pesa o le ocurre a alguien va con cámara; filmar una pantalla solo con un motivo (alguien la usa, su reacción, el lugar, el aparato, en directo). Las escenas digitales se componen distinto en 9:16 y 16:9 según elija el creador. Las reglas obligan a que cada toma rodada diga dónde pasa y qué tiene que no serviría para otro video, limitan los tópicos (teclear, mirar el monitor, libretas, sonrisas satisfechas) y hacen variar la apertura entre videos en vez de fijar siempre la misma. En \`planificacion.json\` › "propias" van una dimensión «medio» (cámara o digital y por qué) y otra para lo que no serviría para otro video; si el estilo mezcla medios, un campo propio «mezcla» (auto, más cámara, más digital). Si sus checks leen el guion, aceptan la fuente «digital». Modelo de referencia: el estilo Cine de Director (skills/camara-o-digital.md).
 19. INVESTIGA ANTES DE PREGUNTAR. Si el creador habla de algo suyo (su proyecto, su app, sus videos), míralo en su computadora con \`proyectos_de_codigo\`, \`novedades_proyecto\`, \`leer_archivo\` y \`buscar_texto\` (MCP archivos-pc) y diseña con eso; el estilo también debe decirle al director que haga lo mismo.
 
-20. VIDEO CON GOOGLE FLOW: Veo, Omni y los modelos que tenga cada cuenta (herramienta \`ia-video\`). Decide tú si este estilo la enciende: sirve para planos que el creador no puede grabar (imposibles, de otra época, otra escala, peligrosos) y para retocar tomas que sí grabó (un cable, el fondo, la hora del día); no para rellenar ni para sustituir lo que se puede grabar o ya existe como archivo. Si la enciendes, el director recibe solas las herramientas \`saldo_omni\`, \`generar_escena_omni\` y \`retocar_toma_omni\` (MCP omni), con cambio automático de cuenta y tope por video. El modelo lo elige el creador en Opciones; si el look del estilo pide uno concreto, dilo en su skill para que el director lo pase en \`modelo\` (Veo: clips de 8 s; Omni: de 3 a 15 s y el único que retoca). El estilo debe traer: (a) una skill que diga qué planos se generan, cuáles se retocan y cuáles nunca, con el lenguaje visual que deben respetar (luz, lente, paleta, grano) para que no se note el salto con lo grabado; (b) la fuente «generado-ia» en su guion con el motivo del plano; (c) si dejas elegir al creador, un campo propio \`{ "id": "omni", "tipo": "select", "etiqueta": "Video con IA", "opciones": [ no, imposibles, imposibles-y-retoque ], "defecto": "imposibles-y-retoque", "destino": "director" }\` con esos valores exactos. Si no la enciendes, no la menciones en las reglas.
+20. VIDEO CON GOOGLE FLOW: Veo, Omni y los modelos que tenga cada cuenta (herramienta \`ia-video\`). ${decisionFlow} para planos que el creador no puede grabar (imposibles, de otra época, otra escala, peligrosos) y para retocar tomas que sí grabó (un cable, el fondo, la hora del día); no para rellenar ni para sustituir lo que se puede grabar o ya existe como archivo. Si la enciendes, el director recibe solas las herramientas \`saldo_omni\`, \`generar_escena_omni\` y \`retocar_toma_omni\` (MCP omni), con cambio automático de cuenta y tope por video. El modelo lo elige el creador en Opciones; si el look del estilo pide uno concreto, dilo en su skill para que el director lo pase en \`modelo\` (Veo: clips de 8 s; Omni: de 3 a 15 s y el único que retoca). El estilo debe traer: (a) una skill que diga qué planos se generan, cuáles se retocan y cuáles nunca, con el lenguaje visual que deben respetar (luz, lente, paleta, grano) para que no se note el salto con lo grabado; (b) la fuente «generado-ia» en su guion con el motivo del plano; (c) si dejas elegir al creador, un campo propio \`{ "id": "omni", "tipo": "select", "etiqueta": "Video con IA", "opciones": [ no, imposibles, imposibles-y-retoque ], "defecto": "imposibles-y-retoque", "destino": "director" }\` con esos valores exactos. Si no la enciendes, no la menciones en las reglas.
 
 OBLIGATORIO PARA PUBLICAR: el estilo no se puede publicar sin \`interfaz.json\` (puede ser \`{}\` si hereda todo del motor base, pero decide qué ve el usuario) ni sin \`reglas\` propias en \`planificacion.json\` (archivos reales de luz, encuadre, técnica de cine y de edición). Si falta algo, el verificador lo marca como error.
 

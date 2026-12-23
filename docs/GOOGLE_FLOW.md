@@ -77,4 +77,8 @@ FFmpeg is checked before a clip is asked for: without it the clip would be paid 
 
 ## Which styles use it
 
-`uso.mjs`: a style gets the `omni` tools when its `herramientas.json` includes `ia-video`, or when it has no toolbox and edits filmed material. The Laboratorio decides it for new styles (rule 20 of the architect prompt). A style can add the `omni` selector (`no`, `imposibles`, `imposibles-y-retoque`), as `cine-director` does.
+`uso.mjs`: a style gets the `omni` tools when its `herramientas.json` includes `ia-video`, or when it has no toolbox and edits filmed material. In the Laboratorio, the "Google Flow" selector decides it: yes, no, or let the AI decide (rule 20 of the architect prompt). A yes or no is saved as `googleFlow` in the style's `manifest.json`, wins over the toolbox, and is written again after each AI turn (`aplicarGoogleFlow`).
+
+Libre has no style package: it gets the tools only while the "Google Flow" switch under its chat is on (`libreUsaOmni`). The switch is off by default and is saved per project (`googleFlow`). The agent must use the `omni` tools: its console sandbox cannot reach the local server.
+
+A style can add the `omni` selector (`no`, `imposibles`, `imposibles-y-retoque`), as `cine-director` does.

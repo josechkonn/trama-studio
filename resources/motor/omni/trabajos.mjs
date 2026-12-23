@@ -57,12 +57,14 @@ function enDisco(proyecto, salida) {
 }
 
 export class ColaOmni {
-  constructor({ cuentas, flow, api = generarConApi, carpeta, ahora = Date.now, herramientas = hayFfmpeg }) {
+  constructor({ cuentas, flow, api = generarConApi, carpeta, ahora = Date.now, herramientas = hayFfmpeg, retomar = true }) {
     Object.assign(this, { cuentas, flow, api, ahora, herramientas });
     this.archivo = join(carpeta, 'data', 'omni', 'trabajos.json');
     this.oyentes = new Set();
     this.trabajos = [];
     try { this.trabajos = JSON.parse(readFileSync(this.archivo, 'utf8')); } catch {}
+    // The clips under way belong to the studio that is running: a process that only imports the server does not close them.
+    if (!retomar) return;
     const abiertos = this.trabajos.filter((t) => !TERMINADO.has(t.estado));
     if (!abiertos.length) return;
     try { for (const t of abiertos) this.interrumpido(t); this.avisar(); } catch (e) { console.error(`[Omni] No se pudo cerrar la cuenta de los clips a medias: ${e.message}`); }

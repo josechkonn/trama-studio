@@ -38,7 +38,7 @@ import {
   crearSesionEstilo, crearSesionEstiloDesdeAnalisis, eliminarSesionEstilo,
   enmarcarPreguntaEstilo, guardarSesionEstilo, leerSesionEstilo, listarSesionesEstilo,
   normalizarIntensidad, obtenerReferenciasVideo, promptArquitectoEstilos,
-  carpetaBorradorEstilo, catalogoEstructuraNativa, leerBorradorDesdeCarpeta, materializarBorrador
+  carpetaBorradorEstilo, catalogoEstructuraNativa, leerBorradorDesdeCarpeta, aplicarGoogleFlow, materializarBorrador
 } from './taller-estilos.mjs';
 
 const normal = (s = '') => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
@@ -519,6 +519,7 @@ export function registrarLaboratorio(app, deps) {
     if (existsSync(dir)) sesion.borrador = leerBorradorDesdeCarpeta(dir, sesion.borrador);
     if (propuesta) sesion = aplicarPropuestaEstilo(sesion, propuesta);
     materializarBorrador(ws, sesion);
+    if (typeof sesion.googleFlow === 'boolean') aplicarGoogleFlow(dir, sesion.googleFlow);
     sesion.borrador = leerBorradorDesdeCarpeta(dir, sesion.borrador);
     return sesion;
   }
@@ -590,6 +591,7 @@ export function registrarLaboratorio(app, deps) {
     const estilo = await leerEstiloUsuario(ws, String(req.body?.id || '')).catch(() => null);
     if (!estilo) throw Object.assign(new Error('Ese estilo no existe en Mis estilos.'), { status: 404 });
     const sesion = crearSesionEstilo(ws, `Mejorar «${estilo.manifest.nombre}»`.slice(0, 80));
+    if (typeof estilo.manifest.googleFlow === 'boolean') sesion.googleFlow = estilo.manifest.googleFlow;
     const dir = carpetaBorradorEstilo(ws, sesion.id);
     cpSync(join(ws, CARPETA_ESTILOS_USUARIO, estilo.manifest.id), dir, { recursive: true, filter: (src) => !basename(src).startsWith('.') });
     return { sesion: conTrabajo(guardarSesionEstilo(ws, sincronizarCarpetaEstilo(ws, sesion))) };
@@ -846,6 +848,21 @@ export function registrarLaboratorio(app, deps) {
     const etapas = Array.isArray(req.body?.etapas) ? req.body.etapas : [];
     if (!etapas.length) throw Object.assign(new Error('El estilo necesita al menos una etapa.'), { status: 400 });
     return { sesion: conTrabajo(guardarSesionEstilo(ws, sincronizarCarpetaEstilo(ws, sesion, { etapas }))) };
+  }));
+
+  // Whether the style uses Google Flow: the creator's answer (si / no), or auto to let the architect decide.
+  app.put('/api/laboratorio/estilos/sesiones/:id/google-flow', (req, res) => responder(res, () => {
+    const ws = raiz(req);
+    const sesion = leerSesionEstilo(ws, req.params.id);
+    if (!sesion) throw Object.assign(new Error('Esa sesión de estilo ya no existe.'), { status: 404 });
+    ocupada(sesion.id);
+    const valor = req.body?.valor;
+    if (!['si', 'no', 'auto'].includes(valor)) throw Object.assign(new Error('Google Flow admite: si, no o auto.'), { status: 400 });
+    if (valor === 'auto') delete sesion.googleFlow; else sesion.googleFlow = valor === 'si';
+    const dir = materializarBorrador(ws, sincronizarCarpetaEstilo(ws, sesion));
+    aplicarGoogleFlow(dir, sesion.googleFlow);
+    sesion.borrador = leerBorradorDesdeCarpeta(dir, sesion.borrador);
+    return { sesion: conTrabajo(guardarSesionEstilo(ws, sesion)) };
   }));
 
   app.post('/api/laboratorio/estilos/sesiones/:id/publicar', (req, res) => responder(res, async () => {

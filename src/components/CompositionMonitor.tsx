@@ -5,7 +5,8 @@ import {
   RefreshCw, Download, Undo2, Redo2, Save, Layers, Sparkles, Check, AlertCircle
 } from 'lucide-react';
 import { LiveMonitor } from './LiveMonitor';
-import { VideoProject, StudioPanelId, VideoMetadata } from '../types';
+import { VideoProject, StudioPanelId } from '../types';
+import { cancelarExportacion, estadoExportacion, exportar, renombrarEtapa, seguirExportacion, EstadoExportacion, ResultadoExportacion as RenderResult } from '../exportaciones';
 
 const API = 'http://localhost:4949';
 
@@ -19,8 +20,6 @@ interface Scene {
   stat?: {value: string; label?: string};
   quote?: string;
 }
-
-interface RenderResult extends VideoMetadata { videoPath: string; videoUrl: string }
 
 interface Manifest {
   schema: number; projectId: string; revision: number; projectDir: string;
@@ -84,7 +83,6 @@ export function CompositionMonitor(props: Props) {
   const draftKey = () => `trama_video_draft:${workspace() || ''}:${latestProps.current.project.id}`;
   const frame = useRef<HTMLIFrameElement>(null);
   const request = useRef<AbortController | null>(null);
-  const renderRequest = useRef<AbortController | null>(null);
   const generation = useRef(0);
   const state = useRef({manifest, dirty, busy, rendering, playing, url});
   state.current = {manifest, dirty, busy, rendering, playing, url};
@@ -186,12 +184,21 @@ export function CompositionMonitor(props: Props) {
 
   useEffect(() => {
     generation.current += 1;
-    request.current?.abort(); renderRequest.current?.abort();
+    request.current?.abort();
     setManifest(null); setDraft(null); setHistory([]); setFuture([]); setDirty(false);
     setSelectedId(''); setUrl(''); setError(''); setBusy(''); setRendering(false);
     setTime(0); setDuration(0); setPlaying(false); setExternalChange(false); setShowFile(false);
+    setProgress({stage: '', progress: 0});
+    // An export started before leaving this screen is still running (or ended meanwhile): show where it is.
+    const mostrar = (e: EstadoExportacion) => { setRendering(e.activa); setProgress({stage: e.stage, progress: e.progress}); setError(e.error); };
+    const previa = estadoExportacion(props.project.id);
+    if (previa) mostrar(previa);
+    const dejar = seguirExportacion(props.project.id, e => {
+      mostrar(e);
+      if (e.resultado) latestProps.current.setProject(p => withRender({...p, videoRevision: e.resultado!.revision}, e.resultado));
+    });
     void load();
-    return () => { generation.current += 1; request.current?.abort(); renderRequest.current?.abort(); };
+    return () => { generation.current += 1; request.current?.abort(); dejar(); };
   }, [props.project.id]);
 
   useEffect(() => {
@@ -322,55 +329,17 @@ export function CompositionMonitor(props: Props) {
 
   const exportVideo = async () => {
     if (!manifest || dirty) return;
-    const token = generation.current;
-    const controller = new AbortController(); renderRequest.current = controller;
-    setRendering(true); setError(''); setProgress({stage: 'Preparando exportación', progress: 0}); send({vivo: 'pausa'});
-    let completed = false;
-    try {
-      const response = await fetch(`${apiPath(props.project.id)}/render`, {
-        method: 'POST', headers: {'Content-Type': 'application/json'}, signal: controller.signal, body: JSON.stringify({workspace: workspace()}),
-      });
-      if (!response.ok) { await readResponse(response); return; }
-      if (!response.body) throw new Error('El servidor no envió el progreso de exportación.');
-      const reader = response.body.getReader(); const decoder = new TextDecoder(); let buffer = '';
-      const event = (block: string) => {
-        const text = block.split('\n').filter(line => line.startsWith('data:')).map(line => line.slice(5).trimStart()).join('\n');
-        if (!text || token !== generation.current) return;
-        const data = JSON.parse(text);
-        const type = data.type || block.split('\n').find(line => line.startsWith('event:'))?.slice(6).trim();
-        if (type === 'progress') setProgress({stage: ({bundle: 'Preparando composición 3D', render: 'Renderizando video 3D (GPU ANGLE + multi-core)', master: 'Masterizando sonoridad (-14 LUFS / -1.5 dBTP)', cover: 'Inyectando fotograma de portada', audit: 'Generando hoja de auditoría visual'} as Record<string, string>)[data.stage] || 'Exportando video', progress: Math.min(100, Math.max(0, (Number(data.progress) || 0) * 100))});
-        if (type === 'error') throw new Error(data.error || data.message || 'La exportación falló.');
-        if (type === 'cancelled') throw new Error('Exportación cancelada.');
-        if (type === 'done') {
-          if (!data.videoPath || !data.videoUrl) throw new Error('La exportación no devolvió un archivo de video.');
-          completed = true;
-          latestProps.current.setProject(p => withRender({...p, videoRevision: data.revision}, data));
-          setProgress({stage: 'Video exportado', progress: 100});
-        }
-      };
-      while (true) {
-        const chunk = await reader.read(); if (chunk.done) break;
-        buffer += decoder.decode(chunk.value, {stream: true}).replace(/\r\n/g, '\n');
-        let boundary;
-        while ((boundary = buffer.indexOf('\n\n')) >= 0) { event(buffer.slice(0, boundary)); buffer = buffer.slice(boundary + 2); }
-      }
-      if (buffer.trim()) event(buffer);
-      if (!completed && !controller.signal.aborted) throw new Error('La exportación terminó sin confirmar un archivo de video.');
-    } catch(e) { if (!controller.signal.aborted && token === generation.current) report(e); }
-    finally { if (token === generation.current) setRendering(false); }
+    send({vivo: 'pausa'});
+    await exportar(props.project.id, {url: `${apiPath(props.project.id)}/render`, workspace: workspace()});
   };
 
   const cancelRender = async () => {
+    const id = props.project.id;
     const token = generation.current;
-    const controller = renderRequest.current;
     try {
-      const result = await readResponse(await fetch(`${apiPath(props.project.id)}/cancel`, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({workspace: workspace()})}));
-      if (token !== generation.current || controller !== renderRequest.current) return;
-      if (result.cancelled === true) {
-        controller?.abort(); setRendering(false); setProgress({stage: 'Exportación cancelada', progress: 0});
-      } else if (state.current.rendering) {
-        setProgress(previous => ({...previous, stage: 'Confirmando archivo exportado'}));
-      }
+      const result = await readResponse(await fetch(`${apiPath(id)}/cancel`, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({workspace: workspace()})}));
+      if (result.cancelled === true) cancelarExportacion(id);
+      else renombrarEtapa(id, 'Confirmando archivo exportado');
     } catch(e) { if (token === generation.current) report(e); }
   };
 

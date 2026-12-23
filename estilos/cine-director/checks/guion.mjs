@@ -209,6 +209,17 @@ if (ajustes.omni === 'no' && generados.length) errores.push(`El creador puso «V
 if (['no', 'imposibles'].includes(ajustes.omni) && retocados.length) errores.push(`El creador no quiere retoque con IA y lo piden los Planos ${retocados.join(', ')}. Quita «retoque: …» y resuélvelo en el rodaje.`);
 const sinRazon = planos.filter(p => fuenteDe(p.f) === 'generado-ia' && !imposible(p.f)).map(p => p.id);
 if (sinRazon.length) avisos.push(`Planos ${sinRazon.join(', ')}: generados con IA sin decir por qué no se graban. Escribe en acción «imposible: …»; si se pueden grabar, se graban.`);
+// A line that shows something of the creator («así salió mi primer video») needs that very thing on screen. When the
+// sentence goes on in the next shot, that shot still shows it.
+const enseñan = [];
+let frase = '';
+for (const { f, id } of planos) {
+  const dicho = norm(col(f, 'narracion')).replace(/[«»"]/g, '').trim();
+  if (!vacio(dicho)) frase = frase && !/[.?!…]$/.test(frase) ? `${frase} ${dicho}` : dicho;
+  if (vacio(dicho) || !['generado-ia', '3d'].includes(fuenteDe(f)) || nota(f, 'sin archivo').length > 3) continue;
+  if (vocab.nombraArchivo.some(p => new RegExp(p).test(frase))) enseñan.push(id);
+}
+if (enseñan.length) errores.push(`${cuales(enseñan)}: la frase promete enseñar algo real del creador y el plano es generado. Enseña el archivo real: plano «digital» con «archivos: …» (búscalo en fuentes/ o pídelo). Solo si no se conserva: «sin archivo: motivo».`);
 const mezcla = vocab.mezclas[ajustes.mezcla] || vocab.mezclas.auto;
 const parteDigital = reloj ? planos.filter(p => esDigital(p.f)).reduce((a, p) => a + (p.dur || 0), 0) / reloj : 0;
 if (parteDigital > mezcla.digital[1] + 1e-6 || parteDigital < mezcla.digital[0] - 1e-6)

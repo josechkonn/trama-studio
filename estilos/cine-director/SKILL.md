@@ -21,7 +21,7 @@ Video cinematográfico corto (25–40 s de base, escalable) que mezcla rodaje pr
 11. **Texto legible y fuera de la cara:** zona libre reservada en el guion, ≥ 4 % del alto, peso regular o más, contraste ≥ 7:1 (velo local sobre fondos con textura); la línea que se lee cabe entera en el 90 % seguro (≤ 3 líneas de 22 caracteres), frontal y en foco; el j-cut adelanta la voz, no el texto. Aire sobre la cabeza medido en el fotograma final de cada acercamiento.
 12. **La música cierra con un evento** (acento, resolución o fade ≥ 0,5 s), nunca con el archivo.
 13. **Se juzga el fotograma, no el parámetro:** antes de entregar, `checks/fotogramas.mjs` y out/revision.md llenado mirando cada imagen.
-14. **El medio se elige plano a plano** (`skills/camara-o-digital.md`): lo que ya existe como archivo y solo hay que ver o comparar es una escena `digital`; lo que pasa en un lugar, pesa o le ocurre a alguien, es cámara. Cada escena tiene algo de verdad, filmado o digital.
+14. **El medio se elige plano a plano** (`skills/camara-o-digital.md`): lo que ya existe como archivo y solo hay que ver o comparar es una escena `digital`; lo que pasa en un lugar, pesa o le ocurre a alguien, es cámara. Cada escena tiene algo de verdad, filmado o digital. **Lo que la voz enseña se ve:** si la frase dice «así salió mi primer video», «este es el último» o «mira cómo quedó», en pantalla está ESE archivo durante toda la frase, nunca un clip generado ni una metáfora.
 15. **Nada de planos de archivo:** cada plano rodado dice dónde pasa y qué tiene que no serviría para otro video. Teclear, mirar el monitor, la libreta y la sonrisa satisfecha, una vez como mucho cada uno.
 16. **Cada etapa termina con su check en verde** (código 0). Si falla, se corrige el documento, no el check.
 

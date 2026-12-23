@@ -154,3 +154,25 @@ test('a retouched take keeps its take id in the material index without naming co
     assert.match(check('material', dir).salida, /T01_a_2\.mov» no sigue la nomenclatura/);
   });
 });
+
+test('a line that shows something of the creator cannot go over a generated clip: it needs the real file', () => {
+  const frase = '«Ocho años aquí.»';
+  for (const n of ['«Así salió el primer video»', '«Mi primera página web.»', '«Mira cómo quedó.»'])
+    fallaGuion('tension-renuncia', [[frase, n]], /Plano 6: .*archivo real.*digital/s);
+  // Declared: nothing was kept, so it may be recreated. A line that shows nothing stays free.
+  for (const pares of [[[frase, '«Así era mi oficina.»'], ['imposible: una oficina', 'sin archivo: no quedó ninguna foto; imposible: una oficina']], [[frase, '«Aquí empezó todo.»']]])
+    conProyecto('tension-renuncia', { 'guion.md': pares }, (dir) => assert.equal(check('guion', dir).codigo, 0, check('guion', dir).salida));
+});
+
+test('the sentence that shows it keeps its real file across the cut', () => {
+  const texto = readFileSync(join(ESTILO, 'ejemplo', 'tension-renuncia', 'guion.md'), 'utf8');
+  const filas = texto.split('\n').filter((l) => /^\| \d/.test(l));
+  const previa = filas[4].split('|').at(-4).trim();
+  fallaGuion('tension-renuncia', [[previa, '«Así salió el primer video'], ['«Ocho años aquí.»', 'de mi propia herramienta.»']], /Plano 6: .*archivo real/s);
+  fallaGuion('tension-renuncia', [[previa, '«Así salió el último: tres atajos,»'], ['«Ocho años aquí.»', '«ordenado y con movimiento.»']], /Plano 6: .*archivo real/s);
+});
+
+test('every style that uses Google Flow is told to show the real thing the voice names', async () => {
+  const { bloqueOmni } = await import('../resources/motor/omni/uso.mjs');
+  for (const modo of ['imposibles', 'imposibles-y-retoque', 'libre']) assert.match(bloqueOmni(modo), /«así salió mi primer video»/);
+});

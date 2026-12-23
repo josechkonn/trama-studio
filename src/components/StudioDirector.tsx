@@ -63,7 +63,7 @@ import { CamposEstilo } from './produccion/CamposEstilo';
 import { PanelConProceso } from './produccion/ProcesoEstilo';
 import type { ProgresoProceso } from '../etapasEstilo';
 import { useCapacidades } from '../useCapacidades';
-import { ajustarDuracion, capacidadesNativas, estiloDeMotor, valoresCamposPorDefecto, type Capacidades } from '../../resources/motor/interfaz/capacidades.mjs';
+import { ajustarDuracion, capacidadesNativas, estiloDeMotor, valoresCamposPorDefecto, type CampoPropio, type Capacidades } from '../../resources/motor/interfaz/capacidades.mjs';
 import { PanelIdea } from './panels/PanelIdea';
 import { PanelGuion } from './panels/PanelGuion';
 import { PanelVoz } from './panels/PanelVoz';
@@ -177,6 +177,11 @@ const ChatMessage3DCanvas: React.FC<{
     />
   );
 };
+
+const CAMPO_FLOW_LIBRE: CampoPropio[] = [{
+  id: 'googleFlow', tipo: 'toggle', etiqueta: 'Google Flow', defecto: false, destino: 'director',
+  ayuda: 'Encendido, la IA puede generar planos con Google Flow y gasta tus créditos. Apagado, no lo usa.'
+}];
 
 interface OperationsLogProps {
   tools: ToolCall[];
@@ -1930,6 +1935,14 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
           palabrasPorSegundo={cap.palabrasPorSegundo}
           onChange={(secs) => setProject(prev => ({ ...prev, duracionObjetivo: secs, duracionSegundos: secs, palabras: Math.round(secs * cap.palabrasPorSegundo) }))}
         />
+
+        {project.estilo === 'libre' && !project.estiloUsuarioId && (
+          <CamposEstilo
+            campos={CAMPO_FLOW_LIBRE}
+            valores={{ googleFlow: Boolean(project.googleFlow) }}
+            onChange={(_, valor) => setProject(prev => ({ ...prev, googleFlow: Boolean(valor) }))}
+          />
+        )}
 
         {/* Controles propios del estilo (interfaz.json) */}
         <CamposEstilo
