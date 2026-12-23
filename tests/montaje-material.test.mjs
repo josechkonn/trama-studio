@@ -595,3 +595,28 @@ test('what the creator asked for in the chat survives a new pick of in-points, a
   assert.equal(cambiado.manifest.fin, 2.2);
   assert.match(cambiado.manifest.avisos.join(' '), /plano 1: .*edición visual/);
 });
+
+test('takes filmed at 24 fps do not shorten the montage: every shot has the frames of the 25 fps grid', async () => {
+  const {argumentosDePlano, comprobarCuadros, cuadrosDePlano} = await import('../resources/motor/montaje-material/montaje.mjs');
+  const dir = await fs.mkdtemp(join(os.tmpdir(), 'cuadros-'));
+  try {
+    const fuente = join(dir, 'flow.mp4');
+    await exec('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=s=90x160:r=24:d=4', '-pix_fmt', 'yuv420p', fuente]);
+    const imagen = join(dir, 'fija.png');
+    await exec('ffmpeg', ['-v', 'error', '-y', '-i', fuente, '-frames:v', '1', imagen]);
+    // The lengths that came out short in a real video, plus a half frame, a take shorter than its shot, and a still.
+    let inicio = 0;
+    const planos = [[2.08, 0.3], [2.32, 0.05], [1.44, 0.3], [2.94, 0.2], [3.56, 2], [1.5, 0, true]].map(([duracion, desde, fija], i) => { const p = {numero: i + 1, inicio, duracion, desde, fija}; inicio += duracion; return p; });
+    const cuadros = [];
+    for (const p of planos) {
+      const salida = join(dir, `p${p.numero}.mp4`);
+      await exec('ffmpeg', ['-v', 'error', '-y', ...argumentosDePlano(p, {fuente: p.fija ? imagen : fuente, imagen: Boolean(p.fija), encuadre: 'scale=90:160,fps=25'}), salida]);
+      const {stdout} = await exec('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=nb_frames', '-of', 'default=nw=1:nk=1', salida]);
+      cuadros.push(Number(stdout));
+    }
+    assert.deepEqual(cuadros, planos.map(cuadrosDePlano));
+    const suma = cuadros.reduce((a, b) => a + b, 0);
+    assert.equal(suma, Math.round(inicio * 25));
+    assert.deepEqual(comprobarCuadros(planos, cuadros, suma, inicio, []), []);
+  } finally { await fs.rm(dir, {recursive: true, force: true}); }
+});

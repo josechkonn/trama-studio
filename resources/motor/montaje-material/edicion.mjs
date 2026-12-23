@@ -2,17 +2,19 @@
 // the in-point of some shots (material/montaje.json), the music bed (sonido/plan.json) and where the video ends
 // (montaje.json `fin`, seconds on the voice). Everything else (takes, timing, other in-points) stays as it was.
 
+import { basename } from 'node:path';
 import { esDigital } from './plan.mjs';
 
 const redondear = (v, d = 2) => Math.round(v * 10 ** d) / 10 ** d;
 
 /**
  * Merges the editor's answer (material/edicion.json) into the saved montage.
- * edicion = {planos:[{numero, desde}], musica:'quitar'|'mantener', fin:number|null, noPuedo:[string]}
+ * edicion = {planos:[{numero, desde}], musica:'quitar'|'mantener'|'cambiar', pista:string, fin:number|null, noPuedo:[string]}
+ * `pistas` are the file names in sonido/musica; `ponerMusica` in the answer is the one to switch to (or null).
  * Returns the new montage, whether the music must go, the human-readable changes and the warnings.
  * An empty `cambios` means the edit changed nothing.
  */
-export function aplicarEdicion({ montaje = {}, edicion = {}, planos = [], duracionVoz = 0, musicaActiva = false }) {
+export function aplicarEdicion({ montaje = {}, edicion = {}, planos = [], duracionVoz = 0, musicaActiva = false, pistas = [], pistaActual = null }) {
   const cambios = [];
   const avisos = [];
   const porNumero = new Map(planos.map((p) => [p.numero, p]));
@@ -64,6 +66,12 @@ export function aplicarEdicion({ montaje = {}, edicion = {}, planos = [], duraci
   }
   const quitarMusica = edicion?.musica === 'quitar' && Boolean(musicaActiva);
   if (quitarMusica) cambios.push('sin música de fondo');
+  let ponerMusica = null;
+  if (edicion?.musica === 'cambiar') {
+    if (!pistas.includes(edicion.pista)) avisos.push(`la canción «${edicion.pista || '?'}» no está en sonido/musica del proyecto`);
+    else if (musicaActiva && basename(pistaActual || '') === edicion.pista) avisos.push(`la canción «${edicion.pista}» ya suena en el video`);
+    else { ponerMusica = edicion.pista; cambios.push(`música de fondo: ahora suena «${ponerMusica}»`); }
+  }
 
   let fin = montaje?.fin != null && Number.isFinite(Number(montaje.fin)) ? Number(montaje.fin) : null;
   if (edicion?.fin !== undefined && edicion?.fin !== null) {
@@ -83,7 +91,7 @@ export function aplicarEdicion({ montaje = {}, edicion = {}, planos = [], duraci
   else delete nuevo.digitales;
   if (fin !== null) nuevo.fin = fin;
   for (const n of Array.isArray(edicion?.noPuedo) ? edicion.noPuedo : []) if (String(n || '').trim()) avisos.push(String(n).trim());
-  return { montaje: nuevo, quitarMusica, cambios, avisos };
+  return { montaje: nuevo, quitarMusica, ponerMusica, cambios, avisos };
 }
 
 /** Shots of a montage cut at `fin` seconds: the ones after it go, the last one is shortened. */

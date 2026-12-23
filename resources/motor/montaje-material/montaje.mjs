@@ -25,7 +25,8 @@ import { analizarEspacio } from './espacio.mjs';
 import { aplicarEdicion, recortarAlFin } from './edicion.mjs';
 import { extraerAudioEscena, componerVozEscena, palabrasDeEscena, fusionarPalabras } from './escena-audio.mjs';
 import { dirigirMusica } from './direccion-musical.mjs';
-import { mezclarSonido, leerPlan } from '../sonido/motor.mjs';
+import { mezclarSonido, leerPlan, rutaPlan } from '../sonido/motor.mjs';
+import { musicaDePista, pistasDelProyecto, usarPistaDelProyecto } from './musica-auto.mjs';
 import { idPerfilConKit } from '../sonido/perfiles.mjs';
 import { kitPorDefecto } from '../kit/catalogo.mjs';
 import { ajustarDigitales, describirDigital, edicionesVigentes } from '../escena-digital/montaje.mjs';
@@ -112,6 +113,22 @@ export function comprobarCuadros(planos, cuadros, final, total, cortes) {
   return avisos;
 }
 
+/** The frames of a shot on the grid of the whole montage, so rounding never adds up from one shot to the next. */
+export const cuadrosDePlano = (p) => Math.max(1, Math.round((p.inicio + p.duracion) * FPS) - Math.round(p.inicio * FPS));
+
+/**
+ * The ffmpeg arguments that cut one shot. The length is asked in frames: with `-t`, a take filmed at another rate (Flow
+ * gives 24 fps) comes out one frame short, and several of them leave the video shorter than its voice.
+ */
+export function argumentosDePlano(p, { fuente, imagen, encuadre, acabado = [] }) {
+  const salida = ['-an', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-pix_fmt', 'yuv420p', '-frames:v', String(cuadrosDePlano(p))];
+  const dur = (p.duracion + 1).toFixed(3);
+  return imagen
+    ? ['-loop', '1', '-t', dur, '-i', fuente, '-vf', [encuadre, ...acabado].join(','), ...salida]
+    // In-point chosen by the director (or just after the first frames); a short take holds its last frame.
+    : ['-ss', Number(p.desde || 0).toFixed(2), '-i', fuente, '-vf', ['setpts=PTS-STARTPTS', encuadre, `tpad=stop_mode=clone:stop_duration=${dur}`, ...acabado].join(','), ...salida];
+}
+
 async function verificarVideo(video, planos, tramos, total, signal) {
   const cuadros = [];
   for (const tramo of tramos) {
@@ -184,7 +201,7 @@ async function tramosDelDirector({ body, researchPath, planos, digitales, largos
 
 /**
  * Quick edit of a delivered montage. `editarMontaje({body, researchPath, pedido})` must write material/edicion.json
- * ({planos:[{numero, desde}], musica:'quitar'|'mantener', fin, noPuedo}); the change is merged into montaje.json and
+ * ({planos:[{numero, desde}], musica:'quitar'|'mantener'|'cambiar', pista, fin, noPuedo}); the change is merged into montaje.json and
  * sonido/plan.json. An edit that changes nothing stops here with what the editor could not do, never a same-video render.
  */
 async function editarMontajeEntregado({ body, prior, words, total, dir, editarMontaje, onEvent, signal }) {
@@ -200,6 +217,7 @@ async function editarMontajeEntregado({ body, prior, words, total, dir, editarMo
   let plan = null;
   try { plan = await leerPlan(researchPath); } catch {}
   const musicaActiva = Boolean(plan?.musica?.usar);
+  const pistas = await pistasDelProyecto(researchPath);
   // With scene shots the montage is longer than the voice: the editor works on the montage timeline (cuts inserted).
   const cortes = Array.isArray(prior.audio?.cortes) ? prior.audio.cortes : [];
   const voz = vozEnMontaje(words, cortes);
@@ -223,7 +241,7 @@ async function editarMontajeEntregado({ body, prior, words, total, dir, editarMo
     historial: Array.isArray(body.historial) ? body.historial.slice(-6).map((t) => String(t).slice(0, 500)) : [],
     duracionVoz: redondear(total, 2),
     fin: montaje.fin != null && Number.isFinite(Number(montaje.fin)) ? Number(montaje.fin) : null,
-    musica: { activa: musicaActiva, titulo: plan?.musica?.titulo || plan?.musica?.archivo || null },
+    musica: { activa: musicaActiva, titulo: plan?.musica?.titulo || plan?.musica?.archivo || null, archivo: plan?.musica?.archivo || null, pistas },
     ffmpeg: ffmpegBin(),
     planos: prior.planos.map((p) => {
       const t = tiras.get(p.numero);
@@ -242,9 +260,15 @@ async function editarMontajeEntregado({ body, prior, words, total, dir, editarMo
     if (signal?.aborted) throw e;
     throw fallo(`No apliqué ningún cambio: el editor no dejó su respuesta (${e.message}).`, 422);
   }
-  const r = aplicarEdicion({ montaje, edicion, planos: pedido.planos, duracionVoz: total, musicaActiva });
+  const r = aplicarEdicion({ montaje, edicion, planos: pedido.planos, duracionVoz: total, musicaActiva, pistas, pistaActual: plan?.musica?.archivo });
   if (!r.cambios.length) throw fallo(`No apliqué ningún cambio: ${r.avisos.join('; ') || 'el editor no encontró qué cambiar en el montaje'}.`, 422);
+  let musicaNueva = null;
+  if (r.ponerMusica) {
+    try { musicaNueva = await musicaDePista({ researchPath, pista: r.ponerMusica, duracion: r.montaje.fin ?? total, motivo: 'El creador pidió esta canción.' }); }
+    catch (e) { throw fallo(`No apliqué ningún cambio: la canción «${r.ponerMusica}» ${e.message}.`, 422); }
+  }
   await fs.writeFile(destinoMontaje, JSON.stringify(r.montaje, null, 2));
+  if (musicaNueva) await fs.writeFile(rutaPlan(researchPath), JSON.stringify({ estilo: 'cine-director', efectos: {}, ...plan, musica: musicaNueva }, null, 2));
   if (r.quitarMusica) {
     const archivoPlan = join(researchPath, 'sonido', 'plan.json');
     const actual = JSON.parse(await fs.readFile(archivoPlan, 'utf8'));
@@ -375,7 +399,9 @@ export function crearMontajeMaterial({ dirFor, transcribe, elegirTramos = null, 
       try {
         let plan = await leerPlan(body.researchPath);
         if (!plan?.musica?.usar && !plan?.musica?.motivo && elegirMusica && kit.musica.activo !== false && kit.musica.auto !== false) {
-          await elegirMusica({ researchPath: body.researchPath, modo: await modoDelVideo(body.researchPath), duracion: total, busquedas: kit.musica.busquedas, signal });
+          // The creator's own track wins; the library is only searched when the project has none.
+          const propia = await usarPistaDelProyecto({ researchPath: body.researchPath, duracion: total, plan });
+          if (!propia) await elegirMusica({ researchPath: body.researchPath, modo: await modoDelVideo(body.researchPath), duracion: total, busquedas: kit.musica.busquedas, signal });
           plan = await leerPlan(body.researchPath);
         }
         musica = plan?.musica?.usar ? `«${plan.musica.titulo || plan.musica.archivo}»` : `sin música (${plan?.musica?.motivo || 'no se eligió pista'})`;
@@ -443,17 +469,13 @@ export function crearMontajeMaterial({ dirFor, transcribe, elegirTramos = null, 
       for (const [i, p] of manifest.planos.entries()) {
         send({ type: 'progress', stage: 'shots', progress: redondear(0.05 + 0.6 * (i / manifest.planos.length), 2), message: `Plano ${p.numero}: ${p.archivo}` });
         const fuente = join(manifest.researchPath, 'material', p.archivo);
-        const dur = p.duracion.toFixed(3);
         const imagen = IMAGENES.has(extname(fuente).toLowerCase());
         // Scene grade, then the cut transitions and the in-shot push-in (acabado.mjs).
         // A digital scene already has its final colours and its own movement: neither grade nor push-in on top.
         const digital = esDigital(p);
         const acabado = [...(digital ? [] : filtroColor(paletas.get(p.escena), kit.color)), ...filtroPlano({ duracion: p.duracion, entrada: transiciones[i], salida: transiciones[i + 1] || null, movimiento: digital ? 'fijo' : p.movimiento, imagen, ancho, alto, config: kit.transiciones })];
         estaticas.push(esTomaEstatica(p.movimiento, { imagen, transforma: acabado.some((f) => f.startsWith('scale=')) }));
-        const args = imagen
-          ? ['-loop', '1', '-t', dur, '-i', fuente, '-vf', [encuadre, ...acabado].join(','), '-an', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-pix_fmt', 'yuv420p', '-t', dur]
-          // In-point chosen by the director (or just after the first frames); a short take holds its last frame.
-          : ['-ss', Number(p.desde || 0).toFixed(2), '-i', fuente, '-vf', [encuadre, `tpad=stop_mode=clone:stop_duration=${dur}`, ...acabado].join(','), '-an', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-pix_fmt', 'yuv420p', '-t', dur];
+        const args = argumentosDePlano(p, { fuente, imagen, encuadre, acabado });
         const st = statSync(fuente);
         const clave = createHash('sha256').update(JSON.stringify([st.size, Math.floor(st.mtimeMs), args])).digest('hex').slice(0, 24);
         const salida = join(cache, `${clave}.mp4`);
