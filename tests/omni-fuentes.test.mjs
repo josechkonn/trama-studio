@@ -163,6 +163,16 @@ test('Flow is driven end to end: format, seconds, reference, cost before sending
   });
 });
 
+test('a clip menu that does not open the first time is asked again: the clip is paid and the download is free', {skip: !exe, timeout: 60_000}, async () => {
+  const html = PAGINA().replace("cual=e.target.closest('flow-tile-container');", "if(!window.falló){window.falló=1;return}cual=e.target.closest('flow-tile-container');");
+  await conPagina(html, async (page) => {
+    const destino = join(dir, 'segundo-intento.mp4');
+    await generarEnPagina(page, {prompt: 'again', formato: 'horizontal', segundos: 5, resolucion: '720p', modelo: 'Omni 1.2 Flash', topeCreditos: 15}, {destino, tiempos: rapido});
+    assert.match(readFileSync(destino, 'utf8'), /^CLIP again/);
+    assert.equal(await page.evaluate(() => window.enviados), 1, 'the clip is not made twice');
+  });
+});
+
 test('Flow never sends a clip that costs more than what was accepted', {skip: !exe, timeout: 60_000}, async () => {
   await conPagina(PAGINA(), async (page) => {
     await assert.rejects(generarEnPagina(page, {prompt: 'x', formato: 'vertical', segundos: 8, resolucion: '720p', modelo: 'Omni 1.2 Flash', topeCreditos: 10}, {destino: join(dir, 'no.mp4'), tiempos: rapido}), (e) => e.motivo === 'pedido' && /24/.test(e.message));

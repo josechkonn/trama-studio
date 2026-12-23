@@ -7473,7 +7473,7 @@ registrarLaboratorio(app, {
 });
 
 // Google Flow (Opciones → Google Flow): cuentas, modelos, saldo y clips.
-registrarOmni(app, { appSupport: APP_SUPPORT });
+registrarOmni(app, { appSupport: APP_SUPPORT, retomar: process.env.TRAMA_NO_LISTEN !== '1' });
 
 // APIs de recursos de la dirección de motion graphics (Configuración → APIs de recursos). Las claves no salen enteras.
 app.get('/api/apis-recursos', (req, res) => res.json({ success: true, apis: resumenApis() }));
