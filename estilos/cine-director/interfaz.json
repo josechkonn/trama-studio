@@ -53,6 +53,50 @@
       "destino": "ambos"
     },
     {
+      "id": "mezcla",
+      "tipo": "select",
+      "etiqueta": "Mezcla",
+      "ayuda": "Cuánto puede contarse con escenas digitales en vez de cámara. En Auto, la IA elige plano a plano.",
+      "opciones": [
+        {
+          "valor": "auto",
+          "etiqueta": "Auto"
+        },
+        {
+          "valor": "mas-camara",
+          "etiqueta": "Más cámara"
+        },
+        {
+          "valor": "mas-digital",
+          "etiqueta": "Más digital"
+        }
+      ],
+      "defecto": "auto",
+      "destino": "ambos"
+    },
+    {
+      "id": "omni",
+      "tipo": "select",
+      "etiqueta": "Video con IA",
+      "ayuda": "Google Flow: Veo, Omni o el modelo que elijas en Opciones (gasta créditos de tus cuentas): solo lo que no puedes grabar, o también retocar tus tomas.",
+      "opciones": [
+        {
+          "valor": "no",
+          "etiqueta": "No"
+        },
+        {
+          "valor": "imposibles",
+          "etiqueta": "Solo imposibles"
+        },
+        {
+          "valor": "imposibles-y-retoque",
+          "etiqueta": "Imposibles y retoque"
+        }
+      ],
+      "defecto": "imposibles-y-retoque",
+      "destino": "ambos"
+    },
+    {
       "id": "punto-partida",
       "tipo": "select",
       "etiqueta": "Inicio",

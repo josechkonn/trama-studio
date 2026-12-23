@@ -67,7 +67,7 @@ export function bloqueValoresEstilo(cap, valores, enfoque) {
 }
 
 // Universal contract for every user style (existing and new): the director verifies before claiming and always moves the stage forward.
-const REGLAS_VERACIDAD_Y_AVANCE = `
+export const REGLAS_VERACIDAD_Y_AVANCE = `
 REGLAS DE VERACIDAD Y AVANCE (valen en todas las etapas de este estilo):
 - Antes de decir en qué estado está un guion, tratamiento o cualquier entregable, abre el archivo y cita su ruta. Nunca digas que revisaste algo que no abriste; si es un marcador o está vacío, dilo tal cual.
 - Una etapa solo avanza cuando existe su archivo «listo» y su check sale bien. Si no existe, no hables del siguiente documento: no pidas grabación, tomas ni material mientras el documento anterior no esté escrito y aprobado.
@@ -75,6 +75,7 @@ REGLAS DE VERACIDAD Y AVANCE (valen en todas las etapas de este estilo):
 - Si el tema es personal o biográfico, la historia sale del testimonio del creador (hechos reales: cuándo, qué pasó, qué sintió). Pídelo antes de preguntar por equipo o formato, y nunca lo inventes.
 - Los documentos de cada etapa se muestran solos en el estudio, leídos del archivo «listo» que declara el manifest y en el orden de las secciones «plantilla». Escríbelos en esa ruta exacta y en ese orden; en el chat resume en pocas líneas lo que cambió, sin pegar el documento ni anunciar un siguiente documento que todavía no puedes escribir.
 - Cada turno termina con el entregable de la etapa escrito o con UNA sola pregunta concreta sobre lo que falta para escribirlo. Un turno que solo informa un bloqueo sin pedir lo que lo destraba es un error.
+- Si el creador pregunta o dice que no entiende algo (el guion, una escena, una toma, una regla del estilo), ese turno es para explicárselo: abre el documento, cita el plano o la fila y explica en palabras sencillas qué es, por qué se decidió así y cómo se hace, sin límite de largo. No avances de etapa ni reescribas nada salvo que lo pida; la regla anterior no se aplica a esas respuestas.
 `;
 
 export async function seccionEstiloUsuario({ workspace, id, motorDir, skillsDir, valores, enfoque = 'director' }) {

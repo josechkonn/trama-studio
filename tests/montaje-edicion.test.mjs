@@ -210,3 +210,72 @@ test('quick edit on a mixed project works on the montage timeline: voice shifted
   assert.ok(t('Segunda').inicio >= pedido.planos[1].inicio + pedido.planos[1].duracion - 0.01, 'voice words after the scene are shifted past it');
   assert.ok(Math.abs(pedido.planos[2].inicio - 2.2) < 0.1);
 });
+
+test('an edit can only switch to a track of the project, and says so when it is already playing or missing', () => {
+  const base = {montaje: {}, planos, duracionVoz: 2.4, pistas: ['mia.wav', 'otra.mp3']};
+  const cambio = aplicarEdicion({...base, edicion: {musica: 'cambiar', pista: 'mia.wav'}, musicaActiva: true, pistaActual: 'sonido/musica/auto.mp3'});
+  assert.equal(cambio.ponerMusica, 'mia.wav');
+  assert.equal(cambio.quitarMusica, false);
+  assert.equal(cambio.cambios.length, 1);
+  const silencio = aplicarEdicion({...base, edicion: {musica: 'cambiar', pista: 'mia.wav'}, musicaActiva: false, pistaActual: 'sonido/musica/mia.wav'});
+  assert.equal(silencio.ponerMusica, 'mia.wav', 'a removed track can come back');
+  const igual = aplicarEdicion({...base, edicion: {musica: 'cambiar', pista: 'mia.wav'}, musicaActiva: true, pistaActual: 'sonido/musica/mia.wav'});
+  assert.equal(igual.ponerMusica, null);
+  assert.deepEqual(igual.cambios, []);
+  assert.match(igual.avisos.join(), /ya suena/);
+  const ajena = aplicarEdicion({...base, edicion: {musica: 'cambiar', pista: '../../fuera.wav'}, musicaActiva: true});
+  assert.equal(ajena.ponerMusica, null);
+  assert.deepEqual(ajena.cambios, []);
+  assert.match(ajena.avisos.join(), /no está en sonido\/musica/);
+});
+
+test('the chat can switch the music of a delivered montage to a track of the project; an unreadable one changes nothing', async () => {
+  const carpeta = join(research, 'sonido', 'musica');
+  const archivoPlan = join(research, 'sonido', 'plan.json');
+  await fs.mkdir(carpeta, {recursive: true});
+  await exec(ffmpeg, ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'sine=frequency=220:duration=6', join(carpeta, 'mia.wav')]);
+  await fs.writeFile(join(carpeta, 'rota.wav'), 'not audio');
+  const efectos = {aire: {archivo: 'sonido/aire.wav'}};
+  await fs.writeFile(archivoPlan, JSON.stringify({estilo: 'cine-director', musica: {usar: true, motivo: 'auto', archivo: 'sonido/musica/auto.mp3', titulo: 'Auto', autor: 'Someone', licencia: 'CC'}, efectos}));
+  let pista = 'rota.wav';
+  const editarMontaje = async ({researchPath, pedido}) => {
+    assert.deepEqual([...pedido.musica.pistas].sort(), ['mia.wav', 'rota.wav']);
+    await fs.writeFile(join(researchPath, pedido.destino), JSON.stringify({planos: [], musica: 'cambiar', pista}));
+  };
+  const api = connect({editarMontaje});
+  const cambiar = () => api('/api/video/projects/prepare', {...cuerpo, audioPath, researchPath: research, regenerate: true, steeredNotes: ['pon mi canción']});
+  const antes = await fs.readFile(archivoPlan, 'utf8');
+  const mala = await cambiar();
+  assert.equal(mala.statusCode, 422);
+  assert.match(mala.value.error, /No apliqué ningún cambio.*rota\.wav/);
+  assert.equal(await fs.readFile(archivoPlan, 'utf8'), antes);
+  pista = 'mia.wav';
+  const buena = await cambiar();
+  assert.equal(buena.statusCode, 200, buena.value?.error);
+  const plan = JSON.parse(await fs.readFile(archivoPlan, 'utf8'));
+  assert.equal(plan.musica.usar, true);
+  assert.equal(plan.musica.archivo, join('sonido', 'musica', 'mia.wav'));
+  assert.equal(plan.musica.titulo, 'mia');
+  assert.equal(plan.musica.autor, null, 'the credits of the previous track do not stay');
+  assert.deepEqual(plan.efectos, efectos);
+});
+
+test('a project with its own track and no sound plan uses it and never searches another', async () => {
+  const carpeta = join(research, 'sonido', 'musica');
+  await fs.rm(carpeta, {recursive: true, force: true});
+  await fs.mkdir(carpeta, {recursive: true});
+  await exec(ffmpeg, ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'sine=frequency=220:duration=6', join(carpeta, 'mia.wav')]);
+  await fs.rm(join(research, 'sonido', 'plan.json'), {force: true});
+  let busquedas = 0;
+  const api = connect({elegirMusica: async () => { busquedas++; throw new Error('must not search'); }});
+  const r = await api('/api/video/projects/prepare', {...cuerpo, projectId: 'con-pista', audioPath, researchPath: research});
+  assert.equal(r.statusCode, 200, r.value?.error);
+  assert.equal(busquedas, 0);
+  const plan = JSON.parse(await fs.readFile(join(research, 'sonido', 'plan.json'), 'utf8'));
+  assert.equal(plan.musica.archivo, join('sonido', 'musica', 'mia.wav'));
+
+  await fs.rm(carpeta, {recursive: true});
+  await fs.rm(join(research, 'sonido', 'plan.json'));
+  await api('/api/video/projects/prepare', {...cuerpo, projectId: 'sin-pista', audioPath, researchPath: research});
+  assert.equal(busquedas, 1, 'without a track the library is still searched');
+});

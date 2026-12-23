@@ -234,3 +234,16 @@ test('steers graceful wrap-up at maxTurns and hard-interrupts if tool calls keep
   const interrupts = rpc.calls.filter(c => c.method === 'turn/interrupt');
   assert.equal(interrupts.length, 1);
 });
+
+test('Codex installed with npm is found on Windows, where its folder only has a .cmd', async () => {
+  const { findCodexBinary } = await import('../resources/motor/codex-engine.mjs');
+  const dentro = 'node_modules\\@openai\\codex-win32-x64\\vendor\\x86_64-pc-windows-msvc\\bin\\codex.exe';
+  const npm = 'C:\\Users\\ana\\AppData\\Roaming\\npm';
+  const busca = (env, ...hay) => findCodexBinary({ platform: 'win32', arch: 'x64', env, existe: (r) => hay.includes(r) });
+  const anidado = `${npm}\\node_modules\\@openai\\codex\\${dentro}`;
+  assert.equal(busca({ PATH: `C:\\Windows;${npm}` }, anidado), anidado);
+  assert.equal(busca({ PATH: 'C:\\Windows', APPDATA: 'C:\\Users\\ana\\AppData\\Roaming' }, anidado), anidado, 'just installed: the PATH of the open app does not have it yet');
+  assert.equal(busca({ PATH: npm }, `${npm}\\${dentro}`), `${npm}\\${dentro}`, 'flat install');
+  assert.equal(busca({ PATH: 'D:\\codex' }, 'D:\\codex\\codex.exe', anidado), 'D:\\codex\\codex.exe', 'the program itself goes first, as before');
+  assert.equal(busca({ PATH: npm }), null);
+});

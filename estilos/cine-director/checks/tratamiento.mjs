@@ -19,7 +19,7 @@ else if (iModo >= 0 && iModo < iLim) errores.push('Los límites deben escribirse
 modoDe(dir);
 if (!/logline:\s*\S/.test(n)) errores.push('Falta «**Logline:**» de una frase.');
 if (!/tema emocional:\s*\S/.test(n)) errores.push('Falta «**Tema emocional:**».');
-if (!/sello:\s*\S/.test(n)) errores.push('Falta «**Sello:**» (imagen imposible del plano 1 y conflicto antes de 1,5 s).');
+if (!/sello:\s*\S/.test(n)) errores.push('Falta «**Sello:**» (cómo abre el plano 1 y el conflicto antes de 1,5 s).');
 
 // Personal stories come from the creator's testimony, never invented.
 if (/testimonio/.test(n) === false && /\b(mi|mis|yo|me)\b/.test((n.match(/logline:[^\n]*/) || [''])[0])) errores.push('La logline es personal: añade «**Testimonio:**» con los hitos reales que contó el creador (cuándo, qué pasó, qué sintió).');
@@ -32,14 +32,14 @@ for (const a of actos) {
   const int = cuerpo.match(/intencion:\s*([a-z]+)/);
   if (!int || !vocab.intenciones.includes(int[1])) errores.push(`Acto ${a}: «Intención:» debe ser una de ${vocab.intenciones.join(', ')}.`);
   if (!/referencia visual:\s*\S/.test(cuerpo)) errores.push(`Acto ${a}: falta «Referencia visual:».`);
-  // Story, not mood: each act names a concrete fact that the camera can record (object, screen or action).
+  // Story, not mood: each act names a concrete fact that the camera can record or that exists as a file (object, screen, action or file).
   const hecho = (cuerpo.match(/hecho que se ve:\s*([^\n]*)/) || [])[1] || '';
   // Viewer-readable: each act states, in plain words, what a non-technical viewer must understand.
   const dato = (cuerpo.match(/dato legible:\s*([^\n]*)/) || [])[1] || '';
   if (!/[a-z]{3}/.test(dato)) errores.push(`Acto ${a}: falta «Dato legible:» (qué es la idea, qué problema resuelve o qué se decidió, en palabras de cualquiera).`);
   const j = vocab.jerga.find(w => new RegExp(`(^|[^a-z])${w}([^a-z]|$)`).test(dato));
   if (j) errores.push(`Acto ${a}: el dato legible usa «${j}»; tradúcelo a palabras de un espectador no técnico.`);
-  if (!/(objeto|pantalla|accion):\s*\S/.test(hecho)) errores.push(`Acto ${a}: falta «Hecho que se ve: objeto|pantalla|acción: …» (un hecho concreto de la historia que se graba, no un estado de ánimo).`);
+  if (!/(objeto|pantalla|accion|archivo):\s*\S/.test(hecho)) errores.push(`Acto ${a}: falta «Hecho que se ve: objeto|pantalla|acción|archivo: …» (un hecho concreto de la historia que se graba o ya existe como archivo, no un estado de ánimo).`);
 }
 
 salir(errores.length ? 1 : 0, errores, [], `tratamiento.md · modo ${modoDe(dir)}`);

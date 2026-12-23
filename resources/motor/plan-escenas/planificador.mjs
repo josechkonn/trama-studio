@@ -50,7 +50,7 @@ function formaJson(dimensiones, propias, cuando, web = 'no') {
   if (d.has('camara')) toma.push('"camara": { "movimiento": "", "velocidad": "" }');
   if (d.has('luz')) toma.push('"luz": { "esquema": "", "direccion": "", "temperatura": "", "contraste": "" }');
   if (d.has('imagen')) toma.push('"imagen": "que se ve, concreto"');
-  if (d.has('recursos')) toma.push(`"recursos": [ { "tipo": "stock|3d|generado|grabacion|captura|texto|audio", "descripcion": "", "fuente": ""${web !== 'no' ? ', "web": { "url": "https://...", "pasos": [ { "accion": "clic", "texto": "...", "t": 1.2 } ] }   // web solo en tipo captura' : ''} } ]`);
+  if (d.has('recursos')) toma.push(`"recursos": [ { "tipo": "stock|3d|generado|grabacion|captura|digital|texto|audio", "descripcion": "", "fuente": ""${web !== 'no' ? ', "web": { "url": "https://...", "pasos": [ { "accion": "clic", "texto": "...", "t": 1.2 } ] }   // web solo en tipo captura' : ''} } ]`);
   if (d.has('tecnicaCine')) toma.push('"tecnicaCine": ""');
   if (d.has('tecnicaEdicion')) toma.push('"tecnicaEdicion": { "corte": "", "transicion": "", "ritmo": "" }');
   if (propias.length) toma.push(`"extra": { ${propias.map((p) => `"${p.id}": "${p.descripcion}"`).join(', ')} }`);
@@ -65,10 +65,18 @@ const POLITICA = {
   nunca: 'Ninguna toma lleva prompt: necesitaPrompt es false en todas, sin "prompt".'
 };
 
+const REGLA_MEDIO = [
+  'Elige para cada toma el medio que mejor la cuenta. Si lo que hay que ver ya existe como archivo (un video, una foto, una captura, un dato) y basta con verlo o compararlo, usa un recurso tipo "digital": una escena 2D hecha con esos archivos reales, nunca filmar o capturar una pantalla que los reproduce. Graba ("grabacion") lo que pasa en un lugar, pesa o le ocurre a alguien.',
+  'Cada toma debe tener algo que no serviría para otro video: un lugar, un objeto o un gesto de esta historia. Nada de teclear, mirar el monitor, libretas con tachones o sonrisas satisfechas de archivo.'
+].join('\n');
+
 const REGLA_WEB = {
   'ia-decide': 'GRABACIONES DE NAVEGADOR (ia-decide): usa un recurso tipo "captura" con "web" SOLO cuando la escena muestra o explica un sitio o app real y verlo en vivo aporta más que una imagen; si no, no lo uses. En "web.pasos" usa las acciones del navegador (ir, mover, clic, escribir, tecla, desplazar, resaltar, acercar, alejar, esperar) con "t" en segundos desde el inicio de la toma. Antes de escribir "pasos", comprueba los selectores con las herramientas ver_pagina y ensayar_escena del navegador.',
   siempre: 'GRABACIONES DE NAVEGADOR (siempre): toda escena que nombre una web o app lleva en alguna toma un recurso tipo "captura" con "web" (url y pasos con las acciones ir, mover, clic, escribir, tecla, desplazar, resaltar, acercar, alejar, esperar y "t" en segundos desde el inicio de la toma). Antes de escribir "pasos", comprueba los selectores con las herramientas ver_pagina y ensayar_escena del navegador.'
 };
+
+/** The prompt one scene planner receives (exported for tests). */
+export function construirPromptEscena(opciones) { return construirPrompt(opciones); }
 
 function construirPrompt({ web = 'no', escena, anterior, siguiente, estilo, plan, campos, variante, formato, previos, eficiencia, rutas, guia }) {
   const dims = plan.dimensiones;
@@ -89,6 +97,7 @@ function construirPrompt({ web = 'no', escena, anterior, siguiente, estilo, plan
     partes.push(`## Reglas del estilo (léelas tú mismo con tus herramientas, no te las copio)\n${[...rutas, ...(guia ? [`${guia} (guía de prompts)`] : [])].map((r) => `- ${r}`).join('\n')}`);
   }
   partes.push(`## Tomas\nEntre ${plan.tomas.min} y ${plan.tomas.max} tomas; deben cubrir los ${escena.duracion}s en orden, sin huecos (inicio y duración en segundos dentro de la escena).`);
+  if (dims.includes('recursos')) partes.push(`## Medio de cada toma\n${REGLA_MEDIO}`);
   if (REGLA_WEB[web]) partes.push(`## Navegador\n${REGLA_WEB[web]}`);
   partes.push(`## Prompts de generación (prompts.cuando = ${cuando})\n${POLITICA[cuando] || POLITICA.necesario}`);
   if (plan.variacion?.modo === 'por-video' && previos.length) {

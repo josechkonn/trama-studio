@@ -3,6 +3,8 @@ import { CodexSettings } from './CodexSettings';
 import { ClaudeCodeSettings } from './ClaudeCodeSettings';
 import { CreadorSettings } from './CreadorSettings';
 import { YouTubeSettings } from './YouTubePanel';
+import { OmniSettings } from './OmniSettings';
+import { palette, Switch, Row, Group, Status, type Theme } from './piezasOpciones';
 import { effortLabel, type CodexModel } from '../hooks/useCodex';
 import React, { useState, useEffect, useRef } from 'react';
 import {
@@ -28,6 +30,7 @@ import {
   Loader2,
   Music,
   Layers,
+  Clapperboard,
   Flame,
   Play,
   Pause,
@@ -45,7 +48,7 @@ import { FEATURE_FLAGS } from '../featureFlags';
 
 const API = 'http://localhost:4949';
 
-export type SettingsSection = 'almacenamiento' | 'creador' | 'youtube' | 'codex' | 'claude' | 'antigravity' | 'voz' | 'sonido' | 'apis' | 'tripo3d';
+export type SettingsSection = 'almacenamiento' | 'creador' | 'youtube' | 'codex' | 'claude' | 'antigravity' | 'voz' | 'sonido' | 'apis' | 'omni' | 'tripo3d';
 
 interface SettingsModalProps {
   isOpen: boolean;
@@ -124,77 +127,6 @@ const formatBytes = (n: number) => {
 };
 
 const prettyPath = (p: string) => p.replace(/^\/Users\/[^/]+/, '~');
-
-// Paleta del panel: superficies neutras y un solo acento.
-const palette = (darkMode: boolean) => darkMode
-  ? {
-      shell: 'bg-dark-surface border-dark-border text-[#F4F1EC] shadow-trama-modal',
-      side: 'bg-dark-base border-dark-border-subtle',
-      card: 'bg-dark-card border-dark-border-subtle',
-      divide: 'divide-white/[0.06]',
-      line: 'border-dark-border-subtle',
-      muted: 'text-[#A1A1AA]',
-      faint: 'text-[#63636E]',
-      input: 'bg-dark-base border-dark-border text-[#F4F1EC] placeholder:text-[#63636E] focus:border-trama-400',
-      ghost: 'bg-dark-elevated hover:border-dark-border-strong border border-dark-border text-[#F4F1EC]',
-      navOn: 'bg-dark-elevated text-[#F4F1EC] ',
-      navOff: 'text-[#A1A1AA] hover:text-[#F4F1EC] hover:bg-dark-elevated/70 border border-transparent',
-      track: 'bg-white/10'
-    }
-  : {
-      shell: 'bg-light-card border-light-border text-[#141417] shadow-trama-light-float',
-      side: 'bg-light-surface border-light-border-subtle',
-      card: 'bg-light-card border-light-border',
-      divide: 'divide-black/[0.07]',
-      line: 'border-light-border-subtle',
-      muted: 'text-[#575760]',
-      faint: 'text-[#8A8A94]',
-      input: 'bg-light-card border-light-border text-[#141417] placeholder:text-[#8A8A94] focus:border-trama-600',
-      ghost: 'bg-light-elevated hover:border-light-border-strong border border-light-border text-[#141417]',
-      navOn: 'bg-light-elevated text-[#141417] ',
-      navOff: 'text-[#575760] hover:text-[#141417] hover:bg-light-elevated border border-transparent',
-      track: 'bg-black/10'
-    };
-
-type Theme = ReturnType<typeof palette>;
-
-const Switch = ({ t, on, onChange, label }: { t: Theme; on: boolean; onChange: (v: boolean) => void; label: string }) => (
-  <button
-    type="button"
-    role="switch"
-    aria-checked={on}
-    aria-label={label}
-    onClick={() => onChange(!on)}
-    className={`relative w-9 h-5 rounded-full transition-colors flex-shrink-0 ${on ? 'bg-trama-500' : t.track}`}
-  >
-    <span className={`absolute top-0.5 left-0.5 w-4 h-4 rounded-full bg-white shadow transition-transform ${on ? 'translate-x-4' : ''}`} />
-  </button>
-);
-
-const Row = ({ t, title, hint, children }: { t: Theme; title: React.ReactNode; hint?: React.ReactNode; children?: React.ReactNode }) => (
-  <div className="flex items-center justify-between gap-4 px-4 py-3">
-    <div className="min-w-0">
-      <div className="text-[13px] font-medium">{title}</div>
-      {hint && <div className={`text-xs mt-0.5 ${t.muted}`}>{hint}</div>}
-    </div>
-    {children && <div className="flex items-center gap-2 flex-shrink-0">{children}</div>}
-  </div>
-);
-
-const Group = ({ t, title, children, footer }: { t: Theme; title?: string; children: React.ReactNode; footer?: React.ReactNode }) => (
-  <section className="space-y-2">
-    {title && <h3 className={`text-xs font-medium px-1 ${t.muted}`}>{title}</h3>}
-    <div className={`rounded-xl border divide-y ${t.card} ${t.divide}`}>{children}</div>
-    {footer && <p className={`text-xs px-1 ${t.faint}`}>{footer}</p>}
-  </section>
-);
-
-const Status = ({ t, ok, children }: { t: Theme; ok: boolean; children: React.ReactNode }) => (
-  <span className={`inline-flex items-center gap-1.5 text-xs whitespace-nowrap flex-shrink-0 ${ok ? 'text-emerald-500' : t.muted}`}>
-    <span className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${ok ? 'bg-emerald-500' : 'bg-zinc-500'}`} />
-    {children}
-  </span>
-);
 
 interface SonidoLibreCuenta {
   conectada: boolean;
@@ -883,6 +815,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       ]
     },
     {
+      title: 'Video con IA',
+      items: [{ id: 'omni', label: 'Google Flow', icon: Clapperboard }]
+    },
+    {
       title: 'Audio',
       items: [
         { id: 'voz', label: 'Voz', icon: Mic },
@@ -916,7 +852,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-6 bg-black/50 backdrop-blur-sm select-none animate-fadeIn"
+      className="fixed inset-0 z-50 flex items-center justify-center p-6 bg-black/50 backdrop-blur-sm animate-fadeIn"
       onMouseDown={e => { if (e.target === e.currentTarget && !applying) onClose(); }}
     >
       <div className={`w-full max-w-4xl h-[min(680px,88vh)] rounded-modal border overflow-hidden flex ${t.shell}`}>
@@ -1108,6 +1044,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             {FEATURE_FLAGS.youtube && section === 'youtube' && <YouTubeSettings t={t} btnPrimary={btnPrimary} btnGhost={btnGhost} inputCls={inputCls} onEstado={setYoutubeConectado} />}
 
             {/* ============ CODEX ============ */}
+            {section === 'omni' && <OmniSettings t={t} btnPrimary={btnPrimary} btnGhost={btnGhost} inputCls={inputCls} />}
             {section === 'apis' && <ApisRecursosSettings t={t} btnPrimary={btnPrimary} btnGhost={btnGhost} inputCls={inputCls} onEstado={setApisConectadas} />}
             {section === 'sonido' && <SonidoSettings t={t} btnGhost={btnGhost} onEstado={setSonidoLibreActivo} />}
 

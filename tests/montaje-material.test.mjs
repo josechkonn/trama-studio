@@ -10,6 +10,7 @@ import {promisify} from 'node:util';
 import {registrarProduccion} from '../resources/motor/produccion.mjs';
 import {fusionarPalabras, palabrasDeEscena} from '../resources/motor/montaje-material/escena-audio.mjs';
 import {kitPorDefecto} from '../resources/motor/kit/catalogo.mjs';
+import {candidatosNavegador} from '../resources/motor/plataforma.mjs';
 import {planosDeGuionTecnico, origenAudio, materialDeIndice, asignarMaterial, cronometrar, aplicarTramos, ritmoLegible, duracionEscena, desplazarVoz} from '../resources/motor/montaje-material/plan.mjs';
 
 const GUION = `# Guion técnico
@@ -535,4 +536,87 @@ test('render: a guion without scene shots builds no composite bus and stores no 
   assert.equal(done?.type, 'done', done?.message);
   assert.equal(existsSync(join(prepared.value.projectDir, 'voz', 'voz-compuesta.wav')), false);
   assert.equal(done.audioPath, audioPath);
+});
+
+test('what the creator asked for in the chat survives a new pick of in-points, and leaves with the scene it was made for', {skip: !candidatosNavegador().some((p) => existsSync(p)) && 'needs Chrome'}, async () => {
+  const digital = join(temporary, 'digital');
+  const enDigital = (...p) => join(digital, 'material', ...p);
+  const guion = (frase) => fs.writeFile(join(digital, 'guion.md'), `| # | escena | t (s) | dur | fuente | narración |\n|---|---|---|---|---|---|\n| 1 | E1 | 0 | 4,00 | digital | «${frase}» |\n| 2 | E1 | 4,00 | 1,00 | rodaje-persona | «Segunda toma.» |\n`);
+  await fs.mkdir(enDigital('digital'), {recursive: true});
+  await fs.copyFile(join(research, 'material', 'T01_a.mov'), enDigital('T01_a.mov'));
+  await fs.copyFile(join(research, 'material', 'T01_a.mov'), enDigital('GR01.mp4'));
+  await fs.writeFile(enDigital('indice.md'), '| archivo | tipo | toma o fondo | planos | nota |\n|---|---|---|---|---|\n| GR01.mp4 | escena digital | GR01 | 1 | título |\n| T01_a.mov | rodaje | T01 | 2 | rojo |\n');
+  await fs.writeFile(enDigital('digital', 'P01.json'), JSON.stringify({numero: 1, momentos: [{tipo: 'golpe', golpe: 'UNO'}, {tipo: 'golpe', golpe: 'DOS', t: 2}]}));
+  await guion('Primera toma.');
+
+  let director = 'elige', pedido;
+  const api = connect({
+    elegirTramos: async ({researchPath, pedido: p}) => { if (director !== 'falla') await fs.writeFile(join(researchPath, p.destino), director === 'elige' ? JSON.stringify({planos: [{numero: 2, desde: 0.5}]}) : '{"planos": ['); },
+    editarMontaje: async ({researchPath, pedido: p}) => { pedido = p; await fs.writeFile(join(researchPath, p.destino), JSON.stringify({digitales: [{numero: 1, contraste: true, sinMarcas: true}], fin: 2.2})); }
+  });
+  const preparar = async (extra = {}) => {
+    const r = await api('/api/video/projects/prepare', {...cuerpo, projectId: 'montaje-digital', audioPath, researchPath: digital, ...extra});
+    assert.equal(r.statusCode, 200, r.value?.error);
+    // The mark of the drawn scene: it changes with anything that changes its picture.
+    return {manifest: r.value.manifest, escena: await fs.readFile(enDigital('digital', 'P01.huella'), 'utf8')};
+  };
+  const guardado = async () => JSON.parse(await fs.readFile(enDigital('montaje.json'), 'utf8'));
+  const otraDuracion = async () => fs.writeFile(enDigital('montaje.json'), JSON.stringify({...await guardado(), firma: 'otra'}));
+
+  const base = await preparar();
+  const editado = await preparar({regenerate: true, steeredNotes: ['El título no se lee']});
+  assert.notEqual(editado.escena, base.escena);
+  const {duracion} = base.manifest.planos[0];
+  assert.ok(Math.abs(pedido.planos[0].digital.momentos[1].t - duracion / 2) < 0.01, `the editor is told when the title really shows: ${pedido.planos[0].digital.momentos[1].t} of ${duracion}`);
+
+  await otraDuracion();
+  const elegido = await preparar();
+  assert.equal(elegido.manifest.planos[1].desde, 0.5);
+  assert.equal(elegido.escena, editado.escena, 'the title keeps its contrast');
+  assert.equal(elegido.manifest.fin, 2.2);
+  assert.deepEqual((await guardado()).digitales, [{numero: 1, contraste: true, sinMarcas: true}]);
+
+  await otraDuracion();
+  director = 'falla';
+  const sinDirector = await preparar();
+  assert.equal(sinDirector.escena, editado.escena, 'nor is it lost when the director fails');
+  assert.equal(sinDirector.manifest.fin, 2.2);
+  assert.deepEqual(await guardado(), {fin: 2.2, digitales: [{numero: 1, contraste: true, sinMarcas: true}]}, 'without a signature: the director is asked again next time');
+
+  director = 'a medias';
+  await preparar();
+  assert.equal((await guardado()).fin, 2.2, 'an answer cut in half does not take it away either');
+
+  director = 'elige';
+  await fs.writeFile(enDigital('digital', 'libre.html'), '<body style="background:#123456"></body>');
+  await fs.writeFile(enDigital('digital', 'P01.json'), JSON.stringify({numero: 1, momentos: [{tipo: 'libre', pagina: 'material/digital/libre.html'}]}));
+  const cambiado = await preparar();
+  assert.equal((await guardado()).digitales, undefined, 'a free page takes no visual edits');
+  assert.equal(cambiado.manifest.fin, 2.2);
+  assert.match(cambiado.manifest.avisos.join(' '), /plano 1: .*edición visual/);
+});
+
+test('takes filmed at 24 fps do not shorten the montage: every shot has the frames of the 25 fps grid', async () => {
+  const {argumentosDePlano, comprobarCuadros, cuadrosDePlano} = await import('../resources/motor/montaje-material/montaje.mjs');
+  const dir = await fs.mkdtemp(join(os.tmpdir(), 'cuadros-'));
+  try {
+    const fuente = join(dir, 'flow.mp4');
+    await exec('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=s=90x160:r=24:d=4', '-pix_fmt', 'yuv420p', fuente]);
+    const imagen = join(dir, 'fija.png');
+    await exec('ffmpeg', ['-v', 'error', '-y', '-i', fuente, '-frames:v', '1', imagen]);
+    // The lengths that came out short in a real video, plus a half frame, a take shorter than its shot, and a still.
+    let inicio = 0;
+    const planos = [[2.08, 0.3], [2.32, 0.05], [1.44, 0.3], [2.94, 0.2], [3.56, 2], [1.5, 0, true]].map(([duracion, desde, fija], i) => { const p = {numero: i + 1, inicio, duracion, desde, fija}; inicio += duracion; return p; });
+    const cuadros = [];
+    for (const p of planos) {
+      const salida = join(dir, `p${p.numero}.mp4`);
+      await exec('ffmpeg', ['-v', 'error', '-y', ...argumentosDePlano(p, {fuente: p.fija ? imagen : fuente, imagen: Boolean(p.fija), encuadre: 'scale=90:160,fps=25'}), salida]);
+      const {stdout} = await exec('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=nb_frames', '-of', 'default=nw=1:nk=1', salida]);
+      cuadros.push(Number(stdout));
+    }
+    assert.deepEqual(cuadros, planos.map(cuadrosDePlano));
+    const suma = cuadros.reduce((a, b) => a + b, 0);
+    assert.equal(suma, Math.round(inicio * 25));
+    assert.deepEqual(comprobarCuadros(planos, cuadros, suma, inicio, []), []);
+  } finally { await fs.rm(dir, {recursive: true, force: true}); }
 });

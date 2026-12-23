@@ -60,9 +60,9 @@ if (a) {
   fila('faststart', moov >= 0 && (mdat < 0 || moov < mdat) ? 'sí' : 'no', moov >= 0 && (mdat < 0 || moov < mdat))
 }
 
-// Cuadros negros y primer fotograma vacío.
+// Cuadros negros y primer fotograma vacío. pic_th 0.99: una página oscura con un formulario a la vista no es un cuadro negro.
 {
-  const err = ffmpeg(['-i', video, '-map', '0:v:0', '-vf', 'blackdetect=d=0.05:pix_th=0.08', '-an', '-f', 'null', '-'])
+  const err = ffmpeg(['-i', video, '-map', '0:v:0', '-vf', 'blackdetect=d=0.05:pix_th=0.08:pic_th=0.99', '-an', '-f', 'null', '-'])
   const negros = [...err.matchAll(/black_start:([\d.]+) black_end:([\d.]+)/g)].map((m) => `${(+m[1]).toFixed(2)}–${(+m[2]).toFixed(2)} s`)
   fila('cuadros negros', negros.length ? negros.join(', ') : 'ninguno', negros.length === 0 || Boolean(o['negro-ok']))
   // Un fotograma vacío es plano: lo más claro y lo más oscuro casi iguales. Se miran el 0 y el de 0,3 s.

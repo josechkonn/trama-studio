@@ -19,7 +19,7 @@ import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { chromium } from 'playwright-core'
 import { Navegador, LIENZOS, ACCIONES, cuadrosAVideo, limpiarCuadros, correr } from './navegador.mjs'
-import { leerCredenciales, leerCredencialesPorSitio, sanearCredenciales, tieneMarcador } from './credenciales.mjs'
+import { leerCredenciales, leerCredencialesPorSitio, sanearCredenciales, restaurarOcultos, mencionaClave, tieneMarcador } from './credenciales.mjs'
 import { tokenize, normalizeWord, matchTokens, alignScenes, masterVideo, ffmpegBin } from '../medicion.mjs'
 import { mezclarSonido, resumirInforme } from '../sonido/motor.mjs'
 import { pintarMiniatura, tituloCorto } from '../miniatura.mjs'
@@ -317,6 +317,24 @@ const tc = (s) => { s = Math.max(0, Math.floor(s)); const h = Math.floor(s / 360
 
 // ───────────────────────── El módulo ─────────────────────────
 
+const muestraLogin = (escena) => escena.pasos.some((p) => tieneMarcador(p.valor))
+
+/**
+ * Va a la URL de la escena. La del login empieza sin sesión (si no, la web salta el formulario); en las demás, si la
+ * web pide iniciar sesión, entra sola. Devuelve el código HTTP de la página.
+ */
+export async function abrirEscena(nav, escena) {
+  if (muestraLogin(escena)) return nav.irSinSesion(escena.url)
+  const estado = await nav.ir(escena.url)
+  return await nav.pideLogin() && await nav.iniciarSesion() ? nav.ir(escena.url) : estado
+}
+
+/** Mensaje de error si la página de la escena no existe y por eso falló la mayoría de sus pasos; si no, null. */
+export function paginaInexistente(escena, estado, fallos) {
+  if ((estado !== 404 && estado !== 410) || fallos <= escena.pasos.length / 2) return null
+  return `La escena ${escena.numero} abre una página que no existe (error ${estado}): ${escena.url}. Pide al director que corrija esa dirección y vuelva a ensayar la escena.`
+}
+
 export function crearTutorialWeb({ dirFor, transcribe, motorDir }) {
   const ocupados = new Set()
   const comprobarScript = resolve(motorDir, '..', 'skills', 'video-base', 'scripts', 'comprobar.mjs')
@@ -342,7 +360,9 @@ export function crearTutorialWeb({ dirFor, transcribe, motorDir }) {
     // Las credenciales nunca van al guion ni se dicen en voz alta.
     const primeraUrl = escenas.find((e) => e.url)?.url
     const credenciales = leerCredenciales(body.researchPath) || (primeraUrl ? leerCredencialesPorSitio(primeraUrl) : null)
-    if (credenciales?.clave && escenas.some((e) => String(e.locucion || '').includes(credenciales.clave))) {
+    restaurarOcultos(escenas, credenciales)
+    const extra = restaurarOcultos(archivo && !Array.isArray(archivo) ? { titulo: archivo.titulo, portada: archivo.portada } : {}, credenciales)
+    if (escenas.some((e) => mencionaClave(e.locucion, credenciales))) {
       throw Object.assign(new Error('La locución dice la contraseña. Quítala del guion y vuelve a generar la voz.'), { status: 400 })
     }
     sanearCredenciales(escenas, credenciales)
@@ -354,7 +374,7 @@ export function crearTutorialWeb({ dirFor, transcribe, motorDir }) {
     if (!escenas.length) throw Object.assign(new Error('El guion no tiene escenas.'), { status: 400 })
     if (!escenas.some((e) => e.url)) errores.push('ninguna escena dice en qué URL empieza (campo url)')
     if (errores.length) throw Object.assign(new Error(`El guion del tutorial no está completo: ${errores.join('; ')}.`), { status: 400 })
-    return { escenas, extra: archivo && !Array.isArray(archivo) ? archivo : {} }
+    return { escenas, extra, credenciales }
   }
 
   async function prepare(body = {}, { onEvent = () => {}, signal } = {}) {
@@ -365,7 +385,7 @@ export function crearTutorialWeb({ dirFor, transcribe, motorDir }) {
     ocupados.add(dir)
     try {
       await fs.mkdir(join(dir, 'voz'), { recursive: true })
-      const { escenas, extra } = await leerEscenas(body)
+      const { escenas, extra, credenciales } = await leerEscenas(body)
       let prior = null
       try { prior = JSON.parse(await fs.readFile(join(dir, 'manifest.json'), 'utf8')) } catch {}
 
@@ -413,11 +433,11 @@ export function crearTutorialWeb({ dirFor, transcribe, motorDir }) {
       const { ancho, alto } = LIENZOS[formato]
       const manifest = {
         schema: 1, style: 'tutorial-web', projectId: body.projectId, projectDir: dir,
-        revision: (prior?.revision || 0) + 1, title: String(body.title || extra.titulo || 'Tutorial').slice(0, 200),
+        revision: (prior?.revision || 0) + 1, title: String(restaurarOcultos({ t: body.title }, credenciales).t || extra.titulo || 'Tutorial').slice(0, 200),
         format: formato, fps: FPS, width: ancho, height: alto,
         audio: { path: recortada, sourcePath: body.audioPath, duration: total, sha256: huellaRecorte },
         recorte, timing: 'phonetic-alignment', coverage: medido.coverage, avisos: medido.avisos,
-        portada: { titulo: extra.portada?.titulo || body.portadaTitulo || null, destacado: extra.portada?.destacado || null },
+        portada: { titulo: extra.portada?.titulo || restaurarOcultos({ t: body.portadaTitulo }, credenciales).t || null, destacado: extra.portada?.destacado || null },
         researchPath: body.researchPath || null,
         escenas: medido.escenas.map((e, i) => ({
           id: `e${String(i + 1).padStart(2, '0')}`, numero: i + 1, titulo: e.nombre || e.titulo || `Escena ${i + 1}`,
@@ -438,14 +458,6 @@ export function crearTutorialWeb({ dirFor, transcribe, motorDir }) {
       await atomico(join(dir, 'manifest.json'), manifest)
       return { success: true, manifest, projectDir: dir }
     } finally { ocupados.delete(dir) }
-  }
-
-  const muestraLogin = (escena) => escena.pasos.some((p) => tieneMarcador(p.valor))
-
-  /** Va a la URL de la escena y, si la web pide iniciar sesión (y la escena no es la del login), entra sola. */
-  async function abrirEscena(nav, escena) {
-    await nav.ir(escena.url)
-    if (!muestraLogin(escena) && await nav.pideLogin() && await nav.iniciarSesion()) await nav.ir(escena.url)
   }
 
   /**
@@ -575,6 +587,11 @@ export function crearTutorialWeb({ dirFor, transcribe, motorDir }) {
       terminada(send, 't_chrome', `Chrome abierto con el perfil del tutorial.${sesion}`)
       const escenasListas = []
       const todosFallos = []
+      const totalPasos = manifest.escenas.reduce((s, e) => s + e.pasos.length, 0)
+      // Pasado el límite el video ya no sirve: se para en cuanto se sabe, no al terminar de grabar todas las escenas.
+      const comprobarFallos = () => {
+        if (todosFallos.length > totalPasos * 0.3) throw new Error(`Fallaron ${todosFallos.length} de ${totalPasos} acciones aun después de reintentar cada escena: la web no respondió como en el ensayo. Pide al director «vuelve a ensayar las escenas».\n${todosFallos.slice(0, 8).join('\n')}`)
+      }
       for (const [i, escena] of manifest.escenas.entries()) {
         if (cancelado()) throw new Error('Grabación cancelada.')
         const id = `t_grabar_${escena.id}`
@@ -595,12 +612,14 @@ export function crearTutorialWeb({ dirFor, transcribe, motorDir }) {
         const carpeta = join(trabajo, `${escena.id}-cuadros`)
         // Autorreparación: si la escena falla (sesión perdida, la página no cargó a tiempo), se recupera el estado
         // (iniciando sesión si hace falta) y se graba otra vez, hasta dos veces.
-        let toma
+        let toma, estado = null
         for (let intento = 0; ; intento++) {
-          if (intento === 0) { if (escena.url) await abrirEscena(nav, escena) }
+          if (intento === 0) { if (escena.url) estado = await abrirEscena(nav, escena) }
           else await recuperarEstado(nav, manifest.escenas, i)
           toma = await grabarEscena(nav, escena, carpeta, { cancelado })
           if (cancelado()) throw new Error('Grabación cancelada.')
+          const inexistente = paginaInexistente(escena, estado, toma.fallos.length)
+          if (inexistente) throw new Error(inexistente)
           if (!toma.fallos.length || intento >= 2) break
           send({ type: 'tool_progress', toolId: id, message: `${toma.sesionPerdida ? 'Se perdió la sesión: entro otra vez' : `${toma.fallos.length} acción(es) no respondieron`} y grabo la escena de nuevo (${intento + 2}.ª toma)…` })
         }
@@ -625,10 +644,9 @@ export function crearTutorialWeb({ dirFor, transcribe, motorDir }) {
         if (fallos.length) todosFallos.push(...fallos.map((f) => `Escena ${escena.numero}: ${f}`))
         terminada(send, id, `${fallos.length ? `⚠ ${fallos.length} acción(es) fallaron: ${fallos.join(' · ')}\n` : ''}Grabada y sincronizada: ${registro.length - senalados - fallos.length}/${escena.pasos.length} acciones en su palabra${senalados ? ` + ${senalados} señalado(s) de lo que nombra la voz` : ''}${peor > 0.3 ? ` (la web tardó hasta ${peor.toFixed(1)} s; compensado en el montaje)` : ''}.`)
         send({ type: 'progress', stage: 'grabar', progress: 0.05 + 0.65 * ((i + 1) / manifest.escenas.length) })
+        comprobarFallos()
       }
       await nav.cerrar()
-      const totalPasos = manifest.escenas.reduce((s, e) => s + e.pasos.length, 0)
-      if (totalPasos && todosFallos.length > totalPasos * 0.3) throw new Error(`Fallaron ${todosFallos.length} de ${totalPasos} acciones aun después de reintentar cada escena: la web cambió desde el ensayo. Pide al director «vuelve a ensayar las escenas».\n${todosFallos.slice(0, 8).join('\n')}`)
 
       // 6. Unión, voz, clics, música y masterización.
       herramienta(send, 't_montar', 'Montaje', 'escenas + voz recortada + clics → video.mp4')

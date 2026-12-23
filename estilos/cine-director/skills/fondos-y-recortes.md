@@ -9,9 +9,9 @@ Se lee en **Plan de rodaje** (para escribir los fondos) y en **Rodaje, fondos y 
 4. Si el fondo sale con la luz distinta a la pedida, se regenera: no se corrige la toma para adaptarse a un fondo equivocado.
 
 ## Planos generados (generado-ia, 3d)
-- Sirven para lo imposible o lo que los límites no permiten rodar.
+- Sirven para lo imposible o lo que los límites no permiten rodar. Los de IA se hacen con `generar_escena_omni` (deja material/G<plano>.mp4 y su fila); las tomas que fallan en algo del entorno, con `retocar_toma_omni` (`skills/camara-o-digital.md` › «Planos con Gemini Omni»).
 - Cada plano generado lleva en su prompt la escala, el ángulo, el movimiento y la luz de su ficha.
-- Se generan 1,5–2× más largos que el plano para poder elegir el tramo.
+- Se generan con 1 s más que el plano (3 s como mínimo) para poder elegir el tramo: cada segundo gasta créditos.
 - La IA de video no lleva voz: la narración se graba o se sintetiza aparte.
 
 ## Recortes (RC01…)

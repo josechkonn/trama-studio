@@ -13,6 +13,9 @@ import { ejecutarPlanificacion, escenasParaPlan, estiloParaPlan, seccionPlanEsce
 import { DIRECCION_IA } from './resources/motor/direccion-ia.mjs';
 import { searchRealNews } from './resources/motor/investigador.mjs';
 import { escucharAudio, leerAudioAdjunto } from './resources/motor/oido.mjs';
+import { registrarOmni } from './resources/motor/omni/rutas.mjs';
+import { mcpOmni } from './resources/motor/omni/mcp.mjs';
+import { bloqueOmni, estiloUsaOmni, libreUsaOmni } from './resources/motor/omni/uso.mjs';
 import { APIS as APIS_RECURSOS, guardarApis, probarApi, resumenApis } from './resources/motor/apis-recursos.mjs';
 import { buildTutorialWebPrompt, mcpNavegador } from './resources/motor/tutorial-web/prompt.mjs';
 import { grabarCapturasDePlanes } from './resources/motor/grabacion-web.mjs';
@@ -20,6 +23,7 @@ import { buildFlujoPrompt, buildEdicionFlujoPrompt, identidadesRecientes } from 
 import { aprender, eliminarEstilo, guardarEstilo, leerEstilo, listarEstilos, promptDisenoEstilo, validarEstilo } from './resources/motor/estilos-propios.mjs';
 import { reglasEficiencia } from './resources/motor/eficiencia.mjs';
 import { seccionEstiloUsuario, aplicarCapacidadesAIntencion } from './resources/motor/estilo-usuario-runtime.mjs';
+import { mcpArchivos } from './resources/motor/archivos-mcp.mjs';
 import { mcpAjustesEstilo, leerAjustesEstilo, escribirAjustesEstilo } from './resources/motor/ajustes-estilo-mcp.mjs';
 import { leerProceso, resumenProcesoParaDirector } from './resources/motor/proceso-estilo.mjs';
 import { fijarAudioPlano } from './resources/motor/guion-audio.mjs';
@@ -28,6 +32,7 @@ import { listarArchivosProyecto, rutaSegura } from './resources/motor/archivos-p
 import { leerAvanceEnDisco } from './resources/motor/avance-en-disco.mjs';
 import { mcpMesa, leerMesa } from './resources/motor/mesa-mcp.mjs';
 import { mcpReferenciasPlano } from './resources/motor/referencia-plano/mcp.mjs';
+import { mcpEscenaDigital } from './resources/motor/escena-digital/mcp.mjs';
 import { pideSintetizarVoz, pideGrabarVozPropia, nombraOtroPaso } from './resources/motor/director-voz.mjs';
 import { leerReferencias } from './resources/motor/referencia-plano/generar.mjs';
 import { leerEstiloUsuario } from './resources/motor/estilos-paquete.mjs';
@@ -46,7 +51,8 @@ import { crearConfigSonidoLibre, mcpSonido, OPENVERSE_WEB_URL, ClienteAudioLibre
 import { buscarMusicaYoutube } from './resources/motor/sonido/youtube-musica.mjs';
 import { elegirMusicaLibre } from './resources/motor/montaje-material/musica-auto.mjs';
 import { PERFILES, perfilDe, instruccionesSonido } from './resources/motor/sonido/perfiles.mjs';
-import { leerCredenciales, sanearCredenciales } from './resources/motor/tutorial-web/credenciales.mjs';
+import { crearAvanceVoz } from './resources/motor/avance-voz.mjs';
+import { leerCredenciales, sanearCredenciales, sanearTexto } from './resources/motor/tutorial-web/credenciales.mjs';
 import {
   PROVEEDORES_CREADOR,
   leerConfigCreador,
@@ -219,6 +225,7 @@ const TRAMA_INSTRUCCIONES = [
   'Nunca muestres rutas de archivos o carpetas (C:\\Users…, /Users/…) ni enlaces a archivos locales: nombra el archivo o descríbelo ("el video final", "el guion").',
   'Responde corto, claro y humano en texto común: máximo 3-4 frases sin enlaces, negritas innecesarias ni formatos complejos, salvo que el usuario pida detalle.',
   'Trabaja en silencio todos los pasos que necesites sin contar pasos ni emitir avisos por número de acciones. Escribe UNA sola línea corta que empiece con "» " (máximo 15 palabras, texto común sin enlaces ni formato markdown) ÚNICAMENTE cuando alcances un hito real, cierres una etapa o encuentres un dato importante, por ejemplo "» Ya revisé el estilo del canal y definí el gancho de apertura." o "» Voz generada y sincronizada, paso a montar las escenas." Nunca digas frases mecánicas como "Completé X pasos" ni repitas esas líneas en la respuesta final.',
+  'Si el usuario habla de algo suyo (su proyecto, su app, su código, sus videos, «lo nuevo de…»), investígalo primero en su computadora con las herramientas de archivos-pc (proyectos_de_codigo, novedades_proyecto, leer_archivo, buscar_texto, buscar_archivos) y trabaja con lo que encuentres, como lo haría un desarrollador; pregunta solo lo que no se puede averiguar. Nunca leas llaves, contraseñas ni datos privados de otras apps.',
   TRAMA_OPCIONES_PROMPT
 ].join('\n\n');
 
@@ -376,12 +383,13 @@ const produccion = registrarProduccion(app, {
     const prompt = [
       'Eres el editor de este video, que ya está entregado. El creador pidió un cambio rápido: aplica SOLO lo que pidió y deja todo lo demás igual. No escribas código ni toques otros archivos.',
       'Lee material/edicion-pedido.json: «notas» es el cambio pedido (y «historial» la conversación reciente); «planos» es el montaje actual, en orden, con su archivo, cuándo empieza en el video («inicio»), cuánto dura, el segundo de la toma donde empieza («desde»), el largo de la toma, lo que se dice, el texto en pantalla y una tira de fotogramas (campo «tira», con el segundo de cada fotograma en «tiempos»); «palabras» es la voz palabra por palabra con su segundo de inicio y fin; «musica» dice si hay música de fondo; «fin» es dónde termina hoy el video (null = al final de la voz, «duracionVoz»).',
-      'Solo puedes cambiar tres cosas:',
+      'Puedes cambiar lo siguiente:',
       '1. En qué segundo de su toma empieza un plano («desde»). Para elegirlo abre la tira de esa toma; si no basta, saca fotogramas con el ffmpeg de «ffmpeg» (p. ej. uno cada 0,5 s en material/tiras/detalle/) y míralos. «desde» no puede pasar de largo − duracion. «La escena anterior», «la última», «el plano de la silla»: identifícalos por su orden, su locución y su acción.',
-      '2. Quitar la música de fondo: «musica»: "quitar" (si no la tocan, "mantener").',
+      '2. La música de fondo: «musica»: "quitar" la quita y "mantener" la deja igual (úsalo si no la mencionan). Para poner otra canción que ya esté en el proyecto usa "cambiar" y en «pista» el nombre exacto de uno de los archivos de «musica.pistas» (la que suena ahora es «musica.archivo»); si la que piden no está en esa lista, dilo en «noPuedo».',
       '3. Dónde termina el video («fin», en segundos de la voz): búscalo en «palabras» y deja ~0,3 s después del fin de la última palabra que debe quedar. Si piden cortar hasta una frase o un texto en pantalla, termina justo ahí.',
-      'Si piden algo que no se puede con estas tres cosas (otra música, cambiar textos, mover planos de orden, cambiar la voz), no lo inventes: anótalo en «noPuedo» con una frase clara para el creador.',
-      `Escribe ${pedido.destino} con este JSON y nada más: {"planos":[{"numero":23,"desde":12.4}],"musica":"quitar","fin":40.2,"noPuedo":[],"resumen":"qué cambiaste en una frase"}. Incluye en «planos» solo los planos que cambian.`
+      '4. Editar escenas digitales: lee «digital» de cada plano y elige por tiempo y texto; «t» es el segundo dentro del plano, así que en el video ese momento se ve en «inicio» + «t». En «digitales» incluye un objeto por plano editable, por ejemplo {"numero":7,"sinMarcas":true,"contraste":true,"sostener":[2]}. sinMarcas oculta círculos, trazos y guías; contraste oscurece los fondos con texto y usa letra clara. Aplica el mismo criterio a TODOS los planos afectados. Para prolongar un título, «sostener» contiene los números de los momentos (desde 1) que deben leerse completos desde su primer fotograma hasta el cambio de momento. Conserva los anteriores al añadir otros. No recortes el video ni cambies «desde» para prolongar un título. Omite campos no pedidos. Usa false o [] para desactivar. Si prefiere un plano como estaba originalmente, devuelve solo {"numero":7,"original":true} para ese plano: restaura el diseño y ritmo de su escena base, no versiones históricas.',
+      'Si piden algo que no se puede con estas herramientas (una canción que no está en el proyecto, reescribir textos, mover planos de orden, cambiar la voz), no lo inventes: anótalo en «noPuedo» con una frase clara para el creador.',
+      `Escribe ${pedido.destino} con este JSON y nada más: {"planos":[{"numero":23,"desde":12.4}],"digitales":[],"musica":"quitar","fin":40.2,"noPuedo":[],"resumen":"qué cambiaste en una frase"}. Incluye en «planos» solo los planos que cambian.`
     ].join('\n\n');
     onEvent({ type: 'tool_progress', toolId: 't_edicion', message: 'El editor revisa el montaje…' });
     await ejecutarAcp({ ...body, projectId: `edicion-${body.projectId}-${Date.now()}`, model: baseModel, effort: validEffort, text: prompt, images: [], signal, customWorkspacePath: researchPath, promptTimeoutMs: 15 * 60 * 1000 }, () => {});
@@ -2445,9 +2453,15 @@ app.post('/api/voice/synthesize-stream', async (req, res) => {
       const vsInicio = Date.now();
       let ultimoProgresoMs = vsInicio;
       let ultimoMotorProg = '';
+      const avanceVoz = crearAvanceVoz();
+      const enviarAvanceVoz = () => {
+        const avance = avanceVoz.actual();
+        if (avance) sendEvent({ type: 'tool_progress', toolId: vsToolId, message: avance.texto, avance });
+      };
       const keepaliveTimer = setInterval(() => {
         if (runState.aborted || res.writableEnded) return;
         try { res.write(': keepalive\n\n'); } catch {}
+        enviarAvanceVoz();
         const ahora = Date.now();
         if (ahora - ultimoProgresoMs >= 28_000) {
           const seg = Math.round((ahora - vsInicio) / 1000);
@@ -2475,14 +2489,19 @@ app.post('/api/voice/synthesize-stream', async (req, res) => {
             if (runState.aborted || res.writableEnded) return;
             if (ev?.motor) ultimoMotorProg = ev.motor;
             ultimoProgresoMs = Date.now();
+            avanceVoz.registrar(ev);
+            enviarAvanceVoz();
+            const deLote = ev?.totalLotes > 1 ? ` de la parte ${ev.lote}/${ev.totalLotes}` : '';
             if (ev?.tipo === 'enviando') {
               sendEvent({ type: 'thinking_delta', delta: `\n🎛️ Enviando guion a VoiceStudio (${ev.motor || 'local'}) · Voz «${ev.voz || voiceName}»…` });
+            } else if (ev?.tipo === 'recuperado') {
+              sendEvent({ type: 'thinking_delta', delta: `\n↩︎ Parte ${ev.lote}/${ev.totalLotes} recuperada de la generación anterior` });
             } else if (ev?.tipo === 'inicio' && ev.total > 1) {
-              sendEvent({ type: 'thinking_delta', delta: `\n🔊 VoiceStudio (${ev.motor || 'local'}) inició síntesis en ${ev.total} fragmentos…` });
+              sendEvent({ type: 'thinking_delta', delta: `\n🔊 VoiceStudio (${ev.motor || 'local'}) inició síntesis en ${ev.total} fragmentos${deLote}…` });
             } else if (ev?.tipo === 'fragmento') {
               const suf = ev.total ? `${ev.actual}/${ev.total}` : `#${ev.actual}`;
-              sendEvent({ type: 'thinking_delta', delta: `\n✓ Fragmento ${suf} sintetizado en VoiceStudio (${ev.motor || 'local'})…` });
-            } else if (ev?.tipo === 'listo') {
+              sendEvent({ type: 'thinking_delta', delta: `\n✓ Fragmento ${suf}${deLote} sintetizado en VoiceStudio (${ev.motor || 'local'})…` });
+            } else if (ev?.tipo === 'listo' && (ev.lote || 1) === (ev.totalLotes || 1)) {
               sendEvent({ type: 'thinking_delta', delta: `\n🎚️ Audio local listo (${ev.duracion ? `${Number(ev.duracion).toFixed(1)}s` : 'OK'}), masterizando a -16.0 LUFS…` });
             }
           }
@@ -3759,6 +3778,9 @@ async function ejecutarAcp(body,onEvent=()=>{},res=null,validateResponse=null,{k
       const camposPropios=est?.capacidades?.camposPropios||[];
       if(est?.capacidades?.paneles?.mesa)body={...body,mcpExtra:[...(body.mcpExtra||[]),...mcpMesa({proyecto:cwd})]};
       if(est?.capacidades?.paneles?.referencias)body={...body,mcpExtra:[...(body.mcpExtra||[]),...mcpReferenciasPlano({proyecto:cwd,appSupport:TRAMA_APP_SUPPORT,dirEstilo:join(workspaceConfig.rootPath||getDefaultWorkspace(),'estilos-usuario',est.manifest.id)})]};
+      if(est?.capacidades?.paneles?.material)body={...body,mcpExtra:[...(body.mcpExtra||[]),...mcpEscenaDigital({proyecto:cwd,formato:body.format})]};
+      // Google Flow (Veo, Omni…): only in the turns that build the video, not in the small internal jobs (cuts, quick edits).
+      if(estiloUsaOmni(est,body.camposEstilo) && !/^(tramos|edicion)-/.test(projectId))body={...body,text:`${body.text||''}\n${bloqueOmni(body.camposEstilo?.omni)}`,mcpExtra:[...(body.mcpExtra||[]),...mcpOmni({proyecto:cwd,formato:body.format,serverUrl:`http://127.0.0.1:${PORT}`})]};
       if(camposPropios.length){
         const mcp=mcpAjustesEstilo({proyecto:cwd,camposPropios});
         if(mcp.length){
@@ -3770,7 +3792,11 @@ async function ejecutarAcp(body,onEvent=()=>{},res=null,validateResponse=null,{k
         }
       }
     }catch{}
+  }else if(libreUsaOmni({...body,projectId})){
+    body={...body,text:`${body.text||''}\n${bloqueOmni('libre')}`,mcpExtra:[...(body.mcpExtra||[]),...mcpOmni({proyecto:cwd,formato:body.format,serverUrl:`http://127.0.0.1:${PORT}`})]};
   }
+  // Every engine can look into the user's computer (projects, what changed, text), not only Antigravity.
+  if(!(body.mcpExtra||[]).some(m=>m.name==='archivos-pc'))body={...body,mcpExtra:[...mcpArchivos({proyecto:cwd}),...(body.mcpExtra||[])]};
   const controller=new AbortController();
   const run={projectId,controller,steeredMessages:[],sendEvent:onEvent,aborted:false};
   activeRuns.set(projectId,run);
@@ -5246,6 +5272,14 @@ function clasificarIntencionDirector(topic = '', state = {}) {
     return { intent: hasGuion ? 'chat' : 'crear_guion', allowed: true, etapaActual };
   }
 
+  // 0. A question about what already exists (the script, a shot, a take, a style rule) is explained, never turned into
+  // the next document or an edit, unless it is a request phrased as a question («¿puedes cambiar…?»).
+  const pideCambioCortes = /^\s*¿?\s*(?:puedes|podr[ií]as|me\s+(?:puedes|podr[ií]as)|quiero\s+que|haz|cambia|pon|quita|a[ñn]ade|agrega)(?![a-záéíóúñ])/i.test(t);
+  const pideOtroVideo = /\b(?:un|otro|nuevo)\s+video\b|\bvideo\s+(?:sobre|de|acerca)\b|\bgui[oó]n\s+sobre\b/i.test(t);
+  const pideExplicacion = !pideCambioCortes && !pideOtroVideo && (hasIdea || hasGuion || hasVideo)
+    && /(?:^|[^a-záéíóúñ])(?:no\s+(?:entiendo|entend[ií]|me\s+queda\s+claro|s[eé]\s+(?:qu[eé]|c[oó]mo|por\s+qu[eé]))|expl[ií]ca(?:me|nos)|me\s+explicas|por\s+qu[eé]|qu[eé]\s+(?:significa|quiere\s+decir|es\s+(?:el|la|un|una|eso|esto))|a\s+qu[eé]\s+te\s+refieres|para\s+qu[eé]\s+(?:sirve|es)|c[oó]mo\s+(?:se\s+)?(?:graba|grabo|ruedo|filmo|hago|hace))(?![a-záéíóúñ])/i.test(t);
+  if (pideExplicacion) return { intent: 'chat', allowed: true, etapaActual, strictReadOnly: true, explicar: true };
+
   // 1. Consultas conversacionales, preguntas, copy para redes (TikTok, YouTube, Reels, Shorts, títulos, hashtags, dudas, opiniones)
   const pideCopyOPregunta = /\b(?:descripci[oó]n|descripciones|tiktok|reels?|shorts?|youtube|instagram|linkedin|twitter|x\.com|redes sociales|post|carrusel|copys?|caption|hashtags?|etiquetas|tags|t[ií]tulos? para|miniatura|thumbnail|resumen|explica|expl[ií]came|qu[eé] opinas|qu[eé] te parece|c[oó]mo subo|c[oó]mo publico|dame ideas de|me podr[ií]as dar|puedes darme|ay[uú]dame con)\b/i.test(t)
     || /^[¿?]|(?:\?\s*$)/i.test(t);
@@ -5539,6 +5573,17 @@ function parseAccionDirector(text = '') {
   return { limpio, directorAction };
 }
 
+// The creator asked about something already made or said they do not understand it: this turn only explains.
+function bloqueExplicar(cwd) {
+  return `
+
+EL USUARIO PREGUNTA O NO ENTIENDE ALGO: este turno es para explicárselo bien, no para avanzar.
+- Antes de responder abre los documentos reales del proyecto en ${cwd} (guion.md, tratamiento.md, color.md, rodaje.md, tomas.md, material/indice.md, referencias/ y guiones/) y cita el plano, la toma o la fila de la que hablas.
+- Explica con palabras sencillas qué significa cada término (escala, ángulo, lente, «solo aquí», «lugar», momentos de una escena digital…), por qué se decidió así y, si es una toma, cómo grabarla paso a paso. Usa ejemplos si ayudan y extiéndete lo que haga falta.
+- No reescribas documentos, no lances acciones ni pases a la siguiente etapa. Si al explicarlo ves algo que conviene cambiar, propónselo y espera a que lo pida.
+- Sus preguntas generales de cine, edición o de la app se responden con la misma libertad.`;
+}
+
 function buildFollowUpChatPrompt({ topic, style, format, projectContext = {}, state = {}, cwd, workspace = '', memoriaContexto = '', strictReadOnly = false, historial = [] }) {
   const titulo = projectContext.titulo || projectContext.guionData?.titulo || projectContext.ideaData?.tema || 'Proyecto actual';
   const premisa = projectContext.ideaData?.premisa || '';
@@ -5595,7 +5640,7 @@ IMPORTANTE — FUNCIONA COMO ASISTENTE IA COMPLETO EN CUALQUIER MOMENTO:
 - Si el usuario te pide recordar una regla o preferencia para futuros videos (p. ej. qué carpeta/versión de personaje usar según lo que pida), guárdala en una nota de memoria dentro de \`${workspace ? join(workspace, 'memoria') : join(cwd, 'memoria')}\` (o en la bóveda de memoria de TRAMA) para que todos los futuros videos la respeten.
 - NO sobrescribas ni regeneres por tu cuenta los archivos de producción del video actual (\`guiones/guion.md\`, \`guiones/segments.json\`, \`guiones/flujo.json\`, \`libre-salida/video.mp4\`) a menos que el usuario pida explícitamente editarlos.
 - NO devuelvas bloques JSON de guion ({ "idea": ..., "guion": ... }).
-- Responde directamente en el chat en español con formato Markdown claro y breve a lo que pide el usuario, apoyándote en el contexto real de su video.${instruccionesSecuencia}
+- Responde directamente en el chat en español con formato Markdown claro${state.explicar ? '' : ' y breve'} a lo que pide el usuario, apoyándote en el contexto real de su video.${instruccionesSecuencia}${state.explicar ? bloqueExplicar(cwd) : ''}
 
 CONTEXTO DEL PROYECTO ACTUAL:
 - Título: "${titulo}"
@@ -6946,7 +6991,7 @@ async function generarConAcp(req,res,stream) {
         style: body.style,
         format: body.format,
         projectContext: projectCtx,
-        state: directorState,
+        state: { ...directorState, explicar: Boolean(routeDecision.explicar) },
         cwd,
         workspace,
         memoriaContexto,
@@ -7290,8 +7335,9 @@ async function generarConAcp(req,res,stream) {
         for (const nombre of nombres.filter(n => /\.(md|json|txt)$/i.test(n))) {
           const ruta = join(cwd, sub, nombre);
           try {
-            const caja = { texto: await fs.readFile(ruta, 'utf8') };
-            if (sanearCredenciales(caja, credenciales)) await fs.writeFile(ruta, caja.texto);
+            const texto = await fs.readFile(ruta, 'utf8');
+            const limpio = sanearTexto(texto, credenciales);
+            if (limpio !== texto) await fs.writeFile(ruta, limpio);
           } catch {}
         }
       }
@@ -7425,6 +7471,9 @@ registrarLaboratorio(app, {
   },
   alCambiarDecisiones: (ws) => { try { sincronizarBovedaMarkdown({ workspaceRoot: ws, appSupportDir: APP_SUPPORT }); } catch {} }
 });
+
+// Google Flow (Opciones → Google Flow): cuentas, modelos, saldo y clips.
+registrarOmni(app, { appSupport: APP_SUPPORT, retomar: process.env.TRAMA_NO_LISTEN !== '1' });
 
 // APIs de recursos de la dirección de motion graphics (Configuración → APIs de recursos). Las claves no salen enteras.
 app.get('/api/apis-recursos', (req, res) => res.json({ success: true, apis: resumenApis() }));

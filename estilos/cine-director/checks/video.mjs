@@ -5,7 +5,7 @@
 import {execFileSync, spawnSync} from 'node:child_process';
 import fs from 'node:fs';
 import {join} from 'node:path';
-import {proyecto, leer, num, recurso, salir, tablaCon, col, modoDe} from './lib/comun.mjs';
+import {proyecto, leer, norm, num, recurso, salir, tablaCon, col, modoDe} from './lib/comun.mjs';
 
 const dir = proyecto();
 const args = process.argv.slice(2);
@@ -35,7 +35,7 @@ if (!a) errores.push('El video no tiene audio.');
 
 // Duration vs guion
 const g = tablaCon(leer(dir, 'guion.md'), ['#', 't (s)', 'dur']);
-const planos = g.rows.map(f => ({t: num(col(f, 't (s)')), dur: num(col(f, 'dur'))}));
+const planos = g.rows.map(f => ({t: num(col(f, 't (s)')), dur: num(col(f, 'dur')), digital: /^digital/.test(norm(col(f, 'fuente')))}));
 const durGuion = planos.at(-1).t + planos.at(-1).dur;
 if (Math.abs(dur - durGuion) > 0.2) errores.push(`El video dura ${dur.toFixed(2)} s y el guion ${durGuion.toFixed(2)} s (tolerancia 0,2 s).`);
 
@@ -43,11 +43,15 @@ if (Math.abs(dur - durGuion) > 0.2) errores.push(`El video dura ${dur.toFixed(2)
 const umbral = opt('--umbral', '0.3');
 const sc = ffErr(['-hide_banner', '-i', video, '-filter:v', `select='gt(scene,${umbral})',showinfo`, '-an', '-f', 'null', '-']);
 const cortes = [...sc.matchAll(/pts_time:([\d.]+)/g)].map(m => Number(m[1]));
-const nPlanosMed = cortes.length + 1;
+// A digital scene moves without cutting: its time and its inner changes stay out of the measured rhythm.
+const enDigital = t => planos.some(p => p.digital && t > p.t + 0.12 && t < p.t + p.dur - 0.12);
+const tDigital = planos.slice(0, -1).filter(p => p.digital).reduce((a, p) => a + p.dur, 0);
+const nDigital = planos.slice(0, -1).filter(p => p.digital).length;
+const nPlanosMed = cortes.filter(t => !enDigital(t)).length + 1;
 const cierre = planos.at(-1).dur;
-const mediaMed = (dur - cierre) / Math.max(1, nPlanosMed - 1);
+const mediaMed = (dur - cierre - tDigital) / Math.max(1, nPlanosMed - 1 - nDigital);
 const [mmin, mmax] = modo.durMedia;
-if (mediaMed < mmin * 0.7 || mediaMed > mmax * 1.3) errores.push(`Plano medio medido ${mediaMed.toFixed(2)} s (${nPlanosMed} cortes detectados) fuera de ${modo.nombre} ${mmin}–${mmax} s ±30 %.`);
+if (nPlanosMed - 1 - nDigital > 0 && (mediaMed < mmin * 0.7 || mediaMed > mmax * 1.3)) errores.push(`Plano medio medido ${mediaMed.toFixed(2)} s (${nPlanosMed} cortes detectados) fuera de ${modo.nombre} ${mmin}–${mmax} s ±30 %.`);
 if (Math.abs(nPlanosMed - planos.length) > Math.max(3, planos.length * 0.35)) avisos.push(`Se detectaron ${nPlanosMed} planos y el guion tiene ${planos.length}: revisa que el montaje siga el guion (o baja/sube --umbral).`);
 
 // Loudness

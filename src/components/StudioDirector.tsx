@@ -63,7 +63,7 @@ import { CamposEstilo } from './produccion/CamposEstilo';
 import { PanelConProceso } from './produccion/ProcesoEstilo';
 import type { ProgresoProceso } from '../etapasEstilo';
 import { useCapacidades } from '../useCapacidades';
-import { ajustarDuracion, capacidadesNativas, estiloDeMotor, valoresCamposPorDefecto, type Capacidades } from '../../resources/motor/interfaz/capacidades.mjs';
+import { ajustarDuracion, capacidadesNativas, estiloDeMotor, valoresCamposPorDefecto, type CampoPropio, type Capacidades } from '../../resources/motor/interfaz/capacidades.mjs';
 import { PanelIdea } from './panels/PanelIdea';
 import { PanelGuion } from './panels/PanelGuion';
 import { PanelVoz } from './panels/PanelVoz';
@@ -177,6 +177,11 @@ const ChatMessage3DCanvas: React.FC<{
     />
   );
 };
+
+const CAMPO_FLOW_LIBRE: CampoPropio[] = [{
+  id: 'googleFlow', tipo: 'toggle', etiqueta: 'Google Flow', defecto: false, destino: 'director',
+  ayuda: 'Encendido, la IA puede generar planos con Google Flow y gasta tus créditos. Apagado, no lo usa.'
+}];
 
 interface OperationsLogProps {
   tools: ToolCall[];
@@ -301,7 +306,7 @@ export const OperationsLog: React.FC<OperationsLogProps> = ({
 
           {isRunning ? (
             <span className="truncate">
-              {tools.length} {tools.length === 1 ? 'paso' : 'pasos'} · {activeMeta ? `${activeMeta.verb} ${activeMeta.detail}` : 'Trabajando'}
+              {tools.length} {tools.length === 1 ? 'paso' : 'pasos'} · {activeTool?.avance?.texto || (activeMeta ? `${activeMeta.verb} ${activeMeta.detail}` : 'Trabajando')}
             </span>
           ) : (
             <span className="truncate">
@@ -1931,6 +1936,14 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
           onChange={(secs) => setProject(prev => ({ ...prev, duracionObjetivo: secs, duracionSegundos: secs, palabras: Math.round(secs * cap.palabrasPorSegundo) }))}
         />
 
+        {project.estilo === 'libre' && !project.estiloUsuarioId && (
+          <CamposEstilo
+            campos={CAMPO_FLOW_LIBRE}
+            valores={{ googleFlow: Boolean(project.googleFlow) }}
+            onChange={(_, valor) => setProject(prev => ({ ...prev, googleFlow: Boolean(valor) }))}
+          />
+        )}
+
         {/* Controles propios del estilo (interfaz.json) */}
         <CamposEstilo
           campos={cap.camposPropios}
@@ -1943,7 +1956,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
 
   return (
     <div
-      className="flex-1 flex flex-col h-full overflow-hidden select-none relative bg-transparent"
+      className="flex-1 flex flex-col h-full overflow-hidden relative bg-transparent"
       onDragEnter={alEntrarArrastre}
       onDragOver={alArrastrarEncima}
       onDragLeave={alSalirArrastre}
@@ -2060,6 +2073,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                   onSynthesizeVoice={onSynthesizeVoice}
                   onOpenVozSettings={onOpenVozSettings}
                   isGenerating={isGenerating}
+                  avanceVoz={liveTools.find((t) => t.status === 'running' && t.avance)?.avance}
                   modosPermitidos={cap.voz.modos}
                 />
               )}

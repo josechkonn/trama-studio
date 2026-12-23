@@ -3,7 +3,7 @@
 import { validarComposicion } from '../composicion/esquema.mjs';
 
 export const DIMENSIONES_BASE = ['encuadre', 'camara', 'luz', 'imagen', 'recursos', 'tecnicaCine', 'tecnicaEdicion'];
-export const TIPOS_RECURSO = ['stock', '3d', 'generado', 'grabacion', 'captura', 'texto', 'audio'];
+export const TIPOS_RECURSO = ['stock', '3d', 'generado', 'grabacion', 'captura', 'digital', 'texto', 'audio'];
 export const TECNICAS_ESCENA = ['composicion', '3d-threejs', 'grabacion-chrome', 'clip-grabado', 'motion-2d', 'ia-generada'];
 // Steps a browser recording understands (same list as tutorial-web's Navegador.ACCIONES; a test keeps them equal, importing it here would load Playwright).
 export const ACCIONES_PASO = ['ir', 'mover', 'clic', 'escribir', 'tecla', 'desplazar', 'resaltar', 'acercar', 'alejar', 'esperar'];

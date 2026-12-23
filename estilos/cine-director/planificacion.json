@@ -13,7 +13,11 @@
   "propias": [
     {
       "id": "hecho-concreto",
-      "descripcion": "Qué hecho concreto de la historia muestra la escena (objeto, pantalla o acción con las manos) y en qué plano; nunca solo el ánimo de la persona."
+      "descripcion": "Qué hecho concreto de la historia muestra la escena (objeto, acción con las manos o archivo real) y en qué plano; nunca solo el ánimo de la persona."
+    },
+    {
+      "id": "solo-aqui",
+      "descripcion": "Qué detalle hace que cada toma rodada no sirva para otro video, y en qué lugar pasa. Sin teclear, mirar el monitor, libretas ni sonrisas satisfechas repetidas."
     },
     {
       "id": "cambio-de-plano",
@@ -28,8 +32,8 @@
       "descripcion": "Qué frase de narración o texto entiende un espectador no técnico en esta escena (qué es la idea, qué problema resuelve, qué se decidió). Lo técnico (commits, código) solo como textura."
     },
     {
-      "id": "pantalla-fisica",
-      "descripcion": "Si hay pantalla: filmada en monitor o móvil real (puede ir en ángulo) o captura frontal llenando el cuadro. Nunca lámina girada. Pantallas ≤ 33 % del video; cada escena con un plano rodado."
+      "id": "medio",
+      "descripcion": "Cámara o digital, y por qué: digital si el video, la foto o el dato ya existe y hay que verlo o compararlo (di qué momentos y qué archivos); cámara si pasa en un lugar o le ocurre a alguien. Filmar una pantalla solo con motivo: mano, reacción, lugar, aparato o directo."
     },
     {
       "id": "gesto-y-entrada",
@@ -41,6 +45,7 @@
     "max": 6
   },
   "reglas": [
+    "skills/camara-o-digital.md",
     "skills/encuadre.md",
     "skills/camara-y-luz.md",
     "skills/intencion.md",

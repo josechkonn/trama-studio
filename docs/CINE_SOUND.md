@@ -66,3 +66,9 @@ The palette plays low enough to sit under the voice and the music bed. The Cine 
 ## Packaged verification
 
 External FFmpeg and Python processes cannot read inside Electron's ASAR archive. Material montage assets and segmentation scripts use `app.asar.unpacked`. Verify the packaged application's real sound report and output, not only source tests: nonzero intended cues, correct anchors, no asset/segmentation errors, and measured final duration and loudness. The report (`sonido-informe.json`, `efectos`) lists every take that actually played with its own offset, gain and use count — check that a long edit used both takes of a category.
+
+### Scene music rides in material montages
+
+The mixer keeps the selected song on its original clock. It reads the shot's narration, screen text and audio source to choose a relative gain: full bed for openings and reveals, 89% under narration, 65% for tension, 60% for questions, 70% during direct sound and 92% for a closing shot with direct sound. It fades down before the cut and back in afterwards. Levels ramp within the available shot duration. These are Spanish text cues, not an analysis of the song's beats.
+
+Voice ducking and end fades still apply. The bed starts at most at −12.25 dB relative to the voice reference during speech and −3 dB during sustained pauses. Entry and exit fades are capped at 80 and 650 ms to preserve the opening beat and closing phrase. The masking check measures the actual mix; ducking comparisons account for deliberate level changes. When a song is active, the render directory includes the per-shot decisions and measured levels in `sonido-informe.json`. A disabled music plan remains silent.

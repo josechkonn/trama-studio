@@ -11,7 +11,7 @@ https://learn.chatgpt.com/docs/app-server
 4. Selecciona uno de los modelos del catálogo. También aparecen en el selector del estudio, con los niveles de razonamiento informados por cada modelo.
 5. Genera el guion o prepara la composición visual. Ambos envían el modelo seleccionado al proveedor correspondiente.
 
-Se necesita el ejecutable oficial de Codex en PATH o dentro de Codex.app/ChatGPT.app. Si no se detecta, establece `TRAMA_CODEX_BIN` con su ruta antes de iniciar TRAMA. El ejecutable no se distribuye dentro de TRAMA.
+Se necesita el ejecutable oficial de Codex en PATH o dentro de Codex.app/ChatGPT.app. En Windows también se encuentra el que instala npm (`npm install -g @openai/codex`), aunque en PATH solo quede `codex.cmd`. Si no se detecta, establece `TRAMA_CODEX_BIN` con su ruta antes de iniciar TRAMA. El ejecutable no se distribuye dentro de TRAMA.
 
 ## Cuenta y consumo
 

@@ -43,7 +43,7 @@ export const VoiceStudio: React.FC<VoiceStudioProps> = ({
   };
 
   return (
-    <div className="flex-1 flex flex-col h-full overflow-y-auto p-8 select-none">
+    <div className="flex-1 flex flex-col h-full overflow-y-auto p-8">
       <div className="max-w-4xl mx-auto w-full space-y-6">
         {/* Encabezado Hero */}
         <div className="flex items-center justify-between">

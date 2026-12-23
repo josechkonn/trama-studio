@@ -72,6 +72,8 @@ interface PanelVozProps {
   ) => Promise<{ ok: boolean; error?: string } | void> | void;
   onOpenVozSettings?: () => void;
   isGenerating?: boolean;
+  /** Measured progress of the voice being generated. */
+  avanceVoz?: { porcentaje: number; texto: string };
   /** Modos de voz que el estilo permite; por defecto todos. */
   modosPermitidos?: ModoVozCap[];
 }
@@ -152,6 +154,7 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
   onSynthesizeVoice,
   onOpenVozSettings,
   isGenerating = false,
+  avanceVoz,
   modosPermitidos = ['ai-studio', 'elevenlabs', 'voicestudio', 'custom-upload']
 }) => {
   const permite = (modo: ModoVozCap) => modosPermitidos.includes(modo);
@@ -933,7 +936,7 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
   const progressRatio = duration > 0 ? Math.min(1, currentTime / duration) : 0;
 
   return (
-    <div className="flex-1 flex flex-col h-full overflow-y-auto p-4 sm:p-6 md:p-8 select-none animate-fadeIn min-w-0">
+    <div className="flex-1 flex flex-col h-full overflow-y-auto p-4 sm:p-6 md:p-8 animate-fadeIn min-w-0">
       <div className="w-full max-w-4xl mx-auto space-y-6 min-w-0">
 
         {/* Encabezado Superior con Acciones */}
@@ -2599,6 +2602,23 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
                     ))}
                   </div>
                 </div>
+
+                {isGenerating && avanceVoz && (
+                  <div className="space-y-2">
+                    <div
+                      role="progressbar"
+                      aria-label="Avance de la locución"
+                      aria-valuemin={0}
+                      aria-valuemax={100}
+                      aria-valuenow={avanceVoz.porcentaje}
+                      aria-valuetext={avanceVoz.texto}
+                      className={`h-2 w-full overflow-hidden rounded-full ${darkMode ? 'bg-zinc-800' : 'bg-slate-200'}`}
+                    >
+                      <div className="h-full rounded-full bg-emerald-500 transition-[width] duration-500" style={{ width: `${avanceVoz.porcentaje}%` }} />
+                    </div>
+                    <p className={`text-xs tabular-nums ${darkMode ? 'text-zinc-300' : 'text-slate-600'}`}>{avanceVoz.texto}</p>
+                  </div>
+                )}
 
                 <button
                   type="button"

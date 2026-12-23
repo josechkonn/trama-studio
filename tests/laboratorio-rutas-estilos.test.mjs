@@ -1,10 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import express from 'express';
 import { registrarLaboratorio } from '../resources/motor/laboratorio/rutas.mjs';
+import { promptArquitectoEstilos } from '../resources/motor/laboratorio/taller-estilos.mjs';
 import { guardarEstiloUsuario } from '../resources/motor/estilos-paquete.mjs';
 
 const manifest = {
@@ -65,4 +66,66 @@ test('GET /api/estilos-usuario still lists styles without activo as active', asy
     assert.equal(lista.estilos[0].id, 'documental-oscuro');
     assert.equal(lista.estilos[0].activo, true);
   });
+});
+
+const crearSesion = async (base) => (await (await fetch(`${base}/api/laboratorio/estilos/sesiones`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })).json()).sesion;
+
+test('PUT .../google-flow turns Google Flow on, off or back to the AI in the style being built', async () => {
+  await conServidor(async ({ ws, base }) => {
+    const { id } = await crearSesion(base);
+    const url = `${base}/api/laboratorio/estilos/sesiones/${id}/google-flow`;
+    const dir = join(ws, 'laboratorio', 'estilos-sesiones', id, 'paquete');
+    const leer = (archivo) => JSON.parse(readFileSync(join(dir, archivo), 'utf8'));
+
+    let r = await (await put(url, { valor: 'si' })).json();
+    assert.equal(r.sesion.googleFlow, true);
+    assert.equal(leer('manifest.json').googleFlow, true);
+
+    // The toolbox and the selector under the chat follow the answer; a profile that brings ia-video cannot sneak it back.
+    writeFileSync(join(dir, 'herramientas.json'), JSON.stringify({ version: 1, perfil: 'cinematografico', activas: ['2d'] }));
+    writeFileSync(join(dir, 'interfaz.json'), JSON.stringify({ version: 1, camposPropios: [{ id: 'omni', tipo: 'select', etiqueta: 'Video con IA', opciones: [{ valor: 'no', etiqueta: 'No' }, { valor: 'imposibles', etiqueta: 'Solo imposibles' }], defecto: 'imposibles' }, { id: 'ritmo', tipo: 'toggle', etiqueta: 'Ritmo', defecto: true }] }));
+    r = await (await put(url, { valor: 'no' })).json();
+    assert.equal(r.sesion.googleFlow, false);
+    assert.equal(leer('manifest.json').googleFlow, false);
+    assert.equal(leer('herramientas.json').perfil, undefined);
+    assert.ok(!leer('herramientas.json').activas.includes('ia-video'));
+    assert.ok(leer('herramientas.json').activas.includes('color-grading'));
+    assert.deepEqual(leer('interfaz.json').camposPropios.map((c) => c.id), ['ritmo']);
+
+    r = await (await put(url, { valor: 'si' })).json();
+    assert.ok(leer('herramientas.json').activas.includes('ia-video'));
+    assert.deepEqual(leer('interfaz.json').camposPropios.map((c) => c.id), ['ritmo', 'omni']);
+    assert.equal(r.sesion.borrador.capacidades.camposPropios.length, 2);
+
+    r = await (await put(url, { valor: 'auto' })).json();
+    assert.equal(r.sesion.googleFlow, undefined);
+    assert.equal(leer('manifest.json').googleFlow, undefined);
+    assert.equal((await put(url, { valor: 'quizas' })).status, 400);
+    assert.equal((await put(`${base}/api/laboratorio/estilos/sesiones/no-existe/google-flow`, { valor: 'si' })).status, 404);
+  });
+});
+
+test('the answer survives what the AI writes later and travels with the published style', async () => {
+  await conServidor(async ({ ws, base }) => {
+    const { id } = await crearSesion(base);
+    await put(`${base}/api/laboratorio/estilos/sesiones/${id}/google-flow`, { valor: 'no' });
+    const dir = join(ws, 'laboratorio', 'estilos-sesiones', id, 'paquete');
+    const m = JSON.parse(readFileSync(join(dir, 'manifest.json'), 'utf8')); delete m.googleFlow;
+    writeFileSync(join(dir, 'manifest.json'), JSON.stringify(m));
+    writeFileSync(join(dir, 'herramientas.json'), JSON.stringify({ version: 1, activas: ['2d', 'ia-video'] }));
+    await put(`${base}/api/laboratorio/estilos/sesiones/${id}/etapas`, { etapas: manifest.etapas });
+    assert.equal(JSON.parse(readFileSync(join(dir, 'manifest.json'), 'utf8')).googleFlow, false);
+    assert.deepEqual(JSON.parse(readFileSync(join(dir, 'herramientas.json'), 'utf8')).activas, ['2d']);
+
+    await guardarEstiloUsuario(ws, { manifest: { ...manifest, googleFlow: false }, skillMd });
+    const { sesion } = await (await fetch(`${base}/api/laboratorio/estilos/sesiones/desde-estilo`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: manifest.id }) })).json();
+    assert.equal(sesion.googleFlow, false);
+  });
+});
+
+test('the architect is told what the creator chose about Google Flow', () => {
+  const con = (googleFlow) => promptArquitectoEstilos({ mensaje: 'x', borrador: { manifest: { ...manifest, googleFlow } } });
+  assert.match(con(true), /El creador ya decidió que este estilo SÍ usa Google Flow/);
+  assert.match(con(false), /El creador ya decidió que este estilo NO usa Google Flow/);
+  assert.match(con(undefined), /Decide tú si este estilo la enciende/);
 });

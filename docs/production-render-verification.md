@@ -22,3 +22,13 @@ El render sintético confirmó Chromium ANGLE Metal sobre Apple M3, 1920×1080, 
 ## Actualización de la app
 
 Instalar el runtime con `npm run video:setup` e iniciar el backend actualizado. Las composiciones anteriores necesitan «Actualizar desde guion y voz»: una composición vieja no contiene la nueva autoría ni la evidencia de geometría. Los videos ya exportados se conservan.
+
+## Edición y control de planos digitales
+
+En un montaje entregado, el editor recibe los momentos de cada escena digital estructurada en `material/edicion-pedido.json`. Puede devolver, por ejemplo, `{"digitales":[{"numero":7,"sinMarcas":true,"contraste":true,"sostener":[2]}]}`. Los ajustes se conservan por plano en `material/montaje.json`, sin reescribir la escena base. También se conservan, junto con el final pedido (`fin`), cuando el director vuelve a elegir los tramos, falla o se cancela. Si la escena ya no admite edición, el ajuste se quita y el montaje lo avisa. El `t` de cada momento es su segundo dentro del plano entregado: en el video se ve en `inicio` + `t`. La composición libre en HTML no admite estos controles.
+
+- `sinMarcas` oculta los trazos y las guías. El contraste refuerza el contorno de la letra sin apagar el video que hay detrás. Un clip con `gris` o `duotono` conserva su tratamiento; uno con `oscuro` se ve claro y en color, porque ese tratamiento solo servía para que se leyera el texto.
+- `sostener` enumera los momentos desde 1. Muestra el texto completo desde el inicio de cada momento hasta el siguiente, sin mover el corte ni la voz.
+- `{"numero":7,"original":true}` recupera el diseño y ritmo de la escena base de ese plano, no una versión histórica del archivo.
+
+Antes de copiar el resultado a `out/video.mp4`, se cuentan los fotogramas de cada tramo codificado y se decodifica el video final. Una desviación de más de un fotograma por plano, acumulada o final, impide la entrega. Los cambios bruscos de imagen a más de dos fotogramas de los límites del plano generan avisos con el segundo y número de plano. Son indicios, no una prueba de corte: también pueden deberse a una animación o un destello.

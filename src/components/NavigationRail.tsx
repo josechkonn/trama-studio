@@ -2,6 +2,7 @@ import React from 'react';
 import { Sparkles, Settings2, Plus, Trash2, Layers, Box, Orbit, FlaskConical, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
 import { VideoProject } from '../types';
 import { TramaLogo } from './TramaLogo';
+import { SaldoOmni } from './SaldoOmni';
 
 
 /** Última actividad de un proyecto: el mayor instante que se pueda leer de sus ids (`proj_<ms>`, `msg_..._<ms>`) y de sus tiempos de trabajo. */
@@ -44,6 +45,7 @@ interface NavigationRailProps {
   onNewProject: () => void;
   onDeleteProject?: (id: string) => void;
   onOpenSettings: () => void;
+  onOpenOmni: () => void;
   /** Plegado a un riel de iconos de 56px. Mismo botón y mismo sitio en todas las secciones. */
   collapsed?: boolean;
   onToggleCollapsed?: () => void;
@@ -63,6 +65,7 @@ export const NavigationRail: React.FC<NavigationRailProps> = ({
   onNewProject,
   onDeleteProject,
   onOpenSettings,
+  onOpenOmni,
   collapsed = false,
   onToggleCollapsed
 }) => {
@@ -222,6 +225,7 @@ export const NavigationRail: React.FC<NavigationRailProps> = ({
       </div>
 
       <div className={`p-2 border-t ${darkMode ? 'border-dark-border-subtle' : 'border-light-border-subtle'}`}>
+        <SaldoOmni darkMode={darkMode} collapsed={collapsed} className={idle} onClick={onOpenOmni} />
         <button
           type="button"
           onClick={onOpenSettings}

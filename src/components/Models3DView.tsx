@@ -58,7 +58,7 @@ export const Models3DView: React.FC<Models3DViewProps> = ({
   };
 
   return (
-    <div className="flex-1 flex flex-col h-full overflow-y-auto select-none p-8">
+    <div className="flex-1 flex flex-col h-full overflow-y-auto p-8">
       <div className="max-w-6xl mx-auto w-full space-y-6">
         {/* Cabecera Principal de Modelos 3D */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-800/80">

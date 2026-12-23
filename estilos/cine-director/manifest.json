@@ -2,9 +2,9 @@
   "schemaVersion": 1,
   "id": "cine-director",
   "nombre": "Cine de Director",
-  "descripcion": "Video cinematográfico donde la intención emocional manda: tres modos cerrados (Pulso, Tensión, Contemplativo) con prohibiciones, preproducción completa antes de grabar (tratamiento con límites, color script, guion técnico plano a plano, plan de rodaje con fondos y lista de tomas), rodaje propio de persona y objetos, fondos generados con continuidad de luz, recortes y montaje con criterio de direct",
+  "descripcion": "Video cinematográfico donde la intención emocional manda y cada plano elige su medio: cámara para lo que pasa y pesa, escena digital 2D para comparar, enseñar o enumerar archivos reales. Tres modos cerrados (Pulso, Tensión, Contemplativo), preproducción completa antes de grabar, tomas que solo sirven para esa historia, composición propia en 9:16 y 16:9, recortes y montaje con criterio de director.",
   "motorBase": "compositor",
-  "version": "2.6.0",
+  "version": "2.10.0",
   "icono": "claqueta",
   "containsCode": true,
   "minRuntimeVersion": "1.0.0",
@@ -19,6 +19,11 @@
           "nombre": "Arranque: nunca pedir grabación primero",
           "tipo": "reglas",
           "archivo": "skills/arranque.md"
+        },
+        {
+          "nombre": "Cámara o digital: el medio de cada plano",
+          "tipo": "reglas",
+          "archivo": "skills/camara-o-digital.md"
         },
         {
           "nombre": "Modos y prohibiciones",
@@ -89,6 +94,11 @@
       "copiar": true,
       "secciones": [
         {
+          "nombre": "Cámara o digital: el medio de cada plano",
+          "tipo": "reglas",
+          "archivo": "skills/camara-o-digital.md"
+        },
+        {
           "nombre": "Ficha de director por plano",
           "tipo": "croquis",
           "archivo": "skills/guion-tecnico.md"
@@ -129,7 +139,12 @@
           "archivo": "plantillas/guion.md"
         },
         {
-          "nombre": "Ejemplo aprobado",
+          "nombre": "Ejemplo aprobado (cámara y digital)",
+          "tipo": "referencia",
+          "archivo": "ejemplo/pulso-un-ano-de-pan/guion.md"
+        },
+        {
+          "nombre": "Ejemplo aprobado (todo cámara)",
           "tipo": "referencia",
           "archivo": "ejemplo/tension-renuncia/guion.md"
         },
@@ -223,6 +238,11 @@
       "fase": "video",
       "secciones": [
         {
+          "nombre": "Escenas digitales",
+          "tipo": "reglas",
+          "archivo": "skills/camara-o-digital.md"
+        },
+        {
           "nombre": "Fondos, planos IA y recortes",
           "tipo": "reglas",
           "archivo": "skills/fondos-y-recortes.md"
@@ -295,5 +315,5 @@
     ]
   },
   "creado": "2026-12-01T20:39:42.042Z",
-  "actualizado": "2026-12-04T01:05:59.954Z"
+  "actualizado": "2026-12-21T17:00:00.000Z"
 }

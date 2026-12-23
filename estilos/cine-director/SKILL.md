@@ -1,11 +1,11 @@
 ---
 name: cine-director
-description: Estilo cinematográfico de autor donde la intención emocional de cada escena decide escala, luz, paleta, ritmo y sonido. Primero preproducción completa (tratamiento con límites, color script, guion técnico plano a plano, plan de rodaje con fondos y lista de tomas) y después la grabación de la persona y sus objetos, con fondos generados, recortes y montaje con criterio de director. Tres modos cerrados con prohibiciones: Pulso, Tensión y Contemplativo. Cada etapa tiene su check.
+description: Estilo cinematográfico de autor donde la intención emocional de cada escena decide escala, luz, paleta, ritmo y sonido. Primero preproducción completa (tratamiento con límites, color script, guion técnico plano a plano, plan de rodaje con fondos y lista de tomas) y después el material. En cada plano elige el medio que mejor lo cuenta: cámara (persona, objetos, lugares) o escena digital 2D hecha con los archivos reales (comparar videos, fotos, cifras, novedades), además de fondos generados y recortes. Tres modos cerrados con prohibiciones: Pulso, Tensión y Contemplativo. Cada etapa tiene su check.
 ---
 
 # Cine de Director
 
-Video cinematográfico corto (25–40 s de base, escalable) que mezcla rodaje propio de la persona y sus objetos, planos generados (IA o 3D), recortes sobre fondos generados y gráficos mínimos. La regla central: no se elige una técnica porque sí. Primero se decide qué debe sentir el espectador y de ahí sale todo lo demás.
+Video cinematográfico corto (25–40 s de base, escalable) que mezcla rodaje propio de la persona y sus objetos, escenas digitales construidas con archivos reales, planos generados (IA o 3D) y recortes sobre fondos generados. La regla central: no se elige una técnica porque sí. Primero se decide qué debe sentir el espectador y de ahí sale todo lo demás.
 
 ## Contrato del director (no negociable)
 1. **Nunca se pide una grabación al empezar.** Primero tema, límites y modo; luego los documentos en orden. El material se pide solo con `tomas.md` aprobada (`skills/arranque.md`).
@@ -13,18 +13,21 @@ Video cinematográfico corto (25–40 s de base, escalable) que mezcla rodaje pr
 3. **Un modo por video** (Pulso, Tensión o Contemplativo) con sus rangos y sus prohibiciones (`skills/modos.md`).
 4. **Una intención por escena**, de la lista cerrada: tensión, revelación, intimidad, euforia, contemplación (`skills/intencion.md`). La ficha de cada plano empieza por «siente».
 5. **Continuidad de luz:** en todo plano sobre fondo generado, el fondo define la luz primero y la toma se graba igual.
-6. **Sello:** el plano 1 es una imagen imposible (la persona grabada dentro de un fondo generado) y la narración plantea el conflicto antes del segundo 1,5.
-7. **Historia, no ánimo:** si el tema es del creador, la historia sale de su testimonio (hitos reales) y de sus rastros concretos. Cada acto y cada escena muestran un hecho que se graba (objeto, pantalla o acción, «hecho:» en el guion). Sin ese material falta rodaje; no se tapa con intertítulos. Cada acto deja un «Dato legible» (qué es la idea, qué problema resuelve, qué se decidió) que un espectador no técnico entiende sin pausar; commits, código y terminal son textura, nunca el mensaje.
-8. **Rodaje de verdad:** al menos 2 posiciones físicas de cámara para la persona, una toma de objeto o pantalla, una toma por escala y reencuadre máximo 1,3x (`skills/encuadre.md`, `skills/rodaje.md`). Cada escena tiene un plano rodado; pantalla + captura ≤ 33 % del metraje. Una pantalla en ángulo se filma en un soporte real; una captura va frontal, nunca como lámina girada.
+6. **Sello:** el plano 1 declara su apertura (imagen imposible, archivo real, palabra gigante, cifra, acción a medias, objeto fuera de sitio o pregunta a cámara), distinta de la de los últimos videos, y la narración plantea el conflicto antes del segundo 1,5.
+7. **Historia, no ánimo:** si el tema es del creador, la historia sale de su testimonio (hitos reales) y de sus rastros concretos. Cada acto y cada escena muestran un hecho que se graba o que ya existe (objeto, acción, pantalla o archivo real, «hecho:» en el guion). Sin ese material falta rodaje; no se tapa con intertítulos. Cada acto deja un «Dato legible» (qué es la idea, qué problema resuelve, qué se decidió) que un espectador no técnico entiende sin pausar; commits, código y terminal son textura, nunca el mensaje.
+8. **Rodaje de verdad:** al menos 2 posiciones físicas de cámara para la persona, una toma de objeto o pantalla, una toma por escala y reencuadre máximo 1,3x (`skills/encuadre.md`, `skills/rodaje.md`). Una pantalla solo se filma si la cámara añade algo («medio: motivo»), y pantalla + captura ≤ 33 % del metraje. Una pantalla en ángulo se filma en un soporte real; una captura va frontal, nunca como lámina girada.
 9. **Plano nuevo de verdad:** entre planos seguidos cambia la escala un paso, el ángulo o el eje ≥ 30°; color o franjas no cuentan. Holandés de 8–15° reales. Si la persona abre y cierra, el cierre cambia escala o eje. Un plano elegido por un gesto entra antes de que el gesto empiece.
 10. **Recorte integrado:** borde contraído y desenfocado, sujeto etalonado con la paleta del fondo, luz de borde del lado de la fuente, sombra de contacto o suelo, grano igualado y borde inferior resuelto (`skills/fondos-y-recortes.md`).
 11. **Texto legible y fuera de la cara:** zona libre reservada en el guion, ≥ 4 % del alto, peso regular o más, contraste ≥ 7:1 (velo local sobre fondos con textura); la línea que se lee cabe entera en el 90 % seguro (≤ 3 líneas de 22 caracteres), frontal y en foco; el j-cut adelanta la voz, no el texto. Aire sobre la cabeza medido en el fotograma final de cada acercamiento.
 12. **La música cierra con un evento** (acento, resolución o fade ≥ 0,5 s), nunca con el archivo.
 13. **Se juzga el fotograma, no el parámetro:** antes de entregar, `checks/fotogramas.mjs` y out/revision.md llenado mirando cada imagen.
-14. **Cada etapa termina con su check en verde** (código 0). Si falla, se corrige el documento, no el check.
+14. **El medio se elige plano a plano** (`skills/camara-o-digital.md`): lo que ya existe como archivo y solo hay que ver o comparar es una escena `digital`; lo que pasa en un lugar, pesa o le ocurre a alguien, es cámara. Cada escena tiene algo de verdad, filmado o digital. **Lo que la voz enseña se ve:** si la frase dice «así salió mi primer video», «este es el último» o «mira cómo quedó», en pantalla está ESE archivo durante toda la frase, nunca un clip generado ni una metáfora.
+15. **Nada de planos de archivo:** cada plano rodado dice dónde pasa y qué tiene que no serviría para otro video. Teclear, mirar el monitor, la libreta y la sonrisa satisfecha, una vez como mucho cada uno.
+16. **Cada etapa termina con su check en verde** (código 0). Si falla, se corrige el documento, no el check.
 
 ## Formato
 - Vertical 9:16, 1080x1920; horizontal 16:9, 1920x1080. 25 o 30 fps (24 si todo es rodaje propio).
+- El creador elige 9:16, 16:9 o ambos. Las escenas digitales tienen una composición propia para cada formato.
 - Se rueda para los dos: el área protegida es el cuadrado central de 1080x1080 donde caen siempre el sujeto y el texto. En 16:9 los laterales dan aire y espacio negativo.
 - Letterbox 2.39:1 opcional, solo en 16:9 y solo en clímax o flashback; entra animado.
 - Las referencias son 4:3: se toma su ritmo y su composición, no la relación de aspecto.
@@ -35,14 +38,14 @@ Cada plano del guion dice en la columna **audio** si se oye la voz en off («off
 ## Etapas, qué se lee y qué se comprueba
 | etapa | fase | se lee | plantilla | check |
 |---|---|---|---|---|
-| Tratamiento → tratamiento.md | idea | skills/arranque.md, skills/modos.md, skills/intencion.md, skills/tratamiento.md | plantillas/tratamiento.md | checks/tratamiento.mjs |
+| Tratamiento → tratamiento.md | idea | skills/arranque.md, skills/camara-o-digital.md, skills/modos.md, skills/intencion.md, skills/tratamiento.md | plantillas/tratamiento.md | checks/tratamiento.mjs |
 | Color script → color.md | idea | skills/color.md, skills/intencion.md, recursos/paletas.md | plantillas/color.md | checks/color.mjs |
-| Guion técnico → guion.md | guion | skills/guion-tecnico.md, skills/encuadre.md, skills/camara-y-luz.md, skills/modos.md, recursos/vocabulario.json, recursos/lentes-movil.md, referencias/ritmo-medido.md | plantillas/guion.md | checks/guion.mjs |
+| Guion técnico → guion.md | guion | skills/camara-o-digital.md, skills/guion-tecnico.md, skills/encuadre.md, skills/camara-y-luz.md, skills/modos.md, recursos/vocabulario.json, recursos/lentes-movil.md, referencias/ritmo-medido.md | plantillas/guion.md | checks/guion.mjs |
 | Plan de rodaje → rodaje.md (antes: referencias de plano con el MCP referencias-plano) | guion | skills/rodaje.md, skills/fondos-y-recortes.md, recursos/prompts-fondos.md | plantillas/rodaje.md | — (se comprueba con tomas) |
 | Lista de tomas → tomas.md | guion | skills/rodaje.md, skills/camara-y-luz.md | plantillas/tomas.md | checks/tomas.mjs |
 | Voz → audio/voz.wav | sonido | skills/sonido.md | — | nativo: audio |
 | Música y SFX → audio/mezcla.wav | sonido | skills/sonido.md, referencias/ritmo-medido.md | — | nativo: audio |
-| Rodaje, fondos y recortes → material/indice.md | video | skills/fondos-y-recortes.md, skills/rodaje.md | plantillas/material-indice.md | checks/material.mjs |
+| Rodaje, escenas digitales, fondos y recortes → material/indice.md | video | skills/camara-o-digital.md, skills/fondos-y-recortes.md, skills/rodaje.md | plantillas/material-indice.md | checks/material.mjs |
 | Montaje y etalonaje → out/video.mp4 | video | skills/montaje.md, skills/color.md, skills/sonido.md, skills/encuadre.md | — | checks/video.mjs + nativos |
 | Revisión sobre fotogramas → out/revision.md | video | skills/encuadre.md, skills/fondos-y-recortes.md | plantillas/revision.md | checks/fotogramas.mjs |
 | Portada → portada.png | entrega | skills/portada.md | — | nativo: contraste |
@@ -50,11 +53,11 @@ Cada plano del guion dice en la columna **audio** si se oye la voz en off («off
 Los checks se ejecutan con `node checks/<nombre>.mjs <carpeta-del-proyecto>`; salen con 0 si pasa, 1 con la lista de fallos y 2 si falta un archivo o una herramienta (ffmpeg).
 
 ## Mapa del paquete
-- `skills/` — reglas especializadas: arranque, intencion, modos, tratamiento, color, guion-tecnico, encuadre, camara-y-luz, rodaje, fondos-y-recortes, sonido, montaje, portada.
+- `skills/` — reglas especializadas: arranque, camara-o-digital, intencion, modos, tratamiento, color, guion-tecnico, encuadre, camara-y-luz, rodaje, fondos-y-recortes, sonido, montaje, portada.
 - `recursos/` — datos de máquina que usan los checks (`intenciones.json`, `modos.json`, `vocabulario.json`) y guías (`paletas.md`, `lentes-movil.md`, `prompts-fondos.md`).
 - `plantillas/` — el formato exacto de cada documento (los checks leen esas tablas).
 - `referencias/ritmo-medido.md` — números medidos en las 3 referencias, con su carpeta.
-- `ejemplo/tension-renuncia/` — preproducción completa en modo Tensión que pasa todos los checks de documentos: úsala como vara de calidad.
+- `ejemplo/tension-renuncia/` (todo cámara, modo Tensión) y `ejemplo/pulso-un-ano-de-pan/` (cámara y digital, modo Pulso) — preproducciones completas que pasan todos los checks de documentos: úsalas como vara de calidad.
 - `checks/` — verificadores por etapa; `checks/lib/comun.mjs` es la lectura de tablas compartida.
 
 ## Resumen de la ficha de plano

@@ -78,8 +78,11 @@ export function materialDeIndice(md) {
 }
 
 // What fills the frame best: the director's processed cutout, then the take, captures, generated shots, and a still last.
-const PRIORIDAD = ['recorte', 'rodaje', 'captura', 'ia', '3d', 'fondo'];
+const PRIORIDAD = ['recorte', 'rodaje', 'captura', 'ia', '3d', 'digital', 'fondo'];
 const rango = (tipo) => { const i = PRIORIDAD.findIndex((p) => sinAcentos(tipo).includes(p)); return i < 0 ? PRIORIDAD.length : i; };
+
+/** A shot covered by a scene built in 2D (escena-digital/): it brings its own words, colours and timing. */
+export const esDigital = (p) => sinAcentos(p?.tipo || '').includes('digital');
 
 // A material file is a plain name inside material/: no folders, no way out of it.
 const propio = (archivo) => !/[\\/]/.test(archivo) && archivo !== '..' && archivo !== '.';
@@ -94,7 +97,10 @@ export function asignarMaterial(planos, material, existe, { conCroma = () => fal
   const asignados = [];
   const faltan = [];
   for (const plano of planos) {
-    const candidatos = material.filter((m) => m.planos.includes(plano.numero)).sort((a, b) => rango(a.tipo) - rango(b.tipo));
+    // The script decides the medium: a digital shot never falls back to a filmed screen, nor a filmed one to a scene.
+    // A take retouched with Omni («rodaje retocado») goes before the take it comes from.
+    const primero = (m) => (sinAcentos(plano.fuente || '').includes('digital') && esDigital(m) ? -1 : rango(m.tipo) - (/retoca/.test(sinAcentos(m.tipo)) ? 0.5 : 0));
+    const candidatos = material.filter((m) => m.planos.includes(plano.numero)).sort((a, b) => primero(a) - primero(b));
     const toma = candidatos.find((m) => rango(m.tipo) === 1 && propio(m.archivo) && existe(m.archivo));
     const elegido = candidatos.find((m) => propio(m.archivo) && existe(m.archivo) && !(rango(m.tipo) === 0 && toma && !conCroma(toma.archivo)));
     if (elegido) asignados.push({ ...plano, archivo: elegido.archivo, tipo: elegido.tipo });
@@ -255,7 +261,7 @@ export function aplicarTramos(planos, montaje, largos) {
     planos: planos.map((p) => {
       const largo = Number(largos[p.archivo]) || 0;
       const maximo = Math.max(0, largo - p.duracion);
-      if (!largo) return { ...p, desde: 0 };
+      if (!largo || esDigital(p)) return { ...p, desde: 0 };
       if (!elegidos.has(p.numero)) return { ...p, desde: largo > p.duracion + 0.2 ? ENTRADA : 0 };
       const pedido = elegidos.get(p.numero);
       const desde = Math.round(Math.min(Math.max(0, pedido), maximo) * 100) / 100;

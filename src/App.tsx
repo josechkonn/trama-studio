@@ -752,7 +752,7 @@ export const App: React.FC = () => {
             setLiveToolsFor(targetProjectId, [...accumulatedTools]);
           } else if (ev.type === 'tool_progress') {
             accumulatedTools = accumulatedTools.map((t) =>
-              t.id === ev.toolId ? { ...t, progressText: ev.message } : t
+              t.id === ev.toolId ? { ...t, progressText: ev.message, avance: ev.avance } : t
             );
             setLiveToolsFor(targetProjectId, [...accumulatedTools]);
           } else if (ev.type === 'tool_complete') {
@@ -1231,6 +1231,7 @@ export const App: React.FC = () => {
           estiloPropioId: activeProject.estilo === 'motion-flujo' ? activeProject.estiloPropioId : undefined,
           estiloUsuarioId: activeProject.estiloUsuarioId ?? null,
           camposEstilo: activeProject.estiloUsuarioId ? activeProject.camposEstilo : undefined,
+          googleFlow: activeProject.estilo === 'libre' ? Boolean(activeProject.googleFlow) : undefined,
           format: activeProject.formato,
           durationSeconds: activeProject.duracionObjetivo || activeProject.duracionSegundos,
           selectedVoice: activeProject.vozSeleccionada,
@@ -2372,6 +2373,7 @@ Puedes revisar el desglose en el panel central o elegir una opción rápida para
           onNewProject={handleNewProject}
           onDeleteProject={handleDeleteProject}
           onOpenSettings={() => openSettingsAt(undefined)}
+          onOpenOmni={() => openSettingsAt('omni')}
           collapsed={menuPlegado}
           onToggleCollapsed={() => setMenuPlegado((v) => !v)}
         />

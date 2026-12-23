@@ -6,6 +6,7 @@ Se lee en **Montaje y etalonaje**. Antes se ejecuta `checks/material.mjs`; al te
 1. Línea de tiempo con la voz y la música; si la voz es del creador, ya editada y con el guion realineado a ella (`skills/sonido.md`); los planos se colocan en los t del guion (encaje al fotograma: 25 fps → 0,04 s; 30 fps → 0,033 s).
 2. Se elige el tramo de cada toma: la acción empieza 2–4 fotogramas después del corte. Si el plano se elige por un gesto, el corte de entrada cae en la pose de partida (0,3–0,8 s antes de que el gesto arranque): el espectador tiene que verlo ocurrir; una pose ya completada no es un gesto.
 3. Recortes y fondos (ver `skills/fondos-y-recortes.md`).
+   Las escenas digitales las reajusta el motor a la voz real y al formato: no se recortan, no se etalonan ni llevan movimiento de cámara, y ya escriben su texto.
 4. Cambios internos de los planos largos (Pulso): uno cada ~0,5 s: push-in del 2–5 %, revelado de un elemento, texto clave, cambio de color.
 5. Transiciones de la ficha. Cada corte cambia escala, ángulo o eje como dice el guion; un plano no se fabrica cambiando solo el color o las franjas, y ningún reencuadre pasa de 1,3x.
 6. Etalonaje por escena (ver `skills/color.md`), texturas al final.

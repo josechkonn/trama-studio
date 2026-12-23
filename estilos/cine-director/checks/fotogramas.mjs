@@ -43,6 +43,12 @@ for (const p of planos) {
   const P = `Plano ${p.id}`;
   const r = filas.get(p.id);
   if (!r) { errores.push(`${P}: falta su fila en out/revision.md.`); continue; }
+  // A digital scene is judged by reading: its words whole and sharp, nothing on top of anything else.
+  if (norm(col(p.f, 'fuente')).startsWith('digital')) {
+    if (!/^si/.test(norm(col(r, 'linea')))) errores.push(`${P}: en la escena digital hay texto cortado, tapado o que no se lee en un segundo. Corrígela con previsualizar_escena_digital y vuelve a montarla.`);
+    if (!/^si/.test(norm(col(r, 'ok')))) errores.push(`${P}: marcado como no aprobado en la revisión.`);
+    continue;
+  }
   const dutch = norm(col(p.f, 'angulo')).startsWith('holandes');
   const med = num(col(r, 'holandes'));
   if (dutch && !(med >= gmin && med <= gmax)) errores.push(`${P}: holandés medido en el fotograma «${col(r, 'holandes')}»; tiene que verse ${gmin}–${gmax}° en las verticales del fondo. Re-renderiza con más giro.`);

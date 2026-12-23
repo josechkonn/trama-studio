@@ -7,6 +7,11 @@ Se generan ANTES de grabar: su luz manda y la toma la copia.
 |---|---|---|---|---|
 | F01 | {planos} | {dirección + dura/suave + clave} | {K} | {prompt según recursos/prompts-fondos.md} |
 
+## Escenas digitales
+| plano | momentos | archivos | dónde están |
+|---|---|---|---|
+| {n} | {frase + comparar} | {nombres} | {fuentes/ | por pedir} |
+
 ## Locaciones
 1. {lugar} — planos {…}
 

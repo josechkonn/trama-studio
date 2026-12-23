@@ -122,7 +122,8 @@ Lo usan los tres motores: Claude Code (como `mcpServers` del SDK, con sus herram
   permisos 600) y después escribe siempre con marcadores (`"valor": "{{usuario}}"`, `"valor": "{{clave}}"`). El login
   puede salir en el video: los campos con dato secreto (marcador o campo de contraseña) se tapan con un cuadro negro
   «Dato oculto» antes de escribir. La locución nunca dice las credenciales; si las dice, el montaje se detiene, y si
-  aparecen escritas en el guion o en `fuentes/`, se cambian por el marcador o por `[oculto]`.
+  aparecen escritas en el guion o en `fuentes/`, se cambian por el marcador o por `[oculto]`. Las rutas
+  y selectores conservan el usuario, y una palabra corriente (`admin`) solo se oculta cuando se presenta como credencial.
 - Con captcha o segundo factor no se intenta entrar: se guioniza lo público y se avisa.
 - Nunca se escriben tarjetas ni datos personales reales; los formularios se llenan con datos de ejemplo evidentes. No
   se envían pagos, compras ni mensajes reales, ni se borra nada fuera de una cuenta de demostración que el usuario haya

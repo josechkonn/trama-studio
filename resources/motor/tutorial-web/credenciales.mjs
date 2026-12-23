@@ -74,29 +74,83 @@ export function resolverMarcadores(valor, credenciales) {
   })
 }
 
+// Campos que el navegador usa tal cual: cambiar ahí el usuario rompe la ruta o el selector («/admin/resumen.php»).
+const CAMPOS_TECNICOS = new Set(['url', 'sitio', 'selector', 'href', 'src', 'accion', 'rol'])
+const CLAVES_TRIVIALES = new Set(['admin', 'administrador', 'administrator', 'root', 'user', 'usuario', 'demo', 'test', 'prueba', 'guest', 'invitado', 'password', 'clave'])
+const literal = (v) => v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+const soloLetras = (v) => /^\p{L}+$/u.test(v)
+
+/**
+ * Los secretos que hay que buscar. `comun`: es una palabra corriente («admin»), que también aparece en rutas y frases
+ * («administrador»); solo se oculta donde el texto la presenta como credencial («contraseña: admin»).
+ */
+function secretosDe(credenciales) {
+  const { usuario, clave } = credenciales || {}
+  return [
+    { nombre: 'clave', v: clave, comun: CLAVES_TRIVIALES.has(String(clave ?? '').toLowerCase()) },
+    { nombre: 'usuario', v: usuario, comun: soloLetras(String(usuario ?? '')) }
+  ].filter(({ v }) => v && String(v).length >= 3).map((s) => ({ ...s, v: String(s.v) }))
+}
+
+const trasEtiqueta = (v) => new RegExp(`((?<!\\p{L})(?:usuario|user|correo|email|clave|contraseña|contrasena|password|pass)(?!\\p{L})[^\\p{L}\\p{N}\\n]{0,6}(?:es\\s+["'«\`]?)?)${literal(v)}(?![\\p{L}\\p{N}_/-])`, 'giu')
+
+const ocultarEnTexto = (s, { v, comun }) => comun ? s.replace(trasEtiqueta(v), '$1[oculto]') : s.split(v).join('[oculto]')
+
+/** Recorre los textos de un objeto y los cambia por lo que devuelva `fn(texto, campo)`. */
+function transformarTextos(nodo, fn, campo = '') {
+  if (typeof nodo === 'string') return fn(nodo, campo)
+  if (Array.isArray(nodo)) { nodo.forEach((x, i) => { nodo[i] = transformarTextos(x, fn, campo) }); return nodo }
+  if (nodo && typeof nodo === 'object') for (const k of Object.keys(nodo)) nodo[k] = transformarTextos(nodo[k], fn, k)
+  return nodo
+}
+
 /**
  * Quita de un objeto (guion, escenas) los valores reales de las credenciales: en los pasos los cambia por su
- * marcador y en cualquier otro texto por «[oculto]». Devuelve cuántos encontró.
+ * marcador y en cualquier otro texto por «[oculto]». Las rutas y selectores conservan el usuario. Devuelve cuántos cambió.
  */
 export function sanearCredenciales(objeto, credenciales) {
-  const secretos = [['clave', credenciales?.clave], ['usuario', credenciales?.usuario]].filter(([, v]) => v && String(v).length >= 3)
+  const secretos = secretosDe(credenciales)
   if (!secretos.length) return 0
   let n = 0
-  const visitar = (nodo, esValorDePaso) => {
-    if (Array.isArray(nodo)) return nodo.map((x) => visitar(x, false))
-    if (nodo && typeof nodo === 'object') {
-      for (const k of Object.keys(nodo)) nodo[k] = visitar(nodo[k], k === 'valor')
-      return nodo
-    }
-    if (typeof nodo !== 'string') return nodo
-    let s = nodo
-    for (const [nombre, v] of secretos) {
-      if (!s.includes(v)) continue
-      n++
-      s = s.split(v).join(esValorDePaso ? `{{${nombre}}}` : '[oculto]')
+  transformarTextos(objeto, (texto, campo) => {
+    let s = texto
+    for (const secreto of secretos) {
+      const { nombre, v, comun } = secreto
+      const antes = s
+      if (campo === 'valor') s = comun ? (s === v ? `{{${nombre}}}` : s) : s.split(v).join(`{{${nombre}}}`)
+      else if (CAMPOS_TECNICOS.has(campo)) { if (nombre === 'clave' && !comun && v !== credenciales.usuario) s = s.split(v).join('[oculto]') }
+      else s = ocultarEnTexto(s, secreto)
+      if (s !== antes) n++
     }
     return s
-  }
-  visitar(objeto, false)
+  })
   return n
+}
+
+/** El contenido de un archivo sin credenciales. Un JSON se limpia campo por campo para no romper sus rutas. */
+export function sanearTexto(contenido, credenciales) {
+  let datos = null
+  try { datos = JSON.parse(contenido) } catch {}
+  if (datos && typeof datos === 'object') return sanearCredenciales(datos, credenciales) ? JSON.stringify(datos, null, 2) : contenido
+  const caja = { texto: contenido }
+  sanearCredenciales(caja, credenciales)
+  return caja.texto
+}
+
+/**
+ * Repara guiones de versiones anteriores, que cambiaban por «[oculto]» el usuario también dentro de rutas y palabras
+ * («/[oculto]/resumen.php», «[oculto]istrador»). Solo repone palabras corrientes, nunca una contraseña de verdad.
+ */
+export function restaurarOcultos(objeto, credenciales) {
+  const secretos = secretosDe(credenciales)
+  const usuario = secretos.find((s) => s.nombre === 'usuario')
+  if (!usuario?.comun) return objeto
+  const todoComun = secretos.every((s) => s.comun && s.v === usuario.v)
+  return transformarTextos(objeto, (s, campo) => todoComun || CAMPOS_TECNICOS.has(campo) ? s.split('[oculto]').join(usuario.v) : s)
+}
+
+/** ¿El texto dice la contraseña? Una palabra corriente solo cuenta si se presenta como credencial. */
+export function mencionaClave(texto, credenciales) {
+  const clave = secretosDe(credenciales).find((s) => s.nombre === 'clave')
+  return !!clave && ocultarEnTexto(String(texto || ''), clave) !== String(texto || '')
 }

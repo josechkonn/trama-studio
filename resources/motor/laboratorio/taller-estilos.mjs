@@ -22,7 +22,7 @@ import {
 import { resolverCapacidades, resumenCatalogoParaIA } from '../interfaz/capacidades.mjs';
 import { PLANIFICACION_POR_DEFECTO, validarPlanificacion } from '../plan-escenas/esquema.mjs';
 import { resumenComposicionParaIA } from '../composicion/esquema.mjs';
-import { resumenHerramientasParaIA } from '../herramientas-estilo.mjs';
+import { PERFILES_HERRAMIENTAS, resumenHerramientasParaIA } from '../herramientas-estilo.mjs';
 import { parametrosDesdeReaVideo, resumenParametrosParaArquitecto } from '../kit/rea-parametros.mjs';
 
 const idSeguro = (id) => /^[a-z0-9_-]{4,80}$/i.test(String(id || ''));
@@ -374,6 +374,47 @@ export function materializarBorrador(ws, sesion) {
   return dir;
 }
 
+const CAMPO_OMNI = {
+  id: 'omni', tipo: 'select', etiqueta: 'Video con IA', destino: 'director', defecto: 'imposibles-y-retoque',
+  opciones: [
+    { valor: 'no', etiqueta: 'No usar' },
+    { valor: 'imposibles', etiqueta: 'Solo imposibles' },
+    { valor: 'imposibles-y-retoque', etiqueta: 'Imposibles y retoque' }
+  ]
+};
+
+/**
+ * Writes the creator's answer about Google Flow into the draft folder: the manifest, the toolbox and the selector under
+ * the chat say the same. It runs after every change to the package, so the AI cannot undo it. undefined = the AI decides.
+ */
+export function aplicarGoogleFlow(dir, usar) {
+  const editar = (archivo, cambiar) => {
+    const ruta = join(dir, archivo);
+    let datos;
+    try { datos = JSON.parse(readFileSync(ruta, 'utf8')); } catch { return; }
+    if (!datos || typeof datos !== 'object' || Array.isArray(datos)) return;
+    const antes = JSON.stringify(datos);
+    cambiar(datos);
+    if (JSON.stringify(datos) !== antes) writeFileSync(ruta, JSON.stringify(datos, null, 2));
+  };
+  editar('manifest.json', (m) => { if (typeof usar === 'boolean') m.googleFlow = usar; else delete m.googleFlow; });
+  if (typeof usar !== 'boolean') return;
+  editar('herramientas.json', (h) => {
+    // A profile adds its own tools when it is read: spell them out so that «ia-video» does not come back through it.
+    const activas = new Set([...(PERFILES_HERRAMIENTAS[h.perfil] || []), ...(Array.isArray(h.activas) ? h.activas : [])]);
+    if (activas.has('ia-video') === usar) return;
+    if (usar) activas.add('ia-video');
+    else { activas.delete('ia-video'); delete h.perfil; }
+    h.activas = [...activas];
+  });
+  editar('interfaz.json', (i) => {
+    const campos = Array.isArray(i.camposPropios) ? i.camposPropios : [];
+    const tiene = campos.some((c) => c?.id === 'omni');
+    if (usar && !tiene && campos.length < 12) i.camposPropios = [...campos, CAMPO_OMNI];
+    if (!usar && tiene) i.camposPropios = campos.filter((c) => c?.id !== 'omni');
+  });
+}
+
 // planificacion.json (parsed, INTERFAZ_INVALIDA or null) -> validated with defaults against the draft file list, or null.
 const planificacionDeBorrador = (cruda, archivos) => (cruda && cruda !== INTERFAZ_INVALIDA ? validarPlanificacion(cruda, { archivos }).planificacion : null);
 
@@ -420,6 +461,10 @@ export function catalogoEstructuraNativa(skillsDir) {
 export function promptArquitectoEstilos({ mensaje, borrador, historial = '', intensidad = 'medium', referenciaVideo = null, referenciasVideo = null, decisionesCouncil = [], carpeta = '', catalogoNativo = '', motorDir = '' }) {
   const manifestActual = borrador?.manifest || {};
   const skillActual = borrador?.skillMd || '';
+  const usaFlow = manifestActual.googleFlow;
+  const decisionFlow = typeof usaFlow !== 'boolean'
+    ? 'Decide tú si este estilo la enciende: sirve'
+    : `El creador ya decidió que este estilo ${usaFlow ? 'SÍ' : 'NO'} usa Google Flow (\`googleFlow\` en manifest.json): respétalo, no lo cambies y ${usaFlow ? 'adapta skills, guion y etapas para aprovecharlo' : 'quita de skills, guion y etapas lo que dependa de él'}. Sirve`;
   const archivosActuales = Array.isArray(borrador?.archivosExtra) ? borrador.archivosExtra : [];
   const refs = Array.isArray(referenciasVideo) && referenciasVideo.length > 0
     ? referenciasVideo.filter((r) => r?.videoMdResumen)
@@ -505,6 +550,11 @@ Todo estilo debe declarar en su SKILL.md y en la skill de arranque de su primera
 16. PANELES DEL PROCESO. Cada documento que el director escribe en una etapa (tratamiento, color, guion técnico, rodaje, tomas, índice de material…) debe poder verse en el estudio dentro de esa etapa. Declara cada documento como sección de tipo "plantilla" en su etapa del manifest (su archivo en el proyecto es el nombre de la plantilla, o el de su campo "listo" si va en otra ruta, p. ej. material/indice.md) y ordena las secciones en el orden en que deben escribirse: el estudio bloquea un documento hasta que el anterior esté listo. Luego enciende en \`interfaz.json\` los visores que ese estilo usa con \`paneles\`: paneles.progreso, paneles.documentos, paneles.guionTecnico (tabla con columnas escena/# y escala), paneles.narracion (el texto a decir completo, de una columna «narración» con las palabras entre «»), paneles.tomas (tabla con columna «toma», con croquis de encuadre y luz), paneles.fondos, paneles.color y paneles.material. Un estilo sin tablas de tomas no enciende paneles.tomas. Todo estilo que genere archivos (imágenes, tomas, audio, pruebas, video) enciende paneles.archivos, que los muestra todos en la pestaña Material sin que el director haga nada; y todo estilo cuyo director trabaje por pasos largos enciende paneles.mesa, el aglomerado donde el director publica tarjetas con el MCP mesa-trama (nota, checklist, progreso, tabla, archivo, enlace) para que el creador vea al instante lo que termina. Todo estilo donde el creador graba planos (rodaje, tomas, recorte sobre fondo) o donde importa explicar cómo se ve cada plano enciende paneles.referencias: su director escribe guiones/referencias.json y con el MCP referencias-plano dibuja una lámina por plano (encuadre a escala real, planta con distancia y cono de visión, alzado con altura de cámara) que el creador ve en la pestaña Referencias; sus skills de rodaje deben pedir que el plan de rodaje cite esas distancias. La ficha del plano muestra cómo se ve y la de cada toma cómo se graba (lámina de rodaje con «tomas» en referencias.json); si el motor del estilo puede generar imágenes, el director dibuja una ilustración por plano siguiendo el encuadre y la registra con registrar_ilustracion. Los objetos se dibujan como lo que son (manos con pose, teclado, ratón, monitor, portátil, móvil, papeles, cuaderno, taza, lámpara, escritorio, silla, libro); si los planos del estilo usan objetos que no están en ese catálogo (una claqueta, una guitarra, un producto), el estilo trae sus dibujos en referencias/objetos.json ({clase: {nombre, ingles, ancho, alto, fondo, apoyo}}) con referencias/<clase>.svg (de frente) y referencias/<clase>-arriba.svg (visto desde arriba), y el director los usa con «forma». Si el estilo es de dirección (cine, publicidad, documental, videoclip), define además su vocabulario de composición (primer término, marco dentro del marco, espacio negativo, a través de, reflejo, silueta, sujeto al borde, sobre el hombro, capas, cambio de foco, escala contrastada…) con un check que exija una idea de encuadre por plano, que no se repita en planos seguidos y una proporción mínima de planos con profundidad; sin eso los planos salen genéricos (persona centrada a la altura de los ojos). Un estilo que prometa «lo verás en el panel» debe tener el panel encendido. Escribe las tablas en markdown con una fila por plano o toma y columnas con nombres de la skill (encuadre, escala, ángulo, lente, luz, acción, narración) para que el croquis se dibuje.
 
 17. MATERIAL GRABADO Y MONTAJE. Si el estilo graba o genera material por plano (rodaje, capturas, planos IA o 3D), el video lo monta la app: lee el guion técnico (guion.md en la raíz, una fila por plano con columnas «#», «t (s)», «dur» y «narración» con las palabras entre «») y material/indice.md, una tabla con columnas \`archivo | tipo | toma o fondo | planos | nota\` donde «planos» dice qué planos cubre cada archivo (p. ej. «18, 24») y «tipo» es rodaje, captura pantalla, plano IA, 3d, fondo generado o recorte procesado. Cada plano necesita su archivo; un plano sin archivo detiene el montaje. Enciende paneles.material. Antes del render el director elige en qué segundo de cada toma empieza cada plano. Las reglas del estilo no pueden exigir recortar a la persona sobre un fondo generado: el recorte solo vale si la toma se grabó con pantalla verde (se comprueba con scripts/detectar-croma.mjs); sin croma la toma va con su fondo real, etalonada.
+
+18. CÁMARA O DIGITAL, Y NADA DE PLANOS DE ARCHIVO. En un estilo que graba o monta material, cada plano elige el medio que mejor lo cuenta y sus reglas lo dicen: lo que ya existe como archivo (comparar dos videos, enseñar fotos, una cifra, «lo nuevo») va como escena digital 2D con los archivos reales —herramientas \`formato_escena_digital\`, \`previsualizar_escena_digital\` y \`crear_escena_digital\` (MCP escena-digital, se enciende con paneles.material), con fuente «digital» en el guion y su clip GR<plano> en material/indice.md—; lo que pasa en un lugar, pesa o le ocurre a alguien va con cámara; filmar una pantalla solo con un motivo (alguien la usa, su reacción, el lugar, el aparato, en directo). Las escenas digitales se componen distinto en 9:16 y 16:9 según elija el creador. Las reglas obligan a que cada toma rodada diga dónde pasa y qué tiene que no serviría para otro video, limitan los tópicos (teclear, mirar el monitor, libretas, sonrisas satisfechas) y hacen variar la apertura entre videos en vez de fijar siempre la misma. En \`planificacion.json\` › "propias" van una dimensión «medio» (cámara o digital y por qué) y otra para lo que no serviría para otro video; si el estilo mezcla medios, un campo propio «mezcla» (auto, más cámara, más digital). Si sus checks leen el guion, aceptan la fuente «digital». Modelo de referencia: el estilo Cine de Director (skills/camara-o-digital.md).
+19. INVESTIGA ANTES DE PREGUNTAR. Si el creador habla de algo suyo (su proyecto, su app, sus videos), míralo en su computadora con \`proyectos_de_codigo\`, \`novedades_proyecto\`, \`leer_archivo\` y \`buscar_texto\` (MCP archivos-pc) y diseña con eso; el estilo también debe decirle al director que haga lo mismo.
+
+20. VIDEO CON GOOGLE FLOW: Veo, Omni y los modelos que tenga cada cuenta (herramienta \`ia-video\`). ${decisionFlow} para planos que el creador no puede grabar (imposibles, de otra época, otra escala, peligrosos) y para retocar tomas que sí grabó (un cable, el fondo, la hora del día); no para rellenar ni para sustituir lo que se puede grabar o ya existe como archivo. Si la enciendes, el director recibe solas las herramientas \`saldo_omni\`, \`generar_escena_omni\` y \`retocar_toma_omni\` (MCP omni), con cambio automático de cuenta y tope por video. El modelo lo elige el creador en Opciones; si el look del estilo pide uno concreto, dilo en su skill para que el director lo pase en \`modelo\` (Veo: clips de 8 s; Omni: de 3 a 15 s y el único que retoca). El estilo debe traer: (a) una skill que diga qué planos se generan, cuáles se retocan y cuáles nunca, con el lenguaje visual que deben respetar (luz, lente, paleta, grano) para que no se note el salto con lo grabado; (b) la fuente «generado-ia» en su guion con el motivo del plano; (c) si dejas elegir al creador, un campo propio \`{ "id": "omni", "tipo": "select", "etiqueta": "Video con IA", "opciones": [ no, imposibles, imposibles-y-retoque ], "defecto": "imposibles-y-retoque", "destino": "director" }\` con esos valores exactos. Si no la enciendes, no la menciones en las reglas.
 
 OBLIGATORIO PARA PUBLICAR: el estilo no se puede publicar sin \`interfaz.json\` (puede ser \`{}\` si hereda todo del motor base, pero decide qué ve el usuario) ni sin \`reglas\` propias en \`planificacion.json\` (archivos reales de luz, encuadre, técnica de cine y de edición). Si falta algo, el verificador lo marca como error.
 

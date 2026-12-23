@@ -369,3 +369,23 @@ test('PERFILES solo expone estilos activos de TRAMA Studio', () => {
   const ids = Object.keys(PERFILES).sort()
   assert.deepEqual(ids, ['cine-director', 'explicativo-3d', 'motion-flujo', 'tutorial-web', 'video-propio'])
 })
+
+test('montage music follows narrative beats, yields to dialogue and returns smoothly', async () => {
+  const { dirigirMusica } = await import('../resources/motor/montaje-material/direccion-musical.mjs')
+  const planos = [
+    { locucion: 'Al principio' }, { locucion: 'Hasta que vi el problema' },
+    { audio: 'escena' }, { locucion: 'Ahora funciona' }, { locucion: '¿Qué opinas?' }
+  ].map((p,i) => ({ ...p, numero:i+1, inicio:i*2, duracion:2 }))
+  const direccion = dirigirMusica(planos)
+  const perfil = { musica:{ ...PERFILES['cine-director'].musica, entrada:0, salida:0 } }
+  const opciones = { activa:new Uint8Array(1000).fill(1), n:1000, gBase:0, perfil }
+  const { lineal } = envolvente({ ...opciones, direccion })
+  assert.ok(lineal[100] > lineal[300])
+  assert.ok(lineal[500] > 0.5 && lineal[500] < lineal[100], 'keep the bed under direct sound')
+  const final = dirigirMusica([{locucion:'Apertura'}, {audio:'escena',dialogoEscena:'¿Se nota?'}])
+  assert.ok(final[1].nivel >= 0.85, 'do not cut the song on the last question')
+  assert.ok(lineal[700] > lineal[300] && lineal[700] > lineal[900])
+  assert.ok(lineal[700] <= 1)
+  assert.ok(lineal.every((x,i) => !i || Math.abs(x-lineal[i-1]) < 0.08))
+  assert.equal(envolvente(opciones).lineal[500], 1)
+})

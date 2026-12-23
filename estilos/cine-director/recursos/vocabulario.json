@@ -10,6 +10,7 @@
   "fuentes": [
     "rodaje-persona",
     "rodaje-objeto",
+    "digital",
     "pantalla",
     "captura",
     "generado-ia",
@@ -23,10 +24,11 @@
     "pantalla",
     "recorte+fondo"
   ],
-  "_hechos": "Un plano que muestra un hecho concreto de la historia («hecho:» en acción) tiene que ser objeto o pantalla grabados, o un detalle/inserto rodado. Ni un intertítulo (grafico) ni un fondo generado cuentan como hecho.",
+  "_hechos": "Un plano que muestra un hecho concreto de la historia («hecho:» en acción) tiene que ser objeto o pantalla grabados, un detalle/inserto rodado o una escena digital hecha con el archivo real. Ni un intertítulo (grafico) ni un fondo generado cuentan como hecho.",
   "fuentesDeHecho": [
     "rodaje-objeto",
-    "pantalla"
+    "pantalla",
+    "digital"
   ],
   "escalasDeHecho": [
     "detalle",
@@ -109,11 +111,12 @@
     "fijo",
     "push-in"
   ],
-  "_rodadoPorEscena": "Cada escena tiene al menos un plano rodado de verdad: manos, objeto, espacio o pantalla filmada.",
+  "_rodadoPorEscena": "Cada escena tiene al menos un plano con algo de verdad: rodado (manos, objeto, espacio, pantalla filmada) o digital con archivos reales.",
   "fuentesRodadas": [
     "rodaje-persona",
     "rodaje-objeto",
-    "pantalla"
+    "pantalla",
+    "digital"
   ],
   "fuentesPersona": [
     "rodaje-persona",
@@ -171,5 +174,136 @@
     "sobre el hombro",
     "cambio de foco"
   ],
-  "composicionProfundidadMin": 0.3
+  "composicionProfundidadMin": 0.3,
+  "_digital": "digital = escena 2D construida con los archivos de verdad (videos, fotos, capturas, cifras) con las herramientas del MCP escena-digital. No se filma: no lleva escala, ángulo, movimiento, lente ni luz («—»). Escribe en acción «momentos: …» y «archivos: …». Máximo digitalMaxS por plano; cada momento dura momentoS.",
+  "momentosDigitales": [
+    "frase",
+    "pleno",
+    "golpe",
+    "comparar",
+    "cifra",
+    "lista",
+    "mosaico",
+    "libre"
+  ],
+  "momentosSinArchivo": [
+    "golpe",
+    "cifra",
+    "lista",
+    "libre"
+  ],
+  "digitalMaxS": 9,
+  "momentoS": [
+    0.8,
+    4
+  ],
+  "_medio": "Filmar una pantalla (pantalla o captura) solo si la cámara añade algo que el archivo no tiene. En acción: «medio: <motivo> — <qué añade>». Si no hay motivo de la lista, el plano es digital.",
+  "motivosPantalla": {
+    "mano": "alguien la usa y el gesto importa",
+    "reaccion": "la cara y la pantalla en el mismo cuadro",
+    "lugar": "dónde está esa pantalla cuenta la historia",
+    "aparato": "el aparato es el protagonista (viejo, roto, regalado)",
+    "directo": "pasa en ese momento y no hay archivo"
+  },
+  "_apertura": "El plano 1 declara «apertura: <tipo>» en acción. Cada tipo admite estas fuentes. No se repite la de los dos últimos videos.",
+  "aperturas": {
+    "imagen imposible": [
+      "recorte+fondo",
+      "generado-ia",
+      "3d"
+    ],
+    "archivo real": [
+      "digital"
+    ],
+    "palabra gigante": [
+      "digital"
+    ],
+    "cifra": [
+      "digital"
+    ],
+    "accion a medias": [
+      "rodaje-persona",
+      "rodaje-objeto"
+    ],
+    "objeto fuera de sitio": [
+      "rodaje-objeto"
+    ],
+    "pregunta a camara": [
+      "rodaje-persona"
+    ]
+  },
+  "_mezcla": "Parte del metraje que puede ser digital según el selector «mezcla» del estudio: [mínimo, máximo].",
+  "mezclas": {
+    "auto": {
+      "nombre": "Auto",
+      "digital": [
+        0,
+        0.6
+      ]
+    },
+    "mas-camara": {
+      "nombre": "Más cámara",
+      "digital": [
+        0,
+        0.3
+      ]
+    },
+    "mas-digital": {
+      "nombre": "Más digital",
+      "digital": [
+        0.35,
+        0.85
+      ]
+    }
+  },
+  "_topicos": "Acciones de archivo que sirven para cualquier video. Cada una, como mucho una vez; entre todas, topicosMaxFraccion de los planos rodados. «ROMPE: motivo» la libera si es la historia misma.",
+  "topicos": [
+    {
+      "nombre": "manos sobre el teclado",
+      "patron": "tecle|teclado|teclas?\\b|barra espaciadora"
+    },
+    {
+      "nombre": "mirar una pantalla",
+      "patron": "(mira|mirando|mirada|ojos|rostro|cara|contempla|viendo)[^;]{0,60}(pantalla|monitor|portatil|ordenador|computador)|frente (al|a la) (monitor|pantalla|escritorio|ordenador|computadora)"
+    },
+    {
+      "nombre": "recostarse en la silla",
+      "patron": "(recuesta|recostarse|echa hacia atras|reclina)[^;]{0,40}silla"
+    },
+    {
+      "nombre": "manos quietas",
+      "patron": "manos?[^;]{0,25}(repos|quieta|entrelazad)"
+    },
+    {
+      "nombre": "escribir o tachar en una libreta",
+      "patron": "libreta|cuaderno"
+    },
+    {
+      "nombre": "taza de café",
+      "patron": "\\btaza|\\bcafe\\b"
+    },
+    {
+      "nombre": "asentir o sonreír satisfecho",
+      "patron": "asiente|sonri|media sonrisa"
+    }
+  ],
+  "_nombraArchivo": "Frases que prometen enseñar algo real del creador. Sobre un plano generado-ia o 3d fallan: se ve el archivo de verdad. «sin archivo: motivo» lo libera si no se conserva.",
+  "nombraArchivo": [
+    "\\basi (me |nos |le )?(salio|salia|quedo|quedaba|era|se ve|se veia)\\b",
+    "\\bmira(d|n)? (esto|este|esta|como (salio|quedo|era))\\b",
+    "\\b(mi|mis|el|la|este|esta|nuestro|nuestra) ((primer|primera|ultimo|ultima|nuevo|nueva|viejo|vieja|anterior|propio|propia) )?(video|corto|foto|captura|grabacion|pagina|web|app|aplicacion|logo|diseno|dibujo|cancion|portada|publicacion|post|mensaje|correo|boceto|prototipo)\\b"
+  ],
+  "topicosMaxFraccion": 0.25,
+  "_lugares": "Planos rodados → lugares distintos que hacen falta («lugar: …» en acción). Un rincón de la misma habitación visto igual no es otro lugar.",
+  "lugaresMinimos": [
+    [
+      4,
+      2
+    ],
+    [
+      8,
+      3
+    ]
+  ],
+  "encuadreRepetidoMax": 2
 }

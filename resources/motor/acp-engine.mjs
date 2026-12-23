@@ -5,6 +5,7 @@ import { rm } from 'node:fs/promises';
 import { tmpdir, homedir } from 'node:os';
 import { dirname, join, extname, resolve } from 'node:path';
 import { randomBytes, createHash } from 'node:crypto';
+import { rootCertificates } from 'node:tls';
 import { promisify } from 'node:util';
 import { DIRECCION_IA } from './direccion-ia.mjs';
 import { fileURLToPath } from 'node:url';
@@ -21,6 +22,9 @@ export const ANTIGRAVITY_ACP_RELEASES = {
   'win32-x64': { url: 'windows/agy-acp-server-1.4.1-windows-x86_64.zip', sha256: '5f5b7d0328df17c128b2be338d4567b0d24e56ace8196e88794fec37d1372554' },
   'win32-arm64': { url: 'windows/agy-acp-server-1.4.1-windows-arm64.zip', sha256: '24c52bbc12aae20f55eb53d373669412d95a9c44fd59be4ea4e355918b91fbf7' }
 };
+
+/** How long the connector may take to say hello: on Windows it unpacks and the antivirus scans it (42 s measured). */
+export const esperaArranqueAcp = (platform = process.platform) => (platform === 'win32' ? 120_000 : 30_000);
 
 export function nombreBinarioAcp(platform = process.platform) {
   return platform === 'win32' ? 'agy_acp_server.exe' : 'agy_acp_server.par';
@@ -439,7 +443,7 @@ export async function listarModelosAntigravity({ baseAppSupport, binary } = {}) 
       protocolVersion: 1,
       clientCapabilities: { fs: { readTextFile: true, writeTextFile: false }, terminal: false },
       clientInfo: { name: 'zed', version: '0.0.0' }
-    }, 30000);
+    }, esperaArranqueAcp());
     await rpc.request('authenticate', { methodId: 'oauth-personal' }, 30000);
     const s = await rpc.request('session/new', { cwd: tmpdir(), mcpServers: [] }, 30000);
     return catalogoAntigravity(s);
@@ -534,7 +538,7 @@ export function buscarCliAntigravity({ dirs, platform = process.platform } = {})
 /**
  * Lanza el servidor ACP de Antigravity garantizando autenticación OAuth personal
  */
-export function lanzarAgyAcp(baseAppSupport = appDataDir(), binary = process.env.TRAMA_ACP_BIN, fallbackAppSupport = appDataDir()) {
+export function lanzarAgyAcp(baseAppSupport = appDataDir(), binary = process.env.TRAMA_ACP_BIN, fallbackAppSupport = appDataDir(), platform = process.platform) {
   const binName = nombreBinarioAcp();
   const harnessName = nombreHarnessAcp();
   const exeCandidates = [...new Set([
@@ -609,6 +613,16 @@ export function lanzarAgyAcp(baseAppSupport = appDataDir(), binary = process.env
     PYTHONUNBUFFERED: '1',
     ANTIGRAVITY_HARNESS_PATH: harness
   };
+
+  // The connector is a Python program: on Windows it only trusts the root certificates already in the system store, and a
+  // fresh Windows has not downloaded Google's yet, so every request failed with CERTIFICATE_VERIFY_FAILED. Node's list
+  // (Mozilla's) is added to the system one; certificates are still checked.
+  if (platform === 'win32' && !env.SSL_CERT_FILE && rootCertificates.length) {
+    const raices = join(datosAgy, 'certificados-raiz.pem');
+    const pem = `${rootCertificates.join('\n')}\n`;
+    if (!existsSync(raices) || readFileSync(raices, 'utf8') !== pem) writeFileSync(raices, pem);
+    env.SSL_CERT_FILE = raices;
+  }
 
   if (process.platform === 'linux' && args.length === 0) {
     args = ['--uid='];
@@ -850,13 +864,13 @@ export async function runAcpSession({
         let sessionRes = null, reanudada = false;
         if (reanudar?.sessionId) {
           try {
-            sessionRes = await rpc.request('session/load', { sessionId: reanudar.sessionId, cwd, mcpServers: [...mcpArchivosPc(cwd), ...mcpCompositor(cwd), ...mcpAcp(mcpExtra)] }, 180000);
+            sessionRes = await rpc.request('session/load', { sessionId: reanudar.sessionId, cwd, mcpServers: [...(mcpExtra.some(m => m.name === 'archivos-pc') ? [] : mcpArchivosPc(cwd)), ...mcpCompositor(cwd), ...mcpAcp(mcpExtra)] }, 180000);
             reanudada = true;
           } catch (error) {
             console.warn(`[ACP] No se pudo retomar la sesión ${reanudar.sessionId}; se abre una nueva:`, error.message);
           }
         }
-        if (!sessionRes) sessionRes = await rpc.request('session/new', { cwd, mcpServers: [...mcpArchivosPc(cwd), ...mcpCompositor(cwd), ...mcpAcp(mcpExtra)] }, 120000);
+        if (!sessionRes) sessionRes = await rpc.request('session/new', { cwd, mcpServers: [...(mcpExtra.some(m => m.name === 'archivos-pc') ? [] : mcpArchivosPc(cwd)), ...mcpCompositor(cwd), ...mcpAcp(mcpExtra)] }, 120000);
         sessionId = reanudada ? reanudar.sessionId : sessionRes.sessionId;
         onReady?.({rpc,sessionId,steer(text){
           if(isEnded)throw new Error('La sesión ya terminó.');

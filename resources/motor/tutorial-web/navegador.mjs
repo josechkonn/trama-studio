@@ -260,11 +260,13 @@ export class Navegador {
     })
   }
 
+  /** Abre la URL y devuelve el código HTTP con que respondió (null si no lo hay). */
   async ir(url, { esperarQuieta = true } = {}) {
     if (!/^https?:\/\/|^file:\/\//i.test(url)) url = 'https://' + url
-    await this.page.goto(url, { waitUntil: 'domcontentloaded', timeout: 45000 })
+    const respuesta = await this.page.goto(url, { waitUntil: 'domcontentloaded', timeout: 45000 })
     if (esperarQuieta) await this.page.waitForLoadState('networkidle', { timeout: 6000 }).catch(() => {})
     await this.asegurarCursor()
+    return respuesta?.status() ?? null
   }
 
   /** Todas las formas de encontrar el objetivo del paso, de la más precisa a la más tolerante. */
@@ -299,6 +301,23 @@ export class Navegador {
   }
 
   // ───────────── Sesión ─────────────
+
+  /**
+   * Abre una página que debe mostrar el login. Si la sesión ya estaba iniciada, la web salta el formulario: se quitan
+   * las cookies y se abre otra vez. Si ni así aparece un login, la sesión se deja como estaba.
+   */
+  async irSinSesion(url) {
+    const estado = await this.ir(url)
+    if (await this.pideLogin()) return estado
+    const cookies = await this.context.cookies()
+    if (!cookies.length) return estado
+    await this.context.clearCookies()
+    const nuevo = await this.ir(url)
+    if (await this.pideLogin()) return nuevo
+    await this.context.clearCookies()
+    await this.context.addCookies(cookies)
+    return this.ir(url)
+  }
 
   /**
    * ¿La página muestra un formulario de inicio de sesión? Un campo de contraseña solo no basta: los formularios de
@@ -366,10 +385,23 @@ export class Navegador {
     return !(await this.pideLogin())
   }
 
+  /** El recuadro a resaltar en un punto: el bloque que lo contiene, o uno fijo si ahí solo hay fondo. */
+  async cajaEnPunto(x, y) {
+    return this.enPaginaQuieta(() => this.page.evaluate(({ x, y }) => {
+      for (let el = document.elementFromPoint(x, y); el && el !== document.body && el !== document.documentElement; el = el.parentElement) {
+        const r = el.getBoundingClientRect()
+        if (r.width > innerWidth * 0.6 || r.height > innerHeight * 0.6) break
+        if (r.width >= 60 && r.height >= 32) return { x: r.x, y: r.y, width: r.width, height: r.height }
+      }
+      return { x: x - 110, y: y - 45, width: 220, height: 90 }
+    }, { x, y }))
+  }
+
   /** Dónde está el objetivo del paso en la ventana (px CSS), trayéndolo a la vista con un desplazamiento suave. */
   async ubicar(paso, { timeout = 12000 } = {}) {
     if (Number.isFinite(paso.x) && Number.isFinite(paso.y) && !paso.selector && !paso.texto && !paso.rol && !paso.etiqueta && !paso.placeholder) {
-      return { x: paso.x, y: paso.y, w: 0, h: 0, loc: null }
+      const caja = await this.cajaEnPunto(paso.x, paso.y)
+      return { x: paso.x, y: paso.y, w: 0, h: 0, caja, loc: null }
     }
     if (!this.localizadores(paso).length) throw new Error(`El paso «${paso.accion}» necesita selector, texto, rol, etiqueta, placeholder o x/y.`)
     const loc = await this.primerVisible(paso, timeout)
