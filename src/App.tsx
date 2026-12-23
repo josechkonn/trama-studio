@@ -457,7 +457,8 @@ export const App: React.FC = () => {
       estilo:p.estilo,formato:p.formato === 'horizontal' ? '16:9' : '9:16',
       duracion:`${Math.floor(m.duration/60)}:${String(Math.round(m.duration%60)).padStart(2,'0')}`,
       duracionSegundos:m.duration,fecha:m.exportedAt ? new Date(m.exportedAt).toLocaleDateString() : '',
-      resolucion:`${m.width} × ${m.height}`,thumbnail:p.portadaPath ? `http://localhost:4949/api/workspace/file?path=${encodeURIComponent(p.portadaPath)}` : '',
+      resolucion:`${m.width} × ${m.height}`,thumbnail:p.portadaPath ? `http://localhost:4949/api/workspace/file?path=${encodeURIComponent(p.portadaPath)}`
+        : p.renderPath ? `http://localhost:4949/api/video/portada?path=${encodeURIComponent(p.renderPath)}` : '',
       fps:m.fps,tamanoMb:Math.round(m.sizeBytes/1048576*10)/10};
   });
 

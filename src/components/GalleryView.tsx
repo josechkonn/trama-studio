@@ -207,7 +207,8 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
                     <img 
                       src={video.thumbnail} 
                       alt={video.titulo} 
-                      className="w-full h-full object-cover" 
+                      // A frame of a vertical video: faces sit in the upper part, and the centre crops them.
+                      className={`w-full h-full object-cover ${video.formato === '9:16' && video.thumbnail.includes('/api/video/portada') ? 'object-[50%_22%]' : ''}`}
                     />
 
                     {/* Overlay con Botón de Play */}
