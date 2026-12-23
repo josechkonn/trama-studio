@@ -6,7 +6,7 @@ Se lee al escribir el tratamiento y el guion. Este estilo no es «todo filmado»
 1. **¿Lo que hay que ver ya existe como archivo?** (un video, una foto, una captura, un mensaje, un dato). Entonces es **digital**: se ve entero, nítido y puede compararse. Filmar un monitor que lo reproduce solo le quita calidad.
 2. **¿La frase habla de algo que pasa en un lugar, pesa, se toca o le ocurre a una persona?** Entonces es **cámara**.
 3. **¿La cámara añade algo a una pantalla?** Solo entonces se filma: `mano` (alguien la usa y el gesto importa), `reacción` (cara y pantalla en el mismo cuadro), `lugar` (dónde está esa pantalla cuenta la historia), `aparato` (el aparato es el protagonista) o `directo` (pasa en ese momento y no hay archivo). Se escribe «medio: mano — el dedo que no se atreve a pulsar».
-4. **¿Es imposible de rodar y no existe?** `generado-ia` (Google Flow), `3d` o `recorte+fondo`. En acción: «imposible: …» con el motivo real (otra época, otra escala, peligroso, un lugar al que no se llega). «Me ahorra grabarlo» no es un motivo.
+4. **¿Es imposible de rodar y no existe?** `generado-ia` (Google Flow), `3d` o `recorte+fondo`. En acción: «imposible: …» con el motivo real (otra época, otra escala, peligroso, un lugar al que no se llega). «Me ahorra grabarlo» no es un motivo. Que el personaje sea imposible tampoco basta: si la frase nombra algo que existe (un video, una foto, una app), se enseña eso. Si no se conserva, «sin archivo: motivo».
 5. **¿La toma vale y solo falla algo del entorno?** Se graba igual y se retoca: «retoque: quitar el cable de la pared».
 
 | la frase dice… | medio | por qué |
@@ -14,13 +14,16 @@ Se lee al escribir el tratamiento y el guion. Este estilo no es «todo filmado»
 | «un mes entre este video y este» | digital · comparar | los dos archivos existen: enteros, a la vez, con su etiqueta |
 | «salía con los letreros cortados» | digital · pleno + marca | hay que ver el fallo exacto, rodeado a mano |
 | «lo borré todo a las tres de la mañana» | cámara | importa quién, dónde y el gesto |
+| «así salió mi primer video» | digital · pleno, o el clip del archivo tal cual | se promete enseñarlo: se ve ese video durante toda la frase, no un personaje ni una metáfora |
 | «37 intentos» | digital · cifra o mosaico | la cantidad se entiende viéndola junta |
 | «se lo enseñé a mi madre» | cámara · pantalla, motivo reacción | su cara mientras lo ve |
 | «mi oficina era una jaula» | generado-ia | la oficina entera vista desde el techo no se puede grabar |
 | «y esa noche llovía» (la toma buena salió con sol) | cámara + retoque | la actuación es real; solo cambia el clima |
 | «esto es lo nuevo» | digital · lista | cada novedad con su archivo real |
 
-Mal: filmar el monitor para comparar dos videos. Mal: una escena digital con títulos bonitos y ningún archivo real. Mal: digital para lo que emociona por estar vivo.
+Mal: filmar el monitor para comparar dos videos. Mal: «así salió mi primer video» sobre un gato mago generado; el espectador espera el video y no lo ve.
+
+Prueba de cada plano, con la voz delante: *¿qué espera ver quien oye esta frase?* Si es algo concreto, eso es el plano. Lo generado queda para frases que no enseñan nada («trabajaba a ciegas»). Vale también cuando el creador pide más IA o rehacer un video: se cambian los otros planos. Mal: una escena digital con títulos bonitos y ningún archivo real. Mal: digital para lo que emociona por estar vivo.
 
 ## Cómo se escribe un plano digital
 Fuente `digital`. Escala, ángulo, movimiento, lente, luz y «texto · zona» van con «—»: la composición la calcula el motor, distinta en 9:16 y en 16:9. En acción:
