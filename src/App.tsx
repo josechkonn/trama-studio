@@ -1231,6 +1231,7 @@ export const App: React.FC = () => {
           estiloPropioId: activeProject.estilo === 'motion-flujo' ? activeProject.estiloPropioId : undefined,
           estiloUsuarioId: activeProject.estiloUsuarioId ?? null,
           camposEstilo: activeProject.estiloUsuarioId ? activeProject.camposEstilo : undefined,
+          googleFlow: activeProject.estilo === 'libre' ? Boolean(activeProject.googleFlow) : undefined,
           format: activeProject.formato,
           durationSeconds: activeProject.duracionObjetivo || activeProject.duracionSegundos,
           selectedVoice: activeProject.vozSeleccionada,

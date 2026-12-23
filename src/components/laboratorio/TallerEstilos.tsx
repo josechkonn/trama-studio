@@ -65,6 +65,8 @@ interface VideoPendiente {
 interface SesionEstilo {
   id: string; titulo: string; creada: string; actualizada: string; mensajes: MensajeEstilo[];
   borrador: BorradorEstilo;
+  /** The creator's answer about Google Flow; absent = the AI decides. */
+  googleFlow?: boolean;
   pruebaReal?: PruebaReal;
   referenciaVideo?: ReferenciaVideo;
   referenciasVideo?: ReferenciaVideo[];
@@ -359,6 +361,20 @@ export const TallerEstilos: React.FC<{
     }
   };
 
+  const elegirGoogleFlow = async (valor: string) => {
+    setError('');
+    try {
+      const actual = await asegurarSesion();
+      const r = await pedir<{ sesion: SesionEstilo }>(`${API_ESTILOS}/sesiones/${actual.id}/google-flow`, {
+        method: 'PUT',
+        body: JSON.stringify({ valor })
+      });
+      setSesion(r.sesion);
+    } catch (e: any) {
+      setError(e.message);
+    }
+  };
+
   const verPlanGuardado = async (id: string) => {
     try {
       const d = await pedir<BorradorEstilo>(`${API_PAQUETES}/${encodeURIComponent(id)}`);
@@ -561,6 +577,19 @@ export const TallerEstilos: React.FC<{
 
         <div className="flex items-center gap-2 px-3 py-2.5 border-b border-slate-800">
           <MotorIA modelo={modelo} intensidad={intensidad} onCambiarModelo={onCambiarModelo} onCambiarIntensidad={onCambiarIntensidad} deshabilitado={ocupado} />
+          <label className="inline-flex items-center gap-1.5 text-[12px] text-slate-400" title="Si el estilo puede generar planos con Google Flow (gasta tus créditos)">
+            Google Flow
+            <select
+              value={sesion?.googleFlow === undefined ? 'auto' : sesion.googleFlow ? 'si' : 'no'}
+              onChange={(e) => elegirGoogleFlow(e.target.value)}
+              disabled={ocupado}
+              className="bg-slate-900 border border-slate-700 hover:border-slate-500 rounded-lg px-2 py-1.5 text-slate-200 disabled:opacity-50"
+            >
+              <option value="auto">Decide la IA</option>
+              <option value="si">Sí, usarlo</option>
+              <option value="no">No usarlo</option>
+            </select>
+          </label>
           <div className="ml-auto flex items-center gap-1.5">
             <input ref={fileInputRef} type="file" accept=".trama-style,.zip" className="hidden" onChange={onSeleccionarArchivo} />
             <button type="button" onClick={() => fileInputRef.current?.click()} title="Importar un estilo .trama-style"

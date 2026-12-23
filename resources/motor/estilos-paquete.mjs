@@ -149,6 +149,7 @@ export function validarManifiestoEstilo(entrada = {}) {
     etapas,
     reglas,
     activo: typeof m.activo === 'boolean' ? m.activo : undefined,
+    googleFlow: typeof m.googleFlow === 'boolean' ? m.googleFlow : undefined,
     creado: m.creado,
     actualizado: m.actualizado
   };

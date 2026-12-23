@@ -2,19 +2,30 @@
 
 /**
  * A style uses Flow when its toolbox has «ia-video»; without a toolbox, when it edits filmed material. The creator can
- * limit it with a selector of the style called «omni»: no · imposibles · imposibles-y-retoque.
+ * limit it with a selector of the style called «omni»: no · imposibles · imposibles-y-retoque. What the creator answered
+ * in the Laboratorio (manifest.googleFlow) wins over the toolbox and the engine.
  */
 export function estiloUsaOmni(estilo, campos = {}) {
   if (!estilo || campos?.omni === 'no') return false;
+  if (typeof estilo.manifest?.googleFlow === 'boolean') return estilo.manifest.googleFlow;
   const activas = estilo.herramientas?.activas;
   return Array.isArray(activas) ? activas.includes('ia-video') : Boolean(estilo.capacidades?.paneles?.material);
 }
 
+/** Libre has no style package: Flow follows the switch under its chat (off unless the creator turns it on). */
+export function libreUsaOmni({ style, estiloUsuarioId, googleFlow, projectId = '' } = {}) {
+  return style === 'libre' && !estiloUsuarioId && googleFlow === true && !/^(tramos|edicion)-/.test(projectId);
+}
+
+const GENERAR = '- GENERAR (generar_escena_omni): solo planos que el creador no puede grabar: imposibles, peligrosos, de otra época o lugar, a otra escala, o que sus límites de rodaje no permiten. Lo que sí puede grabar se graba; lo que ya existe como archivo se enseña tal cual.';
+const GENERAR_LIBRE = '- GENERAR (generar_escena_omni): el creador encendió Google Flow para este video, así que cuenta con él para los planos de imagen real o cinematográfica que la idea pida. Lo que se explica mejor con gráficos, texto o datos sigue siendo código, y lo que el creador adjuntó se enseña tal cual. En el guion, di qué escenas son de Flow y cuántos créditos suman: aprobar el guion es aprobar ese gasto. Usa las herramientas del MCP omni; los comandos de consola no llegan a Flow.';
+
+/** `modo`: the style's «omni» selector, or 'libre' for the Libre style. */
 export function bloqueOmni(modo = 'imposibles-y-retoque') {
   return `
 VIDEO CON GOOGLE FLOW: Veo, Omni y los modelos que tenga cada cuenta (MCP omni; gasta créditos reales del creador):
 - MODELO: saldo_omni dice cuáles hay y qué cuestan. No pases «modelo» salvo que el creador pida uno («hazlo con Veo») o el plano lo necesite. Veo 3.1 Lite: clips de 8 s a precio fijo. Omni: de 3 a 15 s, 360p barato para probar, y el único que retoca tomas.
-- GENERAR (generar_escena_omni): solo planos que el creador no puede grabar: imposibles, peligrosos, de otra época o lugar, a otra escala, o que sus límites de rodaje no permiten. Lo que sí puede grabar se graba; lo que ya existe como archivo se enseña tal cual.
+${modo === 'libre' ? GENERAR_LIBRE : GENERAR}
 ${modo === 'imposibles' ? '- RETOCAR: el creador eligió que no retoques sus tomas. No uses retocar_toma_omni.' : '- RETOCAR (retocar_toma_omni): tomas ya grabadas que valen por la actuación y fallan en algo del entorno: un cable, un letrero, el fondo, la hora del día, el clima, un objeto que falta. Primero lo barato: recorte, color, velocidad u otra toma. No cambies la cara, el cuerpo ni lo que hizo la persona, y no uses el retoque para que parezca que pasó algo que no pasó.'}
 - Planéalo en el guion: esos planos llevan su motivo y su duración. Mira saldo_omni al escribirlo: si no alcanza, reduce segundos o cambia el medio, no lo descubras al final.
 - Antes de gastar por primera vez en un video, di al creador qué planos se generan o retocan y cuántos créditos o USD son en total, y espera su sí. Después no vuelvas a preguntar por esos mismos planos.

@@ -15,7 +15,7 @@ import { searchRealNews } from './resources/motor/investigador.mjs';
 import { escucharAudio, leerAudioAdjunto } from './resources/motor/oido.mjs';
 import { registrarOmni } from './resources/motor/omni/rutas.mjs';
 import { mcpOmni } from './resources/motor/omni/mcp.mjs';
-import { bloqueOmni, estiloUsaOmni } from './resources/motor/omni/uso.mjs';
+import { bloqueOmni, estiloUsaOmni, libreUsaOmni } from './resources/motor/omni/uso.mjs';
 import { APIS as APIS_RECURSOS, guardarApis, probarApi, resumenApis } from './resources/motor/apis-recursos.mjs';
 import { buildTutorialWebPrompt, mcpNavegador } from './resources/motor/tutorial-web/prompt.mjs';
 import { grabarCapturasDePlanes } from './resources/motor/grabacion-web.mjs';
@@ -3792,6 +3792,8 @@ async function ejecutarAcp(body,onEvent=()=>{},res=null,validateResponse=null,{k
         }
       }
     }catch{}
+  }else if(libreUsaOmni({...body,projectId})){
+    body={...body,text:`${body.text||''}\n${bloqueOmni('libre')}`,mcpExtra:[...(body.mcpExtra||[]),...mcpOmni({proyecto:cwd,formato:body.format,serverUrl:`http://127.0.0.1:${PORT}`})]};
   }
   // Every engine can look into the user's computer (projects, what changed, text), not only Antigravity.
   if(!(body.mcpExtra||[]).some(m=>m.name==='archivos-pc'))body={...body,mcpExtra:[...mcpArchivos({proyecto:cwd}),...(body.mcpExtra||[])]};
