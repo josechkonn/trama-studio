@@ -99,6 +99,16 @@ export function quitarCuentaCreador(appSupport, id, archivosPrincipal = []) {
   for (const ruta of borrar) rmSync(ruta, { recursive: true, force: true, maxRetries: 3 })
 }
 
+const enUso = new Map()
+
+/** Runs a long job (a whole video) that keeps the account in use from being removed until it ends. */
+export async function usandoCuenta(appSupport, fn) {
+  const id = cuentaCreadorActual(appSupport)
+  enUso.set(id, (enUso.get(id) || 0) + 1)
+  try { return await conCuentaCreador(id, fn) } finally { enUso.set(id, enUso.get(id) - 1) }
+}
+export const cuentaEnUso = (id) => (enUso.get(id) || 0) > 0
+
 // ───────────────────────── Which account each video belongs to ─────────────────────────
 
 const leerProyectos = (appSupport) => leerJson(rutaProyectos(appSupport), {})

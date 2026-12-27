@@ -271,6 +271,7 @@ test('an account disconnected with its data is never handed to another @handle',
   conectar(app, '@motos')
   config.guardarConfigCreador({ nicho: { nombre: 'Motos', relato: 'taller', watchlist: ['@refmoto'] } }, app)
   crearMotorCreador(app, { workspaceRoot: () => HOGAR }).desconectarTikTok()
+  crearMotorCreador(app, { workspaceRoot: () => HOGAR }).desconectarTikTok()
   assert.equal(config.prepararCuentaNueva(app, { handle: '@motos' }).id, 'principal', 'the same user gets the data back')
   const { id, creada } = config.prepararCuentaNueva(app, { handle: '@cocina' })
   assert.ok(creada)
@@ -387,6 +388,11 @@ test('gateway: requests use the named account, the one of the project, or the ac
     const boveda = como(id, () => rutaBovedaMemoria(getDefaultWorkspace()))
     mkdirSync(boveda, { recursive: true })
     writeFileSync(join(boveda, 'nota.md'), 'x')
+    let terminar
+    const video = como(id, () => cuentas.usandoCuenta(datos, () => new Promise((si) => { terminar = si })))
+    assert.equal((await pedir(`/cuentas/${id}`, 'DELETE')).status, 409, 'not while a video is being made')
+    terminar()
+    await video
     const tras = await pedir(`/cuentas/${id}`, 'DELETE')
     assert.ok(!existsSync(boveda), 'its memory notes go with it')
     assert.deepEqual(tras.cuentas.map((c) => c.handle), ['@primera'])

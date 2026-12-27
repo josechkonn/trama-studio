@@ -952,12 +952,13 @@ export function crearMotorCreador(appSupport, { workspaceRoot = () => '' } = {})
   }
 
   function desconectarTikTok() {
+    const { handle, handleAnterior } = leerConfigCreador(appSupport).tiktok
     guardarConfigCreador({
       tiktok: {
         conectado: false,
         metodo: null,
         handle: '',
-        handleAnterior: leerConfigCreador(appSupport).tiktok.handle,
+        handleAnterior: handle || handleAnterior,
         nombrePerfil: '',
         seguidores: 0,
         ultimaSincronizacion: null,

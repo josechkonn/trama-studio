@@ -67,7 +67,7 @@ import {
   eliminarCuentaCreador,
   prepararCuentaNueva
 } from './resources/motor/creador/config.mjs';
-import { CUENTA_PRINCIPAL, activarCuentaCreador, asignarProyectoACuenta, conCuentaCreador, cuentaAsignadaAProyecto, cuentaCreadorActual, cuentaUsaYouTube, existeCuenta, filtroProyectosDeCuenta } from './resources/motor/creador/cuentas.mjs';
+import { CUENTA_PRINCIPAL, activarCuentaCreador, asignarProyectoACuenta, conCuentaCreador, cuentaAsignadaAProyecto, cuentaCreadorActual, cuentaEnUso, cuentaUsaYouTube, usandoCuenta, existeCuenta, filtroProyectosDeCuenta } from './resources/motor/creador/cuentas.mjs';
 import { crearAnalisisCuentas } from './resources/motor/creador/analisis-cuenta.mjs';
 import { bloqueAprendizaje, deshacerUltimoAjuste, feedbackDeVideo, registrarVideoCreado, resumenAprendizaje } from './resources/motor/creador/aprendizaje.mjs';
 import { evaluarConceptoYRecomendar, analizarCuentaPropia } from './resources/motor/creador/algoritmo.mjs';
@@ -913,7 +913,7 @@ app.delete('/api/creador/cuentas/:id', (req, res) => {
   try {
     conCuentaCreador(id, () => {
       if (motorCreador.estaOcupada() || analisisCuentas.estado().activo) throw new Error('TRAMA está leyendo o analizando esta cuenta. Espera a que termine y vuelve a intentarlo.');
-      if ([...activeRuns.keys()].some((p) => cuentaAsignadaAProyecto(APP_SUPPORT, p) === id)) throw new Error('Se está haciendo un video con esta cuenta. Espera a que termine o detenlo y vuelve a intentarlo.');
+      if (cuentaEnUso(id) || [...activeRuns.keys()].some((p) => cuentaAsignadaAProyecto(APP_SUPPORT, p) === id)) throw new Error('Se está haciendo un video con esta cuenta. Espera a que termine o detenlo y vuelve a intentarlo.');
       eliminarCuentaCreador(APP_SUPPORT);
       // Its notes go too. The first account shares its folder with the memory of the whole studio, so that one stays.
       if (id !== CUENTA_PRINCIPAL) rmSync(rutaBovedaMemoria(workspaceConfig.rootPath || getDefaultWorkspace()), { recursive: true, force: true, maxRetries: 3 });
@@ -5918,7 +5918,8 @@ app.post('/api/ai/plano-audio', async (req, res) => {
   }
 });
 
-async function generarConAcp(req,res,stream) {
+const generarConAcp = (req, res, stream) => usandoCuenta(APP_SUPPORT, () => generarVideoConAcp(req, res, stream));
+async function generarVideoConAcp(req,res,stream) {
   const body=req.body||{};
   if(!String(body.topic||'').trim()&&!body.attachments?.length)return res.status(400).json({success:false,error:'Se requiere un tema.'});
   const send=event=>{if(!res.destroyed&&!res.writableEnded)res.write(`data: ${JSON.stringify(event)}\n\n`);};
