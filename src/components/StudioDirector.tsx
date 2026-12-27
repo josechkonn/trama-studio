@@ -58,6 +58,8 @@ import { ControlDuracion } from './produccion/ControlDuracion';
 import { ControlVoz } from './produccion/ControlVoz';
 import { ControlAdjuntos, tipoDeArchivo } from './produccion/ControlAdjuntos';
 import { ToggleModoCreador } from './produccion/ToggleModoCreador';
+import { SelectorCuentaTikTok } from './produccion/SelectorCuentaTikTok';
+import { pedirCreador } from './AsistenteCuentaTikTok';
 import { ControlTripo } from './produccion/ControlTripo';
 import { CamposEstilo } from './produccion/CamposEstilo';
 import { PanelConProceso } from './produccion/ProcesoEstilo';
@@ -893,21 +895,40 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
       setGenerandoEjemploVoz(false);
     }
   };
+  // Each project shows the niche, trends and results of its own TikTok account.
+  const creadorCuentaId = project.creadorCuentaId || 'principal';
   useEffect(() => {
-    const cargarCreador = () => {
-      fetch('http://localhost:4949/api/creador/config')
-        .then((r) => r.json())
-        .then((d) => { if (d?.success) setCreadorEstado(d); })
-        .catch(() => {});
+    let vigente = true;
+    const leer = (query: string) => fetch(`http://localhost:4949/api/creador/config${query}`).then((r) => r.json());
+    const cargarCreador = async () => {
+      try {
+        let d = await leer(`?creadorCuentaId=${encodeURIComponent(creadorCuentaId)}`);
+        // That account was removed: keep the list to choose another one, without showing data of a different account.
+        if (!d?.success) {
+          const activa = await leer('');
+          d = project.creadorCuentaId && activa.cuentas?.some((c: { conectado: boolean }) => c.conectado) ? { ...activa, nicho: null, tiktok: null, cuentaPropiaResumen: null, ultimoPulsoResumen: null } : activa;
+        }
+        if (vigente && d?.success) setCreadorEstado(d);
+      } catch {}
     };
-    cargarCreador();
+    void cargarCreador();
     const onUpdated = (e: any) => {
-      if (e?.detail) setCreadorEstado(e.detail);
-      else cargarCreador();
+      if (e?.detail?.cuentaId === creadorCuentaId) setCreadorEstado(e.detail);
+      else void cargarCreador();
     };
     window.addEventListener('trama_creador_updated', onUpdated);
-    return () => window.removeEventListener('trama_creador_updated', onUpdated);
-  }, []);
+    return () => { vigente = false; window.removeEventListener('trama_creador_updated', onUpdated); };
+  }, [project.id, creadorCuentaId]);
+
+  // The account chosen for a video is also the one Settings opens and new projects start with.
+  const activarCuentaTikTok = (id: string) => pedirCreador('/cuentas/activar', { method: 'POST', body: { id } })
+    .then((d) => window.dispatchEvent(new CustomEvent('trama_creador_updated', { detail: d })))
+    .catch(() => {});
+  const elegirCuentaTikTok = (id: string) => {
+    // A recommendation is made for one account: another one needs its own.
+    setProject((prev) => ({ ...prev, creadorCuentaId: id, creadorRecomendacion: null, creadorRecomendacionAprobada: false }));
+    void activarCuentaTikTok(id);
+  };
 
   const toggleModoCreador = () => {
     setProject((prev) => {
@@ -1874,6 +1895,9 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
         {/* Botón Activar / Desactivar Modo Creador de Contenido */}
         {cap.controles.modoCreador && (
           <ToggleModoCreador activo={Boolean(project.modoCreador)} onToggle={toggleModoCreador} />
+        )}
+        {cap.controles.modoCreador && project.modoCreador && (
+          <SelectorCuentaTikTok cuentas={creadorEstado?.cuentas || []} valor={project.creadorCuentaId || creadorEstado?.cuentaId || ''} onChange={elegirCuentaTikTok} />
         )}
 
         {!isSidebar && (
@@ -2914,7 +2938,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                   {onOpenCreadorSettings && (
                     <button
                       type="button"
-                      onClick={onOpenCreadorSettings}
+                      onClick={async () => { if (creadorEstado?.cuentaId) await activarCuentaTikTok(creadorEstado.cuentaId); onOpenCreadorSettings(); }}
                       className="px-2.5 py-1 rounded-lg bg-slate-800/90 hover:bg-slate-700 border border-slate-700 text-slate-200 text-[11px] font-semibold inline-flex items-center gap-1 transition-colors"
                     >
                       <Settings2 className="w-3 h-3 text-amber-400" />

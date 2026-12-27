@@ -39,7 +39,7 @@ function precargarSecciones() {
 import { CLAVE_CONFIG_INICIAL, CLAVE_DEPENDENCIAS_OMITIDAS } from './primerArranque';
 import { esModoGrabacion } from './modoGrabacion';
 import { actualizacionDeRender } from './renderReciente';
-import { VideoProject, ChatMessage, Stage, RenderedVideo, GalleryImage, Model3DItem, ToolCall, WorkTimeEntry, CreadorRecomendacion, ProjectScene, ProjectGuion } from './types';
+import { VideoProject, ChatMessage, Stage, RenderedVideo, GalleryImage, Model3DItem, ToolCall, WorkTimeEntry, CreadorCuenta, CreadorRecomendacion, ProjectScene, ProjectGuion } from './types';
 import { pideSintetizarVoz, pideGrabarVozPropia, proveedorPedido, opcionesFalloVoz } from '../resources/motor/director-voz.mjs';
 
 
@@ -144,6 +144,7 @@ export const App: React.FC = () => {
   useEffect(() => { if (isSettingsOpen) setOpcionesMontadas(true); }, [isSettingsOpen]);
   const [settingsInitialSection, setSettingsInitialSection] = useState<SettingsSection | undefined>(undefined);
   const [creadorPorDefecto, setCreadorPorDefecto] = useState(false);
+  const [cuentasCreador, setCuentasCreador] = useState<CreadorCuenta[]>([]);
   const [memoriaCount, setMemoriaCount] = useState<number>(0);
 
   const syncMemoriaCount = useCallback(() => {
@@ -171,13 +172,15 @@ export const App: React.FC = () => {
     const syncCreadorDefault = () => {
       fetch('http://localhost:4949/api/creador/config')
         .then(r => r.json())
-        .then(d => { if (d?.success) setCreadorPorDefecto(Boolean(d.activoPorDefecto)); })
+        .then(d => { if (d?.success) { setCreadorPorDefecto(Boolean(d.activoPorDefecto)); setCuentasCreador(d.cuentas || []); } })
         .catch(() => {});
     };
     syncCreadorDefault();
     const onUpdated = (e: any) => {
-      if (e?.detail && typeof e.detail.activoPorDefecto === 'boolean') setCreadorPorDefecto(e.detail.activoPorDefecto);
-      else syncCreadorDefault();
+      if (e?.detail && typeof e.detail.activoPorDefecto === 'boolean') {
+        setCreadorPorDefecto(e.detail.activoPorDefecto);
+        if (Array.isArray(e.detail.cuentas)) setCuentasCreador(e.detail.cuentas);
+      } else syncCreadorDefault();
     };
     window.addEventListener('trama_creador_updated', onUpdated);
     return () => window.removeEventListener('trama_creador_updated', onUpdated);
@@ -480,7 +483,8 @@ export const App: React.FC = () => {
       imagenesAdjuntas: [],
       messages: [], // Chat limpio
       etapas: createInitialStages(),
-      modoCreador: creadorPorDefecto
+      modoCreador: creadorPorDefecto,
+      creadorCuentaId: cuentasCreador.find((c) => c.activa)?.id
     };
 
     setProjects(prev => [newProj, ...prev]);
@@ -1244,6 +1248,10 @@ export const App: React.FC = () => {
           historial: (activeProject.messages || []).slice(-8).map((m) => ({ sender: m.sender, text: String(m.text || '').slice(0, 500) })),
           chatOnly: (isLibreStyle || isVideoPropioStyle) ? isChatOnlyFollowUp : (isChatOnlyFollowUp && pideCopyOPregunta),
           modoCreador: Boolean(activeProject.modoCreador),
+          // Without any connected account there is nothing to choose: Modo Creador works with the niche alone.
+          creadorCuentaId: cuentasCreador.length && !cuentasCreador.some((c) => c.conectado)
+            ? undefined
+            : activeProject.creadorCuentaId || cuentasCreador.find((c) => c.principal)?.id,
           creadorAprobado,
           creadorRecomendacion: activeProject.creadorRecomendacion || undefined,
           grabacionesUsuario: isVideoPropioStyle ? (activeProject.videoPropio?.grabaciones || []) : undefined,

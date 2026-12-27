@@ -65,6 +65,46 @@ export interface CreadorNichoConfig {
   watchlist: string[];
   umbralOutlier: number;
   cadenciaPulso: 'diario' | 'manual';
+  /** What the creator says about the account, in their own words. */
+  relato: string;
+  /** Rules learned from the results of the account. */
+  estrategia: string[];
+  /** Lets new results adjust the niche on their own. */
+  evolucionAuto: boolean;
+}
+
+export interface CreadorCuenta {
+  id: string;
+  activa: boolean;
+  principal: boolean;
+  conectado: boolean;
+  handle: string;
+  nombrePerfil: string;
+  seguidores: number;
+  nicho: string;
+}
+
+export interface CreadorAnalisisEstado {
+  activo: boolean;
+  tipo: string;
+  pasos: { clave: string; texto: string; estado: 'pendiente' | 'activo' | 'listo' | 'error'; detalle?: string }[];
+  resumen: string;
+  aviso: string;
+  conIA: boolean;
+  terminado: string | null;
+}
+
+export interface CreadorAprendizaje {
+  creados: number;
+  medidos: number;
+  videos: {
+    proyectoId: string;
+    titulo: string;
+    formula: string;
+    fecha: string;
+    resultado: { url: string; vistas: number; ratio: number; guardadosPct: number; nivel: 'funciono' | 'normal' | 'flojo' } | null;
+  }[];
+  ajustes: { id: string; fecha: string; motivo: string; resumen: string; despues: Record<string, unknown> }[];
 }
 
 export interface CreadorTikTokCuenta {
@@ -228,6 +268,10 @@ export interface CreadorGrafoComprobacion {
 
 export interface CreadorEstadoPublico {
   listo: boolean;
+  cuentaId: string;
+  cuentas: CreadorCuenta[];
+  analisis?: CreadorAnalisisEstado;
+  aprendizaje?: CreadorAprendizaje;
   conectandoChrome?: boolean;
   conectandoStudio?: boolean;
   studioSync?: { activo: boolean; fase: string; error: string; aviso: string; terminado: string | null };
@@ -692,6 +736,8 @@ export interface VideoProject {
   workTimeEntries?: WorkTimeEntry[];
   /** Modo Creador de Contenido: activa investigación de tendencias, análisis de cuenta TikTok propia y recomendaciones pre-video. */
   modoCreador?: boolean;
+  /** TikTok account this video is made for; projects without it belong to the first account. */
+  creadorCuentaId?: string;
   creadorRecomendacion?: CreadorRecomendacion | null;
   creadorRecomendacionAprobada?: boolean;
   /** Estado del flujo de 5 fases para Video Propio (croquis B/N, grabaciones subidas y fase actual). */
