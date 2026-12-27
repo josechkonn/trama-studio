@@ -81,6 +81,7 @@ export const CONFIG_DEFECTO = {
     conectado: false,
     metodo: null, // 'chrome' | 'handle' | 'api' | 'importado' | null
     handle: '',
+    handleAnterior: '', // whose data stays here after disconnecting
     nombrePerfil: '',
     seguidores: 0,
     ultimaSincronizacion: null,
@@ -206,6 +207,7 @@ export function leerConfigCreador(appSupport) {
       conectado: Boolean(tiktokRaw.conectado),
       metodo: tiktokRaw.metodo || null,
       handle: normalizarHandle(tiktokRaw.handle || ''),
+      handleAnterior: normalizarHandle(tiktokRaw.handleAnterior || ''),
       nombrePerfil: String(tiktokRaw.nombrePerfil || '').trim(),
       seguidores: Number.isFinite(Number(tiktokRaw.seguidores)) ? Number(tiktokRaw.seguidores) : 0,
       ultimaSincronizacion: tiktokRaw.ultimaSincronizacion || null,
@@ -293,25 +295,32 @@ export function guardarConfigCreador(parcial = {}, appSupport) {
 
 const mismoHandle = (a, b) => normalizarHandle(a).toLowerCase() === normalizarHandle(b).toLowerCase()
 
-/** Starts an empty account; it inherits only country and language. Reuses the current one while it is still unconnected. */
-export function prepararCuentaNueva(appSupport) {
-  const actual = cuentaCreadorActual(appSupport)
-  const { tiktok, nicho } = leerConfigCreador(appSupport)
-  if (!tiktok.conectado) return { id: actual, creada: false }
-  const libre = listarCuentasCreador(appSupport).find((c) => !c.conectado)
+/**
+ * Starts an empty account; it inherits only country and language. A slot that never had a TikTok account is
+ * reused, and one that was disconnected goes back only to its own @handle. `ocupada(id)` marks the slots that
+ * are already waiting for another connection.
+ */
+export function prepararCuentaNueva(appSupport, { handle = '', ocupada = () => false } = {}) {
+  const { nicho } = leerConfigCreador(appSupport)
+  const libre = listarCuentasCreador(appSupport)
+    .sort((a, b) => Number(b.activa) - Number(a.activa))
+    .find((c) => !c.conectado && !ocupada(c.id) && (!c.handleAnterior || mismoHandle(c.handleAnterior, handle)))
   if (libre) return { id: libre.id, creada: false }
   const id = crearCuentaCreador(appSupport)
   conCuentaCreador(id, () => guardarConfigCreador({ nicho: { pais: nicho.pais, idioma: nicho.idioma } }, appSupport))
   return { id, creada: true }
 }
 
-/** Refuses a @handle that would mix two TikTok accounts in the data of the one in use. */
-export function comprobarHandleDeCuenta(handle, appSupport) {
+/**
+ * Refuses a @handle that would mix two TikTok accounts in the data of the one in use. `renombrar` accepts a
+ * different one because the user typed it for this same account (a typo or a new username).
+ */
+export function comprobarHandleDeCuenta(handle, appSupport, { renombrar = false } = {}) {
   const nuevo = normalizarHandle(handle)
   if (!nuevo) return
   const actual = cuentaCreadorActual(appSupport)
   const { tiktok } = leerConfigCreador(appSupport)
-  if (tiktok.conectado && tiktok.handle && !mismoHandle(tiktok.handle, nuevo)) {
+  if (!renombrar && tiktok.conectado && tiktok.handle && !mismoHandle(tiktok.handle, nuevo)) {
     throw new Error(`Esa sesión es de ${nuevo}, pero aquí está la cuenta ${tiktok.handle}. Usa «Agregar cuenta» para conectar ${nuevo} por separado.`)
   }
   for (const { id } of leerRegistroCuentas(appSupport).cuentas) {
@@ -345,6 +354,7 @@ export function listarCuentasCreador(appSupport) {
       principal: id === CUENTA_PRINCIPAL,
       conectado: tiktok.conectado,
       handle: tiktok.handle,
+      handleAnterior: tiktok.handleAnterior,
       nombrePerfil: tiktok.nombrePerfil,
       seguidores: tiktok.seguidores,
       nicho: nicho.nombre

@@ -145,6 +145,7 @@ export function crearAnalisisCuentas({ appSupport, motor, pedirIA, alTerminar = 
    */
   function analizar({ relato, correccion = '', modelo = '' } = {}) {
     if (estado().activo) return Promise.resolve({ ocupado: true })
+    const primera = !leerConfigCreador(appSupport).nicho.nombre && !leerAprendizaje(appSupport).ajustes.length
     if (typeof relato === 'string') guardarConfigCreador({ nicho: { relato } }, appSupport)
     const pasos = [
       ...(correccion ? [] : [['metricas', 'Leer tus videos y métricas']]),
@@ -171,6 +172,8 @@ export function crearAnalisisCuentas({ appSupport, motor, pedirIA, alTerminar = 
           e.aviso = `La IA no respondió (${String(error?.message || error).split('\n')[0].slice(0, 160).replace(/\.$/, '')}).`
         }
         const cambios = limpiarPropuesta(respuesta || {})
+        // Only the first analysis of an account may set where it speaks from; later it is the user's choice.
+        if (!primera) { delete cambios.pais; delete cambios.idioma }
         e.conIA = Boolean(cambios.nombre || cambios.keywords)
         if (!e.conIA && correccion) throw new Error('No se pudo aplicar tu corrección. Inténtalo otra vez.')
         if (!e.conIA) e.aviso = `${e.aviso} El nicho se dedujo solo de tus textos y hashtags: conecta una IA y vuelve a analizar para completarlo.`.trim()

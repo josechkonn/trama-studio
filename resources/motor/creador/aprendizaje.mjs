@@ -15,20 +15,31 @@ const DIA_MS = 86_400_000
 /** Niche fields the AI may change; the user's own text and hand-picked references are never in here. */
 export const CAMPOS_AJUSTABLES = ['nombre', 'descripcion', 'audiencia', 'pais', 'idioma', 'keywords', 'hashtags', 'estrategia']
 
-export function leerAprendizaje(appSupport) {
+const leerCrudo = (appSupport) => {
   const { aprendizaje } = rutasCreador(appSupport)
-  const raw = existsSync(aprendizaje) ? JSON.parse(readFileSync(aprendizaje, 'utf8')) : {}
-  // A project moved to another account stops teaching this one.
+  return existsSync(aprendizaje) ? JSON.parse(readFileSync(aprendizaje, 'utf8')) : {}
+}
+
+/** Whether the project of a record still belongs to the account in use. */
+const esDeEstaCuenta = (appSupport) => {
   const actual = cuentaCreadorActual(appSupport)
-  const videos = (raw.videos || []).filter((v) => (cuentaAsignadaAProyecto(appSupport, v.proyectoId) || actual) === actual)
+  return (v) => (cuentaAsignadaAProyecto(appSupport, v.proyectoId) || actual) === actual
+}
+
+export function leerAprendizaje(appSupport) {
+  const raw = leerCrudo(appSupport)
+  // A project moved to another account stops teaching this one.
+  const videos = (raw.videos || []).filter(esDeEstaCuenta(appSupport))
   return { videos, ajustes: raw.ajustes || [], huella: raw.huella || '' }
 }
 
 export function guardarAprendizaje(datos, appSupport) {
   const { aprendizaje } = rutasCreador(appSupport)
+  const propio = esDeEstaCuenta(appSupport)
+  const videos = [...datos.videos, ...(leerCrudo(appSupport).videos || []).filter((v) => !propio(v))]
   mkdirSync(dirname(aprendizaje), { recursive: true })
   const tmp = `${aprendizaje}.${process.pid}.tmp`
-  writeFileSync(tmp, JSON.stringify({ ...datos, videos: datos.videos.slice(0, 200), ajustes: datos.ajustes.slice(0, 40) }, null, 2))
+  writeFileSync(tmp, JSON.stringify({ ...datos, videos: videos.slice(0, 200), ajustes: datos.ajustes.slice(0, 40) }, null, 2))
   renameSync(tmp, aprendizaje)
 }
 
@@ -51,7 +62,13 @@ export function registrarVideoCreado(entrada, appSupport) {
   return video
 }
 
-const maduro = (v, ahora) => !v.publicadoEn || ahora - Date.parse(v.publicadoEn) >= HORAS_PARA_MEDIR * 3600_000
+/** When a video was published, in ms. Without a date, TikTok ids carry it in their high 32 bits. */
+function publicadoMs(v) {
+  if (v.publicadoEn) return Date.parse(v.publicadoEn)
+  const segundos = /^\d{15,20}$/.test(String(v.id)) ? Number(BigInt(v.id) >> 32n) : 0
+  return segundos > 1.4e9 ? segundos * 1000 : null
+}
+const maduro = (v, ahora) => publicadoMs(v) === null || ahora - publicadoMs(v) >= HORAS_PARA_MEDIR * 3600_000
 
 /** Published videos old enough to judge. */
 export const videosMedibles = (appSupport, ahora = Date.now()) =>
@@ -71,7 +88,7 @@ export function medirResultados(appSupport, ahora = Date.now()) {
     if (!publicado && !video.resultado) {
       let mejor = 0
       for (const p of publicados) {
-        if (usados.has(p.id) || (p.publicadoEn && Date.parse(p.publicadoEn) < Date.parse(video.fecha) - DIA_MS)) continue
+        if (usados.has(p.id) || publicadoMs(p) === null || publicadoMs(p) < Date.parse(video.fecha) - DIA_MS) continue
         const parecido = coincidenciaTexto(`${video.titulo} ${video.tema} ${video.hook}`, `${p.titulo || ''} ${p.descripcion || ''}`)
         if (parecido > mejor) { mejor = parecido; publicado = p }
       }

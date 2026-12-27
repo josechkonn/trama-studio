@@ -67,7 +67,7 @@ import {
   eliminarCuentaCreador,
   prepararCuentaNueva
 } from './resources/motor/creador/config.mjs';
-import { activarCuentaCreador, asignarProyectoACuenta, conCuentaCreador, cuentaAsignadaAProyecto, cuentaCreadorActual, cuentaUsaYouTube, existeCuenta, filtroProyectosDeCuenta } from './resources/motor/creador/cuentas.mjs';
+import { CUENTA_PRINCIPAL, activarCuentaCreador, asignarProyectoACuenta, conCuentaCreador, cuentaAsignadaAProyecto, cuentaCreadorActual, cuentaUsaYouTube, existeCuenta, filtroProyectosDeCuenta } from './resources/motor/creador/cuentas.mjs';
 import { crearAnalisisCuentas } from './resources/motor/creador/analisis-cuenta.mjs';
 import { bloqueAprendizaje, deshacerUltimoAjuste, feedbackDeVideo, registrarVideoCreado, resumenAprendizaje } from './resources/motor/creador/aprendizaje.mjs';
 import { evaluarConceptoYRecomendar, analizarCuentaPropia } from './resources/motor/creador/algoritmo.mjs';
@@ -115,7 +115,7 @@ import { generarEjemplosVozCroquis } from './resources/motor/video-propio/ejempl
 import { crearTranscriptor } from './resources/motor/medicion.mjs';
 import { registrarLaboratorio } from './resources/motor/laboratorio/rutas.mjs';
 import cors from 'cors';
-import { existsSync, createReadStream, createWriteStream, statSync, readFileSync, readdirSync, writeFileSync, realpathSync, mkdirSync, renameSync } from 'node:fs';
+import { existsSync, rmSync, createReadStream, createWriteStream, statSync, readFileSync, readdirSync, writeFileSync, realpathSync, mkdirSync, renameSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import { pipeline } from 'node:stream/promises';
 import { exec, execFile, spawn } from 'node:child_process';
@@ -290,6 +290,8 @@ app.use('/api', (req, res, next) => {
     const id = existe ? pedida : existeCuenta(APP_SUPPORT, delProyecto) ? delProyecto : cuentaCreadorActual(APP_SUPPORT);
     conCuentaCreador(id, next);
   } catch (e) {
+    // A damaged account file only stops what needs an account.
+    if (!req.path.startsWith('/creador/') && !req.body?.modoCreador) return next();
     res.status(500).json({ success: false, error: `No se pudieron leer tus cuentas de TikTok: ${e.message}` });
   }
 });
@@ -834,7 +836,8 @@ const analisisCuentas = crearAnalisisCuentas({
 
 // Records what a finished Modo Creador video tried, starts the review of results and returns the feedback for the chat.
 function aprenderDeVideo(body, video) {
-  if (!body.modoCreador) return '';
+  // The account may have been removed while the video was being made.
+  if (!body.modoCreador || !existeCuenta(APP_SUPPORT, cuentaCreadorActual(APP_SUPPORT))) return '';
   try {
     const registrado = registrarVideoCreado({ proyectoId: body.projectId, ...video }, APP_SUPPORT);
     analisisCuentas.mejorar({ modelo: body.model });
@@ -854,7 +857,9 @@ app.post('/api/creador/cuentas/conectar', async (req, res) => {
   let cuenta = null;
   const fallo = (error) => {
     conexionesCreador.set(cuenta.id, { estado: 'error', error });
-    if (cuenta.creada) try { conCuentaCreador(cuenta.id, () => eliminarCuentaCreador(APP_SUPPORT)); } catch {}
+    if (cuenta.creada) try {
+      conCuentaCreador(cuenta.id, () => { if (!leerConfigCreador(APP_SUPPORT).tiktok.conectado) eliminarCuentaCreador(APP_SUPPORT); });
+    } catch {}
   };
   const conectada = () => {
     conexionesCreador.set(cuenta.id, { estado: 'conectada' });
@@ -862,7 +867,7 @@ app.post('/api/creador/cuentas/conectar', async (req, res) => {
     analisisCuentas.analizar({ modelo });
   };
   try {
-    cuenta = prepararCuentaNueva(APP_SUPPORT);
+    cuenta = prepararCuentaNueva(APP_SUPPORT, { handle, ocupada: (id) => conexionesCreador.get(id)?.estado === 'esperando' });
     conexionesCreador.set(cuenta.id, { estado: 'esperando' });
     await conCuentaCreador(cuenta.id, async () => {
       if (String(relato).trim()) guardarConfigCreador({ nicho: { relato } }, APP_SUPPORT);
@@ -908,7 +913,10 @@ app.delete('/api/creador/cuentas/:id', (req, res) => {
   try {
     conCuentaCreador(id, () => {
       if (motorCreador.estaOcupada() || analisisCuentas.estado().activo) throw new Error('TRAMA está leyendo o analizando esta cuenta. Espera a que termine y vuelve a intentarlo.');
+      if ([...activeRuns.keys()].some((p) => cuentaAsignadaAProyecto(APP_SUPPORT, p) === id)) throw new Error('Se está haciendo un video con esta cuenta. Espera a que termine o detenlo y vuelve a intentarlo.');
       eliminarCuentaCreador(APP_SUPPORT);
+      // Its notes go too. The first account shares its folder with the memory of the whole studio, so that one stays.
+      if (id !== CUENTA_PRINCIPAL) rmSync(rutaBovedaMemoria(workspaceConfig.rootPath || getDefaultWorkspace()), { recursive: true, force: true, maxRetries: 3 });
     });
     conexionesCreador.delete(id);
     conCuentaCreador(null, () => res.json({ success: true, ...estadoCreadorCompleto() }));

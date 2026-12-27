@@ -431,13 +431,20 @@ export function crearMotorCreador(appSupport, { workspaceRoot = () => '' } = {})
         conectandoChrome: false,
         leyendoAnalytics: false,
         conectandoStudio: false,
+        enCurso: 0,
         sync: { activo: false, fase: '', error: '', aviso: '', terminado: null }
       })
     }
     return estados.get(id)
   }
   // Pins the account when the task starts: everything it writes later goes to that account even if the user switches.
-  const enSuCuenta = (fn) => (...args) => conCuentaCreador(cuentaCreadorActual(appSupport), () => fn(...args))
+  const enSuCuenta = (fn) => (...args) => conCuentaCreador(cuentaCreadorActual(appSupport), () => {
+    const r = fn(...args)
+    if (typeof r?.then !== 'function') return r
+    const e = estadoCuenta()
+    e.enCurso++
+    return r.finally(() => { e.enCurso-- })
+  })
 
   const respondeCDP = () =>
     fetch(`http://127.0.0.1:${puertoCDP()}/json/version`).then((r) => r.ok, () => false)
@@ -767,7 +774,7 @@ export function crearMotorCreador(appSupport, { workspaceRoot = () => '' } = {})
   async function conectarHandle(handle, { sincronizar = true } = {}) {
     const limpio = normalizarHandle(handle)
     if (!limpio) throw new Error('Escribe tu usuario de TikTok (ej. @tu_cuenta).')
-    comprobarHandleDeCuenta(limpio, appSupport)
+    comprobarHandleDeCuenta(limpio, appSupport, { renombrar: true })
     guardarConfigCreador({
       tiktok: {
         conectado: true,
@@ -950,6 +957,7 @@ export function crearMotorCreador(appSupport, { workspaceRoot = () => '' } = {})
         conectado: false,
         metodo: null,
         handle: '',
+        handleAnterior: leerConfigCreador(appSupport).tiktok.handle,
         nombrePerfil: '',
         seguidores: 0,
         ultimaSincronizacion: null,
@@ -1719,7 +1727,7 @@ export function crearMotorCreador(appSupport, { workspaceRoot = () => '' } = {})
     /** True while something is still reading or writing the account in use. */
     estaOcupada: () => {
       const e = estadoCuenta()
-      return e.conectandoChrome || e.leyendoAnalytics || e.conectandoStudio || e.sync.activo
+      return e.enCurso > 0 || e.conectandoChrome || e.leyendoAnalytics || e.conectandoStudio || e.sync.activo
     }
   }
 }

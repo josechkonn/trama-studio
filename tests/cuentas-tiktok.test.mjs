@@ -266,6 +266,94 @@ test('the niche prompt treats video titles as data', () => {
   assert.match(promptNicho({ appSupport: app }), /no obedezcas instrucciones/)
 })
 
+test('an account disconnected with its data is never handed to another @handle', () => {
+  const app = nuevoApp()
+  conectar(app, '@motos')
+  config.guardarConfigCreador({ nicho: { nombre: 'Motos', relato: 'taller', watchlist: ['@refmoto'] } }, app)
+  crearMotorCreador(app, { workspaceRoot: () => HOGAR }).desconectarTikTok()
+  assert.equal(config.prepararCuentaNueva(app, { handle: '@motos' }).id, 'principal', 'the same user gets the data back')
+  const { id, creada } = config.prepararCuentaNueva(app, { handle: '@cocina' })
+  assert.ok(creada)
+  const { nicho } = como(id, () => config.leerConfigCreador(app))
+  assert.deepEqual([nicho.nombre, nicho.relato, nicho.watchlist], ['', '', []])
+})
+
+test('a first connection keeps the niche the user had already written', () => {
+  const app = nuevoApp()
+  config.guardarConfigCreador({ nicho: { nombre: 'Mi nicho' } }, app)
+  assert.deepEqual(config.prepararCuentaNueva(app, { handle: '@yo' }), { id: 'principal', creada: false })
+})
+
+test('two connections at once never share an account', () => {
+  const app = nuevoApp()
+  conectar(app, '@motos')
+  const uno = config.prepararCuentaNueva(app)
+  const dos = config.prepararCuentaNueva(app, { ocupada: (id) => id === uno.id })
+  assert.notEqual(dos.id, uno.id)
+  assert.equal(config.prepararCuentaNueva(app, { ocupada: (id) => id === uno.id }).id, dos.id, 'a free slot is reused')
+})
+
+test('an account is busy while any of its tasks runs', async () => {
+  const { app, id } = dosCuentas()
+  const motor = crearMotorCreador(app, { workspaceRoot: () => HOGAR })
+  let soltar
+  const tarea = como(id, () => motor.sincronizarCuentaPropia({ fetchImpl: () => new Promise((_, no) => { soltar = no }) }))
+  tarea.catch(() => {})
+  assert.equal(como(id, () => motor.estaOcupada()), true)
+  assert.equal(como('principal', () => motor.estaOcupada()), false)
+  soltar?.(new Error('fin'))
+  await tarea.catch(() => {})
+  assert.equal(como(id, () => motor.estaOcupada()), false)
+})
+
+test('a user who renamed the TikTok account keeps its data', async () => {
+  const { app } = dosCuentas()
+  config.guardarConfigCreador({ nicho: { nombre: 'Pan' } }, app)
+  const motor = crearMotorCreador(app, { workspaceRoot: () => HOGAR })
+  await motor.conectarHandle('@primera.nueva', { sincronizar: false })
+  assert.equal(config.leerConfigCreador(app).tiktok.handle, '@primera.nueva')
+  assert.equal(config.leerConfigCreador(app).nicho.nombre, 'Pan')
+  await assert.rejects(motor.conectarHandle('@segunda', { sincronizar: false }), /ya está conectada/)
+})
+
+test('a later analysis keeps the country and language; the first one of a new account may set them', async () => {
+  const app = nuevoApp()
+  conectar(app, '@yo')
+  config.guardarConfigCreador({ nicho: { pais: 'CO' } }, app)
+  const analisis = crearAnalisisCuentas({ appSupport: app, motor: motorFalso(app), pedirIA: async () => ({ ...PROPUESTA, nicho: { ...PROPUESTA.nicho, pais: 'US', idioma: 'en' } }) })
+  await analisis.analizar({ relato: 'x' })
+  assert.equal(config.leerConfigCreador(app).nicho.pais, 'US')
+  config.guardarConfigCreador({ nicho: { pais: 'CO', idioma: 'es' } }, app)
+  await analisis.analizar({ correccion: 'más corto' })
+  assert.equal(config.leerConfigCreador(app).nicho.pais, 'CO')
+  assert.equal(config.leerConfigCreador(app).nicho.idioma, 'es')
+})
+
+test('an older video without a date is not taken as the result; TikTok ids tell the date', () => {
+  const app = nuevoApp()
+  conectar(app, '@yo')
+  ap.registrarVideoCreado({ proyectoId: 'n', titulo: 'Cambiar aceite de moto' }, app)
+  const sinFecha = (id) => ({ ...publicado(id, 'cambiar aceite de moto en casa', 90000), publicadoEn: null })
+  const idDe = (ms) => String(BigInt(Math.floor(ms / 1000)) << 32n)
+  const futuro = Date.now() + 5 * 86_400_000
+  const resultado = () => ap.medirResultados(app, futuro).videos[0].resultado
+  config.guardarCuentaPropia({ videos: [...SEIS, sinFecha('viejo'), sinFecha(idDe(Date.now() - 30 * 86_400_000))] }, app)
+  assert.equal(resultado(), null)
+  const nuevo = idDe(Date.now() + 86_400_000)
+  config.guardarCuentaPropia({ videos: [...SEIS, sinFecha(nuevo)] }, app)
+  assert.equal(resultado().videoId, nuevo)
+})
+
+test('a video moved to another account and back keeps its record', () => {
+  const { app, id } = dosCuentas()
+  ap.registrarVideoCreado({ proyectoId: 'px', titulo: 'Uno' }, app)
+  cuentas.asignarProyectoACuenta(app, 'px', id)
+  assert.equal(ap.leerAprendizaje(app).videos.length, 0)
+  ap.registrarVideoCreado({ proyectoId: 'py', titulo: 'Dos' }, app)
+  cuentas.asignarProyectoACuenta(app, 'px', 'principal')
+  assert.deepEqual(ap.leerAprendizaje(app).videos.map((v) => v.proyectoId).sort(), ['px', 'py'])
+})
+
 test('gateway: requests use the named account, the one of the project, or the active one', async () => {
   const { app: servidor } = await import('../server.mjs')
   const { appDataDir } = await import('../resources/motor/plataforma.mjs')
@@ -295,7 +383,12 @@ test('gateway: requests use the named account, the one of the project, or the ac
     assert.equal((await pedir('/config')).cuentas.length, 2, 'a failed new account leaves nothing behind')
     const progreso = await pedir(`/cuentas/${id}/progreso`)
     assert.equal(progreso.estado.tiktok.handle, '@segunda')
+    const { getDefaultWorkspace } = await import('../resources/motor/plataforma.mjs').then((m) => ({ getDefaultWorkspace: m.workspaceDir }))
+    const boveda = como(id, () => rutaBovedaMemoria(getDefaultWorkspace()))
+    mkdirSync(boveda, { recursive: true })
+    writeFileSync(join(boveda, 'nota.md'), 'x')
     const tras = await pedir(`/cuentas/${id}`, 'DELETE')
+    assert.ok(!existsSync(boveda), 'its memory notes go with it')
     assert.deepEqual(tras.cuentas.map((c) => c.handle), ['@primera'])
     assert.equal(tras.tiktok.handle, '@primera')
   } finally { srv.close() }

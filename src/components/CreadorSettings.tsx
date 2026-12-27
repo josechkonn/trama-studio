@@ -128,6 +128,7 @@ export const CreadorSettings: React.FC<CreadorSettingsProps> = ({ t, btnPrimary,
 
   // Cuenta de TikTok propia
   const [tiktokHandleInput, setTiktokHandleInput] = useState('');
+  const [cambiandoUsuario, setCambiandoUsuario] = useState(false);
   const [mostrarImportador, setMostrarImportador] = useState(false);
   const [importTexto, setImportTexto] = useState('');
 
@@ -303,14 +304,14 @@ export const CreadorSettings: React.FC<CreadorSettingsProps> = ({ t, btnPrimary,
       'Perfil del nicho y radar guardados.'
     );
 
-  const conectarTikTok = async (metodo: 'chrome') => {
+  const conectarTikTok = async (metodo: 'chrome' | 'handle') => {
     setOcupado(`tiktok:${metodo}`);
     setFeedback(null);
     try {
       const r = await pedir(`${API}/api/creador/tiktok/conectar`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ metodo, handle: tiktokHandleInput, model: modeloElegido() })
+        body: JSON.stringify({ metodo, handle: metodo === 'handle' ? tiktokHandleInput : estado?.tiktok?.handle, model: modeloElegido() })
       });
       const d = await r.json();
       if (!r.ok || !d.success) throw new Error(d.error || 'No se pudo conectar TikTok.');
@@ -375,7 +376,7 @@ export const CreadorSettings: React.FC<CreadorSettingsProps> = ({ t, btnPrimary,
       const r = await pedir(`${API}/api/creador/tiktok/importar`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ contenido: importTexto, handle: tiktokHandleInput })
+        body: JSON.stringify({ contenido: importTexto, handle: estado?.tiktok?.handle })
       });
       const d = await r.json();
       if (!r.ok || !d.success) throw new Error(d.error || 'No se pudo importar.');
@@ -409,8 +410,8 @@ export const CreadorSettings: React.FC<CreadorSettingsProps> = ({ t, btnPrimary,
 
   const usarCuenta = (id: string) => accionCuenta(`cuenta:${id}`, () => pedirCreador('/cuentas/activar', { method: 'POST', body: { id } }));
 
-  const quitarCuenta = (id: string, nombre: string) => {
-    if (!window.confirm(`¿Quitar ${nombre}? Se borrarán de este equipo su sesión, sus métricas, su nicho, sus referencias y lo que TRAMA aprendió de ella. No se puede deshacer. Tus videos y tu cuenta de TikTok no se tocan.`)) return;
+  const quitarCuenta = (id: string, nombre: string, principal: boolean) => {
+    if (!window.confirm(`¿Quitar ${nombre}? Se borrarán de este equipo su sesión, sus métricas, su nicho, sus referencias y lo que TRAMA aprendió de ella${principal ? ' (las notas de Memoria de tu carpeta de trabajo se conservan)' : ', incluidas sus notas de Memoria'}. No se puede deshacer. Tus videos y tu cuenta de TikTok no se tocan.`)) return;
     void accionCuenta(`cuenta:${id}`, () => pedirCreador(`/cuentas/${id}`, { method: 'DELETE' }), `${nombre} se quitó de TRAMA.`);
   };
 
@@ -586,7 +587,7 @@ export const CreadorSettings: React.FC<CreadorSettingsProps> = ({ t, btnPrimary,
                 {c.id === estado?.cuentaId
                   ? <Status t={t} ok>En uso</Status>
                   : <button type="button" onClick={() => usarCuenta(c.id)} disabled={!!ocupado} className={btnGhost}>Usar</button>}
-                <button type="button" onClick={() => quitarCuenta(c.id, c.handle || 'esta cuenta')} disabled={!!ocupado} className={btnGhost} aria-label={`Quitar ${c.handle}`}>
+                <button type="button" onClick={() => quitarCuenta(c.id, c.handle || 'esta cuenta', c.principal)} disabled={!!ocupado} className={btnGhost} aria-label={`Quitar ${c.handle}`}>
                   <Trash2 className="w-3.5 h-3.5" />
                 </button>
               </Row>
@@ -671,11 +672,31 @@ export const CreadorSettings: React.FC<CreadorSettingsProps> = ({ t, btnPrimary,
                     Volver a iniciar sesión
                   </button>
                 )}
+                {estado?.tiktok?.conectado && (
+                  <button type="button" onClick={() => setCambiandoUsuario((v) => !v)} aria-expanded={cambiandoUsuario} className={btnGhost}>
+                    Cambiar @usuario
+                  </button>
+                )}
                 <button type="button" onClick={() => setMostrarImportador((v) => !v)} className={btnGhost}>
                   <Upload className="w-3.5 h-3.5" />
                   Importar CSV
                 </button>
               </div>
+
+              {cambiandoUsuario && (
+                <div className="space-y-2 pt-2 border-t border-white/[0.06]">
+                  <label className="block space-y-1">
+                    <span className={`text-xs ${t.muted}`}>Solo si esta misma cuenta cambió de nombre en TikTok o lo escribiste mal. Para otra cuenta usa «Agregar cuenta».</span>
+                    <input type="text" value={tiktokHandleInput} onChange={(e) => setTiktokHandleInput(e.target.value)} placeholder="@tu_usuario" className={inputCls} />
+                  </label>
+                  <div className="flex justify-end">
+                    <button type="button" onClick={async () => { await conectarTikTok('handle'); setCambiandoUsuario(false); }} disabled={!!ocupado || !tiktokHandleInput.trim()} className={btnPrimary}>
+                      {ocupado === 'tiktok:handle' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
+                      Guardar usuario
+                    </button>
+                  </div>
+                </div>
+              )}
 
               {mostrarImportador && (
                 <div className="space-y-2 pt-2 border-t border-white/[0.06]">
