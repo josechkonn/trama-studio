@@ -62,8 +62,14 @@ import {
   leerCuentaPropia,
   leerUltimoPulso,
   leerBibliotecaFormulas,
-  detectarBinariosLocales
+  detectarBinariosLocales,
+  comprobarHandleDeCuenta,
+  eliminarCuentaCreador,
+  prepararCuentaNueva
 } from './resources/motor/creador/config.mjs';
+import { activarCuentaCreador, asignarProyectoACuenta, conCuentaCreador, cuentaAsignadaAProyecto, cuentaCreadorActual, cuentaUsaYouTube, existeCuenta, filtroProyectosDeCuenta } from './resources/motor/creador/cuentas.mjs';
+import { crearAnalisisCuentas } from './resources/motor/creador/analisis-cuenta.mjs';
+import { bloqueAprendizaje, deshacerUltimoAjuste, feedbackDeVideo, registrarVideoCreado, resumenAprendizaje } from './resources/motor/creador/aprendizaje.mjs';
 import { evaluarConceptoYRecomendar, analizarCuentaPropia } from './resources/motor/creador/algoritmo.mjs';
 import { crearMotorCreador, leerHistorialTrama } from './resources/motor/creador/tiktok.mjs';
 import { crearMotorYouTube, leerCuentaYouTube } from './resources/motor/creador/youtube.mjs';
@@ -272,6 +278,21 @@ app.use((req, res, next) => {
 });
 app.use(cors({ origin: (origin, cb) => cb(null, !origin || esLocal(origin)) }));
 app.use(express.json({ limit: '100mb' }));
+// Every request works with one TikTok account from start to end: the one it names, the one of its project, or the active one.
+app.use('/api', (req, res, next) => {
+  try {
+    const pedida = String(req.body?.creadorCuentaId || req.query.creadorCuentaId || '');
+    const existe = existeCuenta(APP_SUPPORT, pedida);
+    if (pedida && !existe && (req.path.startsWith('/creador/') || req.body?.modoCreador)) {
+      return res.status(404).json({ success: false, error: 'La cuenta de TikTok de este video ya no está conectada. Elige otra.' });
+    }
+    const delProyecto = cuentaAsignadaAProyecto(APP_SUPPORT, req.body?.projectId || req.query.projectId);
+    const id = existe ? pedida : existeCuenta(APP_SUPPORT, delProyecto) ? delProyecto : cuentaCreadorActual(APP_SUPPORT);
+    conCuentaCreador(id, next);
+  } catch (e) {
+    res.status(500).json({ success: false, error: `No se pudieron leer tus cuentas de TikTok: ${e.message}` });
+  }
+});
 const codexConnection = registerCodexRoutes(app);
 process.once('exit', () => codexConnection.close());
 const claudeCode = registerClaudeCodeRoutes(app);
@@ -763,9 +784,158 @@ const estadoCreadorCompleto = () => {
           paneles: Object.keys(studio.paneles || {})
         }
       : null,
+    analisis: analisisCuentas.estado(),
+    aprendizaje: resumenAprendizaje(APP_SUPPORT),
     ...estadoPublicoCreador(APP_SUPPORT)
   };
 };
+
+const sincronizarMemoriaCreador = () => sincronizarGrafoMemoria({ appSupportDir: APP_SUPPORT, workspaceRoot: workspaceConfig.rootPath || getDefaultWorkspace() });
+
+// Asks the chosen AI and, if it is not available, the other connected ones.
+async function pedirIACreador(texto, { modelo = '', etiqueta = 'nicho' } = {}) {
+  const intentar = async (model) => {
+    const r = await ejecutarAcp({
+      projectId: `creador-${etiqueta}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      model: resolveAgyModel(model).baseModel, effort: 'medium', text: texto,
+      customWorkspacePath: carpeta, promptTimeoutMs: 4 * 60 * 1000
+    });
+    const json = extractJsonFromText(r?.chatText || '');
+    if (!json) throw new Error('La IA no devolvió una respuesta válida.');
+    return json;
+  };
+  const carpeta = join(workspaceConfig.rootPath || getDefaultWorkspace(), 'laboratorio');
+  await fs.mkdir(carpeta, { recursive: true });
+  const codex = async () => (await (await fetch(`http://127.0.0.1:${PORT}/api/codex/status`)).json()).models?.[0]?.id;
+  let primerError = null;
+  const probados = new Set();
+  for (const opcion of [modelo || null, 'gemini-3.8-flash', 'claude-code:default', codex]) {
+    try {
+      const model = typeof opcion === 'function' ? await opcion() : opcion;
+      if (!model || probados.has(model)) continue;
+      probados.add(model);
+      // Antigravity without a session waits minutes for a login nobody asked for.
+      if (!isCodexModel(model) && !isClaudeCodeModel(model)) {
+        const listado = await gestorCuentas.listarCuentas().catch(() => null);
+        if (listado && !listado.cuentas?.length) throw new Error('Antigravity no tiene ninguna cuenta conectada.');
+      }
+      return await intentar(model);
+    } catch (e) { primerError ||= e; }
+  }
+  throw primerError || new Error('No hay ninguna IA conectada.');
+}
+
+const analisisCuentas = crearAnalisisCuentas({
+  appSupport: APP_SUPPORT,
+  motor: motorCreador,
+  pedirIA: pedirIACreador,
+  alTerminar: sincronizarMemoriaCreador
+});
+
+// Records what a finished Modo Creador video tried, starts the review of results and returns the feedback for the chat.
+function aprenderDeVideo(body, video) {
+  if (!body.modoCreador) return '';
+  try {
+    const registrado = registrarVideoCreado({ proyectoId: body.projectId, ...video }, APP_SUPPORT);
+    analisisCuentas.mejorar({ modelo: body.model });
+    return `\n\n${feedbackDeVideo(registrado, APP_SUPPORT)}`;
+  } catch (e) {
+    console.warn('No se pudo registrar el aprendizaje del video:', e.message);
+    return '';
+  }
+}
+
+// ───── Several TikTok accounts: connect, switch, analyse and remove ─────
+// Progress of the connections, kept apart because a failed new account is removed.
+const conexionesCreador = new Map();
+
+app.post('/api/creador/cuentas/conectar', async (req, res) => {
+  const { metodo, handle = '', relato = '', model: modelo = '' } = req.body || {};
+  let cuenta = null;
+  const fallo = (error) => {
+    conexionesCreador.set(cuenta.id, { estado: 'error', error });
+    if (cuenta.creada) try { conCuentaCreador(cuenta.id, () => eliminarCuentaCreador(APP_SUPPORT)); } catch {}
+  };
+  const conectada = () => {
+    conexionesCreador.set(cuenta.id, { estado: 'conectada' });
+    activarCuentaCreador(APP_SUPPORT, cuenta.id);
+    analisisCuentas.analizar({ modelo });
+  };
+  try {
+    cuenta = prepararCuentaNueva(APP_SUPPORT);
+    conexionesCreador.set(cuenta.id, { estado: 'esperando' });
+    await conCuentaCreador(cuenta.id, async () => {
+      if (String(relato).trim()) guardarConfigCreador({ nicho: { relato } }, APP_SUPPORT);
+      if (metodo === 'handle') {
+        await motorCreador.conectarHandle(handle, { sincronizar: false });
+        conectada();
+      } else {
+        await motorCreador.conectarConChrome({ handle, onFin: (r) => (r.ok ? conectada() : fallo(r.error)) });
+      }
+    });
+    res.json({ success: true, cuentaId: cuenta.id });
+  } catch (e) {
+    if (cuenta) fallo(e.message);
+    res.status(400).json({ success: false, error: e.message });
+  }
+});
+
+app.get('/api/creador/cuentas/:id/progreso', (req, res) => {
+  const { id } = req.params;
+  const conexion = conexionesCreador.get(id) || { estado: 'conectada' };
+  if (!existeCuenta(APP_SUPPORT, id)) {
+    return res.json({ success: true, conexion: conexion.error ? conexion : { estado: 'error', error: 'Esa cuenta ya no existe.' } });
+  }
+  conCuentaCreador(id, () => {
+    try { res.json({ success: true, conexion, estado: estadoCreadorCompleto() }); }
+    catch (e) { res.status(500).json({ success: false, error: e.message }); }
+  });
+});
+
+app.post('/api/creador/cuentas/activar', (req, res) => {
+  try {
+    const id = String(req.body?.id || '');
+    activarCuentaCreador(APP_SUPPORT, id);
+    conCuentaCreador(id, () => res.json({ success: true, ...estadoCreadorCompleto() }));
+  } catch (e) {
+    res.status(400).json({ success: false, error: e.message });
+  }
+});
+
+app.delete('/api/creador/cuentas/:id', (req, res) => {
+  const { id } = req.params;
+  if (!existeCuenta(APP_SUPPORT, id)) return res.status(404).json({ success: false, error: 'Esa cuenta ya no existe.' });
+  try {
+    conCuentaCreador(id, () => {
+      if (motorCreador.estaOcupada() || analisisCuentas.estado().activo) throw new Error('TRAMA está leyendo o analizando esta cuenta. Espera a que termine y vuelve a intentarlo.');
+      eliminarCuentaCreador(APP_SUPPORT);
+    });
+    conexionesCreador.delete(id);
+    conCuentaCreador(null, () => res.json({ success: true, ...estadoCreadorCompleto() }));
+  } catch (e) {
+    res.status(409).json({ success: false, error: e.message });
+  }
+});
+
+app.post('/api/creador/analizar', (req, res) => {
+  try {
+    if (analisisCuentas.estado().activo) throw new Error('Ya se está analizando esta cuenta.');
+    const { relato, correccion, model: modelo } = req.body || {};
+    analisisCuentas.analizar({ relato, correccion: String(correccion || '').trim().slice(0, 2000), modelo });
+    res.json({ success: true, ...estadoCreadorCompleto() });
+  } catch (e) {
+    res.status(409).json({ success: false, error: e.message });
+  }
+});
+
+app.post('/api/creador/aprendizaje/deshacer', (_req, res) => {
+  try {
+    deshacerUltimoAjuste(APP_SUPPORT);
+    res.json({ success: true, ...estadoCreadorCompleto() });
+  } catch (e) {
+    res.status(400).json({ success: false, error: e.message });
+  }
+});
 
 app.get('/api/creador/config', (req, res) => {
   try {
@@ -792,9 +962,13 @@ app.post('/api/creador/api/:id', async (req, res) => {
   const clave = String(req.body?.clave || '').trim();
   if (!clave) return res.status(400).json({ success: false, error: 'Pega la clave o token.' });
   const prueba = await probarProveedorCreador(id, clave);
-  if (!prueba.ok) return res.json({ success: false, error: prueba.error, ...estadoPublicoCreador(APP_SUPPORT) });
+  if (!prueba.ok) return res.json({ success: false, error: prueba.error, ...estadoCreadorCompleto() });
   const parche = { claves: { [id]: clave } };
+  const primeraVez = id === 'tiktokToken' && !leerConfigCreador(APP_SUPPORT).tiktok.conectado;
   if (id === 'tiktokToken' && prueba.perfil) {
+    try { comprobarHandleDeCuenta(prueba.perfil.handle, APP_SUPPORT); } catch (e) {
+      return res.status(400).json({ success: false, error: e.message });
+    }
     parche.tiktok = {
       conectado: true,
       metodo: 'api',
@@ -806,19 +980,20 @@ app.post('/api/creador/api/:id', async (req, res) => {
     };
   }
   guardarConfigCreador(parche, APP_SUPPORT);
-  res.json({ success: true, detalle: prueba.detalle, ...estadoPublicoCreador(APP_SUPPORT) });
+  if (primeraVez) analisisCuentas.analizar({ modelo: req.body?.model });
+  res.json({ success: true, detalle: prueba.detalle, ...estadoCreadorCompleto() });
 });
 
 app.post('/api/creador/api/:id/probar', async (req, res) => {
   const id = req.params.id;
   const cfg = leerConfigCreador(APP_SUPPORT);
   const prueba = await probarProveedorCreador(id, cfg.claves?.[id]);
-  res.json({ success: prueba.ok, error: prueba.error, detalle: prueba.detalle, ...estadoPublicoCreador(APP_SUPPORT) });
+  res.json({ success: prueba.ok, error: prueba.error, detalle: prueba.detalle, ...estadoCreadorCompleto() });
 });
 
 app.delete('/api/creador/api/:id', (req, res) => {
   guardarConfigCreador({ claves: { [req.params.id]: '' } }, APP_SUPPORT);
-  res.json({ success: true, ...estadoPublicoCreador(APP_SUPPORT) });
+  res.json({ success: true, ...estadoCreadorCompleto() });
 });
 
 app.post('/api/creador/tiktok/conectar', async (req, res) => {
@@ -832,10 +1007,10 @@ app.post('/api/creador/tiktok/conectar', async (req, res) => {
       success: true,
       ...resultado,
       conectandoChrome: motorCreador.estaConectandoChrome(),
-      ...estadoPublicoCreador(APP_SUPPORT)
+      ...estadoCreadorCompleto()
     });
   } catch (e) {
-    res.status(400).json({ success: false, error: e.message, ...estadoPublicoCreador(APP_SUPPORT) });
+    res.status(400).json({ success: false, error: e.message, ...estadoCreadorCompleto() });
   }
 });
 
@@ -844,7 +1019,8 @@ app.post('/api/creador/tiktok/sincronizar', async (req, res) => {
     const r = await motorCreador.sincronizarTodo({
       conAnalytics: req.body?.analytics !== false,
       onFin: () => {
-        try { sincronizarGrafoMemoria({ appSupportDir: APP_SUPPORT, workspaceRoot: workspaceConfig.rootPath || getDefaultWorkspace() }); } catch {}
+        try { sincronizarMemoriaCreador(); } catch {}
+        analisisCuentas.mejorar({ modelo: req.body?.model });
       }
     });
     if (r?.sync?.error) {
@@ -879,29 +1055,29 @@ app.post('/api/creador/tiktok/importar', (req, res) => {
   try {
     const r = motorCreador.importarVideosPropios(req.body?.contenido ?? req.body?.videos, { handle: req.body?.handle });
     try { sincronizarGrafoMemoria({ appSupportDir: APP_SUPPORT, workspaceRoot: workspaceConfig.rootPath || getDefaultWorkspace() }); } catch {}
-    res.json({ success: true, ...r, ...estadoPublicoCreador(APP_SUPPORT) });
+    res.json({ success: true, ...r, ...estadoCreadorCompleto() });
   } catch (e) {
-    res.status(400).json({ success: false, error: e.message, ...estadoPublicoCreador(APP_SUPPORT) });
+    res.status(400).json({ success: false, error: e.message, ...estadoCreadorCompleto() });
   }
 });
 
 app.delete('/api/creador/tiktok/cuenta', (req, res) => {
   motorCreador.desconectarTikTok();
-  res.json({ success: true, ...estadoPublicoCreador(APP_SUPPORT) });
+  res.json({ success: true, ...estadoCreadorCompleto() });
 });
 
 app.post('/api/creador/pulso', async (req, res) => {
   try {
     const pulso = await motorCreador.ejecutarPulsoTendencias({ keywordsExtra: req.body?.keywordsExtra || [] });
-    res.json({ success: true, pulso, ...estadoPublicoCreador(APP_SUPPORT) });
+    res.json({ success: true, pulso, ...estadoCreadorCompleto() });
   } catch (e) {
-    res.status(500).json({ success: false, error: e.message, ...estadoPublicoCreador(APP_SUPPORT) });
+    res.status(500).json({ success: false, error: e.message, ...estadoCreadorCompleto() });
   }
 });
 
 app.get('/api/creador/radar', (req, res) => {
   try {
-    const estado = estadoPublicoCreador(APP_SUPPORT);
+    const estado = estadoCreadorCompleto();
     const pulso = leerUltimoPulso(APP_SUPPORT);
     const cuenta = leerCuentaPropia(APP_SUPPORT);
     const biblioteca = leerBibliotecaFormulas(APP_SUPPORT);
@@ -5743,6 +5919,7 @@ async function generarConAcp(req,res,stream) {
     const workspace = body.customWorkspacePath || workspaceConfig.rootPath;
     if (!body.projectId) throw new Error('Se requiere projectId para aislar la investigación.');
     const cwd = carpetaInvestigacion(body.projectId, workspace);
+    asignarProyectoACuenta(APP_SUPPORT, body.projectId);
     // customWorkspacePath becomes the project folder below; the planners still need the real workspace to find the style package.
     body.workspace = workspace;
     body.customWorkspacePath = cwd;
@@ -5965,7 +6142,7 @@ async function generarConAcp(req,res,stream) {
     const esVideoPropio = body.style === 'video-propio';
     const modoCreadorActivo = Boolean(body.modoCreador);
     const cfgCreador = modoCreadorActivo ? leerConfigCreador(APP_SUPPORT) : null;
-    const estadoCreador = modoCreadorActivo ? estadoPublicoCreador(APP_SUPPORT) : null;
+    const estadoCreador = modoCreadorActivo ? { ...estadoPublicoCreador(APP_SUPPORT), bloqueAprendizaje: bloqueAprendizaje(APP_SUPPORT) } : null;
 
     // Contexto de grabaciones y croquis previos si el estilo es video-propio
     const estadoVp = esVideoPropio ? await leerEstadoVideoPropio(cwd) : null;
@@ -6064,7 +6241,7 @@ async function generarConAcp(req,res,stream) {
       const conceptoBase = recPreviaCreador?.conceptoOriginal || textoUsuario || body.topic;
       const pulsoPrevio = leerUltimoPulso(APP_SUPPORT);
       const cuentaPropia = leerCuentaPropia(APP_SUPPORT);
-      const historialTrama = leerHistorialTrama(workspace);
+      const historialTrama = leerHistorialTrama(workspace, filtroProyectosDeCuenta(APP_SUPPORT));
       const analisisPropio = cuentaPropia?.videos?.length
         ? analizarCuentaPropia(cuentaPropia.videos, historialTrama)
         : cuentaPropia?.analisis || null;
@@ -6105,7 +6282,7 @@ async function generarConAcp(req,res,stream) {
         format: body.format || 'vertical',
         durationSeconds: Number(body.durationSeconds) || 60,
         estadoCreador,
-        cuentaYouTube: leerCuentaYouTube(APP_SUPPORT),
+        cuentaYouTube: cuentaUsaYouTube(APP_SUPPORT) ? leerCuentaYouTube(APP_SUPPORT) : null,
         dictamenPrevio,
         memoriaGrafo,
         memoriaContexto: memoriaContextoCreador,
@@ -6355,7 +6532,14 @@ async function generarConAcp(req,res,stream) {
             researchPath: cwd,
             source: sourceName,
             data: null,
-            chatText: resumenEntrega,
+            chatText: resumenEntrega + aprenderDeVideo(body, {
+              titulo: entrega.titulo,
+              tema: croquisExistente?.titulo || estrategiaPrevia?.temaRecomendado || entrega.titulo,
+              hook: estrategiaPrevia?.hookPropuesto,
+              formula: estrategiaPrevia?.formulaRecomendada,
+              estilo: 'video-propio',
+              duracionSeg: entrega.duration
+            }),
             opciones: opciones.length ? opciones : [
               'Ver video final en el reproductor de Entrega',
               'Darle más dinamismo y zooms al gancho inicial',
@@ -6882,7 +7066,14 @@ async function generarConAcp(req,res,stream) {
           researchPath: cwd,
           source: sourceName,
           data: null,
-          chatText: resumenEntrega,
+          chatText: resumenEntrega + aprenderDeVideo(body, {
+            titulo: entrega.titulo,
+            tema: estrategiaPrevia?.temaRecomendado || entrega.titulo,
+            hook: estrategiaPrevia?.hookPropuesto,
+            formula: estrategiaPrevia?.formulaRecomendada,
+            estilo: 'libre',
+            duracionSeg: entrega.duration
+          }),
           opciones: opciones.length ? opciones : [
             'Ver video final en el reproductor de Entrega',
             'Hacer el gancho de los primeros 3 segundos más impactante',
@@ -7382,6 +7573,14 @@ async function generarConAcp(req,res,stream) {
     } catch {}
     let {limpio,opciones}=parseTramaOpciones(data.respuestaChat||data.chatText||output.chatText);
     if (data.avisoDuracion) limpio = `${data.avisoDuracion}\n\n${limpio}`;
+    limpio += aprenderDeVideo(body, {
+      titulo: projectData.titulo,
+      tema: data.idea?.tema || body.topic,
+      hook: data.guion?.escenas?.[0]?.locucion?.slice(0, 140),
+      formula: leerEstrategiaProyecto()?.formulaRecomendada,
+      estilo: body.style,
+      duracionSeg: data.guion?.duracionEstimada || body.durationSeconds
+    });
     const result={
       success:true,
       source: isClaudeCodeModel(body.model) ? 'claude-code' : isCodexModel(body.model) ? 'codex-chatgpt' : usedDirectGemini ? 'gemini-api-direct' : 'antigravity-acp',

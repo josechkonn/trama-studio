@@ -11,6 +11,7 @@ import {
 } from '../rea-video.mjs';
 import { analizarCuentaPropia } from '../creador/algoritmo.mjs';
 import { leerConfigCreador, leerCuentaPropia } from '../creador/config.mjs';
+import { cuentaUsaYouTube } from '../creador/cuentas.mjs';
 import { analizarCuentaYouTube, cruzarTikTokYYouTube, leerCuentaYouTube } from '../creador/youtube.mjs';
 import { mcpKit } from '../kit/kit-mcp.mjs';
 import { bloqueKitParaArquitecto, resumenAprendizajesParaIA } from '../kit/aprendizajes.mjs';
@@ -128,7 +129,7 @@ export function registrarLaboratorio(app, deps) {
     }
 
     // ───── Métricas oficiales de YouTube (Shorts + Largo + Retención + Cruce con TikTok) ─────
-    const ytCuenta = deps.motorYouTube?.leerCuenta?.() || leerCuentaYouTube(appSupport);
+    const ytCuenta = cuentaUsaYouTube(appSupport) ? deps.motorYouTube?.leerCuenta?.() || leerCuentaYouTube(appSupport) : null;
     if (ytCuenta?.videos?.length) {
       const ytAna = ytCuenta.analisis || analizarCuentaYouTube(ytCuenta.videos);
       const ch = ytCuenta.canal || {};

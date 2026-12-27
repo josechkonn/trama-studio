@@ -29,14 +29,22 @@ import {
   guardarSnapshots,
   guardarUltimoPulso,
   normalizarHandle,
+  comprobarHandleDeCuenta,
   detectarBinariosLocales
 } from './config.mjs'
+import {
+  conCuentaCreador,
+  cuentaCreadorActual,
+  desplazamientoPuerto,
+  filtroProyectosDeCuenta
+} from './cuentas.mjs'
 
 const execFileAsync = promisify(execFile)
 import {
   puntuarVideos,
   agruparTendencias,
   analizarCuentaPropia,
+  coincidenciaTexto,
   compararGanchosPropios,
   verificarAlineacionNicho
 } from './algoritmo.mjs'
@@ -68,15 +76,18 @@ export function contarCookiesSesion(archivo) {
   }
 }
 
-/** Lee los últimos proyectos guardados en el workspace de TRAMA para cruzar fórmulas/estilos repetidos. */
-export function leerHistorialTrama(workspaceRoot) {
+/**
+ * Lee los últimos proyectos guardados en el workspace de TRAMA para cruzar fórmulas/estilos repetidos.
+ * `incluir(proyectoId)` deja solo los de una cuenta (ver filtroProyectosDeCuenta).
+ */
+export function leerHistorialTrama(workspaceRoot, incluir = () => true) {
   if (!workspaceRoot) return []
   const out = []
   try {
     const archivo = join(workspaceRoot, 'trama-proyectos.json')
     if (existsSync(archivo)) {
       const parsed = JSON.parse(readFileSync(archivo, 'utf8'))
-      const lista = Array.isArray(parsed) ? parsed : (Array.isArray(parsed?.proyectos) ? parsed.proyectos : [])
+      const lista = (Array.isArray(parsed) ? parsed : (Array.isArray(parsed?.proyectos) ? parsed.proyectos : [])).filter((p) => incluir(p?.id))
       if (lista.length) {
         for (const p of lista.slice(0, 15)) {
           out.push({
@@ -97,6 +108,7 @@ export function leerHistorialTrama(workspaceRoot) {
       const dir = join(workspaceRoot, 'research-projects')
       if (existsSync(dir)) {
         const carpetas = readdirSync(dir)
+          .filter((n) => incluir(n))
           .map((n) => ({ n, t: statSync(join(dir, n)).mtimeMs }))
           .sort((a, b) => b.t - a.t)
           .slice(0, 12)
@@ -407,14 +419,32 @@ async function fetchSenalesExternas(keywords = [], idioma = 'es', fetchImpl = gl
 
 export function crearMotorCreador(appSupport, { workspaceRoot = () => '' } = {}) {
   const rutas = () => rutasCreador(appSupport)
-  let conectandoChrome = false
+  const puertoCDP = () => PUERTO_CDP_TIKTOK + desplazamientoPuerto(appSupport)
+  const historialPropio = () => leerHistorialTrama(workspaceRoot(), filtroProyectosDeCuenta(appSupport))
+
+  // Each account has its own progress, so one can sync while another connects.
+  const estados = new Map()
+  const estadoCuenta = () => {
+    const id = cuentaCreadorActual(appSupport)
+    if (!estados.has(id)) {
+      estados.set(id, {
+        conectandoChrome: false,
+        leyendoAnalytics: false,
+        conectandoStudio: false,
+        sync: { activo: false, fase: '', error: '', aviso: '', terminado: null }
+      })
+    }
+    return estados.get(id)
+  }
+  // Pins the account when the task starts: everything it writes later goes to that account even if the user switches.
+  const enSuCuenta = (fn) => (...args) => conCuentaCreador(cuentaCreadorActual(appSupport), () => fn(...args))
 
   const respondeCDP = () =>
-    fetch(`http://127.0.0.1:${PUERTO_CDP_TIKTOK}/json/version`).then((r) => r.ok, () => false)
+    fetch(`http://127.0.0.1:${puertoCDP()}/json/version`).then((r) => r.ok, () => false)
 
   async function abrirChromeTikTok(urlInicial, visible = true, { conectar = true } = {}) {
     if (conectar && await respondeCDP()) {
-      const existente = await chromium.connectOverCDP(`http://127.0.0.1:${PUERTO_CDP_TIKTOK}`).catch(() => null)
+      const existente = await chromium.connectOverCDP(`http://127.0.0.1:${puertoCDP()}`).catch(() => null)
       if (existente) return existente
     }
     const exe = NAVEGADORES.find((p) => existsSync(p))
@@ -426,7 +456,7 @@ export function crearMotorCreador(appSupport, { workspaceRoot = () => '' } = {})
     }
 
     const args = [
-      `--remote-debugging-port=${PUERTO_CDP_TIKTOK}`,
+      `--remote-debugging-port=${puertoCDP()}`,
       `--user-data-dir=${perfil}`,
       '--no-first-run',
       '--no-default-browser-check',
@@ -443,7 +473,7 @@ export function crearMotorCreador(appSupport, { workspaceRoot = () => '' } = {})
       await espera(500)
       if (await respondeCDP()) {
         if (!conectar) return null
-        const b = await chromium.connectOverCDP(`http://127.0.0.1:${PUERTO_CDP_TIKTOK}`).catch(() => null)
+        const b = await chromium.connectOverCDP(`http://127.0.0.1:${puertoCDP()}`).catch(() => null)
         if (b) return b
       }
     }
@@ -650,15 +680,18 @@ export function crearMotorCreador(appSupport, { workspaceRoot = () => '' } = {})
   }
 
   /** Abre Chrome para iniciar sesión en TikTok (el usuario completa login/CAPTCHA manualmente). */
-  async function conectarConChrome({ handle = '' } = {}) {
-    if (conectandoChrome) return { conectando: true, mensaje: 'Ya se está abriendo Chrome para conectar TikTok.' }
-    conectandoChrome = true
+  async function conectarConChrome({ handle = '', onFin = () => {} } = {}) {
+    const estado = estadoCuenta()
+    if (estado.conectandoChrome) return { conectando: true, mensaje: 'Ya se está abriendo Chrome para conectar TikTok.' }
+    comprobarHandleDeCuenta(handle, appSupport)
+    estado.conectandoChrome = true
     const handleLimpio = normalizarHandle(handle)
     const urlInicio = handleLimpio ? `https://www.tiktok.com/${handleLimpio}` : 'https://www.tiktok.com/login'
 
     // Lanzamos la espera en segundo plano para responder rápido a la UI (igual que AI Studio Voz)
     ;(async () => {
       let browser = null
+      let resultado = { ok: false, error: 'No se detectó la sesión de TikTok a tiempo. Vuelve a intentarlo.' }
       try {
         browser = await abrirChromeTikTok(urlInicio, true)
         const ctx = browser.contexts()[0]
@@ -669,6 +702,7 @@ export function crearMotorCreador(appSupport, { workspaceRoot = () => '' } = {})
         let sesionActiva = false
         for (let i = 0; i < 120; i++) {
           await espera(2000)
+          if (!browser.isConnected()) throw new Error('Se cerró la ventana antes de conectar la cuenta.')
           const cookies = await ctx.cookies('https://www.tiktok.com').catch(() => [])
           const tieneSesion = cookies.some((c) => ['sessionid', 'sessionid_ss', 'sid_tt'].includes(c.name) && c.value)
           if (!tieneSesion && !handleLimpio) continue
@@ -690,6 +724,7 @@ export function crearMotorCreador(appSupport, { workspaceRoot = () => '' } = {})
         if (sesionActiva || handleFinal) {
           const perfil = handleFinal ? await leerPerfilConChrome(browser, handleFinal) : { handle: '', nombrePerfil: '', seguidores: 0, videos: [] }
           const h = normalizarHandle(perfil.handle || handleFinal)
+          comprobarHandleDeCuenta(h, appSupport)
           guardarConfigCreador({
             tiktok: {
               conectado: true,
@@ -704,15 +739,21 @@ export function crearMotorCreador(appSupport, { workspaceRoot = () => '' } = {})
           }, appSupport)
 
           if (perfil.videos.length) {
-            const historial = leerHistorialTrama(workspaceRoot())
+            const historial = historialPropio()
             const analisis = analizarCuentaPropia(perfil.videos, historial)
             guardarCuentaPropia({ actualizadoEn: new Date().toISOString(), handle: h, metodoUsado: 'chrome', videos: perfil.videos, analisis }, appSupport)
           }
+          resultado = { ok: true, handle: h }
         }
       } catch (e) {
-        guardarConfigCreador({ tiktok: { error: e.message } }, appSupport)
+        resultado = { ok: false, error: e.message }
       } finally {
-        conectandoChrome = false
+        if (!resultado.ok) {
+          guardarConfigCreador({ tiktok: { error: resultado.error } }, appSupport)
+          if (browser) await cerrarChromeTikTok(browser)
+        }
+        estado.conectandoChrome = false
+        try { onFin(resultado) } catch {}
       }
     })()
 
@@ -723,9 +764,10 @@ export function crearMotorCreador(appSupport, { workspaceRoot = () => '' } = {})
   }
 
   /** Conecta por @handle (sin abrir Chrome) e intenta sincronizar con los proveedores configurados. */
-  async function conectarHandle(handle) {
+  async function conectarHandle(handle, { sincronizar = true } = {}) {
     const limpio = normalizarHandle(handle)
     if (!limpio) throw new Error('Escribe tu usuario de TikTok (ej. @tu_cuenta).')
+    comprobarHandleDeCuenta(limpio, appSupport)
     guardarConfigCreador({
       tiktok: {
         conectado: true,
@@ -735,6 +777,7 @@ export function crearMotorCreador(appSupport, { workspaceRoot = () => '' } = {})
         error: null
       }
     }, appSupport)
+    if (!sincronizar) return { ok: true, handle: limpio }
     try {
       return await sincronizarCuentaPropia()
     } catch (e) {
@@ -826,14 +869,14 @@ export function crearMotorCreador(appSupport, { workspaceRoot = () => '' } = {})
         }
       } catch (e) { errores.push(e.message) }
       finally {
-        if (browser && !conectandoChrome) await cerrarChromeTikTok(browser)
+        if (browser && !estadoCuenta().conectandoChrome) await cerrarChromeTikTok(browser)
       }
     }
 
     const previo = leerCuentaPropia(appSupport)
     if (!videos.length && previo?.videos?.length) {
       // Recalcular análisis propio sobre los videos ya guardados + nuevo historial de TRAMA
-      const historial = leerHistorialTrama(workspaceRoot())
+      const historial = historialPropio()
       const analisis = analizarCuentaPropia(previo.videos, historial)
       const actualizado = { ...previo, actualizadoEn: new Date().toISOString(), analisis }
       guardarCuentaPropia(actualizado, appSupport)
@@ -850,7 +893,7 @@ export function crearMotorCreador(appSupport, { workspaceRoot = () => '' } = {})
       const old = previosPorId.get(v.id)
       return old?.formula && !v.formula ? { ...v, formula: old.formula } : v
     })
-    const historial = leerHistorialTrama(workspaceRoot())
+    const historial = historialPropio()
     const analisis = analizarCuentaPropia(fusionados, historial)
     const guardado = {
       actualizadoEn: new Date().toISOString(),
@@ -876,8 +919,9 @@ export function crearMotorCreador(appSupport, { workspaceRoot = () => '' } = {})
     const videos = parsearVideosImportados(contenido)
     if (!videos.length) throw new Error('No se reconocieron videos válidos. Usa formato JSON o CSV con columnas como título, vistas, likes, compartidos y guardados.')
     const cfg = leerConfigCreador(appSupport)
+    comprobarHandleDeCuenta(handle, appSupport)
     const handleFinal = normalizarHandle(handle || cfg.tiktok.handle || '@mi_cuenta')
-    const historial = leerHistorialTrama(workspaceRoot())
+    const historial = historialPropio()
     const analisis = analizarCuentaPropia(videos, historial)
     const guardado = {
       actualizadoEn: new Date().toISOString(),
@@ -913,7 +957,7 @@ export function crearMotorCreador(appSupport, { workspaceRoot = () => '' } = {})
         error: null
       }
     }, appSupport)
-    try { rmSync(rutas().cuentaPropia, { force: true }) } catch {}
+    for (const archivo of [rutas().cuentaPropia, rutas().analyticsStudio]) { try { rmSync(archivo, { force: true }) } catch {} }
     return { ok: true }
   }
 
@@ -1064,7 +1108,7 @@ export function crearMotorCreador(appSupport, { workspaceRoot = () => '' } = {})
         if (ok) fuentesUsadas.push('TikTok Watchlist (Chrome)')
       } catch (e) { avisos.push(`Chrome sesión: ${e.message}`) }
       finally {
-        if (browser && !conectandoChrome) await cerrarChromeTikTok(browser)
+        if (browser && !estadoCuenta().conectandoChrome) await cerrarChromeTikTok(browser)
       }
     }
 
@@ -1275,15 +1319,6 @@ export function crearMotorCreador(appSupport, { workspaceRoot = () => '' } = {})
     if (!ws) return null
     const archivo = join(ws, 'trama-proyectos.json')
     if (!existsSync(archivo)) return null
-    const palabras = (s) => new Set(
-      String(s || '')
-        .toLowerCase()
-        .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
-        .split(/[^a-z0-9ñ]+/)
-        .filter((w) => w.length >= 4)
-    )
-    const pVid = palabras(`${videoTikTok.titulo || ''} ${videoTikTok.descripcion || ''}`)
-    if (pVid.size < 2) return null
     try {
       const parsed = JSON.parse(readFileSync(archivo, 'utf8'))
       const proyectos = Array.isArray(parsed) ? parsed : (Array.isArray(parsed?.proyectos) ? parsed.proyectos : [])
@@ -1297,12 +1332,11 @@ export function crearMotorCreador(appSupport, { workspaceRoot = () => '' } = {})
           proj.researchPath ? join(proj.researchPath, 'propio-salida', 'video.mp4') : null
         ].filter((p) => p && existsSync(p))
         if (!candidatos.length) continue
-        const pProj = palabras(`${proj.titulo || ''} ${proj.creadorRecomendacion?.temaRecomendado || ''} ${proj.creadorRecomendacion?.hookPropuesto || ''}`)
-        if (!pProj.size) continue
-        let comunes = 0
-        for (const w of pProj) if (pVid.has(w)) comunes++
-        const score = comunes / Math.min(pProj.size, pVid.size)
-        if (comunes >= 2 && score >= 0.4 && score > mejorScore) {
+        const score = coincidenciaTexto(
+          `${videoTikTok.titulo || ''} ${videoTikTok.descripcion || ''}`,
+          `${proj.titulo || ''} ${proj.creadorRecomendacion?.temaRecomendado || ''} ${proj.creadorRecomendacion?.hookPropuesto || ''}`
+        )
+        if (score > mejorScore) {
           mejorScore = score
           mejor = candidatos[0]
         }
@@ -1412,9 +1446,7 @@ export function crearMotorCreador(appSupport, { workspaceRoot = () => '' } = {})
   // ───── TikTok Studio Analytics (retención, tiempo de visualización, fuentes de tráfico…) ─────
   // Solo existe con la sesión iniciada: se lee del Chrome dedicado de TikTok. No se depende de su API interna
   // (cambia a menudo): se guarda el texto visible de cada panel y la IA lo interpreta.
-  const archivoAnalytics = () => join(rutas().base, 'analytics-studio.json')
-  let leyendoAnalytics = false
-  let conectandoStudio = false
+  const archivoAnalytics = () => rutas().analyticsStudio
 
   function leerAnalyticsStudio() {
     try { return JSON.parse(readFileSync(archivoAnalytics(), 'utf8')) } catch { return null }
@@ -1459,11 +1491,35 @@ export function crearMotorCreador(appSupport, { workspaceRoot = () => '' } = {})
     return { texto: limpio }
   }
 
+  /** @handle of the signed-in TikTok session, or '' when the page does not show it. */
+  async function handleDeSesion(page) {
+    try {
+      await page.goto('https://www.tiktok.com/foryou', { waitUntil: 'domcontentloaded', timeout: 25000 })
+      for (let i = 0; i < 8; i++) {
+        await espera(500)
+        const { handle } = await extraerVideosDesdePagina(page, '')
+        if (handle) return normalizarHandle(handle)
+      }
+    } catch {}
+    return ''
+  }
+
+  /** Signs out by dropping the dedicated profile, so the next login does not reuse the wrong account. */
+  function olvidarSesionChrome() {
+    try { rmSync(rutas().perfilChrome, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }) } catch {}
+  }
+
   async function leerPanelesStudio(browser, { maxVideos = 8 } = {}) {
     const ctx = browser.contexts()[0]
     if (!(await tieneSesion(ctx))) return { necesitaLogin: true }
     const page = await ctx.newPage()
     try {
+      // Never read another account's private numbers into this one.
+      const esperado = leerConfigCreador(appSupport).tiktok.handle
+      const sesion = esperado ? await handleDeSesion(page) : ''
+      if (sesion && sesion.toLowerCase() !== esperado.toLowerCase()) {
+        return { cuentaDistinta: sesion, error: `En esa ventana está iniciada la cuenta ${sesion} y aquí va ${esperado}. Pulsa «Conectar Studio» otra vez e inicia sesión con ${esperado}.` }
+      }
       const general = await textoDelPanel(page, 'https://www.tiktok.com/tiktokstudio/analytics')
       if (general.login) return { necesitaLogin: true }
       if (general.captcha) return { necesitaVerificacion: true }
@@ -1495,16 +1551,20 @@ export function crearMotorCreador(appSupport, { workspaceRoot = () => '' } = {})
 
   /** Lee TikTok Studio Analytics en segundo plano (Chrome oculto). Si no hay sesión, lo indica. */
   async function sincronizarAnalyticsStudio(opciones = {}) {
-    if (leyendoAnalytics || conectandoStudio || conectandoChrome) return { ocupado: true }
+    const estado = estadoCuenta()
+    if (estado.leyendoAnalytics || estado.conectandoStudio || estado.conectandoChrome) return { ocupado: true }
     if (!existsSync(rutas().perfilChrome)) return { necesitaLogin: true }
-    leyendoAnalytics = true
+    estado.leyendoAnalytics = true
     let browser = null
+    let resultado = null
     try {
       browser = await abrirChromeTikTok('about:blank', false)
-      return await leerPanelesStudio(browser, opciones)
+      resultado = await leerPanelesStudio(browser, opciones)
+      return resultado
     } finally {
       if (browser) await cerrarChromeTikTok(browser)
-      leyendoAnalytics = false
+      if (resultado?.cuentaDistinta) olvidarSesionChrome()
+      estado.leyendoAnalytics = false
     }
   }
 
@@ -1534,7 +1594,7 @@ export function crearMotorCreador(appSupport, { workspaceRoot = () => '' } = {})
   /** Comprueba por HTTP (sin adjuntar CDP/Playwright) si alguna pestaña ya salió del login hacia TikTok Studio. */
   async function pestanaEnStudio() {
     try {
-      const r = await fetch(`http://127.0.0.1:${PUERTO_CDP_TIKTOK}/json/list`)
+      const r = await fetch(`http://127.0.0.1:${puertoCDP()}/json/list`)
       if (!r.ok) return false
       const tabs = await r.json()
       return Array.isArray(tabs) && tabs.some((t) => typeof t.url === 'string' && t.url.includes('tiktok.com/tiktokstudio') && !/\/login/i.test(t.url))
@@ -1547,14 +1607,16 @@ export function crearMotorCreador(appSupport, { workspaceRoot = () => '' } = {})
    * desde esa misma ventana y la cierra al terminar.
    */
   function conectarStudio({ onFin = () => {} } = {}) {
-    if (conectandoStudio) return { conectando: true }
-    conectandoStudio = true
+    const estado = estadoCuenta()
+    const syncEstado = estado.sync
+    if (estado.conectandoStudio) return { conectando: true }
+    estado.conectandoStudio = true
     ;(async () => {
       let browser = null
       let resultado = null
       try {
         if (await respondeCDP()) {
-          try { const b = await chromium.connectOverCDP(`http://127.0.0.1:${PUERTO_CDP_TIKTOK}`); await cerrarChromeTikTok(b) } catch {}
+          try { const b = await chromium.connectOverCDP(`http://127.0.0.1:${puertoCDP()}`); await cerrarChromeTikTok(b) } catch {}
         }
         for (const pid of await pidsChromePerfil()) { try { process.kill(pid, 'SIGTERM') } catch {} }
         for (let i = 0; i < 15 && (await pidsChromePerfil()).length; i++) await espera(250)
@@ -1573,7 +1635,7 @@ export function crearMotorCreador(appSupport, { workspaceRoot = () => '' } = {})
         if (!sesion) throw new Error('No se inició sesión en TikTok a tiempo (5 min).')
 
         await espera(2000)
-        browser = await chromium.connectOverCDP(`http://127.0.0.1:${PUERTO_CDP_TIKTOK}`).catch(() => null)
+        browser = await chromium.connectOverCDP(`http://127.0.0.1:${puertoCDP()}`).catch(() => null)
         if (!browser) throw new Error('No se pudo conectar con la ventana de Chrome después del login.')
         const ctx = browser.contexts()[0]
         for (let i = 0; i < 5 && !(await tieneSesion(ctx)); i++) await espera(1500)
@@ -1594,17 +1656,17 @@ export function crearMotorCreador(appSupport, { workspaceRoot = () => '' } = {})
         syncEstado.error = `TikTok Studio: ${e.message}`
       } finally {
         if (browser) await cerrarChromeTikTok(browser)
-        conectandoStudio = false
+        if (resultado?.cuentaDistinta) olvidarSesionChrome()
+        estado.conectandoStudio = false
         try { onFin(resultado) } catch {}
       }
     })()
     return { conectando: true }
   }
 
-  const syncEstado = { activo: false, fase: '', error: '', aviso: '', terminado: null }
-
   /** Sincroniza cuenta propia (videos públicos) + TikTok Studio Analytics en un solo flujo compartido. */
   async function sincronizarTodo({ conAnalytics = true, onFin = () => {} } = {}) {
+    const syncEstado = estadoCuenta().sync
     if (syncEstado.activo) return { ocupado: true, sync: { ...syncEstado } }
     Object.assign(syncEstado, { activo: true, fase: 'Leyendo tus videos de TikTok…', error: '', aviso: '' })
     let cuentaRes = null
@@ -1623,6 +1685,7 @@ export function crearMotorCreador(appSupport, { workspaceRoot = () => '' } = {})
           if (analyticsRes?.necesitaLogin) {
             syncEstado.aviso = [syncEstado.aviso, 'Para ver Analytics, conecta TikTok Studio (inicia sesión una vez).'].filter(Boolean).join(' ')
           }
+          if (analyticsRes?.cuentaDistinta) syncEstado.aviso = [syncEstado.aviso, analyticsRes.error].filter(Boolean).join(' ')
           if (analyticsRes?.necesitaVerificacion) {
             syncEstado.aviso = [syncEstado.aviso, 'TikTok pidió una verificación: pulsa «Conectar TikTok Studio» y resuélvela en la ventana.'].filter(Boolean).join(' ')
           }
@@ -1638,20 +1701,25 @@ export function crearMotorCreador(appSupport, { workspaceRoot = () => '' } = {})
   }
 
   return {
-    conectarConChrome,
-    conectarHandle,
-    sincronizarCuentaPropia,
-    sincronizarTodo,
-    importarVideosPropios,
-    desconectarTikTok,
-    ejecutarPulsoTendencias,
-    auditarVideosPropios,
-    gestionarWatchlist,
-    estaConectandoChrome: () => conectandoChrome,
-    leerAnalyticsStudio,
-    sincronizarAnalyticsStudio,
-    conectarStudio,
-    estadoStudio: () => ({ leyendo: leyendoAnalytics, conectando: conectandoStudio }),
-    estadoSync: () => ({ ...syncEstado })
+    conectarConChrome: enSuCuenta(conectarConChrome),
+    conectarHandle: enSuCuenta(conectarHandle),
+    sincronizarCuentaPropia: enSuCuenta(sincronizarCuentaPropia),
+    sincronizarTodo: enSuCuenta(sincronizarTodo),
+    importarVideosPropios: enSuCuenta(importarVideosPropios),
+    desconectarTikTok: enSuCuenta(desconectarTikTok),
+    ejecutarPulsoTendencias: enSuCuenta(ejecutarPulsoTendencias),
+    auditarVideosPropios: enSuCuenta(auditarVideosPropios),
+    gestionarWatchlist: enSuCuenta(gestionarWatchlist),
+    leerAnalyticsStudio: enSuCuenta(leerAnalyticsStudio),
+    sincronizarAnalyticsStudio: enSuCuenta(sincronizarAnalyticsStudio),
+    conectarStudio: enSuCuenta(conectarStudio),
+    estaConectandoChrome: () => estadoCuenta().conectandoChrome,
+    estadoStudio: () => ({ leyendo: estadoCuenta().leyendoAnalytics, conectando: estadoCuenta().conectandoStudio }),
+    estadoSync: () => ({ ...estadoCuenta().sync }),
+    /** True while something is still reading or writing the account in use. */
+    estaOcupada: () => {
+      const e = estadoCuenta()
+      return e.conectandoChrome || e.leyendoAnalytics || e.conectandoStudio || e.sync.activo
+    }
   }
 }

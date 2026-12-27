@@ -163,6 +163,19 @@ export function extraerTokensTema(texto = '') {
     .filter((w) => w.length >= 4 && !STOPWORDS_ES_EN.has(w))
 }
 
+/** Share (0–1) of significant words two texts have in common; 0 when it is too little to call them the same video. */
+export function coincidenciaTexto(a = '', b = '') {
+  const palabras = (s) => new Set(
+    String(s).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').split(/[^a-z0-9ñ]+/).filter((w) => w.length >= 4)
+  )
+  const pa = palabras(a)
+  const pb = palabras(b)
+  let comunes = 0
+  for (const w of pa) if (pb.has(w)) comunes++
+  const parecido = comunes / Math.min(pa.size, pb.size)
+  return comunes >= 2 && parecido >= 0.4 ? parecido : 0
+}
+
 /** Infiere una etiqueta de fórmula/arquetipo a partir de título, hook, estilo o duración. */
 export function detectarFormula(item = {}) {
   if (item.formula && String(item.formula).trim()) return String(item.formula).trim()

@@ -3,6 +3,7 @@
  *
  * Mantiene un grafo persistente de conocimiento del creador en:
  *   ~/Library/Application Support/TRAMA Studio/data/creador/grafo-memoria.json
+ *   (one graph per TikTok account; see cuentas.mjs)
  *
  * Nodos tipados:
  *   - video      : cada video producido en TRAMA (clásico o Libre) o publicado en TikTok propio
@@ -25,7 +26,8 @@
 import { createHash } from 'node:crypto'
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { dirCreador, leerConfigCreador, leerCuentaPropia } from './config.mjs'
+import { leerConfigCreador, leerCuentaPropia, rutasCreador } from './config.mjs'
+import { filtroProyectosDeCuenta } from './cuentas.mjs'
 import { detectarFormula, extraerTokensTema } from './algoritmo.mjs'
 
 const VERSION_GRAFO = 1
@@ -120,7 +122,7 @@ function guardarAtomico(ruta, contenido) {
 }
 
 export function rutaGrafoMemoria(appSupportDir) {
-  return join(dirCreador(appSupportDir), 'grafo-memoria.json')
+  return rutasCreador(appSupportDir).grafo
 }
 
 export function crearGrafoVacio() {
@@ -443,14 +445,12 @@ export function registrarVideoEnGrafo(entrada = {}, appSupportDir, grafoEnMemori
   return { videoId, temas, entidades, formula, gancho, referencias }
 }
 
-/** Elimina un nodo de video del grafo y poda aristas/nodos huérfanos. */
-export function eliminarNodoVideo(nodoId, appSupportDir) {
-  const grafo = leerGrafoMemoria(appSupportDir)
-  const antes = grafo.nodos.length
-  grafo.nodos = grafo.nodos.filter((n) => n.id !== nodoId)
-  if (grafo.nodos.length === antes) return { eliminado: false, grafo }
-
-  grafo.aristas = grafo.aristas.filter((a) => a.origen !== nodoId && a.destino !== nodoId)
+/** Quita del grafo los nodos de video que cumplan `sobra` y poda aristas/nodos huérfanos. */
+function podarVideos(grafo, sobra) {
+  const fuera = new Set(grafo.nodos.filter((n) => n.tipo === 'video' && sobra(n)).map((n) => n.id))
+  if (!fuera.size) return false
+  grafo.nodos = grafo.nodos.filter((n) => !fuera.has(n.id))
+  grafo.aristas = grafo.aristas.filter((a) => !fuera.has(a.origen) && !fuera.has(a.destino))
   // Podar nodos no-video que quedaron sin ninguna conexión
   const conectados = new Set()
   for (const a of grafo.aristas) {
@@ -458,6 +458,13 @@ export function eliminarNodoVideo(nodoId, appSupportDir) {
     conectados.add(a.destino)
   }
   grafo.nodos = grafo.nodos.filter((n) => n.tipo === 'video' || conectados.has(n.id))
+  return true
+}
+
+/** Elimina un nodo de video del grafo. */
+export function eliminarNodoVideo(nodoId, appSupportDir) {
+  const grafo = leerGrafoMemoria(appSupportDir)
+  if (!podarVideos(grafo, (n) => n.id === nodoId)) return { eliminado: false, grafo }
   guardarGrafoMemoria(grafo, appSupportDir)
   return { eliminado: true, grafo }
 }
@@ -472,6 +479,9 @@ export function sincronizarGrafoMemoria({ appSupportDir, workspaceRoot = '' } = 
   const grafo = leerGrafoMemoria(appSupportDir)
   let importadosTikTok = 0
   let importadosTrama = 0
+  // Cada cuenta recuerda solo sus propios videos.
+  const esDeEstaCuenta = filtroProyectosDeCuenta(appSupportDir)
+  podarVideos(grafo, (n) => n.meta?.proyectoId && !esDeEstaCuenta(n.meta.proyectoId))
 
   // 1. Videos propios de TikTok
   const cuenta = leerCuentaPropia(appSupportDir)
@@ -514,7 +524,7 @@ export function sincronizarGrafoMemoria({ appSupportDir, workspaceRoot = '' } = 
           : (Array.isArray(rawProyectos?.proyectos) ? rawProyectos.proyectos : [])
         for (const p of listaProyectos) {
           const titulo = String(p?.titulo || p?.ideaData?.tema || '').trim()
-          if (!titulo || /^proyecto\s+\d+$/i.test(titulo)) continue
+          if (!titulo || /^proyecto\s+\d+$/i.test(titulo) || !esDeEstaCuenta(p.id)) continue
           // Solo indexar proyectos que ya tienen idea/guion/video/recomendación real
           const tieneContenido = Boolean(p?.videoGenerado || p?.renderPath || p?.guionData || p?.ideaData || p?.creadorRecomendacion)
           if (!tieneContenido) continue
@@ -545,7 +555,7 @@ export function sincronizarGrafoMemoria({ appSupportDir, workspaceRoot = '' } = 
     if (existsSync(dirResearch)) {
       try {
         for (const entry of readdirSync(dirResearch, { withFileTypes: true })) {
-          if (!entry.isDirectory()) continue
+          if (!entry.isDirectory() || !esDeEstaCuenta(entry.name)) continue
           const base = join(dirResearch, entry.name)
           let resLibre = null
           let est = null

@@ -4,6 +4,7 @@
 // se inyecta en el prompt de los próximos videos (ver construirContextoMemoriaCompacto en memoria-vault.mjs).
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
+import { CUENTA_PRINCIPAL, cuentaEnContexto } from '../creador/cuentas.mjs';
 
 export const CARPETA_DECISIONES = 'Decisiones';
 
@@ -29,7 +30,12 @@ export function ambitoValido(a) {
   return AMBITOS[k] ? k : 'guion';
 }
 
-const dirDecisiones = (workspaceRoot) => join(workspaceRoot, 'memoria-vault', CARPETA_DECISIONES);
+// Decisions belong to the TikTok account in use (voice, character, hooks…); what was learned about building styles
+// ('estilo') is about the engine, so every account shares it in the main vault.
+const dirDecisiones = (workspaceRoot, ambito = '') => {
+  const cuenta = ambito === 'estilo' ? CUENTA_PRINCIPAL : cuentaEnContexto() || CUENTA_PRINCIPAL;
+  return join(workspaceRoot, cuenta === CUENTA_PRINCIPAL ? 'memoria-vault' : `memoria-vault-${cuenta}`, CARPETA_DECISIONES);
+};
 
 function escribir(ruta, texto) {
   const tmp = `${ruta}.tmp.${process.pid}.${Date.now()}`;
@@ -59,7 +65,7 @@ function seccion(texto, titulo) {
 
 /** Nota hub de cada ámbito: agrupa sus decisiones en el grafo. Se reescribe siempre (no la edita el usuario). */
 function escribirHub(workspaceRoot, ambito) {
-  const dir = dirDecisiones(workspaceRoot);
+  const dir = dirDecisiones(workspaceRoot, ambito);
   const propias = listarDecisiones(workspaceRoot).filter((d) => d.ambito === ambito);
   const md = [
     '---',
@@ -92,7 +98,7 @@ export function guardarDecision(workspaceRoot, d = {}) {
   const regla = unaLinea(d.regla);
   if (!titulo || !regla) throw new Error('Una decisión necesita título y regla.');
   const ambito = ambitoValido(d.ambito);
-  const dir = dirDecisiones(workspaceRoot);
+  const dir = dirDecisiones(workspaceRoot, ambito);
   mkdirSync(dir, { recursive: true });
   let archivo = d.archivo && /^[a-z0-9-]+\.md$/.test(d.archivo) ? d.archivo : `${slug(titulo)}.md`;
   if (!d.archivo) for (let n = 2; existsSync(join(dir, archivo)); n++) archivo = `${slug(titulo)}-${n}.md`;
@@ -137,15 +143,19 @@ export function guardarDecision(workspaceRoot, d = {}) {
 
 /** Todas las decisiones (sin los hubs), las vigentes primero y luego las más recientes. */
 export function listarDecisiones(workspaceRoot) {
-  const dir = dirDecisiones(workspaceRoot);
-  if (!workspaceRoot || !existsSync(dir)) return [];
+  if (!workspaceRoot) return [];
+  const propia = dirDecisiones(workspaceRoot);
+  const compartida = dirDecisiones(workspaceRoot, 'estilo');
+  const archivos = [...new Set([propia, compartida])].filter((dir) => existsSync(dir))
+    .flatMap((dir) => readdirSync(dir).map((nombre) => ({ dir, nombre })));
   const salida = [];
-  for (const nombre of readdirSync(dir)) {
+  for (const { dir, nombre } of archivos) {
     if (!nombre.endsWith('.md') || nombre.startsWith('ambito-')) continue;
     try {
       const texto = readFileSync(join(dir, nombre), 'utf8');
       const fm = leerFrontmatter(texto);
       if (fm.tipo !== 'decision') continue;
+      if (dir !== propia && ambitoValido(fm.ambito) !== 'estilo') continue;
       salida.push({
         archivo: nombre,
         ruta: `${CARPETA_DECISIONES}/${nombre}`,
@@ -167,7 +177,7 @@ export function listarDecisiones(workspaceRoot) {
 export function cambiarEstadoDecision(workspaceRoot, archivo, estado) {
   const d = listarDecisiones(workspaceRoot).find((x) => x.archivo === archivo);
   if (!d) throw new Error('Esa decisión ya no existe.');
-  const ruta = join(dirDecisiones(workspaceRoot), archivo);
+  const ruta = join(dirDecisiones(workspaceRoot, d.ambito), archivo);
   const texto = readFileSync(ruta, 'utf8').replace(/^estado: .*$/m, `estado: ${estado === 'retirada' ? 'retirada' : 'vigente'}`);
   escribir(ruta, texto);
   escribirHub(workspaceRoot, d.ambito);

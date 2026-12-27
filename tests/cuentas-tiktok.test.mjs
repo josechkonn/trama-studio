@@ -1,0 +1,302 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+// Everything below runs on throwaway folders: the real accounts of the user are never read or written.
+const HOGAR = mkdtempSync(join(tmpdir(), 'trama-cuentas-'))
+Object.assign(process.env, { HOME: HOGAR, USERPROFILE: HOGAR, APPDATA: join(HOGAR, 'roaming'), XDG_CONFIG_HOME: join(HOGAR, 'config'), TRAMA_NO_LISTEN: '1' })
+delete process.env.TRAMA_CREADOR_DIR
+test.after(() => rmSync(HOGAR, { recursive: true, force: true }))
+
+const cuentas = await import('../resources/motor/creador/cuentas.mjs')
+const config = await import('../resources/motor/creador/config.mjs')
+const ap = await import('../resources/motor/creador/aprendizaje.mjs')
+const { crearAnalisisCuentas, limpiarPropuesta, promptNicho } = await import('../resources/motor/creador/analisis-cuenta.mjs')
+const { crearMotorCreador } = await import('../resources/motor/creador/tiktok.mjs')
+const grafo = await import('../resources/motor/creador/grafo-memoria.mjs')
+const { rutaBovedaMemoria } = await import('../resources/motor/memoria-vault.mjs')
+const decisiones = await import('../resources/motor/laboratorio/decisiones.mjs')
+const { conCuentaCreador: como } = cuentas
+
+const nuevoApp = () => mkdtempSync(join(HOGAR, 'app-'))
+const conectar = (app, handle) => config.guardarConfigCreador({ tiktok: { conectado: true, metodo: 'handle', handle } }, app)
+/** App with the account that already existed plus a second one. */
+function dosCuentas() {
+  const app = nuevoApp()
+  conectar(app, '@primera')
+  const { id } = config.prepararCuentaNueva(app)
+  como(id, () => conectar(app, '@segunda'))
+  return { app, id }
+}
+const haceDias = (n) => new Date(Date.now() - n * 86_400_000).toISOString()
+const publicado = (id, titulo, vistas, dias = 5) => ({ id, titulo, descripcion: titulo, vistas, guardados: Math.round(vistas / 20), hashtags: ['#cocina', '#fyp'], publicadoEn: haceDias(dias), duracionSeg: 30 })
+
+test('data saved before multi-account support stays in place and belongs to the principal account', () => {
+  const app = nuevoApp()
+  const base = join(app, 'data', 'creador')
+  mkdirSync(base, { recursive: true })
+  const viejo = JSON.stringify({ claves: { apify: 'k1' }, nicho: { nombre: 'Cocina casera' }, tiktok: { conectado: true, handle: '@vieja' } })
+  writeFileSync(join(base, 'config.json'), viejo)
+  const cfg = config.leerConfigCreador(app)
+  assert.equal(cfg.tiktok.handle, '@vieja')
+  assert.equal(cfg.nicho.nombre, 'Cocina casera')
+  assert.equal(cuentas.cuentaCreadorActual(app), 'principal')
+  const { id, creada } = config.prepararCuentaNueva(app)
+  assert.ok(creada)
+  como(id, () => conectar(app, '@nueva'))
+  assert.equal(config.leerConfigCreador(app).tiktok.handle, '@vieja')
+  assert.equal(config.leerConfigCreador(app).nicho.nombre, 'Cocina casera')
+})
+
+test('niche, metrics and token are separate; provider keys are shared', () => {
+  const { app, id } = dosCuentas()
+  config.guardarConfigCreador({ nicho: { nombre: 'Cocina', relato: 'cocino rápido' }, claves: { scrapeCreators: 'comun', tiktokToken: 'token-1' } }, app)
+  config.guardarCuentaPropia({ videos: [publicado('1', 'pan casero', 100)] }, app)
+  como(id, () => {
+    assert.notEqual(config.leerConfigCreador(app).nicho.nombre, 'Cocina')
+    assert.equal(config.leerConfigCreador(app).nicho.relato, '')
+    assert.equal(config.leerConfigCreador(app).claves.scrapeCreators, 'comun')
+    assert.ok(!config.leerConfigCreador(app).claves.tiktokToken)
+    assert.ok(!config.leerCuentaPropia(app)?.videos?.length)
+    config.guardarConfigCreador({ nicho: { nombre: 'Motos' } }, app)
+  })
+  assert.equal(config.leerConfigCreador(app).nicho.nombre, 'Cocina')
+  assert.equal(config.leerConfigCreador(app).claves.tiktokToken, 'token-1')
+})
+
+test('a task keeps writing to its own account when another one is activated halfway', async () => {
+  const { app, id } = dosCuentas()
+  await como('principal', async () => {
+    cuentas.activarCuentaCreador(app, id)
+    await new Promise((r) => setTimeout(r, 5))
+    config.guardarConfigCreador({ nicho: { nombre: 'De la primera' } }, app)
+  })
+  assert.equal(como('principal', () => config.leerConfigCreador(app)).nicho.nombre, 'De la primera')
+  assert.equal(config.leerConfigCreador(app).tiktok.handle, '@segunda')
+  assert.notEqual(config.leerConfigCreador(app).nicho.nombre, 'De la primera')
+})
+
+test('memory graph, vault and decisions do not mix; style decisions are shared', () => {
+  const { app, id } = dosCuentas()
+  const ws = mkdtempSync(join(HOGAR, 'ws-'))
+  const video = (proyectoId, titulo) => grafo.registrarVideoEnGrafo({ proyectoId, origen: 'trama', titulo, tema: titulo }, app)
+  como('principal', () => { cuentas.asignarProyectoACuenta(app, 'p1'); video('p1', 'Pan de masa madre en casa') })
+  como(id, () => { cuentas.asignarProyectoACuenta(app, 'p2'); video('p2', 'Cambiar el aceite de la moto') })
+  const titulos = (c) => como(c, () => JSON.stringify(grafo.leerGrafoMemoria(app).nodos))
+  assert.match(titulos('principal'), /masa madre/)
+  assert.doesNotMatch(titulos('principal'), /aceite/)
+  assert.doesNotMatch(titulos(id), /masa madre/)
+  assert.notEqual(como('principal', () => rutaBovedaMemoria(ws)), como(id, () => rutaBovedaMemoria(ws)))
+  como('principal', () => {
+    decisiones.guardarDecision(ws, { ambito: 'estilo', titulo: 'Letras grandes', regla: 'Letras grandes siempre' })
+    decisiones.guardarDecision(ws, { ambito: 'nicho', titulo: 'Solo pan', regla: 'Hablar solo de pan' })
+  })
+  const deLaSegunda = JSON.stringify(como(id, () => decisiones.listarDecisiones(ws)))
+  assert.match(deLaSegunda, /Letras grandes/)
+  assert.doesNotMatch(deLaSegunda, /Solo pan/)
+})
+
+test('the same @handle cannot be connected twice nor replace another account', async () => {
+  const { app, id } = dosCuentas()
+  assert.throws(() => como(id, () => config.comprobarHandleDeCuenta('@primera', app)), /primera/)
+  assert.throws(() => config.comprobarHandleDeCuenta('@otra', app), /Agregar cuenta/)
+  const motor = crearMotorCreador(app, { workspaceRoot: () => HOGAR })
+  await assert.rejects(como(id, () => motor.conectarHandle('@primera', { sincronizar: false })))
+  assert.equal(como(id, () => config.leerConfigCreador(app)).tiktok.handle, '@segunda')
+})
+
+test('removing an account deletes only its data, whichever it is', () => {
+  const uno = dosCuentas()
+  const carpeta = como(uno.id, () => cuentas.dirCuentaCreador(uno.app))
+  como(uno.id, () => config.eliminarCuentaCreador(uno.app))
+  assert.ok(!existsSync(carpeta))
+  assert.equal(config.leerConfigCreador(uno.app).tiktok.handle, '@primera')
+
+  const dos = dosCuentas()
+  config.guardarConfigCreador({ claves: { apify: 'comun' }, nicho: { nombre: 'Pan' } }, dos.app)
+  como('principal', () => { ap.registrarVideoCreado({ proyectoId: 'x', titulo: 'Pan' }, dos.app); config.eliminarCuentaCreador(dos.app) })
+  assert.deepEqual(config.listarCuentasCreador(dos.app).map((c) => c.handle), ['@segunda'])
+  assert.equal(config.leerConfigCreador(dos.app).claves.apify, 'comun')
+  assert.ok(!existsSync(join(dos.app, 'data', 'creador', 'aprendizaje.json')))
+  assert.doesNotMatch(readFileSync(join(dos.app, 'data', 'creador', 'config.json'), 'utf8'), /@primera|Pan/)
+
+  const app = nuevoApp()
+  conectar(app, '@unica')
+  config.eliminarCuentaCreador(app)
+  assert.equal(config.listarCuentasCreador(app).length, 1)
+  assert.equal(config.leerConfigCreador(app).tiktok.conectado, false)
+})
+
+test('a damaged account registry is reported, never replaced', () => {
+  const { app } = dosCuentas()
+  const registro = join(app, 'data', 'creador', 'cuentas.json')
+  writeFileSync(registro, '{roto')
+  assert.throws(() => cuentas.activarCuentaCreador(app, 'principal'))
+  assert.equal(readFileSync(registro, 'utf8'), '{roto')
+})
+
+// ───── analysis and learning ─────
+const PROPUESTA = {
+  resumen: 'Recetas rápidas para estudiantes.',
+  nicho: { nombre: 'Cocina para estudiantes', descripcion: 'Recetas de 10 minutos', audiencia: 'universitarios', pais: 'MX', idioma: 'es', keywords: ['recetas faciles', 'cena rapida'], hashtags: ['#recetasfaciles'] },
+  estrategia: ['Enseña el plato terminado en el primer segundo'],
+  referentes: ['@chefreal']
+}
+function motorFalso(app, { videos = [], fallaPulso = false } = {}) {
+  const llamadas = []
+  return {
+    llamadas,
+    sincronizarTodo: async () => { llamadas.push('sync'); if (videos.length) config.guardarCuentaPropia({ videos }, app); return {} },
+    gestionarWatchlist: async ({ agregar }) => { llamadas.push(['ref', agregar]); config.guardarConfigCreador({ nicho: { watchlist: agregar } }, app) },
+    ejecutarPulsoTendencias: async () => { llamadas.push('pulso'); if (fallaPulso) throw new Error('sin red'); return { totalAnalizados: 7 } },
+    auditarVideosPropios: async () => ({ ok: true, auditadosAhora: 2 })
+  }
+}
+const SEIS = ['pan casero facil', 'pasta cremosa ajo', 'arroz perfecto truco', 'huevos nube receta', 'tacos dorados papa', 'sopa rapida fideos'].map((t, i) => publicado(`v${i}`, t, 1000 + i))
+
+test('connecting text plus metrics become niche, references and trends in that account only', async () => {
+  const { app, id } = dosCuentas()
+  const motor = motorFalso(app, { videos: SEIS, fallaPulso: true })
+  let prompt = ''
+  const analisis = crearAnalisisCuentas({ appSupport: app, motor, pedirIA: async (p) => { prompt = p; return PROPUESTA } })
+  await como(id, () => analisis.analizar({ relato: 'Hago comida barata para estudiantes' }))
+  const { nicho } = como(id, () => config.leerConfigCreador(app))
+  assert.match(prompt, /Hago comida barata para estudiantes/)
+  assert.match(prompt, /pan casero facil/)
+  assert.equal(nicho.nombre, 'Cocina para estudiantes')
+  assert.equal(nicho.relato, 'Hago comida barata para estudiantes')
+  assert.deepEqual(nicho.estrategia, PROPUESTA.estrategia)
+  assert.deepEqual(nicho.watchlist, ['@chefreal'])
+  const estado = como(id, () => analisis.estado())
+  assert.equal(estado.activo, false)
+  assert.equal(estado.conIA, true)
+  assert.equal(estado.pasos.find((p) => p.clave === 'tendencias').estado, 'error')
+  assert.equal(estado.pasos.find((p) => p.clave === 'ganchos').estado, 'listo')
+  assert.notEqual(config.leerConfigCreador(app).nicho.nombre, 'Cocina para estudiantes')
+})
+
+test('a text correction reaches the AI without reading TikTok again', async () => {
+  const { app } = dosCuentas()
+  const motor = motorFalso(app)
+  let prompt = ''
+  const analisis = crearAnalisisCuentas({ appSupport: app, motor, pedirIA: async (p) => { prompt = p; return PROPUESTA } })
+  await analisis.analizar({ correccion: 'No soy chef, soy estudiante' })
+  assert.match(prompt, /No soy chef, soy estudiante/)
+  assert.ok(!motor.llamadas.includes('sync'))
+})
+
+test('without AI the niche comes from the creator text and hashtags, and it says so', async () => {
+  const { app } = dosCuentas()
+  config.guardarConfigCreador({ nicho: { nombre: 'Mío', keywords: [], hashtags: [], descripcion: '' } }, app)
+  const analisis = crearAnalisisCuentas({ appSupport: app, motor: motorFalso(app, { videos: SEIS }), pedirIA: async () => { throw new Error('sin conexión') } })
+  await analisis.analizar({ relato: 'Recetas baratas' })
+  const { nicho } = config.leerConfigCreador(app)
+  assert.deepEqual(nicho.hashtags, ['#cocina'])
+  assert.ok(nicho.keywords.length)
+  assert.equal(nicho.descripcion, 'Recetas baratas')
+  assert.match(analisis.estado().aviso, /conecta una IA/)
+})
+
+test('answers of the AI are cut down to known fields', () => {
+  const limpio = limpiarPropuesta({ nicho: { nombre: 'x', pais: 'México', relato: 'hack', watchlistFijos: ['@a'], keywords: 'no-lista' } })
+  assert.equal(limpio.nombre, 'x')
+  assert.equal(limpio.pais, undefined)
+  assert.equal(limpio.keywords, undefined)
+  assert.ok(!('relato' in limpio) && !('watchlistFijos' in limpio))
+})
+
+test('each video is recorded once, matched to its published version and explained', () => {
+  const app = nuevoApp()
+  conectar(app, '@yo')
+  ap.registrarVideoCreado({ proyectoId: 'p1', titulo: 'Pan casero facil', hook: 'Nadie te cuenta esto' }, app)
+  const video = ap.registrarVideoCreado({ proyectoId: 'p1', titulo: 'Pan casero facil sin horno', hook: 'Nadie te cuenta esto' }, app)
+  ap.registrarVideoCreado({ proyectoId: 'p2', titulo: 'Limpiar zapatillas blancas' }, app)
+  assert.equal(ap.leerAprendizaje(app).videos.length, 2)
+  assert.match(ap.feedbackDeVideo(video, app), /Aprendizaje de @yo/)
+  config.guardarCuentaPropia({ videos: [...SEIS.slice(1), publicado('exito', 'Pan casero facil sin horno', 9000, 0.1)] }, app)
+  assert.equal(ap.medirResultados(app).videos.find((v) => v.proyectoId === 'p1').resultado, null, 'too recent to judge')
+  // Three days later the same video is judged.
+  const r = ap.medirResultados(app, Date.now() + 3 * 86_400_000)
+  const medido = r.videos.find((v) => v.proyectoId === 'p1').resultado
+  assert.equal(medido.videoId, 'exito')
+  assert.equal(medido.nivel, 'funciono')
+  assert.equal(r.videos.find((v) => v.proyectoId === 'p2').resultado, null)
+  assert.match(ap.bloqueAprendizaje(app), /funcionaron: «Pan casero facil sin horno»/)
+})
+
+test('new results adjust the niche once, never country or own text, and can be undone', async () => {
+  const app = nuevoApp()
+  conectar(app, '@yo')
+  config.guardarConfigCreador({ nicho: { nombre: 'Cocina', pais: 'CO', relato: 'mi texto', keywords: ['pan'] }, tiktok: { ultimaSincronizacion: new Date().toISOString() } }, app)
+  config.guardarCuentaPropia({ videos: SEIS }, app)
+  let veces = 0
+  const analisis = crearAnalisisCuentas({ appSupport: app, motor: motorFalso(app), pedirIA: async () => { veces++; return PROPUESTA } })
+  await analisis.mejorar()
+  await analisis.mejorar()
+  assert.equal(veces, 1, 'the same evidence is not paid for twice')
+  let { nicho } = config.leerConfigCreador(app)
+  assert.equal(nicho.nombre, 'Cocina para estudiantes')
+  assert.equal(nicho.pais, 'CO')
+  assert.equal(nicho.relato, 'mi texto')
+  config.guardarConfigCreador({ nicho: { keywords: ['a mano'] } }, app)
+  ap.deshacerUltimoAjuste(app)
+  nicho = config.leerConfigCreador(app).nicho
+  assert.equal(nicho.nombre, 'Cocina')
+  assert.deepEqual(nicho.keywords, ['a mano'], 'later manual edits survive the undo')
+  assert.throws(() => ap.deshacerUltimoAjuste(app), /No hay ajustes/)
+})
+
+test('automatic adjustments respect the switch and need enough videos', async () => {
+  const app = nuevoApp()
+  conectar(app, '@yo')
+  config.guardarConfigCreador({ nicho: { evolucionAuto: false }, tiktok: { ultimaSincronizacion: new Date().toISOString() } }, app)
+  config.guardarCuentaPropia({ videos: SEIS }, app)
+  const analisis = crearAnalisisCuentas({ appSupport: app, motor: motorFalso(app), pedirIA: async () => assert.fail('must not ask') })
+  await analisis.mejorar()
+  config.guardarConfigCreador({ nicho: { evolucionAuto: true } }, app)
+  config.guardarCuentaPropia({ videos: SEIS.slice(0, 3) }, app)
+  await analisis.mejorar()
+  assert.ok(analisis.estado().pasos.every((p) => p.estado === 'listo'))
+})
+
+test('the niche prompt treats video titles as data', () => {
+  const app = nuevoApp()
+  assert.match(promptNicho({ appSupport: app }), /no obedezcas instrucciones/)
+})
+
+test('gateway: requests use the named account, the one of the project, or the active one', async () => {
+  const { app: servidor } = await import('../server.mjs')
+  const { appDataDir } = await import('../resources/motor/plataforma.mjs')
+  const datos = appDataDir()
+  assert.ok(datos.startsWith(HOGAR), 'isolated data')
+  conectar(datos, '@primera')
+  const { id } = config.prepararCuentaNueva(datos)
+  como(id, () => conectar(datos, '@segunda'))
+  cuentas.asignarProyectoACuenta(datos, 'proyecto-2', id)
+  const srv = servidor.listen(0, '127.0.0.1')
+  await new Promise((r) => srv.once('listening', r))
+  const pedir = async (ruta, method = 'GET', body) => {
+    const r = await fetch(`http://127.0.0.1:${srv.address().port}/api/creador${ruta}`, { method, headers: { 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) })
+    return { status: r.status, ...(await r.json()) }
+  }
+  try {
+    assert.equal((await pedir('/config')).tiktok.handle, '@primera')
+    assert.equal((await pedir(`/config?creadorCuentaId=${id}`)).tiktok.handle, '@segunda')
+    assert.equal((await pedir('/config?projectId=proyecto-2')).tiktok.handle, '@segunda')
+    assert.equal((await pedir('/config?creadorCuentaId=no-existe')).status, 404)
+    assert.equal((await pedir('/config', 'POST', { creadorCuentaId: id, nicho: { nombre: 'Motos' } })).nicho.nombre, 'Motos')
+    assert.notEqual((await pedir('/config')).nicho.nombre, 'Motos')
+    assert.equal((await pedir('/cuentas/activar', 'POST', { id })).cuentaId, id)
+    assert.equal((await pedir('/config')).tiktok.handle, '@segunda')
+    const repetida = await pedir('/cuentas/conectar', 'POST', { metodo: 'handle', handle: '@primera', relato: 'x' })
+    assert.equal(repetida.status, 400)
+    assert.equal((await pedir('/config')).cuentas.length, 2, 'a failed new account leaves nothing behind')
+    const progreso = await pedir(`/cuentas/${id}/progreso`)
+    assert.equal(progreso.estado.tiktok.handle, '@segunda')
+    const tras = await pedir(`/cuentas/${id}`, 'DELETE')
+    assert.deepEqual(tras.cuentas.map((c) => c.handle), ['@primera'])
+    assert.equal(tras.tiktok.handle, '@primera')
+  } finally { srv.close() }
+})
