@@ -5,6 +5,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import { EstiloPropioCreator } from './EstiloPropioCreator';
 import { SelectorEstilos } from './estilos/SelectorEstilos';
 import { FichasEstilos } from './estilos/FichasEstilos';
+import { PermisosMcp } from './estilos/PermisosMcp';
 import { MenuMenciones, mencionEnCurso, opcionesMencion } from './estilos/MenuMenciones';
 import { useCatalogoEstilos } from '../useCatalogoEstilos';
 import { alternarEstilo, derivarLegado, estilosDe, hacerPrincipal, mencionesDe, refPaquete, refVisual } from '../../resources/motor/estilos/proyecto.mjs';
@@ -449,7 +450,7 @@ interface StudioDirectorProps {
   onSteerMessage?: (text: string) => void;
   onStopGeneration?: () => void;
   onTriggerRender: () => void;
-  onStartPipeline?: (voice?: string, opts?: { resume?: boolean }) => void;
+  onStartPipeline?: (voice?: string, opts?: { resume?: boolean; regenerate?: boolean }) => void;
   onSynthesizeVoice?: (
     voice?: string,
     fromOptionClick?: boolean,
@@ -1781,6 +1782,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
 
       <MenuMenciones opciones={menciones} indice={indiceMencion} arriba={isSidebar} darkMode={darkMode} onElegir={elegirMencion} />
       <FichasEstilos activos={activos} catalogo={catalogo} darkMode={darkMode} onPrincipal={(ref) => cambiarEstilos((l) => hacerPrincipal(l, ref))} onQuitar={(ref) => cambiarEstilos((l) => l.filter((x) => x.id !== ref))} onAbrir={() => setSelectorAbierto(true)} />
+      <PermisosMcp activos={activos} darkMode={darkMode} />
       {/* Fila Superior: Adjuntar + Input Texto (100% ancho) + Enviar/Detener */}
       <div className="flex items-center space-x-2 w-full">
         <ControlAdjuntos
@@ -2030,6 +2032,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                   onNavigateToPanel={(s) => handleSelectSection(s as StageFase)} 
                   onNavigateToChat={() => setIsChatCollapsed(false)} 
                   onApproveGuion={onTriggerRender}
+                  onRehacerVideo={onStartPipeline && (() => onStartPipeline(project.vozSeleccionada, { regenerate: true }))}
                   onToggleEjemploVoz={handleToggleEjemploVoz}
                   onGenerarEjemploVoz={handleGenerarEjemploVoz}
                   generandoEjemploVoz={generandoEjemploVoz}

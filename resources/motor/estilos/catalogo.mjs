@@ -67,13 +67,18 @@ export async function resolverEstilos(ws, activos, opciones) {
   return { estilos, faltan, catalogo }
 }
 
+const rutaFijado = (dirProyecto, id, version) => join(dirProyecto, 'estilos-fijados', `${id}@${String(version).replace(/[^\w.-]/g, '_')}`, CARPETA_ESTILOS_USUARIO, id)
+/** The copy of a style this project already works with, or null. */
+export const paqueteFijado = (dirProyecto, id, version) => { const r = rutaFijado(dirProyecto, id, version); return existsSync(join(r, 'manifest.json')) ? r : null }
+
 /**
  * Freezes a package inside the project, so editing the style later never changes a video already started.
  * Returns the folder to use for it.
  */
 export async function fijarPaquete(dirProyecto, estilo) {
   if (estilo.clase !== 'paquete') return estilo.carpeta
-  const destino = join(dirProyecto, 'estilos-fijados', `${estilo.id}@${String(estilo.version).replace(/[^\w.-]/g, '_')}`)
+  // Same layout as the workspace, so the code that reads a style by workspace and id reads this frozen copy.
+  const destino = rutaFijado(dirProyecto, estilo.id, estilo.version)
   if (!existsSync(destino)) {
     const tmp = `${destino}.${process.pid}.tmp`
     await fs.rm(tmp, { recursive: true, force: true })

@@ -20,7 +20,7 @@ import { APIS as APIS_RECURSOS, guardarApis, probarApi, resumenApis } from './re
 import { buildTutorialWebPrompt, mcpNavegador } from './resources/motor/tutorial-web/prompt.mjs';
 import { grabarCapturasDePlanes } from './resources/motor/grabacion-web.mjs';
 import { buildFlujoPrompt, buildEdicionFlujoPrompt, identidadesRecientes } from './resources/motor/flujo/prompt.mjs';
-import { aprender, eliminarEstilo, guardarEstilo, leerEstilo, listarEstilos, promptDisenoEstilo, validarEstilo } from './resources/motor/estilos-propios.mjs';
+import { aprender, eliminarEstilo, guardarEstilo, leerEstilo, listarEstilos, promptDisenoEstilo, seccionEstiloPropio, validarEstilo } from './resources/motor/estilos-propios.mjs';
 import { reglasEficiencia } from './resources/motor/eficiencia.mjs';
 import { seccionEstiloUsuario, aplicarCapacidadesAIntencion } from './resources/motor/estilo-usuario-runtime.mjs';
 import { mcpArchivos } from './resources/motor/archivos-mcp.mjs';
@@ -116,7 +116,13 @@ import { generarEjemplosVozCroquis } from './resources/motor/video-propio/ejempl
 import { crearTranscriptor } from './resources/motor/medicion.mjs';
 import { registrarLaboratorio } from './resources/motor/laboratorio/rutas.mjs';
 import { registrarEstilos } from './resources/motor/estilos/rutas.mjs';
-import { listarCatalogo } from './resources/motor/estilos/catalogo.mjs';
+import { fijarPaquete, listarCatalogo, paqueteFijado, resolverEstilos } from './resources/motor/estilos/catalogo.mjs';
+import { conectarMcps, crearAlmacenMcp } from './resources/motor/estilos/mcps.mjs';
+import { crearRegistro, unirRegistros } from './resources/motor/estilos/registro.mjs';
+import { esFusion } from './resources/motor/fusion/produccion.mjs';
+import { buildGuionFusionPrompt, seccionEstilosActivos } from './resources/motor/fusion/prompt-guion.mjs';
+import { ordenDeReparto, repartoDeGuion, soloReparto } from './resources/motor/fusion/tomas.mjs';
+import { asignar } from './resources/motor/fusion/reparto.mjs';
 import { buildExplorarPrompt, pideProducir } from './resources/motor/estilos/conversacion.mjs';
 import { rutasLaboratorio } from './resources/motor/laboratorio/laboratorio.mjs';
 import cors from 'cors';
@@ -167,6 +173,7 @@ const VERSION_APP = (() => { try { return JSON.parse(readFileSync(join(__dirname
 // Packaged app only: the video runtime ships as one package (fast installs and updates) unpacked into app data.
 const runtimeVideo = crearRuntimeVideo({ version: VERSION_APP, descargar: descargarArchivo });
 const APP_SUPPORT = TRAMA_APP_SUPPORT;
+const almacenMcp = crearAlmacenMcp(join(APP_SUPPORT, 'data'));
 
 const ACP_BIN_CANDIDATES = [
   process.env.TRAMA_ACP_BIN,
@@ -381,7 +388,39 @@ async function planificarLibre({ body, cwd, guion, palabrasPorSegundo, onEvent, 
   const planes = await planificarProduccion({ dirProyecto: cwd, escenas, estiloUsuario: { id: body.estiloUsuarioId, campos: body.camposEstilo || {} }, body, onEvent, signal });
   return planes?.ok ? seccionPlanEscenas(planes.dirPlanes) : '';
 }
+// Several styles in one video: the catalogue gives the styles and one AI author per style writes only its takes.
+const variosEstilos = {
+  resolver: async (body) => {
+    const ws = body.workspace || body.customWorkspacePath || workspaceConfig.rootPath;
+    const r = await resolverEstilos(ws, body.estilos);
+    for (const e of r.estilos) if (e.clase === 'paquete') {
+      const version = body.estilos.find((a) => a.id === e.ref)?.version;
+      e.carpeta = (version && paqueteFijado(body.dir, e.id, version)) || await fijarPaquete(body.dir, e);
+      e.version = JSON.parse(readFileSync(join(e.carpeta, 'manifest.json'), 'utf8')).version;
+    }
+    return r;
+  },
+  promptBase: async ({ estilo, body }) => {
+    const ws = body.workspace || body.customWorkspacePath || workspaceConfig.rootPath;
+    const eficiencia = await reglasEficiencia({ model: body.model, rol: 'codigo' });
+    // A package is read from the copy frozen in the project: editing the style never changes a video already started.
+    const propia = estilo.clase === 'paquete'
+      ? await seccionEstiloUsuario({ workspace: dirname(dirname(estilo.carpeta)), id: estilo.id, motorDir: TRAMA_MOTOR_DIR, skillsDir: TRAMA_SKILLS_DIR, valores: body.camposEstilo, enfoque: 'render' })
+      : estilo.clase === 'visual' ? seccionEstiloPropio(await leerEstilo(ws, estilo.id)) : '';
+    return { instrucciones: TRAMA_INSTRUCCIONES, skillPath: resolveTramaSkillForStyle(estilo.motor).skillPath, seccionEstilo: [eficiencia, propia].filter(Boolean).join('\n\n') };
+  },
+  escribir: async ({ estilo, prompt, carpeta, body, signal, onEvent }) => {
+    const { baseModel, validEffort } = resolveAgyModel(body.model, body.effort);
+    const libreActivo = configSonidoLibre.activo();
+    await ejecutarAcp({
+      ...body, projectId: `fusion-${body.projectId}-${estilo.ref}`, estiloUsuarioId: estilo.clase === 'paquete' ? estilo.id : null, model: baseModel, effort: validEffort, text: prompt, images: [], signal,
+      customWorkspacePath: carpeta, promptTimeoutMs: 60 * 60 * 1000,
+      mcpExtra: perfilDe(estilo.motor) ? mcpSonido({ proyecto: carpeta, estilo: estilo.motor, libreActivo, licencia: configSonidoLibre.licenciaActual() }) : []
+    }, onEvent);
+  }
+};
 const produccion = registrarProduccion(app, {
+  varios: variosEstilos,
   planificar: ({ dirProyecto, manifest, body, onEvent, signal }) => planificarProduccion({ dirProyecto, escenas: escenasParaPlan(manifest), estiloUsuario: manifest.estiloUsuario, body, onEvent, signal }),
   // cartoon-3d / tutorial-web: one AI pass applies the scene plans to the visuals that were written before the voice existed.
   aplicarPlanes: async ({ motor, body, researchPath, archivoObjetivo, planes, onEvent, signal }) => {
@@ -4021,8 +4060,19 @@ async function ejecutarAcp(body,onEvent=()=>{},res=null,validateResponse=null,{k
   }else if(libreUsaOmni({...body,projectId})){
     body={...body,text:`${body.text||''}\n${bloqueOmni('libre')}`,mcpExtra:[...(body.mcpExtra||[]),...mcpOmni({proyecto:cwd,formato:body.format,serverUrl:`http://127.0.0.1:${PORT}`})]};
   }
+  // External servers the active styles declare: only with the user's permission, each style with its own.
+  const refsActivos=body.estilosMcp||(body.estiloUsuarioId?[`paquete:${body.estiloUsuarioId}`]:[]);
+  if(refsActivos.length){
+    const {estilos}=await resolverEstilos(workspaceConfig.rootPath||getDefaultWorkspace(),refsActivos.map(id=>({id})));
+    const externos=conectarMcps(estilos,almacenMcp,{cwd});
+    if(externos.mcpExtra.length)body={...body,mcpExtra:[...(body.mcpExtra||[]),...externos.mcpExtra]};
+    for(const aviso of externos.avisos)onEvent({type:'thinking_delta',delta:`\n${aviso}\n`});
+  }
   // Every engine can look into the user's computer (projects, what changed, text), not only Antigravity.
   if(!(body.mcpExtra||[]).some(m=>m.name==='archivos-pc'))body={...body,mcpExtra:[...mcpArchivos({proyecto:cwd}),...(body.mcpExtra||[])]};
+  // What this turn really uses, kept next to the project: «Por qué» and «Guardar como estilo» read it.
+  const registro=crearRegistro({servidores:body.mcpExtra||[]}), avisar=onEvent;
+  onEvent=ev=>{registro.ver(ev);avisar(ev);};
   const controller=new AbortController();
   const run={projectId,controller,steeredMessages:[],sendEvent:onEvent,aborted:false};
   activeRuns.set(projectId,run);
@@ -4098,6 +4148,12 @@ async function ejecutarAcp(body,onEvent=()=>{},res=null,validateResponse=null,{k
       }
     }
   } finally {
+    const uso=registro.resumen();
+    if(body.projectId&&body.customWorkspacePath&&(uso.mcps.length||uso.skills.length||uso.scripts.length)){
+      const ruta=join(cwd,'herramientas-usadas.json');
+      let previo=null; try{previo=JSON.parse(readFileSync(ruta,'utf8'));}catch{}
+      await fs.writeFile(ruta,JSON.stringify(unirRegistros(previo,uso),null,1)).catch(()=>{});
+    }
     if(ajustesEstilo){
       try{
         const despues=leerAjustesEstilo(cwd);
@@ -6006,6 +6062,11 @@ async function generarVideoConAcp(req,res,stream) {
     const existingGuionFile = existsSync(join(cwd, 'guiones', 'segments.json')) || existsSync(join(cwd, 'guiones', 'guion.md')) || Boolean(body.hasExistingGuion);
     const existingIdeaFile = existsSync(join(cwd, 'idea.json'));
     const projectCtx = body.projectContext || getProjectState(body.projectId) || {};
+    // Several styles: no engine owns the conversation. 'fusion' keeps every single-style branch below out of the way.
+    const varios = esFusion(body) ? await resolverEstilos(workspace, body.estilos) : null;
+    if (varios?.faltan.length) throw Object.assign(new Error(`Ya no existe el estilo «${varios.faltan[0]}». Quítalo o elige otro.`), { status: 409 });
+    if (varios) { body.estilosMcp = varios.estilos.map((e) => e.ref); body.style = 'fusion'; body.estiloUsuarioId = null; body.estiloPropioId = undefined; }
+    const repartirGuion = (escenas) => repartoDeGuion({ escenas, estilos: varios.estilos, previo: body.repartoEstilos || [], formato: body.format });
     const directorState = {
       hasIdea: existingIdeaFile || Boolean(projectCtx.hasIdea || projectCtx.ideaData?.titulo || projectCtx.ideaData?.resumen),
       hasGuion: existingGuionFile || Boolean(projectCtx.hasGuion || projectCtx.guionData?.escenas?.length),
@@ -6020,6 +6081,30 @@ async function generarVideoConAcp(req,res,stream) {
       selectedVoice: body.selectedVoice || projectCtx.vozSeleccionada || 'Achird',
       vozPropia: projectCtx.vozOrigen === 'custom-upload' || esVozPropia(projectCtx.archivoVozPropio)
     };
+
+    // «la escena 3 en @Cartoon»: the assignment changes here, without asking any AI.
+    const escenasGuion = projectCtx.guionData?.escenas || leerGuionDeDisco(cwd)?.guion?.escenas || [];
+    if (varios && directorState.hasGuion && escenasGuion.length) {
+      const ordenes = ordenDeReparto(body.topic, { estilos: varios.estilos, escenas: escenasGuion });
+      if (ordenes.length) {
+        body.repartoEstilos = ordenes.reduce((r, o) => asignar(r, o), repartirGuion(escenasGuion).reparto);
+        const { reparto, avisos } = repartirGuion(escenasGuion);
+        body.repartoEstilos = reparto;
+        if (stream) send({ type: 'reparto', reparto });
+        if (soloReparto(body.topic, varios.estilos)) {
+          const nombre = (ref) => varios.estilos.find((e) => e.ref === ref)?.nombre || ref;
+          const rehacer = directorState.hasVideo || directorState.videoPreparado;
+          const lineas = ordenes.map((o) => `Escena ${o.escenaId.slice(1)}: ${nombre(reparto.find((r) => r.escenaId === o.escenaId)?.estiloId)}.`);
+          const resultado = {
+            success: true, chatOnly: true, repartoEstilos: reparto, opciones: [], durationSeconds: 0,
+            chatText: [...lineas, ...avisos.map((a) => a.mensaje), rehacer ? 'Rehago solo lo que cambia.' : ''].filter(Boolean).join('\n'),
+            ...(rehacer ? { directorAction: { type: 'prepare_video', regenerate: true } } : {})
+          };
+          if (stream) { send({ type: 'done', ...resultado }); res.end(); } else res.json(resultado);
+          return;
+        }
+      }
+    }
 
     // Estilo del creador (Laboratorio): se resuelve una vez por petición y llega a TODAS las ejecuciones de la IA.
     // El id y los valores de sus controles se guardan en el estado del proyecto para que el render no dependa del frontend.
@@ -6043,7 +6128,8 @@ async function generarVideoConAcp(req,res,stream) {
       ? await seccionEstiloUsuario({ workspace, id: String(body.estiloUsuarioId), motorDir: TRAMA_MOTOR_DIR, skillsDir: TRAMA_SKILLS_DIR, valores: body.camposEstilo, enfoque: 'director' })
         + resumenProcesoParaDirector(leerProceso({ proyectoDir: cwd, manifest: estiloUsuarioDirector.manifest }))
       : '';
-    const frenteEstilo = seccionEstiloDirector ? `${seccionEstiloDirector.trimStart()}\n\n` : '';
+    const frenteEstilo = varios ? seccionEstilosActivos(varios.estilos, escenasGuion.length ? repartirGuion(escenasGuion).reparto : [])
+      : seccionEstiloDirector ? `${seccionEstiloDirector.trimStart()}\n\n` : '';
     // Ponytail (resources/skills/ponytail): token-saving rules per agent role; never lowers a quality bar.
     const eficienciaDe = async (rol) => { const t = await reglasEficiencia({ model: body.model, rol }); return t ? `${t}\n\n` : ''; };
 
@@ -7416,7 +7502,12 @@ async function generarVideoConAcp(req,res,stream) {
     if (esFlujo) body.promptTimeoutMs = Math.max(Number(body.promptTimeoutMs) || 0, 45 * 60 * 1000);
     // Cartoon 3D: la IA escribe el corto en TypeScript (story.ts y lo que cambie del mundo), lo audita y lo mira en fotos.
     if (esCartoon) body.promptTimeoutMs = Math.max(Number(body.promptTimeoutMs) || 0, 60 * 60 * 1000);
-    const prompt = esCartoon ? buildCartoonPrompt({
+    const guionPrevioVarios = varios && directorState.hasGuion ? projectCtx.guionData || leerGuionDeDisco(cwd)?.guion || null : null;
+    const prompt = varios ? buildGuionFusionPrompt({
+      topic: body.topic || 'Analiza los adjuntos', format: body.format || 'vertical', cwd,
+      durationSeconds: Math.min(600, Math.max(10, Number(body.durationSeconds) || 60)), selectedVoice: body.selectedVoice || 'Fola',
+      estilos: varios.estilos, reparto: body.repartoEstilos || [], marca: marcaWorkspace, steeredNotes: body.steeredNotes || [], esEdicion: Boolean(guionPrevioVarios), guionPrevio: guionPrevioVarios
+    }) : esCartoon ? buildCartoonPrompt({
       instrucciones: TRAMA_INSTRUCCIONES,
       direccionIA: DIRECCION_IA,
       skillPath: resolveTramaSkillForStyle('cartoon-3d').skillPath,
@@ -7480,7 +7571,7 @@ async function generarVideoConAcp(req,res,stream) {
     const seccionIdeaAprobada = routeDecision.intent === 'crear_guion' ? buildIdeaContextSection(cwd) : '';
     // El estilo del creador va al FRENTE (manda sobre las reglas genéricas) y se recuerda al final.
     const recordatorioEstilo = frenteEstilo ? '\n\nRecuerda: el ESTILO DEL CREADOR del inicio manda sobre las reglas genéricas.' : '';
-    const promptConContexto = frenteEstilo + await eficienciaDe(esCartoon || esFlujo ? 'codigo' : 'director') + prompt + seccionCreadorProd + seccionMemoriaUniversal + seccionIdeaAprobada + seccionEdicionGuion + recordatorioEstilo;
+    const promptConContexto = (varios ? `${TRAMA_INSTRUCCIONES}\n\n` : frenteEstilo) + await eficienciaDe(esCartoon || esFlujo ? 'codigo' : 'director') + prompt + seccionCreadorProd + seccionMemoriaUniversal + seccionIdeaAprobada + seccionEdicionGuion + recordatorioEstilo;
     const started=Date.now();
 
     let output = null;
@@ -7610,6 +7701,7 @@ async function generarVideoConAcp(req,res,stream) {
       }
     }
     await saveGeneratedArtifacts(cwd,data);
+    if (varios) data.repartoEstilos = repartirGuion(data.guion.escenas).reparto;
     // Estilo propio: lo que el cliente pidió cambiar del estilo en este chat queda guardado para los próximos videos.
     if (body.estiloPropioId && data?.estiloAprendido) {
       try {
@@ -7762,7 +7854,8 @@ registrarEstilos(app, {
   raiz: () => workspaceConfig.rootPath,
   leerProyectos: leerProyectosGuardados,
   ffmpeg: () => detectarBinariosLocales().ffmpeg || 'ffmpeg',
-  dirMuestras: join(APP_SUPPORT, 'estilos-muestras')
+  dirMuestras: join(APP_SUPPORT, 'estilos-muestras'),
+  almacenMcp
 });
 
 // ───── Laboratorio: chat de autoevaluación con métricas, council de 5 asesores, vault de demos y decisiones al grafo.

@@ -11,6 +11,17 @@ const guardar = async (ruta, valor) => { const tmp = `${ruta}.${process.pid}.tmp
 /** Folder where one style works. Two styles never write the same file. */
 export const carpetaDeEstilo = (dir, estiloId) => join(dir, 'estilos', String(estiloId).replace(/[^\w-]/g, '_'))
 
+/** Labels one style's events and turns its progress into its share of the whole video. */
+export function avisarComo(send, estilo, { desde = 0, parte = 1 } = {}) {
+  const id = (x) => `${estilo.id}:${x}`
+  return (ev) => {
+    if (ev.type === 'tool_start') return send({ ...ev, tool: { ...ev.tool, id: id(ev.tool.id), name: `${estilo.nombre || estilo.id} · ${ev.tool.name}` } })
+    if (ev.toolId) return send({ ...ev, toolId: id(ev.toolId) })
+    if (ev.type === 'progress') return ev.stage === 'render' ? send({ ...ev, progress: Math.min(0.99, desde + parte * (Number(ev.progress) || 0)) }) : undefined
+    if (ev.type !== 'thinking_delta' && ev.type !== 'text_delta' && ev.type !== 'done' && ev.type !== 'error') send(ev)
+  }
+}
+
 /**
  * @param {object} opts
  * @param {object} opts.linea master timeline (linea.mjs)
@@ -37,30 +48,37 @@ export async function producirFusion({ dir, linea, estilos, reparto, comun = {},
     const propio = carpetaDeEstilo(dir, e.id)
     await fs.mkdir(propio, { recursive: true })
     try {
-      const preparado = await adaptador.preparar({ dir: propio, carpeta: e.carpeta, local, formato, titulo, motorDir, runtime, send, signal })
+      const preparado = await adaptador.preparar({ dir: propio, carpeta: e.carpeta, local, formato, titulo, motorDir, runtime, send: avisarComo(send, e), signal })
       producciones.set(e.id, { adaptador, estilo: e, local, propio, preparado })
     } catch (err) { throw Object.assign(new Error(`${e.nombre || e.id}: ${err.message}`), { status: err.status, estiloId: e.id }) }
   }
 
   const eventos = []
+  const cuadrosAHacer = [...producciones.values()].reduce((n, p) => n + p.local.cuadros, 0)
+  let hechos = 0
   for (const [id, p] of producciones) {
     if (cancelado()) throw new Error('Render cancelado.')
     send({ type: 'fusion', estado: 'renderizando', estiloId: id, tramos: p.local.partes.map((x) => x.tramoId) })
     const t0 = Date.now()
     try {
-      Object.assign(p, await p.adaptador.renderizar({ dir: p.propio, preparado: p.preparado, local: p.local, formato, motorDir, runtime, send, cancelado, signal }))
+      Object.assign(p, await p.adaptador.renderizar({ dir: p.propio, preparado: p.preparado, local: p.local, formato, motorDir, runtime, send: avisarComo(send, p.estilo, { desde: hechos / cuadrosAHacer, parte: p.local.cuadros / cuadrosAHacer }), cancelado, signal }))
+      hechos += p.local.cuadros
     } catch (err) { throw Object.assign(new Error(`${p.estilo.nombre || id}: ${err.message}`), { estiloId: id }) }
     p.segundos = Math.round((Date.now() - t0) / 100) / 10
     for (const ev of p.eventos || []) {
       const ancla = aMaestro(p.local.partes, ev.ancla)
-      if (ancla !== null) eventos.push({ ...ev, ancla, estiloId: id })
+      if (ancla !== null) eventos.push({ ...ev, ancla, estiloId: id, motor: p.adaptador.id })
     }
   }
 
+  if (cancelado()) throw new Error('Render cancelado.')
+  send({ type: 'tool_start', tool: { id: 't_unir', name: 'Unión', target: `${tramos.length} tramos sobre una sola voz`, status: 'running' } })
   const imagen = join(trabajo, 'imagen.mp4')
   await ensamblar.unirImagen({ linea, tramos, producciones, formato, subtitulos: comun.subtitulos, color: comun.color, trabajo, salida: imagen, signal })
   const video = join(trabajo, 'video.mp4')
-  const sonido = await ensamblar.ponerSonido({ imagen, voz: audio, linea, eventos, principal: principal.id, carpetaPrincipal: principal.carpeta, motorDir, trabajo, salida: video })
+  const sonido = await ensamblar.ponerSonido({ imagen, voz: audio, linea, eventos, principal: adaptadorDe(principal, adaptadores)?.id || principal.id, carpetaPrincipal: principal.carpeta, motorDir, trabajo, salida: video })
+
+  send({ type: 'tool_complete', toolId: 't_unir', output: `${linea.cuadros} cuadros · ${sonido.lufs} LUFS (pico ${sonido.truePeak} dBTP)` })
 
   // The record of what really happened, not what the AI said it did.
   const registro = tramos.map((t) => {

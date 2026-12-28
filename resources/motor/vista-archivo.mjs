@@ -1,5 +1,5 @@
 // Preview and cover of the videos that have no composition to compile: they are assembled into a file (filmed material,
-// web tutorials), so the monitor plays that file.
+// web tutorials, several styles), so the monitor plays that file.
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { promises as fs } from 'node:fs';
 import { createHash, randomUUID } from 'node:crypto';
@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { ffmpegBin } from './medicion.mjs';
 
 const exec = promisify(execFile);
-const ENSAMBLADOS = new Set(['montaje-material', 'tutorial-web']);
+const ENSAMBLADOS = new Set(['montaje-material', 'tutorial-web', 'fusion']);
 
 /** `{ video, fps }` of a project assembled into a file; `video` is null until it is exported. Null for any other project. */
 export function videoEnsamblado(folder) {

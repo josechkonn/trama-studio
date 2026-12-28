@@ -61,7 +61,7 @@ const A_CARTOON = { corte: 'golpe', color: 'golpe', 'transicion-organica': 'whoo
 /** Sound events of every style on the clock of the finished video, translated to the main style's vocabulary. */
 export function eventosComunes(eventos, principal) {
   return eventos.flatMap((e) => {
-    if (e.estiloId === principal) return [e]
+    if ((e.motor || e.estiloId) === principal) return [e]
     if (principal === 'cartoon-3d') return A_CARTOON[e.tipo] ? [{ ancla: e.ancla, t: e.ancla, tipo: A_CARTOON[e.tipo] }] : []
     return A_FLUJO[e.tipo] ? [{ ancla: e.ancla, tipo: A_FLUJO[e.tipo] }] : [{ ancla: e.ancla, tipo: e.tipo }]
   }).sort((a, b) => a.ancla - b.ancla)
@@ -77,7 +77,7 @@ export async function ponerSonido({ imagen, voz, linea, eventos, principal, carp
     // Its music sections are anchored to its own words; in a fused video the first one plays through.
     const musica = [{ desde: 0, estilo: propio?.musica?.[0]?.estilo || 'marcha' }]
     const { plan } = planSonido({ historia: {}, sonido: { musica, ambiente: [{ desde: 0, tipo: 'dia', nivel: -40 }], tono: propio?.tono, bpm: propio?.bpm }, words: linea.words.map((w) => ({ w: w.text, s: w.start, e: w.end })), total, voz, salida: join(trabajo, 'sonido') })
-    plan.eventos = comunes.map(({ ancla, estiloId, ...e }) => ({ ...e, t: ancla }))
+    plan.eventos = comunes.map(({ ancla, estiloId, motor, ...e }) => ({ ...e, t: ancla }))
     const inf = await mezclarCartoon(plan, trabajo)
     await exec(ffmpegBin(), ['-nostdin', '-v', 'error', '-y', '-i', imagen, '-i', join(trabajo, 'sonido', 'mezcla.wav'), '-map', '0:v:0', '-map', '1:a:0', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '320k', '-ar', '48000', '-movflags', '+faststart', salida])
     return { lufs: inf.lufs, truePeak: inf.picoReal, resumen: `${plan.eventos.length} efectos · música ${musica[0].estilo}` }

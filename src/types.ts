@@ -408,6 +408,11 @@ export interface ProjectScene {
   queHacer?: string;
   enEdicion?: string;
   palabras: number;
+  /** Reference of the style the director proposes for the scene, and why. */
+  estilo?: string;
+  motivoEstilo?: string;
+  estiloPedido?: boolean;
+  tomas?: { locucion: string; direccionVisual?: string; estilo?: string; motivoEstilo?: string }[];
 }
 
 export interface ProjectGuion {
@@ -417,6 +422,8 @@ export interface ProjectGuion {
   ppm: number;
   escenas: ProjectScene[];
   textoCompletoMd: string;
+  /** Several styles: captions over the whole video, only when the user asks. */
+  subtitulos?: boolean;
   character?: {
     name?: string;
     sourcePath?: string;

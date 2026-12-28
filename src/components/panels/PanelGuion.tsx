@@ -17,6 +17,9 @@ import {
 import { VideoProject, StudioPanelId } from '../../types';
 import { capacidadesNativas, type Capacidades } from '../../../resources/motor/interfaz/capacidades.mjs';
 import { EjemploVozEscenaPlayer } from '../EjemploVozEscenaPlayer';
+import { TiraEscenas } from '../estilos/TiraEscenas';
+import { useCatalogoEstilos } from '../../useCatalogoEstilos';
+import { estilosDe } from '../../../resources/motor/estilos/proyecto.mjs';
 import { CroquisLightboxModal, CroquisLightboxData } from '../CroquisLightboxModal';
 
 interface PanelGuionProps {
@@ -28,6 +31,7 @@ interface PanelGuionProps {
   onNavigateToPanel: (panel: StudioPanelId) => void;
   onNavigateToChat: () => void;
   onApproveGuion?: () => void;
+  onRehacerVideo?: () => void;
   onToggleEjemploVoz?: () => void;
   onGenerarEjemploVoz?: () => void;
   generandoEjemploVoz?: boolean;
@@ -42,6 +46,7 @@ export const PanelGuion: React.FC<PanelGuionProps> = ({
   onNavigateToPanel,
   onNavigateToChat,
   onApproveGuion,
+  onRehacerVideo,
   onToggleEjemploVoz,
   onGenerarEjemploVoz,
   generandoEjemploVoz = false,
@@ -55,6 +60,8 @@ export const PanelGuion: React.FC<PanelGuionProps> = ({
   const [lightboxItem, setLightboxItem] = useState<CroquisLightboxData | null>(null);
 
   const guion = project.guionData;
+  const { catalogo } = useCatalogoEstilos();
+  const activos = estilosDe(project);
   const liveGuionDraft = project.drafts
     ? Object.values(project.drafts).find((d) => d.path.includes('guion') || d.path.includes('segments'))
     : undefined;
@@ -233,6 +240,13 @@ export const PanelGuion: React.FC<PanelGuionProps> = ({
         ) : (
           /* Vista de Guion completo y Tarjetas de Escena */
           <div className="space-y-4">
+            {activos.length > 1 && setProject && (
+              <TiraEscenas
+                activos={activos} catalogo={catalogo} escenas={guion.escenas} reparto={project.repartoEstilos || []} formato={project.formato === 'horizontal' ? 'horizontal' : 'vertical'} darkMode={darkMode}
+                onCambiar={(repartoEstilos) => setProject((prev) => ({ ...prev, repartoEstilos }))}
+                onRehacer={project.videoGenerado ? onRehacerVideo : undefined}
+              />
+            )}
             {/* Cuadro de Guion Completo / Lectura Continua con Botón Copiar */}
             <div className={`p-4 sm:p-5 rounded-2xl border transition-all ${
               darkMode ? 'bg-slate-900/60 border-slate-800' : 'bg-white border-zinc-200 shadow-sm'

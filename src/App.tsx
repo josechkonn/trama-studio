@@ -1300,6 +1300,7 @@ export const App: React.FC = () => {
       let finalData: any = null;
       let finalChatOnly = false;
       let finalDirectorAction: any = null;
+      let finalReparto: VideoProject['repartoEstilos'];
       let finalFaseParada: string | undefined;
       let finalCreadorRecomendacion: CreadorRecomendacion | null = null;
       let finalLibreVideo: any = null;
@@ -1393,6 +1394,8 @@ export const App: React.FC = () => {
             } else if (ev.type === 'stopped') {
               wasStopped = true;
               break;
+            } else if (ev.type === 'reparto') {
+              finalReparto = ev.reparto;
             } else if (ev.type === 'tool_start') {
               const newTool: ToolCall = {
                 id: ev.tool.id,
@@ -1417,6 +1420,7 @@ export const App: React.FC = () => {
               setLiveToolsFor(targetProjectId, [...accumulatedTools]);
             } else if (ev.type === 'done') {
               finalData = ev.data;
+              finalReparto = ev.repartoEstilos || ev.data?.repartoEstilos || finalReparto;
               if (ev.chatOnly) finalChatOnly = true;
               if (ev.faseParada) finalFaseParada = ev.faseParada;
               if (ev.directorAction) finalDirectorAction = ev.directorAction;
@@ -1465,6 +1469,7 @@ export const App: React.FC = () => {
               streamError = ev.message || ev.error || 'El agente no pudo completar el guion';
             } else if (ev.type === 'done') {
               finalData = ev.data;
+              finalReparto = ev.repartoEstilos || ev.data?.repartoEstilos || finalReparto;
               if (ev.chatOnly) finalChatOnly = true;
               if (ev.faseParada) finalFaseParada = ev.faseParada;
               if (ev.directorAction) finalDirectorAction = ev.directorAction;
@@ -1625,6 +1630,7 @@ export const App: React.FC = () => {
           return {
             ...prev,
             ...(finalResearchPath ? { researchPath: finalResearchPath } : {}),
+            ...(finalReparto ? { repartoEstilos: finalReparto } : {}),
             ...(finalCreadorRecomendacion ? { creadorRecomendacion: finalCreadorRecomendacion, creadorRecomendacionAprobada: false } : {}),
             ...(nextVideoPropio ? { videoPropio: nextVideoPropio } : {}),
             ...(finalData?.guion ? {
@@ -1700,10 +1706,7 @@ export const App: React.FC = () => {
         id: `msg_${Date.now() + 1}`,
         sender: 'agent',
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
-        thinking: accumulatedThinking || thinking || `Resumen de razonamiento (${selectedModel}):
-1. Estructurado Hook de 3 segundos para el foco único.
-2. Generado guion con ${guion.escenas.length} escenas a 224 ppm (${guion.palabrasTotales} palabras).
-3. Pre-normalización fonética aplicada a cifras con cifras.py.`,
+        thinking: accumulatedThinking || thinking || undefined,
         tools: accumulatedTools,
         opciones: Array.from(new Set<string>(
           (finalOpciones || finalData.opciones || [
@@ -1716,16 +1719,7 @@ export const App: React.FC = () => {
             .filter((o: string) => Boolean(o) && !o.toLowerCase().includes('opciones') && !o.startsWith('<') && !o.endsWith('>'))
         )).slice(0, 4),
         turnEnd: { ...(finalTurnEnd || {}), ok: true, durationMs: Date.now() - work.startedAt },
-        text: finalChatText || `🎬 **¡Planteamiento y Guion Estructurados con Éxito!**
-
-**Hook de Retención (Primeros 3s):**
-> *«${idea.hook}»*
-
-- **Guion Maestro:** ${guion.escenas.length} escenas desglosadas (~${guion.palabrasTotales} palabras a 224 ppm).
-- **Duración Estimada:** ${Math.floor(guion.duracionEstimada / 60)}m ${guion.duracionEstimada % 60}s (${activeProject.formato === 'horizontal' ? '16:9' : '9:16'}).
-- **Voz Calibrada:** ${activeProject.vozSeleccionada} (Gemini 3.8 Flash TTS a −16.0 LUFS).
-
-Puedes revisar el desglose en el panel central o elegir una opción rápida para avanzar en secuencia a la **Etapa 3 (Voz)**.`
+        text: finalChatText || `Guion listo: ${guion.escenas.length} escenas. Revísalo y dime si lo apruebas o qué cambio.`
       };
 
       updateProjectById(targetProjectId, prev => {
@@ -1736,6 +1730,7 @@ Puedes revisar el desglose en el panel central o elegir una opción rápida para
           ...prev,
           ideaData: idea,
           guionData: guion,
+          ...(finalReparto ? { repartoEstilos: finalReparto } : {}),
           researchPath: finalData.researchPath,
           vozData: voz,
           guionMd: guion.textoCompletoMd,
@@ -2000,6 +1995,7 @@ Puedes revisar el desglose en el panel central o elegir una opción rápida para
           ideaData: project.ideaData,
           recursosInvestigacion: project.recursosInvestigacion,
           guionEscenas: project.guionData?.escenas,
+          subtitulos: project.guionData?.subtitulos,
           guionMd: project.guionMd || project.guionData?.textoCompletoMd,
           workspace: undefined
         })
@@ -2100,7 +2096,9 @@ Puedes revisar el desglose en el panel central o elegir una opción rápida para
             sender: 'agent',
             timestamp: new Date().toLocaleTimeString(),
             tools: [...accumulatedVideoTools],
-            text: project.estilo === 'cartoon-3d'
+            text: estilosDe(project).length > 1
+              ? 'Las tomas de cada estilo están escritas. Las renderizo y las uno sobre la voz.'
+              : project.estilo === 'cartoon-3d'
               ? `🎞️ **Historia cuadrada con la voz.** Renderizando el corto con three.js (tinta, lente, bloom, grade) y luego el sonido: efectos sintetizados y la banda bajo la voz…`
               : project.estilo === 'motion-flujo'
               ? `🌊 **Partitura anclada a la voz.** Renderizando el motion graphics: cada entrada, acción y transición cae en su palabra…`

@@ -25,6 +25,7 @@ import {crearTutorialWeb} from './tutorial-web/montaje.mjs';
 import {aplicarVozEstudio} from './voz-estudio.mjs';
 import {crearFlujo} from './flujo/montaje.mjs';
 import {crearCartoon} from './cartoon/montaje.mjs';
+import {crearFusion,esFusion} from './fusion/produccion.mjs';
 import {aplicarCambioCartoon} from './cartoon/edicion.mjs';
 import {crearMontajeMaterial, usaMontajeMaterial} from './montaje-material/montaje.mjs';
 import {estiloUsuarioParaManifest,conEstiloDelProyecto} from './estilo-usuario-runtime.mjs';
@@ -166,7 +167,7 @@ export function hidratarEscenasDesdePlanes({ scenes = [], researchPath = null, c
   });
 }
 
-export function registrarProduccion(app,{workspaceRoot,runtimeRoot,motorDir,generateVisuals,editarPartitura=null,editarCartoon=null,planificar=null,aplicarPlanes=null,elegirTramos=null,elegirMusica=null,editarMontaje=null,estiloDeProyecto=null,transcribe,mejorarVoz,obtenerGeminiApiKey=()=>null}) {
+export function registrarProduccion(app,{workspaceRoot,runtimeRoot,motorDir,generateVisuals,editarPartitura=null,editarCartoon=null,planificar=null,aplicarPlanes=null,elegirTramos=null,elegirMusica=null,editarMontaje=null,estiloDeProyecto=null,varios=null,transcribe,mejorarVoz,obtenerGeminiApiKey=()=>null}) {
  const locks = new Set(); const colaRender = crearColaRender();
  const rootFor = workspace => resolve(workspace || workspaceRoot());
  const dirFor = (id,workspace) => {
@@ -278,6 +279,8 @@ export function registrarProduccion(app,{workspaceRoot,runtimeRoot,motorDir,gene
  const flujo=crearFlujo({dirFor,motorDir:resolvedMotorDir,runtime:resolveValidRuntime,transcribe:(path,options)=>(transcribe||crearTranscriptor({procesosDir}))(path,options)});
  // Cartoon 3D (skill claude-animated-shorts): historia anclada a la voz, three.js en Remotion, sonido sintetizado (cartoon/montaje.mjs).
  const cartoon=crearCartoon({dirFor,motorDir:resolvedMotorDir,runtime:resolveValidRuntime,transcribe:(path,options)=>(transcribe||crearTranscriptor({procesosDir}))(path,options)});
+ // Several styles in one video: each one makes only its takes with its own engine (fusion/produccion.mjs).
+ const fusion=varios&&crearFusion({dirFor,motorDir:resolvedMotorDir,runtime:resolveValidRuntime,...varios,transcribe:(path,options)=>(transcribe||crearTranscriptor({procesosDir}))(path,options)});
  // Styles that record material: the creator's takes cut shot by shot over the voice (montaje-material/montaje.mjs).
  const montajeMaterial=crearMontajeMaterial({dirFor,elegirTramos,elegirMusica,editarMontaje,
   // The creator style decides the transcriber (voz.transcripcion: whisper or automatic).
@@ -301,7 +304,8 @@ export function registrarProduccion(app,{workspaceRoot,runtimeRoot,motorDir,gene
   const r=await prepararEstilo({...conVoz,avisosPrevios:previo?.render?.avisos||[]},{onEvent,signal});
   return voz?{...r,vozEstudio:{audioPath:voz.ruta,audioUrl:`/api/workspace/file?path=${encodeURIComponent(voz.ruta)}&t=${Date.now()}`}}:r;
  }
- async function prepararEstilo(body = {}, {onEvent=()=>{},signal} = {}) {if(estiloDeProyecto)body=conEstiloDelProyecto(body,estiloDeProyecto(body.projectId));if(usaMontajeMaterial(body))return montajeMaterial.prepare(body,{onEvent,signal});if(body.style==='tutorial-web'){const carpeta=carpetaCon(body,'guiones','tutorial.json');
+ async function prepararEstilo(body = {}, {onEvent=()=>{},signal} = {}) {if(fusion&&esFusion(body))return fusion.prepare(body,{onEvent,signal});
+  if(estiloDeProyecto)body=conEstiloDelProyecto(body,estiloDeProyecto(body.projectId));if(usaMontajeMaterial(body))return montajeMaterial.prepare(body,{onEvent,signal});if(body.style==='tutorial-web'){const carpeta=carpetaCon(body,'guiones','tutorial.json');
   return conPlanes({body,onEvent,signal,carpeta,archivoObjetivo:carpeta&&join(carpeta,'guiones','tutorial.json'),preparar:()=>tutorialWeb.prepare(body,{onEvent,signal}),
    aplicar:aplicarPlanes&&(planes=>aplicarPlanes({motor:'tutorial-web',body,researchPath:carpeta,archivoObjetivo:join(carpeta,'guiones','tutorial.json'),planes,onEvent,signal}))});}
  if(body.style==='motion-flujo'){
@@ -592,7 +596,7 @@ export function registrarProduccion(app,{workspaceRoot,runtimeRoot,motorDir,gene
   const dir=dirFor(req.params.id,req.body?.workspace);
   if(colaRender.tiene(dir))throw failure('Este proyecto ya tiene un render en curso o en cola.',409);
   let previo=null;try{previo=await read(dir);}catch{}
-  const esEspecial=previo?.style==='tutorial-web'||previo?.style==='motion-flujo'||previo?.style==='cartoon-3d'||previo?.style==='montaje-material';
+  const esEspecial=previo?.style==='fusion'||previo?.style==='tutorial-web'||previo?.style==='motion-flujo'||previo?.style==='cartoon-3d'||previo?.style==='montaje-material';
   if(esEspecial&&previo.production?.status!=='ready')throw failure('Composición incompleta: prepara el proyecto antes de renderizar.',409);
   if(!esEspecial&&locks.has(dir))throw failure('El proyecto está ocupado.',409);
   const send=data=>{if(!res.destroyed)res.write(`data: ${JSON.stringify(data)}\n\n`);};
@@ -631,6 +635,7 @@ export function registrarProduccion(app,{workspaceRoot,runtimeRoot,motorDir,gene
   if(esEspecial){
    const onCancel=(fn)=>{job.cancel=fn;};
    try{
+    if(previo?.style==='fusion')return await fusion.render(req,res,{manifest:previo,dir,onCancel});
     if(previo?.style==='tutorial-web')return await tutorialWeb.render(req,res,{manifest:previo,dir,onCancel});
     if(previo?.style==='motion-flujo')return await flujo.render(req,res,{manifest:previo,dir,onCancel});
     if(previo?.style==='cartoon-3d')return await cartoon.render(req,res,{manifest:previo,dir,onCancel});
