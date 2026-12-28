@@ -1868,7 +1868,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
         {/* Selector de IA ubicado en la barra inferior debajo del input */}
         {renderAiSelector('input')}
 
-        <button type="button" onClick={() => { recargarEstilos(); setSelectorAbierto(true); }} aria-haspopup="dialog" className="px-2 py-1 rounded-control inline-flex items-center gap-1.5 text-[#A1A1AA] hover:text-[#F4F1EC] hover:bg-dark-elevated transition-colors">
+        <button type="button" onClick={() => { recargarEstilos(); setSelectorAbierto(true); }} aria-haspopup="dialog" className="px-2.5 py-1.5 rounded-control border border-slate-700 text-slate-400 hover:border-slate-500 hover:text-slate-200 flex items-center gap-1.5 transition-colors font-medium">
           <Plus className="w-3.5 h-3.5" />Estilos
         </button>
 

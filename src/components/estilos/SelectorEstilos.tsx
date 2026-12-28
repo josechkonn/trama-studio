@@ -92,14 +92,14 @@ export const SelectorEstilos: React.FC<Props> = ({ catalogo, activos, texto, dar
     >
       <div className="grid h-full grid-cols-[minmax(0,408px)_minmax(0,1fr)] max-[700px]:grid-cols-1 max-[700px]:grid-rows-2">
         <div className="flex flex-col min-h-0">
-          <label className={`h-12 px-4 flex items-center gap-2 flex-shrink-0 ${suave}`}>
+          <label className={`h-12 px-4 flex items-center gap-2 flex-shrink-0 border-b transition-colors ${darkMode ? 'border-dark-border focus-within:border-slate-500' : 'border-light-border focus-within:border-slate-500'} ${suave}`}>
             <Search className="w-4 h-4 flex-shrink-0" aria-hidden />
-            <input autoFocus value={consulta} onChange={(e) => { setConsulta(e.target.value); setFoco(null); setClip(0); }} onKeyDown={alTeclear} placeholder="Buscar" aria-label="Buscar estilo" className={`flex-1 min-w-0 h-full bg-transparent border-0 outline-none text-sm ${tinta}`} />
+            <input autoFocus value={consulta} onChange={(e) => { setConsulta(e.target.value); setFoco(null); setClip(0); }} onKeyDown={alTeclear} placeholder="Buscar" aria-label="Buscar estilo" className={`flex-1 min-w-0 h-full bg-transparent border-0 outline-none focus-visible:outline-none text-sm ${tinta}`} />
           </label>
           <div ref={lista} className="flex-1 overflow-y-auto px-3 pb-3" onMouseLeave={() => setEncima(null)}>
             {grupos.map((g) => (
               <section key={g.titulo || 'resultados'}>
-                {g.titulo && <h3 className={`mx-1 mt-4 mb-2 first:mt-1 text-xs font-medium ${suave}`}>{g.titulo}</h3>}
+                {g.titulo && <h3 className={`mx-1 mt-4 mb-2 text-xs font-medium ${suave}`}>{g.titulo}</h3>}
                 <div className="grid grid-cols-3 gap-x-2 gap-y-3 items-start">
                   {g.estilos.map((e) => (
                     <button
