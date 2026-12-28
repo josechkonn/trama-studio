@@ -227,7 +227,7 @@ Termina tu respuesta con las opciones en el bloque <opciones>...</opciones>.`
  * Edit of an already delivered Flujo video: the user asked for a visual change in the chat. The voice is approved and
  * fixed, so the AI only rewrites what is seen (guiones/flujo.json and its canvases) and leaves every "locucion" intact.
  */
-export function buildEdicionFlujoPrompt({ instrucciones, skillPath, format, notas = [], historial = [], characterInfo = null }) {
+export function buildEdicionFlujoPrompt({ instrucciones, skillPath, format, notas = [], historial = [], avisos = [], characterInfo = null }) {
   const vertical = format !== 'horizontal'
   const skillDir = skillPath.replace(/\/SKILL\.md$/, '')
   const motor = ruta('./')
@@ -244,10 +244,13 @@ No le pidas que elija entre opciones ni le devuelvas preguntas: decide tú con c
 
 CAMBIO PEDIDO (prioridad máxima):
 ${notas.map((n) => `- ${n}`).join('\n')}
-${historial.length ? `\nCONVERSACIÓN RECIENTE (contexto del pedido, del más antiguo al más nuevo):\n${historial.map((h) => `- ${h}`).join('\n')}\n` : ''}
+${historial.length ? `\nCONVERSACIÓN RECIENTE (contexto del pedido, del más antiguo al más nuevo):\n${historial.map((h) => `- ${h}`).join('\n')}\n` : ''}${avisos.length ? `\nAVISOS DE LA AUDITORÍA DEL ÚLTIMO VIDEO (si el pedido habla de la auditoría, los avisos o el movimiento, corrígelos todos; los que sean a propósito, dilo):\n${avisos.map((a) => `- ${a}`).join('\n')}\n` : ''}
 REGLAS
 - La voz ya está grabada y aprobada: NO cambies ninguna "locucion" de guiones/flujo.json (mismas palabras, mismo orden) ni guiones/guion.md.
-- Cambia solo lo que se ve: elementos, lienzos (flujo/componentes/*.tsx), recursos y transiciones que el pedido toca. Conserva el resto.
+- Cambia solo lo que el pedido toca: elementos, lienzos (flujo/componentes/*.tsx), recursos, transiciones y música. Conserva el resto.
+- La calidad de la voz (volumen, ruido, graves, agudos) la mejora TRAMA por su cuenta en este mismo montaje: no proceses audio de voz ni pidas que suban archivos.
+- Música: la que suena está en sonido/plan.json («musica.archivo» y «musica.inicio», en segundos de esa pista). Para quitar o adelantar una parte de una canción no la adivines por la forma de onda: escúchala con node ${ruta('../')}oido.mjs <archivo> (transcribe la letra con sus tiempos), corta con ffmpeg a un archivo NUEVO en sonido/musica/ (fundido de 0,02 s, sin tocar el original), ponlo en el plan y vuelve a escucharlo para confirmar en qué palabra abre. Si el plan ya cumple lo pedido, déjalo.
+- Antes de cambiar algo mira si un turno anterior ya lo dejó hecho: verifica y completa, no lo rehagas.
 ${personaje} Para animarlo lee ${skillDir}/PERSONAJES.md. Nada pasa por encima de un texto mientras se lee.
 - Carpeta de investigación: la actual. Skill: ${skillPath}. Partitura: ${skillDir}/PARTITURA.md.
 

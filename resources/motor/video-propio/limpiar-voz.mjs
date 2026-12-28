@@ -21,7 +21,7 @@ import os from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { randomUUID } from 'node:crypto'
-import { ffmpegBin, measureLoudness } from '../medicion.mjs'
+import { ffmpegBin, ffprobeBin, measureLoudness } from '../medicion.mjs'
 
 const execFileAsync = promisify(execFile)
 
@@ -72,32 +72,46 @@ export async function mejorarVozEstudio(
       wavCrudo
     ], { timeout: 120000 })
 
+    // deep-filter drops the last ~30 ms: the final file is padded back so it lasts exactly what the recording does.
+    const duracionCruda = Number((await execFileAsync(ffprobeBin(), ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', wavCrudo])).stdout)
     const antesLoudness = await measureLoudness(wavCrudo).catch(() => null)
 
     // 2. Supresión neuronal opcional con deep-filter (DeepFilterNet3)
     const dfBin = usarDeepFilter ? encontrarDeepFilter() : null
     let usoDeepFilter = false
+    let deepFilter = dfBin ? 'usado' : 'no-instalado'
     let entradaCadena = wavCrudo
 
     if (dfBin) {
       const dfOutDir = join(tmpDir, 'df-out')
       await fs.mkdir(dfOutDir, { recursive: true })
       try {
+        // deep-filter only reads 16-bit WAV (a 24-bit one makes it panic); 3 dB of headroom avoid clipping hot takes.
+        const wavDf = join(tmpDir, 'crudo-16b.wav')
+        await execFileAsync(ffmpeg, ['-nostdin', '-v', 'error', '-y', '-i', wavCrudo, '-af', 'volume=-3dB', '-c:a', 'pcm_s16le', wavDf], { timeout: 120000 })
         await execFileAsync(dfBin, [
           '-D', '--pf',
           '-a', ATENUACION_DF[modoNorm] || '45',
           '-o', dfOutDir,
-          wavCrudo
+          wavDf
         ], { timeout: 180000, maxBuffer: 16 * 1024 * 1024 })
-        const candidatoDf = join(dfOutDir, basename(wavCrudo))
+        const candidatoDf = join(dfOutDir, basename(wavDf))
         if (existsSync(candidatoDf)) {
-          await fs.copyFile(candidatoDf, wavPre)
-          entradaCadena = wavPre
-          usoDeepFilter = true
+          // If it took the voice away with the noise (singing, odd timbres), its result is dropped. 3 dB are the headroom.
+          const tras = await measureLoudness(candidatoDf).catch(() => null)
+          if (antesLoudness && tras && !(tras.lufs + 3 > antesLoudness.lufs - 5)) {
+            deepFilter = 'descartado'
+          } else {
+            await fs.copyFile(candidatoDf, wavPre)
+            entradaCadena = wavPre
+            usoDeepFilter = true
+          }
         }
-      } catch {
+      } catch (err) {
+        console.warn('[voz] deep-filter falló; sigo con noisereduce:', String(err.message).split('\n')[0])
         entradaCadena = wavCrudo
         usoDeepFilter = false
+        deepFilter = 'fallo'
       }
     }
 
@@ -176,7 +190,7 @@ export async function mejorarVozEstudio(
     await execFileAsync(ffmpeg, [
       '-nostdin', '-v', 'error', '-y',
       '-i', wavPost,
-      '-af', `deesser=i=0.25:m=0.5:f=0.5:s=o,aresample=192000,alimiter=limit=${linTecho.toFixed(4)}:attack=1:release=60:level=false,aresample=48000`,
+      '-af', `deesser=i=0.25:m=0.5:f=0.5:s=o,aresample=192000,alimiter=limit=${linTecho.toFixed(4)}:attack=1:release=60:level=false,aresample=48000${duracionCruda > 0 ? `,apad=whole_dur=${duracionCruda}` : ''}`,
       '-ar', '48000', '-ac', '2', '-c:a', 'pcm_s24le',
       salida
     ], { timeout: 120000 })
@@ -261,11 +275,13 @@ export async function mejorarVozEstudio(
       modo: modoNorm,
       motor,
       usoDeepFilter,
+      deepFilter,
       duracionSeg: reportePy?.duracionSeg ?? null,
       antes: antesFinal,
       despues: despuesFinal,
       reduccionRuidoDb: mejoraSnrDb,
-      mejoraSnrDb
+      mejoraSnrDb,
+      tono: reportePy?.tono ?? null
     }
   } finally {
     await fs.rm(tmpDir, { recursive: true, force: true }).catch(() => {})

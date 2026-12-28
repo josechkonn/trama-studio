@@ -703,6 +703,8 @@ export interface VideoProject {
   elevenLabsModel?: string;
   voiceStudioVoiceId?: string;
   archivoVozPropio?: string;
+  /** false: the creator prefers their recording as it is, without the studio voice. */
+  vozEstudio?: boolean;
   imagenesAdjuntas: string[];
   renderPath?: string;
   portadaPath?: string;

@@ -6,7 +6,8 @@ import {promisify} from 'node:util';
 import {randomUUID} from 'node:crypto';
 import fs from 'node:fs/promises';
 import os from 'node:os';
-import {join} from 'node:path';
+import {dirname, join, resolve} from 'node:path';
+import {fileURLToPath} from 'node:url';
 import {ffmpegBin, ffprobeBin, findModelsDir, findTranscriptionPython, measureLoudness, runProcess} from './medicion.mjs';
 
 const exec = promisify(execFile);
@@ -88,4 +89,12 @@ export async function escucharAudio(path, {procesosDir, nombre = 'audio', signal
     }
   }
   return {texto: lineas.join('\n'), transcripcion, info, volumen, silencio: calla};
+}
+
+// CLI for the agents that edit a video: node oido.mjs <audio> → what is said or sung, with its times.
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const archivo = process.argv[2];
+  if (!archivo) { console.error('Uso: node oido.mjs <audio>'); process.exit(1); }
+  const {texto} = await escucharAudio(resolve(archivo), {procesosDir: join(dirname(fileURLToPath(import.meta.url)), '..', 'python', 'procesos'), nombre: archivo});
+  console.log(texto);
 }

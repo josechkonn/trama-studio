@@ -22,6 +22,7 @@ import {sanearSintaxisProyecto} from './saneador-sintaxis.mjs';
 import {normalizarFondo, fondoDesdeBgStyle} from './fondos-catalogo.mjs';
 import {firmaRender} from './dinamismo.mjs';
 import {crearTutorialWeb} from './tutorial-web/montaje.mjs';
+import {aplicarVozEstudio} from './voz-estudio.mjs';
 import {crearFlujo} from './flujo/montaje.mjs';
 import {crearCartoon} from './cartoon/montaje.mjs';
 import {aplicarCambioCartoon} from './cartoon/edicion.mjs';
@@ -293,7 +294,14 @@ export function registrarProduccion(app,{workspaceRoot,runtimeRoot,motorDir,gene
    omitir:planes=>!debeAplicarPlanes({planes,archivoDestino:archivoObjetivo})});
  };
  const carpetaCon=(body,...partes)=>[body.researchPath,body.workspace].filter(Boolean).find(p=>existsSync(join(p,...partes)));
- async function prepare(body = {}, {onEvent=()=>{},signal} = {}) {if(estiloDeProyecto)body=conEstiloDelProyecto(body,estiloDeProyecto(body.projectId));if(usaMontajeMaterial(body))return montajeMaterial.prepare(body,{onEvent,signal});if(body.style==='tutorial-web'){const carpeta=carpetaCon(body,'guiones','tutorial.json');
+ // Every style goes through here: the creator's recorded voice becomes a studio one before anything is anchored to it.
+ async function prepare(body = {}, {onEvent=()=>{},signal} = {}) {
+  const previo=await read(dirFor(body.projectId,body.workspace||body.customWorkspacePath)).catch(()=>null);
+  const {body:conVoz,voz}=await aplicarVozEstudio(body,{onEvent,hayPrevio:previo?.production?.status==='ready',vozPrevia:previo?.audio?.sourcePath,mejorar:mejorarVoz});
+  const r=await prepararEstilo({...conVoz,avisosPrevios:previo?.render?.avisos||[]},{onEvent,signal});
+  return voz?{...r,vozEstudio:{audioPath:voz.ruta,audioUrl:`/api/workspace/file?path=${encodeURIComponent(voz.ruta)}&t=${Date.now()}`}}:r;
+ }
+ async function prepararEstilo(body = {}, {onEvent=()=>{},signal} = {}) {if(estiloDeProyecto)body=conEstiloDelProyecto(body,estiloDeProyecto(body.projectId));if(usaMontajeMaterial(body))return montajeMaterial.prepare(body,{onEvent,signal});if(body.style==='tutorial-web'){const carpeta=carpetaCon(body,'guiones','tutorial.json');
   return conPlanes({body,onEvent,signal,carpeta,archivoObjetivo:carpeta&&join(carpeta,'guiones','tutorial.json'),preparar:()=>tutorialWeb.prepare(body,{onEvent,signal}),
    aplicar:aplicarPlanes&&(planes=>aplicarPlanes({motor:'tutorial-web',body,researchPath:carpeta,archivoObjetivo:join(carpeta,'guiones','tutorial.json'),planes,onEvent,signal}))});}
  if(body.style==='motion-flujo'){
@@ -320,6 +328,15 @@ export function registrarProduccion(app,{workspaceRoot,runtimeRoot,motorDir,gene
    let priorVisualIds=new Map();
    if(existsSync(join(dir,'manifest.json'))){
      prior=await read(dir);
+     // Only the voice sounds better and it lasts the same: the approved scenes stay, nothing is authored again.
+     if(body.soloVoz && prior.production?.status==='ready' && prior.audio?.path && Math.abs(prior.audio.duration-audio.duration)<0.06){
+       const nombre=`voz-${sourceSignature.slice(0,20)}${extname(body.audioPath).toLowerCase()||'.wav'}`;
+       await fs.copyFile(body.audioPath,join(dir,'public',nombre));
+       await fs.mkdir(join(dir,'history'),{recursive:true});await atomic(join(dir,'history',`manifest-r${prior.revision}-${Date.now()}.json`),prior);
+       const manifest={...prior,sourceSignature,revision:prior.revision+1,audio:{...prior.audio,path:nombre,sourcePath:body.audioPath,sha256:await digestFile(body.audioPath)}};
+       await writeProject(dir,manifest);
+       return result(manifest);
+     }
      if(!body.regenerate && prior.production?.status==='ready'){
        if(prior.sourceSignature!==sourceSignature)throw failure('La voz o el guion aprobados cambiaron. Regenera la composición para conservar la versión anterior en el historial.',409);
        return result(prior);

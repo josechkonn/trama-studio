@@ -1269,6 +1269,8 @@ export const App: React.FC = () => {
             videoPreparado: isVideoPrepared,
             vozSeleccionada: activeProject.vozSeleccionada,
             archivoVozPropio: activeProject.archivoVozPropio,
+            vozOrigen: activeProject.vozOrigen,
+            vozEstudio: activeProject.vozEstudio,
             renderPath: activeProject.renderPath,
             videoRevision: activeProject.videoRevision,
             titulo: activeProject.titulo,
@@ -1665,9 +1667,13 @@ export const App: React.FC = () => {
             handleStartPipeline(proyectoActual.vozSeleccionada, {
               regenerate: Boolean(finalDirectorAction.regenerate),
               visualNote: finalDirectorAction.visualNote,
+              mejorarVoz: finalDirectorAction.mejorarVoz,
+              soloVoz: Boolean(finalDirectorAction.soloVoz),
               projectId: targetProjectId
             });
           }, 150);
+        } else if (finalDirectorAction?.type === 'enhance_voice') {
+          setTimeout(() => handleMejorarVoz(targetProjectId, finalDirectorAction.mejorarVoz), 150);
         } else if (finalDirectorAction?.type === 'export_video') {
           updateProjectById(targetProjectId, prev => ({ ...prev, etapaActual: 'video', seccionActiva: 'video' }));
           setTimeout(() => {
@@ -1869,7 +1875,34 @@ Puedes revisar el desglose en el panel central o elegir una opción rápida para
     }
   };
 
-  const handleStartPipeline = async (_voiceName?: string, opts?: { resume?: boolean; auto?: boolean; regenerate?: boolean; visualNote?: string; projectId?: string }) => {
+  /** Studio voice before there is a video: the project's recording is replaced by its improved take. */
+  const handleMejorarVoz = async (projectId: string, modo?: string | boolean) => {
+    const proyecto = projectsRef.current.find((p) => p.id === projectId);
+    if (!proyecto?.archivoVozPropio) return;
+    setIsGeneratingFor(projectId, true);
+    const decir = (text: string, opciones?: string[]) => ({
+      id: `msg_voz_estudio_${Date.now()}`, sender: 'agent' as const, timestamp: new Date().toLocaleTimeString(), text, ...(opciones ? { opciones } : {})
+    });
+    try {
+      const res = await fetch('http://localhost:4949/api/voice/estudio', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ projectId, audioPath: proyecto.archivoVozPropio, modo: typeof modo === 'string' ? modo : undefined })
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) throw new Error(data.error || 'Error al mejorar la voz.');
+      updateProjectById(projectId, (p) => ({
+        ...p, archivoVozPropio: data.audioPath, audioLocucionUrl: data.audioUrl, vozDuracion: data.duration, vozEstudio: true, videoFase: undefined,
+        etapaActual: 'voz', seccionActiva: 'voz',
+        messages: [...p.messages, decir(`🎙️ **${data.resumenVoz}**\n\nEscúchala en la etapa **Voz**; tu grabación original se conserva.`, ['Aprobar voz y pasar al montaje del video'])]
+      }));
+    } catch (err) {
+      updateProjectById(projectId, (p) => ({ ...p, messages: [...p.messages, decir(`No pude mejorar tu voz: ${err instanceof Error ? err.message : String(err)}`)] }));
+    } finally {
+      setIsGeneratingFor(projectId, false);
+    }
+  };
+
+  const handleStartPipeline = async (_voiceName?: string, opts?: { resume?: boolean; auto?: boolean; regenerate?: boolean; visualNote?: string; mejorarVoz?: string | boolean; soloVoz?: boolean; projectId?: string }) => {
     const currentProjects = projectsRef.current;
     const requestedId = opts?.projectId || activeProjectId;
     const project = currentProjects.find(p => p.id === requestedId) || activeProject;
@@ -1931,7 +1964,10 @@ Puedes revisar el desglose en el panel central o elegir una opción rápida para
           estiloUsuarioId: project.estiloUsuarioId ?? null,
           camposEstilo: project.estiloUsuarioId ? project.camposEstilo : undefined,
           regenerate: Boolean(opts?.regenerate),
-          reauthorVisuals: Boolean(opts?.regenerate),
+          reauthorVisuals: Boolean(opts?.regenerate) && !opts?.soloVoz,
+          mejorarVoz: opts?.mejorarVoz || undefined,
+          soloVoz: opts?.soloVoz || undefined,
+          vozEstudio: project.vozEstudio,
           steeredNotes: opts?.visualNote ? [opts.visualNote] : undefined,
           historial: opts?.visualNote ? project.messages.filter(m => m.sender === 'user').slice(-6).map(m => String(m.text || '').slice(0, 500)) : undefined,
           character: project.guionData?.character || (project as any).character,
@@ -2043,6 +2079,11 @@ Puedes revisar el desglose en el panel central o elegir una opción rápida para
         videoProjectPath: result.projectDir,
         videoRevision: result.manifest.revision,
         videoFase: 'preparado',
+        ...(result.vozEstudio ? {
+          archivoVozPropio: result.vozEstudio.audioPath,
+          audioLocucionUrl: new URL(result.vozEstudio.audioUrl, 'http://localhost:4949').toString(),
+          vozEstudio: true
+        } : {}),
         messages: [
           ...p.messages,
           {

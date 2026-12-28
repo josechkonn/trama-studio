@@ -178,6 +178,8 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
   const [isSynthesizingLocal, setIsSynthesizingLocal] = useState(false);
   const [synthError, setSynthError] = useState<string>('');
   const [isUploading, setIsUploading] = useState(false);
+  const [isMejorando, setIsMejorando] = useState(false);
+  const esVozEstudio = /\.estudio(?:-(?:suave|agresivo))?\.wav$/i.test(project.archivoVozPropio || '');
   const [isDragOver, setIsDragOver] = useState(false);
   const [uploadError, setUploadError] = useState<string>('');
   const [voiceSearchQuery, setVoiceSearchQuery] = useState<string>('');
@@ -825,6 +827,35 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
     }
   };
 
+  /** Switches between the recording and its studio take; the recording is always kept. */
+  const alternarVozEstudio = async () => {
+    setIsMejorando(true);
+    setUploadError('');
+    try {
+      const res = await fetch('http://localhost:4949/api/voice/estudio', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ projectId: project.id, audioPath: project.archivoVozPropio, usarOriginal: esVozEstudio })
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) throw new Error(data.error || 'No se pudo mejorar la voz.');
+      setIsPlaying(false);
+      setCurrentTime(0);
+      setProject((prev) => ({
+        ...prev,
+        archivoVozPropio: data.audioPath,
+        audioLocucionUrl: data.audioUrl,
+        vozDuracion: data.duration,
+        vozEstudio: Boolean(data.vozEstudio),
+        videoFase: undefined
+      }));
+    } catch (err: any) {
+      setUploadError(err.message || 'No se pudo mejorar la voz.');
+    } finally {
+      setIsMejorando(false);
+    }
+  };
+
   const handleUploadAudioFile = async (file?: File | null) => {
     if (!file) return;
     const validExt = /\.(wav|mp3|m4a|aac|ogg|oga|opus|flac)$/i.test(file.name) || file.type.startsWith('audio/');
@@ -852,6 +883,7 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
           fileName: file.name,
           audioBase64: base64Data,
           title: project.titulo,
+          vozEstudio: project.vozEstudio,
         })
       });
 
@@ -887,7 +919,7 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
             id: `msg_upload_voz_${Date.now()}`,
             sender: 'agent',
             timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
-            text: `🎙️ **Audio propio verificado y masterizado:** \`${file.name}\` (${data.duration}s · WAV 24 kHz −16.0 LUFS).\n\nYa puedes escucharlo en el reproductor o aprobarlo para pasar al montaje de video.`,
+            text: `🎙️ **Audio propio listo:** \`${file.name}\` (${data.duration}s).${data.resumenVoz ? `\n\n${data.resumenVoz}` : ''}\n\nYa puedes escucharlo en el reproductor o aprobarlo para pasar al montaje de video.`,
             opciones: [
               'Aprobar voz y pasar al montaje del video',
               'Subir otro archivo de audio'
@@ -1025,7 +1057,7 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
                     {project.archivoVozPropio
                       ? project.archivoVozPropio.split('/').slice(-2).join('/')
                       : `audio/locuciones/locucion_${currentVoice.toLowerCase()}.wav`}
-                    {' · '}24 kHz mono · −16.0 LUFS
+                    {esVozEstudio ? ' · Voz de estudio · −16.0 LUFS' : project.vozOrigen === 'custom-upload' ? ' · Grabación original' : ' · 24 kHz mono · −16.0 LUFS'}
                   </p>
                 </div>
               </div>
@@ -2714,10 +2746,10 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
                   <Upload className="w-8 h-8" />
                 </div>
                 <p className="text-base font-bold text-slate-100">
-                  {isUploading ? 'Subiendo y masterizando tu audio a -16.0 LUFS...' : 'Arrastra aquí tu archivo de audio o haz clic para seleccionarlo'}
+                  {isUploading ? 'Subiendo tu audio y dándole sonido de estudio...' : 'Arrastra aquí tu archivo de audio o haz clic para seleccionarlo'}
                 </p>
                 <p className="text-xs text-slate-400 mt-2 max-w-md mx-auto">
-                  Formatos soportados: <strong className="text-slate-200">WAV, MP3, M4A, OGG, FLAC</strong>. El sistema lo convertirá y normalizará automáticamente a WAV 24 kHz mono (−16.0 LUFS broadcast).
+                  Formatos soportados: <strong className="text-slate-200">WAV, MP3, M4A, OGG, FLAC</strong>. TRAMA quita el ruido de fondo, equilibra graves, medios y agudos, y empareja el volumen (−16 LUFS). Tu grabación original se conserva.
                 </p>
               </div>
 
@@ -2725,6 +2757,18 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
                 <p className="text-xs text-red-400 font-semibold p-3 rounded-xl bg-red-950/40 ">
                   {uploadError}
                 </p>
+              )}
+
+              {hasAudio && project.vozOrigen === 'custom-upload' && project.archivoVozPropio && (
+                <button
+                  type="button"
+                  disabled={busy || isMejorando}
+                  onClick={alternarVozEstudio}
+                  className="w-full py-3.5 px-5 rounded-xl text-xs font-bold bg-trama-500 hover:opacity-90 disabled:opacity-50 text-[#F4F1EC] flex items-center justify-center space-x-2 transition-all active:scale-95 cursor-pointer"
+                >
+                  <Volume2 className="w-4 h-4" />
+                  <span>{isMejorando ? 'Mejorando tu voz…' : esVozEstudio ? 'Volver a mi grabación original' : 'Mejorar mi voz (sonido de estudio)'}</span>
+                </button>
               )}
 
               <button

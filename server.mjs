@@ -33,7 +33,8 @@ import { leerAvanceEnDisco } from './resources/motor/avance-en-disco.mjs';
 import { mcpMesa, leerMesa } from './resources/motor/mesa-mcp.mjs';
 import { mcpReferenciasPlano } from './resources/motor/referencia-plano/mcp.mjs';
 import { mcpEscenaDigital } from './resources/motor/escena-digital/mcp.mjs';
-import { pideSintetizarVoz, pideGrabarVozPropia, nombraOtroPaso } from './resources/motor/director-voz.mjs';
+import { pideMejorarVoz, modoMejoraVoz, ordenaCambio, pideOtraVoz, pideOtroCambioVideo, proveedorPedido, pideSintetizarVoz, pideGrabarVozPropia, nombraOtroPaso } from './resources/motor/director-voz.mjs';
+import { aplicarVozEstudio, esVozEstudio, esVozPropia, resumenVoz, rutaOriginal, vozDeEstudio } from './resources/motor/voz-estudio.mjs';
 import { leerReferencias } from './resources/motor/referencia-plano/generar.mjs';
 import { leerEstiloUsuario } from './resources/motor/estilos-paquete.mjs';
 import { buildCartoonPrompt, buildEdicionCartoonPrompt } from './resources/motor/cartoon/prompt.mjs';
@@ -454,6 +455,7 @@ const produccion = registrarProduccion(app, {
       format: body.format || 'vertical',
       notas: body.steeredNotes,
       historial: Array.isArray(body.historial) ? body.historial.slice(-8).map((t) => String(t).slice(0, 500)) : [],
+      avisos: body.avisosPrevios || [],
       characterInfo: body.characterQuery || body.characterPath ? { name: body.characterQuery, sourcePath: body.characterPath || body.characterCarpeta } : null
     }) + (planes?.dirPlanes ? seccionPlanEscenas(planes.dirPlanes) : '');
     await ejecutarAcp({ ...body, model: baseModel, effort: validEffort, text: prompt, images: [], signal, customWorkspacePath: body.researchPath, promptTimeoutMs: 30 * 60 * 1000 }, onEvent);
@@ -3256,31 +3258,22 @@ app.post('/api/voice/upload', async (req, res) => {
     const base64Clean = audioBase64.includes(',') ? audioBase64.split(',')[1] : audioBase64;
     await fs.writeFile(tempUploadPath, Buffer.from(base64Clean, 'base64'));
 
-    // Convertir y normalizar a WAV 24kHz mono (-16 LUFS) con FFmpeg
+    // The recording is kept as it came (48 kHz, no processing): the studio take is made from it.
     await new Promise((resolve) => {
-      execFile('ffmpeg', [
-        '-y',
-        '-i', tempUploadPath,
-        '-af', 'loudnorm=I=-16:TP=-1.5:LRA=11',
-        '-ar', '24000',
-        '-ac', '1',
-        '-c:a', 'pcm_s16le',
-        finalWavPath
-      ], (err) => {
-        if (err) {
-          // Si falla el filtro loudnorm, copia/convierte directo a wav
-          execFile('ffmpeg', ['-y', '-i', tempUploadPath, '-ar', '24000', '-ac', '1', finalWavPath], () => resolve(null));
-        } else {
-          resolve(null);
-        }
-      });
+      execFile('ffmpeg', ['-y', '-i', tempUploadPath, '-vn', '-ar', '48000', '-c:a', 'pcm_s16le', finalWavPath], () => resolve(null));
     });
 
     if (existsSync(tempUploadPath) && tempUploadPath !== finalWavPath) {
       await fs.unlink(tempUploadPath).catch(() => {});
     }
 
-    const finalPath = existsSync(finalWavPath) ? finalWavPath : tempUploadPath;
+    const grabacion = existsSync(finalWavPath) ? finalWavPath : tempUploadPath;
+    let voz = null;
+    let avisoVoz;
+    if (req.body?.vozEstudio !== false) {
+      try { voz = await vozDeEstudio(grabacion); } catch (err) { avisoVoz = `No pude mejorar tu voz (${err.message}); uso la grabación tal cual.`; }
+    }
+    const finalPath = voz?.ruta || grabacion;
     const durationSec = await measureAudioDuration(finalPath);
     const relAudioUrl = `/api/workspace/file?path=${encodeURIComponent(finalPath)}&t=${Date.now()}`;
 
@@ -3299,11 +3292,37 @@ app.post('/api/voice/upload', async (req, res) => {
       audioPath: finalPath,
       audioUrl: `http://localhost:${PORT}${relAudioUrl}`,
       duration: durationSec,
-      origen: 'custom-upload'
+      origen: 'custom-upload',
+      vozEstudio: Boolean(voz),
+      resumenVoz: voz ? resumenVoz(voz.reporte) : avisoVoz
     });
   } catch (err) {
     console.error('Error subiendo audio de voz:', err);
     return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// Studio voice on demand: improves the project's voice (or goes back to the recording with `usarOriginal`).
+app.post('/api/voice/estudio', async (req, res) => {
+  try {
+    const { projectId, audioPath, modo, usarOriginal } = req.body || {};
+    const carpeta = resolve(join(workspaceConfig.rootPath, 'audio', 'locuciones'));
+    if (typeof audioPath !== 'string' || !resolve(audioPath).startsWith(carpeta + sep) || !existsSync(audioPath)) {
+      return res.status(400).json({ success: false, error: 'No encuentro la voz de este proyecto.' });
+    }
+    const voz = usarOriginal ? null : await vozDeEstudio(audioPath, { modo });
+    const ruta = voz ? voz.ruta : rutaOriginal(audioPath);
+    if (!existsSync(ruta)) return res.status(404).json({ success: false, error: 'Ya no está la grabación original.' });
+    const url = `/api/workspace/file?path=${encodeURIComponent(ruta)}&t=${Date.now()}`;
+    const project = getProjectState(projectId);
+    project.archivoVozPropio = ruta;
+    project.audioLocucionUrl = url;
+    res.json({
+      success: true, audioPath: ruta, audioUrl: `http://localhost:${PORT}${url}`, duration: await measureAudioDuration(ruta),
+      vozEstudio: esVozEstudio(ruta), resumenVoz: voz ? resumenVoz(voz.reporte) : 'Vuelve a sonar tu grabación original.'
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
   }
 });
 
@@ -5478,7 +5497,11 @@ function clasificarIntencionDirector(topic = '', state = {}) {
 
   // 0. A question about what already exists (the script, a shot, a take, a style rule) is explained, never turned into
   // the next document or an edit, unless it is a request phrased as a question («¿puedes cambiar…?»).
-  const pideCambioCortes = /^\s*¿?\s*(?:puedes|podr[ií]as|me\s+(?:puedes|podr[ií]as)|quiero\s+que|haz|cambia|pon|quita|a[ñn]ade|agrega)(?![a-záéíóúñ])/i.test(t);
+  const inicio = t.replace(/^(?:¿?\s*(?:ok(?:ay|ey)?|vale|bueno|bien|perfecto|genial|gracias|listo|mira|oye|hola|pero|y|porfa(?:vor)?|por\s+favor)(?![a-záéíóúñ])[\s,.:;!]*)+/i, '');
+  // «ajusta la voz, no sé cómo mejorarla» asks for a change; the doubt is only how to word it.
+  const sinDuda = t.replace(/\bno\s+s[eé]\s+(?:qu[eé]|c[oó]mo|por\s+qu[eé])(?:\s+[a-záéíóúñ]+)?/gi, ' ');
+  const dudaDeFormas = sinDuda !== t && (pideMejorarVoz(sinDuda) || ordenaCambio(sinDuda));
+  const pideCambioCortes = dudaDeFormas || /^\s*¿?\s*(?:puedes|podr[ií]as|me\s+(?:puedes|podr[ií]as)|quiero\s+que|haz|cambia|pon|quita|a[ñn]ade|agrega|ajusta|mejora)(?![a-záéíóúñ])/i.test(inicio);
   const pideOtroVideo = /\b(?:un|otro|nuevo)\s+video\b|\bvideo\s+(?:sobre|de|acerca)\b|\bgui[oó]n\s+sobre\b/i.test(t);
   const pideExplicacion = !pideCambioCortes && !pideOtroVideo && (hasIdea || hasGuion || hasVideo)
     && /(?:^|[^a-záéíóúñ])(?:no\s+(?:entiendo|entend[ií]|me\s+queda\s+claro|s[eé]\s+(?:qu[eé]|c[oó]mo|por\s+qu[eé]))|expl[ií]ca(?:me|nos)|me\s+explicas|por\s+qu[eé]|qu[eé]\s+(?:significa|quiere\s+decir|es\s+(?:el|la|un|una|eso|esto))|a\s+qu[eé]\s+te\s+refieres|para\s+qu[eé]\s+(?:sirve|es)|c[oó]mo\s+(?:se\s+)?(?:graba|grabo|ruedo|filmo|hago|hace))(?![a-záéíóúñ])/i.test(t);
@@ -5576,6 +5599,24 @@ function clasificarIntencionDirector(topic = '', state = {}) {
   }
 
   // CASO B: El proyecto YA tiene guion (Etapas 2, 3, 4 o 5)
+  // B.0: que su voz grabada suene mejor. Se mejora esa grabación: nunca se cambia por una voz sintética ni se le pide subir otra.
+  const ajustaSuVoz = pideGenerarOCambiarVoz && !pideSintetizarVoz(t) && !pideOtraVoz(t)
+    && !/\b(?:gui[oó]n|frases?|textos?|r[aá]pid[ao]|lent[ao]|velocidad)\b|\bno\s+(?:me\s+|la\s+)?(?:mejores|toques|cambies|ajustes)\b/i.test(t);
+  const nombraVozSintetica = t.split(/[^A-Za-zÁÉÍÓÚáéíóúñÑ]+/).some((w) => VOCES_DIRECTOR_SET.has(w.toLowerCase()));
+  if (hasVoz && state.vozPropia && !pideSubirVoz && !nombraVozSintetica && (pideMejorarVoz(t) || ajustaSuVoz) && (pideCambioCortes || !pideCopyOPregunta)) {
+    const mejorarVoz = modoMejoraVoz(t);
+    const otroCambio = pideOtroCambioVideo(t);
+    if (!hasVideo && !videoPreparado) {
+      return { intent: 'mejorar_voz', allowed: true, etapaActual, mejorarVoz, directorAction: { type: 'enhance_voice', mejorarVoz } };
+    }
+    // tutorial-web has no patcher: the AI edits tutorial.json in the chat and the improved voice travels with its action.
+    if (otroCambio && style === 'tutorial-web') return { intent: 'chat', allowed: true, etapaActual, strictReadOnly: false, mejorarVoz };
+    return {
+      intent: 'editar_video', allowed: true, etapaActual, mejorarVoz, visualNote: otroCambio ? t : undefined,
+      directorAction: { type: 'prepare_video', regenerate: true, mejorarVoz, soloVoz: !otroCambio, visualNote: otroCambio ? t : undefined }
+    };
+  }
+
   if (checkpointFlow && style === 'libre' && !hasVideo) {
     if ((esAprobacionFase(t, 'guion') && !nombraOtroPaso(t)) || modoDirecto) {
       return { intent: 'producir_libre', allowed: true, etapaActual: 'guion', modoDirecto };
@@ -5821,12 +5862,13 @@ function buildFollowUpChatPrompt({ topic, style, format, projectContext = {}, st
 
   const reglaVideo = style === 'tutorial-web'
     ? `  3. Si el usuario pide corregir, cambiar o volver a grabar el **video** de este **tutorial-web** y YA hay voz (\`hasVoz: true\`): el motor de grabación **NO aplica \`visualNote\`**; graba exactamente los \`pasos\` guardados en \`guiones/tutorial.json\`. Por eso, **PRIMERO debes editar y guardar \`guiones/tutorial.json\` en disco** (y si ajustaste selectores o pasos dudosos, compruébalo con \`navegador-trama\`), y **SOLO DESPUÉS** añade al final \`<accion_director>{"type":"prepare_video","regenerate":true}</accion_director>\`. Nunca lances \`prepare_video\` sin haber guardado el cambio en \`guiones/tutorial.json\` (salvo que el usuario pida regrabar exactamente lo mismo sin cambios).`
-    : `  3. Si el usuario pide cambiar o volver a montar el **video** y YA hay voz (\`hasVoz: true\`), responde brevemente y añade al final \`<accion_director>{"type":"prepare_video","regenerate":true,"visualNote":"<el cambio completo en una o dos frases, juntando lo que pidió en la conversación reciente>"}</accion_director>\`.`;
+    : `  3. Si el usuario pide cambiar o volver a montar el **video** y YA hay voz (\`hasVoz: true\`), responde brevemente y añade al final \`<accion_director>{"type":"prepare_video","regenerate":true,"visualNote":"<el cambio completo en una o dos frases, juntando lo que pidió en la conversación reciente>"}</accion_director>\`.${style === 'cartoon-3d' ? ' Los subtítulos de este estilo los pone el motor: si los pide (o pide cambiar su color, tamaño o posición, o quitarlos), dilo tal cual en `visualNote`, sin mezclar cambios que no pidió.' : ''}`;
 
   const instruccionesSecuencia = strictReadOnly ? '' : `
 - Si el usuario está pidiendo realizar una acción del flujo de producción, respeta estrictamente la secuencia de etapas:
   1. Si el proyecto está en **Etapa 2 (Guion)** (\`hasVoz: false\`) y el usuario pide cambiar, montar o renderizar el **video**, NO ejecutes ninguna acción; explícale en español que primero debe generar o subir la **Voz (Etapa 3)** antes de pasar al **Video (Etapa 4)**.
   2. Si el usuario pide cambiar o sintetizar la **voz** y ya hay guion (\`hasGuion: true\`), responde brevemente y añade al final \`<accion_director>{"type":"synthesize_voice","forceRegen":true}</accion_director>\`.
+  2b. Si lo que quiere es que **su voz grabada suene mejor** (volumen, ruido, graves, agudos, calidad), TRAMA lo hace solo: ${hasVideo ? 'añade \`"mejorarVoz":true\` a la acción \`prepare_video\` (con \`"regenerate":true\`, y \`"visualNote"\` si además pidió otros cambios)' : 'añade al final \`<accion_director>{"type":"enhance_voice","mejorarVoz":true}</accion_director>\`'}. NUNCA uses \`synthesize_voice\` para eso, no proceses tú el audio ni le pidas que suba un archivo.
 ${reglaVideo}
 - Si el usuario pide un cambio (o responde a una pregunta tuya sobre un cambio), NO le pidas que elija entre opciones ni le hagas más preguntas: decide tú lo que no dijo con criterio de director y lanza la acción en este mismo turno.`;
 
@@ -5967,7 +6009,8 @@ async function generarVideoConAcp(req,res,stream) {
       style: body.style || projectCtx.estilo || 'explicativo-3d',
       checkpointFlow: body.checkpointFlow !== false,
       modoDirecto: Boolean(body.modoDirecto),
-      selectedVoice: body.selectedVoice || projectCtx.vozSeleccionada || 'Achird'
+      selectedVoice: body.selectedVoice || projectCtx.vozSeleccionada || 'Achird',
+      vozPropia: projectCtx.vozOrigen === 'custom-upload' || esVozPropia(projectCtx.archivoVozPropio)
     };
 
     // Estilo del creador (Laboratorio): se resuelve una vez por petición y llega a TODAS las ejecuciones de la IA.
@@ -7018,6 +7061,11 @@ async function generarVideoConAcp(req,res,stream) {
       const temaLibre = `${temaBaseLibre}${ideaContextoLibre}${bloqueGuionLibre}`;
 
       const seccionPlanesLibre = await planificarLibre({ body, cwd, guion: guionAprobadoLibre, palabrasPorSegundo: capEstilo?.palabrasPorSegundo, onEvent: stream ? send : () => {} });
+      const pedidoVozLibre = directorState.vozPropia && pideMejorarVoz(textoUsuario) ? modoMejoraVoz(textoUsuario) : undefined;
+      const vozLibre = ultimoAudioAdjuntoPath ? null : (await aplicarVozEstudio(
+        { audioPath: projectCtx.archivoVozPropio, mejorarVoz: pedidoVozLibre, regenerate: true, vozEstudio: projectCtx.vozEstudio },
+        { onEvent: stream ? send : () => {} }
+      )).body.audioPath;
       const librePrompt = frenteEstilo + await eficienciaDe('codigo') + buildLibrePrompt({
         instrucciones: TRAMA_INSTRUCCIONES,
         topic: temaLibre,
@@ -7028,7 +7076,7 @@ async function generarVideoConAcp(req,res,stream) {
         elevenLabsVoiceId: body.elevenLabsVoiceId || projectCtx.elevenLabsVoiceId || '',
         elevenLabsModel: body.elevenLabsModel || projectCtx.elevenLabsModel || '',
         voiceStudioVoiceId: body.voiceStudioVoiceId || projectCtx.voiceStudioVoiceId || '',
-        audioAdjuntoPath: ultimoAudioAdjuntoPath || projectCtx.archivoVozPropio || null,
+        audioAdjuntoPath: ultimoAudioAdjuntoPath || vozLibre || null,
         imagePaths: images,
         cwd,
         runtimeRoot: resolveVideoRuntime(),
@@ -7161,12 +7209,15 @@ async function generarVideoConAcp(req,res,stream) {
     }
 
     // 2. Si el usuario pide una acción válida de Voz, Video o Navegación de etapa desde el chat:
-    if (['generar_voz', 'subir_voz', 'montar_video', 'editar_video', 'exportar_video', 'ir_a_etapa'].includes(routeDecision.intent)) {
+    if (['generar_voz', 'mejorar_voz', 'subir_voz', 'montar_video', 'editar_video', 'exportar_video', 'ir_a_etapa'].includes(routeDecision.intent)) {
       const etiquetasAccion = {
         generar_voz: `🎙️ **Etapa 3 (Voz):** Iniciando síntesis de locución con **${routeDecision.voice || directorState.selectedVoice}**…`,
         subir_voz: `🎙️ **Etapa 3 (Voz):** He abierto la sección **Voz** para que subas tu archivo de audio.`,
         montar_video: `🎬 **Etapa 4 (Video):** Pasando al montaje de escenas sincronizado con la voz aprobada…`,
-        editar_video: `🎬 **Etapa 4 (Video):** Aplicando tus ajustes visuales sobre el montaje del video conservando intactos el guion y la voz…`,
+        mejorar_voz: `🎙️ **Etapa 3 (Voz):** Dejando tu grabación con sonido de estudio: sin ruido de fondo, con mejor tono y volumen parejo…`,
+        editar_video: routeDecision.mejorarVoz
+          ? `🎬 **Etapa 4 (Video):** Mejoro tu voz (ruido, tono y volumen)${routeDecision.visualNote ? ', aplico los demás cambios que pediste' : ''} y vuelvo a montar el video. No tienes que subir nada.`
+          : `🎬 **Etapa 4 (Video):** Aplicando tus ajustes sobre el montaje del video conservando intactos el guion y la voz…`,
         exportar_video: `🚀 **Etapa 4 (Video):** Iniciando la exportación del video MP4…`,
         ir_a_etapa: `🧭 **Etapa activa:** Has pasado a la sección **${(routeDecision.targetStage || '').toUpperCase()}**.`
       };
@@ -7250,8 +7301,11 @@ async function generarVideoConAcp(req,res,stream) {
       }
       const { limpio: sinAccion, directorAction: rawAction } = parseAccionDirector(output?.chatText || '');
       let validatedAction = rawAction;
-      if (validatedAction?.type === 'prepare_video' && !directorState.hasVoz) {
+      if (['prepare_video', 'enhance_voice'].includes(validatedAction?.type) && !directorState.hasVoz) {
         validatedAction = null;
+      }
+      if (routeDecision.mejorarVoz) {
+        validatedAction = { ...(validatedAction || { type: 'prepare_video', regenerate: true }), mejorarVoz: routeDecision.mejorarVoz };
       }
       // Si el agente editó guiones/tutorial.json, segments.json o guion.md en disco durante este turno,
       // sincronizamos el estado del proyecto y devolvemos `data` para que la UI, la voz y el montaje usen el guion nuevo.
@@ -7909,4 +7963,4 @@ if (server) {
   server.keepAliveTimeout = 65_000;
 }
 
-export { buildTramaPrompt, resolveTramaSkillForStyle, clasificarIntencionDirector, entraRamaLibre, esConsultaPostProyecto, buildFollowUpChatPrompt, buildContextualScriptEditSection, app, server };
+export { buildTramaPrompt, resolveTramaSkillForStyle, clasificarIntencionDirector, entraRamaLibre, esConsultaPostProyecto, buildFollowUpChatPrompt, buildContextualScriptEditSection, app, server, workspaceConfig };
