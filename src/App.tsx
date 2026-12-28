@@ -39,9 +39,11 @@ function precargarSecciones() {
 import { CLAVE_CONFIG_INICIAL, CLAVE_DEPENDENCIAS_OMITIDAS } from './primerArranque';
 import { esModoGrabacion } from './modoGrabacion';
 import { actualizacionDeRender } from './renderReciente';
-import { VideoProject, ChatMessage, Stage, RenderedVideo, GalleryImage, Model3DItem, ToolCall, WorkTimeEntry, CreadorCuenta, CreadorRecomendacion, ProjectScene, ProjectGuion } from './types';
+import { VideoProject, ChatMessage, Stage, RenderedVideo, GalleryImage, Model3DItem, ToolCall, WorkTimeEntry, CreadorCuenta, CreadorRecomendacion, ProjectScene, ProjectGuion, EleccionEstilos, EstiloCatalogo } from './types';
 import { estilosDe } from '../resources/motor/estilos/proyecto.mjs';
-import { pideProducir } from '../resources/motor/estilos/conversacion.mjs';
+import { debeElegirEstilos, pideProducir } from '../resources/motor/estilos/conversacion.mjs';
+import { esAprobacionFase, esModoDirecto } from '../resources/motor/director-ordenes.mjs';
+import { aplicarEstilos } from './estilosProyecto';
 import { pideSintetizarVoz, pideGrabarVozPropia, proveedorPedido, opcionesFalloVoz } from '../resources/motor/director-voz.mjs';
 
 
@@ -1207,6 +1209,11 @@ export const App: React.FC = () => {
     setLiveThinkingFor(targetProjectId, '');
     setIsGeneratingFor(targetProjectId, true);
 
+    const hayIdea = Boolean(activeProject.ideaData?.titulo || activeProject.ideaData?.tema || activeProject.ideaData?.resumen || activeProject.ideaData?.premisa);
+    const elegirEstilosIA = !(activeProject.modoCreador && !creadorAprobado) && debeElegirEstilos({
+      texto: text, activos: estilosDe(activeProject), hayIdea, hayGuion: hasExistingGuion, hayVideo: hasExistingVideo, eleccion: activeProject.eleccionEstilos,
+      aprobado: creadorAprobado || esModoDirecto(text) || (hayIdea && esAprobacionFase(text, 'idea'))
+    });
     const workLabel = (activeProject.modoCreador && !creadorAprobado && !hasExistingGuion && !hasExistingVideo && !(isVideoPropioStyle && activeProject.videoPropio?.croquis?.length))
       ? 'Modo Creador · Análisis de tendencias y recomendación'
       : isVideoPropioStyle && !isChatOnlyFollowUp
@@ -1215,6 +1222,8 @@ export const App: React.FC = () => {
             : 'Video Propio · Croquis B/N y Guía de Rodaje')
         : estilosDe(activeProject).length === 0 && !hasExistingGuion && !hasExistingVideo && !pideProducir(text)
           ? 'Conversación'
+        : elegirEstilosIA
+          ? 'Elección de estilos, idea y guion'
         : isLibreStyle && !isChatOnlyFollowUp
           ? (hasExistingVideo ? 'Modo Libre · Iteración de video por IA' : 'Modo Libre · Generación autónoma de video')
           : isChatOnlyFollowUp
@@ -1228,6 +1237,43 @@ export const App: React.FC = () => {
       const effortToUse = options?.capacity || 'medium';
       updateProjectById(targetProjectId, prev => ({ ...prev, aiModel: modelToUse, aiReasoningEffort: effortToUse }));
 
+      // No style was chosen and a video is wanted: the selected AI picks one, several to mix by scene, or creates a new one.
+      let proyecto = activeProject, paquetesCap = estilosUsuarioCap;
+      if (elegirEstilosIA) {
+        const eligiendo: ToolCall = { id: 't_estilos', name: 'Estilos', target: 'Elegir cómo se verá cada escena', input: {}, status: 'running' };
+        setLiveToolsFor(targetProjectId, [eligiendo]);
+        const [r, paquetes] = await Promise.all([
+          fetch('http://localhost:4949/api/estilos/elegir', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: controller.signal,
+            body: JSON.stringify({
+              projectId: targetProjectId, texto: text, model: modelToUse, effort: effortToUse, formato: activeProject.formato, duracion: activeProject.duracionObjetivo || activeProject.duracionSegundos,
+              historial: (activeProject.messages || []).slice(-12).map((m) => ({ sender: m.sender, text: String(m.text || '').slice(0, 900) })),
+              hayGrabacion: Boolean(activeProject.videoPropio?.grabaciones?.length) || attachmentsToSave.some((x) => x.startsWith('video-path:'))
+            })
+          }).then((x) => x.json()),
+          fetch('http://localhost:4949/api/estilos-usuario').then((x) => x.json()).then((d) => d.estilos || []).catch(() => estilosUsuarioCap)
+        ]);
+        if (!r?.success) throw new Error(r?.error || 'La IA no pudo elegir los estilos.');
+        const elegidos: (Pick<EstiloCatalogo, 'ref' | 'motor' | 'nombre' | 'version'> & { motivo: string })[] = r.estilos;
+        const eleccionEstilos: EleccionEstilos = { origen: 'ia', refs: elegidos.map((e) => e.ref), motivo: r.motivo, ...(r.nuevo ? { nuevo: r.nuevo } : {}) };
+        const conEstilos = (p: VideoProject): VideoProject => ({ ...aplicarEstilos(p, elegidos.map((e) => ({ id: e.ref, version: e.version })), elegidos, paquetes), eleccionEstilos });
+        const titulo = elegidos.length ? `Usaré ${elegidos.map((e) => `**${e.nombre}**`).join(elegidos.length === 2 ? ' y ' : ', ')}.` : r.nuevo ? `Crearé un estilo nuevo para este video: **${r.nuevo.nombre || 'sin nombre'}**.` : 'Lo haré en creación libre.';
+        const detalle = elegidos.length > 1 ? elegidos.map((e) => `- **${e.nombre}:** ${e.motivo}`).join('\n') : r.nuevo?.direccion || '';
+        proyecto = conEstilos(activeProject);
+        paquetesCap = paquetes;
+        setEstilosUsuarioCap(paquetes);
+        updateProjectById(targetProjectId, (prev) => {
+          const sig = conEstilos(prev);
+          return { ...sig, messages: [...(sig.messages || []), {
+            id: `msg_estilos_${Date.now()}`, sender: 'agent' as const, timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
+            text: [`${titulo} ${r.motivo || ''}`.trim(), detalle].filter(Boolean).join('\n\n')
+          }] };
+        });
+        setLiveToolsFor(targetProjectId, []);
+      }
+      const capEnvio = capacidadesDeProyecto(proyecto, paquetesCap);
+      const esLibreEnvio = capEnvio.modo === 'autonomo', esPropioEnvio = capEnvio.modo === 'edicion';
+
       const response = await fetch('http://localhost:4949/api/ai/generate-stream', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -1238,52 +1284,53 @@ export const App: React.FC = () => {
           attachments: attachmentsToSave,
           model: modelToUse,
           effort: effortToUse,
-          style: activeProject.estilo,
-          estilos: estilosDe(activeProject),
-          estiloPropioId: activeProject.estilo === 'motion-flujo' ? activeProject.estiloPropioId : undefined,
-          estiloUsuarioId: activeProject.estiloUsuarioId ?? null,
-          camposEstilo: activeProject.estiloUsuarioId ? activeProject.camposEstilo : undefined,
-          googleFlow: activeProject.estilo === 'libre' ? Boolean(activeProject.googleFlow) : undefined,
-          format: activeProject.formato,
-          durationSeconds: activeProject.duracionObjetivo || activeProject.duracionSegundos,
-          selectedVoice: activeProject.vozSeleccionada,
-          voiceProvider: activeProject.vozModo || 'ai-studio',
-          elevenLabsVoiceId: activeProject.elevenLabsVoiceId,
-          elevenLabsModel: activeProject.elevenLabsModel,
-          voiceStudioVoiceId: activeProject.voiceStudioVoiceId,
+          style: proyecto.estilo,
+          estilos: estilosDe(proyecto),
+          estiloPropioId: proyecto.estilo === 'motion-flujo' ? proyecto.estiloPropioId : undefined,
+          estiloUsuarioId: proyecto.estiloUsuarioId ?? null,
+          camposEstilo: proyecto.estiloUsuarioId ? proyecto.camposEstilo : undefined,
+          googleFlow: proyecto.estilo === 'libre' ? Boolean(proyecto.googleFlow) : undefined,
+          format: proyecto.formato,
+          durationSeconds: proyecto.duracionObjetivo || proyecto.duracionSegundos,
+          selectedVoice: proyecto.vozSeleccionada,
+          voiceProvider: proyecto.vozModo || 'ai-studio',
+          elevenLabsVoiceId: proyecto.elevenLabsVoiceId,
+          elevenLabsModel: proyecto.elevenLabsModel,
+          voiceStudioVoiceId: proyecto.voiceStudioVoiceId,
           hasExistingGuion,
-          historial: (activeProject.messages || []).slice(-12).map((m) => ({ sender: m.sender, text: String(m.text || '').slice(0, 900) })),
-          chatOnly: (isLibreStyle || isVideoPropioStyle) ? isChatOnlyFollowUp : (isChatOnlyFollowUp && pideCopyOPregunta),
-          modoCreador: Boolean(activeProject.modoCreador),
+          historial: (proyecto.messages || []).slice(-12).map((m) => ({ sender: m.sender, text: String(m.text || '').slice(0, 900) })),
+          chatOnly: (esLibreEnvio || esPropioEnvio) ? isChatOnlyFollowUp : (isChatOnlyFollowUp && pideCopyOPregunta),
+          modoCreador: Boolean(proyecto.modoCreador),
           // Without any connected account there is nothing to choose: Modo Creador works with the niche alone.
           creadorCuentaId: cuentasCreador.length && !cuentasCreador.some((c) => c.conectado)
             ? undefined
-            : activeProject.creadorCuentaId || cuentasCreador.find((c) => c.principal)?.id,
+            : proyecto.creadorCuentaId || cuentasCreador.find((c) => c.principal)?.id,
           creadorAprobado,
-          creadorRecomendacion: activeProject.creadorRecomendacion || undefined,
-          grabacionesUsuario: isVideoPropioStyle ? (activeProject.videoPropio?.grabaciones || []) : undefined,
-          grabacionesExplicitas: isVideoPropioStyle ? Array.isArray(activeProject.videoPropio?.grabaciones) : undefined,
-          videoPropioAccion,
-          videoPropioEjemploVoz: isVideoPropioStyle ? Boolean(activeProject.videoPropioEjemploVoz) : undefined,
+          creadorRecomendacion: proyecto.creadorRecomendacion || undefined,
+          grabacionesUsuario: esPropioEnvio ? (proyecto.videoPropio?.grabaciones || []) : undefined,
+          grabacionesExplicitas: esPropioEnvio ? Array.isArray(proyecto.videoPropio?.grabaciones) : undefined,
+          videoPropioAccion: elegirEstilosIA && esPropioEnvio ? 'editar' : videoPropioAccion,
+          estiloNuevo: proyecto.estilo === 'libre' ? proyecto.eleccionEstilos?.nuevo : undefined,
+          videoPropioEjemploVoz: esPropioEnvio ? Boolean(proyecto.videoPropioEjemploVoz) : undefined,
           projectContext: {
-            etapaActual: activeProject.etapaActual,
-            seccionActiva: activeProject.seccionActiva,
-            estilo: activeProject.estilo,
-            hasIdea: Boolean(activeProject.ideaData?.titulo || activeProject.ideaData?.tema || activeProject.ideaData?.resumen || activeProject.ideaData?.premisa),
+            etapaActual: proyecto.etapaActual,
+            seccionActiva: proyecto.seccionActiva,
+            estilo: proyecto.estilo,
+            hasIdea: hayIdea,
             hasGuion: hasExistingGuion,
             hasVoz: hasExistingVoz,
             hasVideo: hasExistingVideo,
             videoPreparado: isVideoPrepared,
-            vozSeleccionada: activeProject.vozSeleccionada,
-            archivoVozPropio: activeProject.archivoVozPropio,
-            vozOrigen: activeProject.vozOrigen,
-            vozEstudio: activeProject.vozEstudio,
-            renderPath: activeProject.renderPath,
-            videoRevision: activeProject.videoRevision,
-            titulo: activeProject.titulo,
-            ideaData: activeProject.ideaData,
-            guionData: activeProject.guionData,
-            creadorRecomendacion: activeProject.creadorRecomendacion
+            vozSeleccionada: proyecto.vozSeleccionada,
+            archivoVozPropio: proyecto.archivoVozPropio,
+            vozOrigen: proyecto.vozOrigen,
+            vozEstudio: proyecto.vozEstudio,
+            renderPath: proyecto.renderPath,
+            videoRevision: proyecto.videoRevision,
+            titulo: proyecto.titulo,
+            ideaData: proyecto.ideaData,
+            guionData: proyecto.guionData,
+            creadorRecomendacion: proyecto.creadorRecomendacion
           }
         })
       });

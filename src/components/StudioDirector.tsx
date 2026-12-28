@@ -10,7 +10,9 @@ import { GuardarEstilo } from './estilos/GuardarEstilo';
 import { pedirEstilos, useTrabajosEstilo } from '../useTrabajosEstilo';
 import { MenuMenciones, mencionEnCurso, opcionesMencion } from './estilos/MenuMenciones';
 import { useCatalogoEstilos } from '../useCatalogoEstilos';
-import { alternarEstilo, derivarLegado, estilosDe, hacerPrincipal, mencionesDe, refPaquete, refVisual } from '../../resources/motor/estilos/proyecto.mjs';
+import { aplicarEstilos } from '../estilosProyecto';
+import { eleccionTrasCambio } from '../../resources/motor/estilos/conversacion.mjs';
+import { alternarEstilo, estilosDe, hacerPrincipal, mencionesDe, refPaquete, refVisual } from '../../resources/motor/estilos/proyecto.mjs';
 import { 
   Sparkles, 
   MousePointerClick,
@@ -936,19 +938,8 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
   const probarEstilo = (ref: string) => pedirTrabajo('/probar', { ref });
   const cambiarEstilos = (cambio: (actuales: EstiloActivo[]) => EstiloActivo[]) => setProject((prev) => {
     const antes = estilosDe(prev), estilos = cambio(antes);
-    const base = { ...prev, estilos, repartoEstilos: prev.repartoEstilos?.filter((r) => estilos.some((e) => e.id === r.estiloId)) };
-    if (estilos[0]?.id === antes[0]?.id && prev.estilos) return base;
-    const legado = derivarLegado(estilos, (ref) => catalogo.find((e) => e.ref === ref)?.motor);
-    const paquete = legado.estiloUsuarioId ? estilosUsuario.find((e) => e.id === legado.estiloUsuarioId) : undefined;
-    const capEstilo = paquete?.capacidades || capacidadesNativas(legado.estilo);
-    const duracion = ajustarDuracion(prev.duracionObjetivo || prev.duracionSegundos, capEstilo);
-    return {
-      ...base, ...legado, etapasEstilo: paquete?.etapas,
-      formato: capEstilo.formatos.includes(prev.formato) ? prev.formato : capEstilo.formatos[0],
-      ...(capEstilo.voz.modos.includes(prev.vozModo || 'ai-studio') ? {} : { vozModo: capEstilo.voz.modos[0], vozOrigen: capEstilo.voz.modos[0] }),
-      camposEstilo: paquete ? valoresCamposPorDefecto(capEstilo) : undefined,
-      duracionObjetivo: duracion, duracionSegundos: duracion, palabras: Math.round(duracion * capEstilo.palabrasPorSegundo)
-    };
+    const sig = aplicarEstilos(prev, estilos, catalogo, estilosUsuario);
+    return { ...sig, eleccionEstilos: eleccionTrasCambio(prev.eleccionEstilos, estilos) };
   });
   const alternar = (e: EstiloCatalogo) => cambiarEstilos((l) => {
     const suma = !l.some((x) => x.id === e.ref);

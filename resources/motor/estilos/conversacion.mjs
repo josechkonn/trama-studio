@@ -26,7 +26,7 @@ CÓMO TRABAJAS
 - Recuerda lo ya decidido en la conversación y constrúyelo; no empieces de nuevo en cada mensaje.
 - Responde breve, en el idioma del usuario, sin títulos grandilocuentes ni emojis.
 - Cuando la idea esté clara, dilo y ofrece producirla.
-${estilos.length ? `- Si un estilo guardado encaja de verdad, nómbralo; nunca lo impongas. Disponibles: ${estilos.map((e) => `${e.nombre} (${e.ficha?.paraQue || e.descripcion})`).join(' · ').slice(0, 2500)}\n` : ''}
+${estilos.length ? `- Si uno o varios estilos guardados encajan de verdad, nómbralos y di qué escenas haría cada uno; nunca los impongas. Al producir, si el usuario no eligió ninguno, los eliges tú. Disponibles: ${estilos.map((e) => `${e.nombre} (${e.ficha?.paraQue || e.descripcion})`).join(' · ').slice(0, 2500)}\n` : ''}
 Formato previsto: ${format}, unos ${durationSeconds} s.${cwd ? ` Carpeta del proyecto: ${cwd}` : ''}${imagenes.length ? `\nImágenes adjuntas: ${imagenes.join(', ')}` : ''}
 
 ${charla}MENSAJE DEL USUARIO:
@@ -37,3 +37,22 @@ Termina con dos o tres respuestas cortas que el usuario podría darte, una por l
 …
 </opciones>`
 }
+
+const SIN_ESTILO = /\bsin\s+(?:usar\s+)?(?:ning[uú]n\s+)?estilos?\b|\b(?:modo|estilo|creaci[oó]n)\s+libre\b|\b(?:look|estilo|mundo)\s+(?:visual\s+)?nuevo\b|\bdesde\s+cero\b/i
+const ELIGE_TU = /\b(?:elige|escoge|decide|selecciona|reparte|asigna)\b(?:\s+(?:t[uú]|vos|por\s+m[ií]))?[^.\n]{0,30}\bestilos?\b/i
+
+/**
+ * No style is active and a video is wanted: the AI chooses from the catalogue. Not if the user asked for something with
+ * no style, took away what the AI had chosen, or already has an idea that was thought as free creation.
+ * `aprobado` covers the orders this module cannot see: an approved idea, a recommendation, «directo hasta el video».
+ */
+export function debeElegirEstilos({ texto = '', activos = [], hayIdea = false, hayGuion = false, hayVideo = false, eleccion = null, aprobado = false }) {
+  if (activos.length || hayGuion || hayVideo) return false
+  if (SIN_ESTILO.test(texto)) return false
+  if (ELIGE_TU.test(texto)) return true
+  if (eleccion?.origen === 'usuario' || (eleccion && hayIdea)) return false
+  return aprobado || pideProducir(texto)
+}
+
+/** What stays of the AI's choice after the user edits the styles: with all of them taken away, it does not choose again. */
+export const eleccionTrasCambio = (previa, estilos) => !estilos.length && previa?.refs.length ? { origen: 'usuario', refs: [] } : previa

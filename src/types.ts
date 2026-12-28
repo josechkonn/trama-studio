@@ -675,6 +675,8 @@ export interface EstiloPropio {
 
 /** A style active in a project. The first one of the list is the main style. */
 export interface EstiloActivo { id: string; version?: string }
+/** What was decided when a video was asked for with no active style. `nuevo` is the look the AI created for it. */
+export interface EleccionEstilos { origen: 'ia' | 'usuario'; refs: string[]; motivo?: string; nuevo?: { nombre: string; direccion: string } }
 /** Which style makes a take, who decided it and why. */
 export interface RepartoEstilo { tomaId: string; escenaId?: string; estiloId: string; origen: 'usuario' | 'ia'; motivo?: string }
 /** A style as the catalogue lists it (GET /api/estilos/catalogo). */
@@ -709,6 +711,7 @@ export interface VideoProject {
   /** Active styles, main one first; empty = free creation. The three fields below are derived from it. */
   estilos?: EstiloActivo[];
   repartoEstilos?: RepartoEstilo[];
+  eleccionEstilos?: EleccionEstilos;
   /** Estilo visual propio del usuario (solo con el motor Flujo): el video usa su look fijo. */
   estiloPropioId?: string;
   /** Laboratorio style package (estilos-usuario/<id>) that directs the production. */

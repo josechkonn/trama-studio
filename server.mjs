@@ -127,6 +127,7 @@ import { esFusion } from './resources/motor/fusion/produccion.mjs';
 import { buildGuionFusionPrompt, seccionEstilosActivos } from './resources/motor/fusion/prompt-guion.mjs';
 import { ordenDeReparto, repartoDeGuion, soloReparto } from './resources/motor/fusion/tomas.mjs';
 import { asignar } from './resources/motor/fusion/reparto.mjs';
+import { seccionEstiloNuevo } from './resources/motor/estilos/eleccion.mjs';
 import { buildExplorarPrompt, pideProducir } from './resources/motor/estilos/conversacion.mjs';
 import { rutasLaboratorio } from './resources/motor/laboratorio/laboratorio.mjs';
 import cors from 'cors';
@@ -6143,7 +6144,8 @@ async function generarVideoConAcp(req,res,stream) {
         + resumenProcesoParaDirector(leerProceso({ proyectoDir: cwd, manifest: estiloUsuarioDirector.manifest }))
       : '';
     const frenteEstilo = varios ? seccionEstilosActivos(varios.estilos, escenasGuion.length ? repartirGuion(escenasGuion).reparto : [])
-      : seccionEstiloDirector ? `${seccionEstiloDirector.trimStart()}\n\n` : '';
+      : seccionEstiloDirector ? `${seccionEstiloDirector.trimStart()}\n\n`
+      : body.style === 'libre' ? seccionEstiloNuevo(body.estiloNuevo) : '';
     // Ponytail (resources/skills/ponytail): token-saving rules per agent role; never lowers a quality bar.
     const eficienciaDe = async (rol) => { const t = await reglasEficiencia({ model: body.model, rol }); return t ? `${t}\n\n` : ''; };
 
@@ -7870,6 +7872,12 @@ registrarEstilos(app, {
   ffmpeg: () => detectarBinariosLocales().ffmpeg || 'ffmpeg',
   dirMuestras: join(APP_SUPPORT, 'estilos-muestras'),
   almacenMcp,
+  preguntar: async ({ prompt, projectId, model, effort, signal }) => {
+    const { baseModel, validEffort } = resolveAgyModel(model, effort);
+    const cwd = carpetaInvestigacion(projectId);
+    await fs.mkdir(cwd, { recursive: true });
+    return (await ejecutarAcp({ projectId: `estilo-elegir-${projectId}`, model: baseModel, effort: validEffort, text: prompt, images: [], signal, customWorkspacePath: cwd, promptTimeoutMs: 4 * 60 * 1000 }))?.chatText || '';
+  },
   guardar: {
     instrucciones: TRAMA_INSTRUCCIONES,
     proyectoDe: (id) => carpetaInvestigacion(id),

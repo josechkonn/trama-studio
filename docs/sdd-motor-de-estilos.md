@@ -394,6 +394,8 @@ Video real de 30,5 s y seis tomas, con Cartoon 3D en las impares y Flujo en las 
 
 | Pieza | Decisión |
 |---|---|
+| Sin estilos activos | Al pedir un video, la IA seleccionada elige uno, mezcla varios por escena o inventa un estilo nuevo para ese video (`estilos/eleccion.mjs`, `POST /api/estilos/elegir`). Dice cuáles y por qué, y quedan como fichas. Si el usuario los quita o pide «sin estilos», no vuelve a elegir salvo que se lo pida |
+| Qué no elige sola | Estilos que no admiten el formato, que fallaron su muestra, que necesitan una grabación que no hay o un permiso que falta |
 | Estilos con motor propio | Flujo y Cartoon 3D renderizan sus tomas con su motor (`fusion/adaptadores/flujo.mjs` y `cartoon.mjs`) |
 | Los demás estilos | 3D Explicativo, Tutorial Web, Video Propio y los del usuario usan un solo adaptador, `obra.mjs`: el autor construye sus tomas con la skill, los scripts y las herramientas del estilo y entrega la imagen muda. Solo se acepta si tiene los cuadros, la cadencia y el tamaño exactos; negro, imagen congelada o parpadeo vuelven al autor |
 | Video Propio | Necesita la grabación del usuario. Cada toma sabe su segundo en la voz, para que los labios coincidan |

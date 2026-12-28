@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { listarCatalogo } from './catalogo.mjs'
+import { elegirEstilos } from './eleccion.mjs'
 import { confirmarEstilo, proponerEstilo, verificarEstilo } from './guardar.mjs'
 import { pendientesMcp } from './mcps.mjs'
 import { crearTaller, MAX_MUESTRAS, videosPorEstilo } from './muestras.mjs'
@@ -9,9 +10,9 @@ import { crearTaller, MAX_MUESTRAS, videosPorEstilo } from './muestras.mjs'
 /**
  * Routes of the style engine. `raiz()` is the workspace, `leerProyectos()` the saved projects, `ffmpeg()` the binary
  * `dirMuestras` where the preview clips are kept (outside the user's folder), `almacenMcp` the permissions and keys of
- * external servers and `guardar` what saving a style needs from the server: its AI, its checks and its folders.
+ * external servers, `preguntar` asks the AI of the turn for a short answer and `guardar` what saving a style needs from the server: its AI, its checks and its folders.
  */
-export function registrarEstilos(app, { raiz, leerProyectos, ffmpeg, dirMuestras, almacenMcp, guardar = null }) {
+export function registrarEstilos(app, { raiz, leerProyectos, ffmpeg, dirMuestras, almacenMcp, preguntar = null, guardar = null }) {
   const taller = crearTaller({ dir: dirMuestras, ffmpeg })
 
   app.get('/api/estilos/catalogo', async (_req, res) => {
@@ -45,6 +46,24 @@ export function registrarEstilos(app, { raiz, leerProyectos, ffmpeg, dirMuestras
       almacenMcp.permitir(ref, estilo.version, mcp, claves && typeof claves === 'object' ? claves : {})
       res.json({ success: true, pendientes: pendientesMcp([estilo], almacenMcp) })
     } catch (e) { res.status(500).json({ success: false, error: e.message }) }
+  })
+
+  // A video was asked for with no style active: the AI the user has selected chooses them.
+  if (preguntar) app.post('/api/estilos/elegir', async (req, res) => {
+    const control = new AbortController()
+    res.on('close', () => { if (!res.writableEnded) control.abort() })
+    try {
+      const { projectId, texto, historial, model, effort, formato, duracion, hayGrabacion } = req.body || {}
+      const catalogo = await listarCatalogo(raiz())
+      // A style that must wait for a permission would stop a video nobody is watching: only the user can choose it.
+      const bloqueados = catalogo.filter((e) => e.mcps.some((m) => m.obligatorio) && pendientesMcp([e], almacenMcp).length).map((e) => e.ref)
+      const r = await elegirEstilos({
+        texto: String(texto || '').slice(0, 6000), historial: (Array.isArray(historial) ? historial : []).slice(-12), catalogo, bloqueados, hayGrabacion: Boolean(hayGrabacion),
+        formato: formato === 'horizontal' ? 'horizontal' : 'vertical', duracion: Number(duracion) || 60,
+        preguntar: (prompt) => preguntar({ prompt, projectId, model, effort, signal: control.signal })
+      })
+      res.json({ success: true, ...r })
+    } catch (e) { if (!res.headersSent && !res.destroyed) res.status(e.status || 500).json({ success: false, error: e.message }) }
   })
 
   app.get('/api/estilos/muestra/:archivo', async (req, res) => {
