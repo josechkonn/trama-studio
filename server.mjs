@@ -36,7 +36,7 @@ import { mcpEscenaDigital } from './resources/motor/escena-digital/mcp.mjs';
 import { pideSintetizarVoz, pideGrabarVozPropia, nombraOtroPaso } from './resources/motor/director-voz.mjs';
 import { leerReferencias } from './resources/motor/referencia-plano/generar.mjs';
 import { leerEstiloUsuario } from './resources/motor/estilos-paquete.mjs';
-import { buildCartoonPrompt } from './resources/motor/cartoon/prompt.mjs';
+import { buildCartoonPrompt, buildEdicionCartoonPrompt } from './resources/motor/cartoon/prompt.mjs';
 import {
   esModoDirecto,
   esAprobacionFase,
@@ -457,6 +457,22 @@ const produccion = registrarProduccion(app, {
       characterInfo: body.characterQuery || body.characterPath ? { name: body.characterQuery, sourcePath: body.characterPath || body.characterCarpeta } : null
     }) + (planes?.dirPlanes ? seccionPlanEscenas(planes.dirPlanes) : '');
     await ejecutarAcp({ ...body, model: baseModel, effort: validEffort, text: prompt, images: [], signal, customWorkspacePath: body.researchPath, promptTimeoutMs: 30 * 60 * 1000 }, onEvent);
+  },
+  // Cartoon 3D: a visual change asked in the chat on a delivered short is written into cartoon/ by the AI.
+  editarCartoon: async ({ body, researchPath, onEvent, signal }) => {
+    const { baseModel, validEffort } = resolveAgyModel(body.model, body.effort);
+    onEvent({ type: 'thinking_delta', delta: `Aplicando tu cambio sobre el corto: ${body.steeredNotes.join(' · ')}\n` });
+    const estiloRender = await seccionRenderDelProyecto(body);
+    const eficiencia = await reglasEficiencia({ model: body.model, rol: 'codigo' });
+    const prompt = (estiloRender ? `${estiloRender.trim()}\n\n` : '') + (eficiencia ? `${eficiencia}\n\n` : '') + buildEdicionCartoonPrompt({
+      instrucciones: TRAMA_INSTRUCCIONES,
+      skillPath: resolveTramaSkillForStyle('cartoon-3d').skillPath,
+      format: body.format || 'vertical',
+      notas: body.steeredNotes,
+      historial: Array.isArray(body.historial) ? body.historial.slice(-8).map((t) => String(t).slice(0, 500)) : [],
+      avisos: body.avisosPrevios || []
+    });
+    await ejecutarAcp({ ...body, model: baseModel, effort: validEffort, text: prompt, images: [], signal, customWorkspacePath: researchPath, promptTimeoutMs: 60 * 60 * 1000 }, onEvent);
   },
   generateVisuals: async args => {
     // Construcción, rondas y reparación del plan van en una sola conversación, que además sobrevive a cortes:
@@ -5487,7 +5503,7 @@ function clasificarIntencionDirector(topic = '', state = {}) {
   // («añadelo en cada escena», «rehaz el video con Bity», «Reajustar y exportar el video con las guías»): it is applied, not discussed.
   // Excludes complaints about unchanged renders and `tutorial-web` (which has no score-only patcher: the AI must edit tutorial.json / app first).
   const pideCambioVideoHecho = hasVideo && hasVoz && style !== 'tutorial-web' && !esQuejaSinCambios && !pideCopyOPregunta && !pideSubirVoz && !pideGenerarOCambiarVoz
-    && /\b(?:a[ñn]ad\w*|agreg\w*|suma\w*|sumar|pon|ponle|ponlo|poner|mete\w*|incluy\w*|incluir|quit\w*|saca\w*|elimin\w*|cambi\w*|modific\w*|ajust\w*|reajust\w*|rehaz\w*|rehac\w*|mueve\w*|mover|corrig\w*|arregl\w*|mejora\w*|integr\w*|coloca\w*|colocar|cort\w*|recort\w*)\b/i.test(t)
+    && /\b(?:a[ñn][aá]d\w*|agr[eé]g\w*|suma\w*|sumar|pon|ponle|ponlo|poner|mete\w*|incluy\w*|incluir|qu[ií]t\w*|s[aá]ca\w*|elim[ií]n\w*|c[aá]mbi\w*|modif[ií]c\w*|aj[uú]st\w*|reajust\w*|rehaz\w*|rehac\w*|mueve\w*|mover|corrig\w*|arregl\w*|mejora\w*|integr\w*|coloca\w*|colocar|cort\w*|recort\w*)\b/i.test(t)
     && !/\b(?:gui[oó]n|locuci[oó]n|lo\s+que\s+dice|la\s+voz|narrador|locutor)\b/i.test(t);
   const pideExportarVideo = !pideCambioVideoHecho && !esQuejaSinCambios && /\b(?:exportar|exporta|iniciar\s+exportaci[oó]n|renderizar|renderiza|descargar|descarga)\b[\s\S]{0,30}\b(?:el\s+)?(?:video|mp4|render)\b/i.test(t);
   const pideEditarVideo = !esMontajeExplicito && !esQuejaSinCambios && (pideCambioVideoHecho || !pideExportarVideo && (

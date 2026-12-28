@@ -24,6 +24,7 @@ import {firmaRender} from './dinamismo.mjs';
 import {crearTutorialWeb} from './tutorial-web/montaje.mjs';
 import {crearFlujo} from './flujo/montaje.mjs';
 import {crearCartoon} from './cartoon/montaje.mjs';
+import {aplicarCambioCartoon} from './cartoon/edicion.mjs';
 import {crearMontajeMaterial, usaMontajeMaterial} from './montaje-material/montaje.mjs';
 import {estiloUsuarioParaManifest,conEstiloDelProyecto} from './estilo-usuario-runtime.mjs';
 import {cargarComposicionEstilo,hidratarComposicion} from './composicion/hidratar.mjs';
@@ -164,7 +165,7 @@ export function hidratarEscenasDesdePlanes({ scenes = [], researchPath = null, c
   });
 }
 
-export function registrarProduccion(app,{workspaceRoot,runtimeRoot,motorDir,generateVisuals,editarPartitura=null,planificar=null,aplicarPlanes=null,elegirTramos=null,elegirMusica=null,editarMontaje=null,estiloDeProyecto=null,transcribe,obtenerGeminiApiKey=()=>null}) {
+export function registrarProduccion(app,{workspaceRoot,runtimeRoot,motorDir,generateVisuals,editarPartitura=null,editarCartoon=null,planificar=null,aplicarPlanes=null,elegirTramos=null,elegirMusica=null,editarMontaje=null,estiloDeProyecto=null,transcribe,mejorarVoz,obtenerGeminiApiKey=()=>null}) {
  const locks = new Set(); const colaRender = crearColaRender();
  const rootFor = workspace => resolve(workspace || workspaceRoot());
  const dirFor = (id,workspace) => {
@@ -302,6 +303,10 @@ export function registrarProduccion(app,{workspaceRoot,runtimeRoot,motorDir,gene
   return conPlanes({body,onEvent,signal,carpeta,archivoObjetivo:carpeta&&join(carpeta,'guiones','flujo.json'),preparar:()=>flujo.prepare(body,{onEvent,signal}),
    aplicar:editarPartitura&&(planes=>editarPartitura({body:{...body,steeredNotes:[NOTA_APLICAR_PLANES_FLUJO]},onEvent,signal,planes}))});}
  if(body.style==='cartoon-3d'){const carpeta=carpetaCon(body,'cartoon','story.ts');
+  // A change asked in the chat goes into the short's files first; cartoon.prepare alone rebuilds the same video.
+  const notas=body.regenerate&&Array.isArray(body.steeredNotes)?body.steeredNotes.filter(Boolean):[];
+  if(carpeta&&notas.length)return aplicarCambioCartoon({carpeta,notas,onEvent,
+   editar:editarCartoon&&(()=>editarCartoon({body,researchPath:carpeta,onEvent,signal})),preparar:()=>cartoon.prepare(body,{onEvent,signal})});
   return conPlanes({body,onEvent,signal,carpeta,archivoObjetivo:carpeta&&join(carpeta,'cartoon','story.ts'),preparar:()=>cartoon.prepare(body,{onEvent,signal}),
    aplicar:aplicarPlanes&&(planes=>aplicarPlanes({motor:'cartoon-3d',body,researchPath:carpeta,archivoObjetivo:join(carpeta,'cartoon','story.ts'),planes,onEvent,signal}))});}
  const dir=dirFor(body.projectId,body.workspace||body.customWorkspacePath);

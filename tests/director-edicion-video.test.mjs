@@ -19,7 +19,10 @@ test('a change request on a delivered video edits the video instead of chatting'
     'Ok pero te falto añadir a bity, por ende añadelo en cada escena porfavor',
     'ok, pero hazlo rehaz el video con bity',
     'Sumar a Bity como apoyo visual',
-    'Reajustar y exportar el video con las guías'
+    'Reajustar y exportar el video con las guías',
+    'añádele subtítulos',
+    'agrégale subtítulos amarillos',
+    'quítale los subtítulos'
   ]) {
     const r = clasificarIntencionDirector(pedido, entregado);
     assert.equal(r.intent, 'editar_video', pedido);

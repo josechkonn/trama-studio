@@ -109,7 +109,33 @@ los Milagros, la torre que crece y se dobla, obreros con boina, turistas).
    - **Algo que no es una persona** (un animal, un objeto con cara, un vehículo cartoon): un `Place` con tu propia
      función `draw: (p: Pen) => …` en el lienzo de 600×1000 — `p.poly`, `p.ell`, `p.shadedFill` (relleno con su sombra
      según `light`), `p.inkRing` (contorno de ancho variable), `p.stroke`, `p.arc`, `p.dot`, en tinta `INK`.
-4. **Calidad en un sitio nuevo** (lo que se aprendió con Pisa; `comprobar-look.py` lo mide):
+4. **Escenas ricas** (obligatorio; `comprobar-look.py` mide el «vacío»: ≤ 55 % por toma, ✘ desde 65 %; el puente, 29 %).
+   Un personaje liso delante de un cielo o un suelo liso se ve barato. En **cada toma**:
+   - **Tres capas**: primer plano (algo que asome por un borde: `FOREGROUND`, una guirnalda, un barril), plano medio
+     (muebles, máquinas, vallas, gente) y fondo (`horizonte()` o las paredes de `sala()`). Nunca un horizonte vacío.
+   - **También los primeros planos**: detrás de la cabeza se ve algo reconocible, aunque esté desenfocado.
+   - **Tomas desde arriba o de un objeto**: el suelo o la mesa llevan cosas alrededor (herramientas, piedras, papeles,
+     pies, sombras) y el objeto tiene piezas de verdad (tornillos, cables, bordes), no tres cajas lisas.
+   - **Ropa de `vestuario.ts` en todos los personajes con nombre**: traje, chaleco, delantal, overol, uniforme, bata,
+     abrigo, estampado, gafas. Cada uno se reconoce por su silueta y su color.
+   - **Acción secundaria**: algo más se mueve (humo, banderas, un ayudante que trabaja, agua, hojas) en `animar`/`reparto`.
+   - **Objetos de la época y del oficio**, no relleno al azar: 5 o más objetos propios del sitio por escenario.
+
+   `decorado.ts` trae las piezas ya entintadas y se aparta solo de las líneas de visión:
+   ```ts
+   import { Decorado } from "./decorado";
+   const d = new Decorado(b, root, kit, rayos);            // en construir(), antes de b.build(root)
+   d.horizonte({ cx: 0, cz: 0, r: 46, tipo: "campo" });     // campo, bosque, montes, ciudad, desierto; uno por escenario
+   d.sala({ x0: -4, x1: 4, z0: -3, z1: 5, h: 3.4, pared: "#c9a271" });  // interior con zócalo, ventanas y vigas
+   d.prado([-9, 9, -12, -5], 70); d.valla(-14, -13, 14, -13, "estacas"); d.guirnalda([-7, 4.6, -6], [7, 4.6, -9], 0.9, "farol");
+   d.monton(3, 0, -2); d.mesa(0, 0, -1); d.estante(-3, 0, -2.7, 1.5, 2.1, 0, "libros"); d.maquina(4, 0, -3);
+   d.salpicar(26, [-5, 7, -4, 6], (x, z, a) => d.roca(x, 0, z, 0.08 + a * 0.1));
+   ```
+   También `cajon`, `barril`, `saco`, `maceta`, `silla`, `escalera`, `cuadro`, `lampara`, `cartel`, `roca`, `mata`, y
+   `pieza(x, y, z, yaw, radio, alto, pon => pon(geometría, material))` para lo que inventes. Ropa:
+   `const DOC: Outfit = { pants, boots, hat: "hair", hair, ...traje("#34427a", { chaleco: "#8c3b4a", corbata: "#d89a3a" }), ...gafas() }`.
+   Para una prenda que no exista, usa el gancho `ropa: (p, g) => …` del `Outfit` (recortado al torso).
+5. **Calidad en un sitio nuevo** (lo que se aprendió con Pisa; `comprobar-look.py` lo mide):
    - **Relieve de verdad**: la tinta del mundo solo dibuja siluetas, saltos de profundidad y pliegues. Lo pintado
      plano (arcos, ventanas, columnas en una textura) no tiene líneas: pon geometría suelta (columnas, cornisas que
      vuelen, marcos, objetos) y deja pintado solo el detalle fino. Pisa pasó de 2,8 % a 4,8 % de líneas así.
@@ -145,6 +171,12 @@ los Milagros, la torre que crece y se dobla, obreros con boina, turistas).
 - Ambientes (no se reducen): dia, dorado, agua, grillos, brisa, ciudad.
 - El motor añade solo el flash (`FLASH_AT`) y un golpe por cada `KICKS` (`"flash": false` / `"golpes": false` los quita).
 
+## `subtitulos.json` (solo si el usuario pide subtítulos)
+
+`{ "activo": true, "color": "#FFFFFF", "destacado": "#FFD23F", "posicion": "abajo", "tamano": "normal" }` — los dibuja el
+motor con las palabras de la voz (la que suena se tiñe de `destacado`). `posicion`: abajo, centro, arriba; `tamano`:
+pequeno, normal, grande. No los dibujes en la escena ni toques `index.tsx`, `Subtitulos.tsx` o `rotulos.ts`.
+
 ## `portada.json`
 
 `{ "titulo": "2–5 palabras", "destacado": "una de ellas", "en": "palabra del cuadro de portada" }` (o `"cuadro": n`).
@@ -154,7 +186,7 @@ los Milagros, la torre que crece y se dobla, obreros con boina, turistas).
 1. `node <motor>/comprobar-historia.mjs . --formato … --voz-estimada` sin ✘.
 2. `node <motor>/fotos.mjs . out/fotos/x_ <un cuadro por golpe> 0.5 --formato … --voz-estimada`, y mirar cada foto
    contra las trampas de lectura de SKILL.md.
-3. `python3 <motor>/comprobar-look.py out/fotos/x_*.jpg`: luma, negros, saturación, croma, líneas de tinta, limón y
+3. `python3 <motor>/comprobar-look.py out/fotos/x_*.jpg`: luma, negros, saturación, croma, líneas de tinta, vacío, limón y
    lavanda contra la referencia. Arregla los ⚠ (los consejos dicen cómo) o déjalos decididos en fuentes/revision.md.
 4. Si quieres ver el corto entero sin voz: `node <motor>/probar.mjs . out/ensayo --formato …` (voz estimada, solo
    música y efectos; deja `qa/informe.md`, `look.md` y las hojas de 2 s).

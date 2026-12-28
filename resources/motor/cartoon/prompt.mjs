@@ -46,7 +46,8 @@ ESPECIFICACIONES
 - Duración: ~${durationSeconds} s (la elige el usuario) → unas ${palabras} palabras (~3 por segundo, ritmo rápido y parejo, casi sin pausas) en unas ${tomas} tomas.
 - Fórmula para ${durationSeconds} s: ${formulaPara(durationSeconds)}. El video acaba en la última palabra.
 - Voz: ${selectedVoice}, un solo tono. Español ${marca?.habla || 'neutro'}. Cifras en letras en la locución.
-- Sin subtítulos ni rótulos dentro del video. Los chistes son datos reales investigados.
+- Escenas ricas en TODAS las tomas (HISTORIA.md, «Escenas ricas»): primer plano, plano medio y fondo con decorado.ts, personajes vestidos con vestuario.ts y algo más moviéndose. Ningún ✘ de vacío en comprobar-look.py.
+- Sin rótulos dentro de la escena. Los subtítulos los pone el motor: solo si el usuario los pide, escribe cartoon/subtitulos.json ({"activo": true}; opcionales "color" y "destacado" en #RRGGBB, "posicion": abajo|centro|arriba, "tamano": pequeno|normal|grande). Nunca los dibujes tú. Los chistes son datos reales investigados.
 - Carpeta del video: la actual. Herramientas del motor: ${motor}
 
 LEE PRIMERO (en este orden): ${skillPath}, ${skillDir}/HISTORIA.md, y mira los ejemplos ${skillDir}/ejemplos/puente/ (el mundo del puente reutilizado) y ${skillDir}/ejemplos/pisa/ (un mundo y personajes nuevos con escena.ts).
@@ -114,4 +115,35 @@ Termina tu respuesta con un resumen breve en español (la historia y las tomas e
 }
 \`\`\`
 Termina tu respuesta con las opciones en el bloque <opciones>...</opciones>.`
+}
+
+/** Un cambio pedido en el chat sobre un corto que ya tiene voz: la IA lo aplica en cartoon/ y lo mira. */
+export function buildEdicionCartoonPrompt({ instrucciones, skillPath, format, notas = [], historial = [], avisos = [] }) {
+  const fmt = format === 'horizontal' ? 'horizontal' : 'vertical'
+  const skillDir = skillPath.replace(/\/SKILL\.md$/, '')
+  const motor = ruta('./')
+  return `<focal>
+${instrucciones}
+</focal>
+
+EDICIÓN DE UN CORTO CARTOON 3D YA ENTREGADO. El usuario pidió un cambio en el video y hay que APLICARLO, no preguntar:
+decide tú con criterio de director lo que no dijo.
+
+CAMBIO PEDIDO (prioridad máxima):
+${notas.map((n) => `- ${n}`).join('\n')}
+${historial.length ? `\nCONVERSACIÓN RECIENTE (contexto del pedido, del más antiguo al más nuevo):\n${historial.map((h) => `- ${h}`).join('\n')}\n` : ''}
+${avisos.length ? `AVISOS DE LA AUDITORÍA DEL ÚLTIMO VIDEO (corrígelos si el pedido habla de la auditoría, los avisos o el movimiento):\n${avisos.map((a) => `- ${a}`).join('\n')}\n\n` : ''}REGLAS
+- La calidad de la voz (volumen, ruido, graves, agudos) la mejora TRAMA por su cuenta en este mismo montaje: no proceses audio de voz ni pidas que suban archivos.
+- La voz ya está grabada y aprobada: no cambies guiones/ ni voz/. Todo sigue anclado a las palabras con pal()/seg().
+- Cambia solo lo que el pedido toca (cartoon/story.ts, cartoon/escena.ts, cartoon/sonido.json, cartoon/portada.json). El look (lights, shade, ink, lensblur, grade, cardshade, escenario) no se toca.
+- Subtítulos: los pone el motor con cartoon/subtitulos.json ({"activo", "color", "destacado", "posicion": abajo|centro|arriba, "tamano": pequeno|normal|grande}). Si el pedido habla de ellos, ese archivo ya está actualizado: no los dibujes en la escena.
+- Si pide más detalle, riqueza o complejidad, sigue «Escenas ricas» de ${skillDir}/HISTORIA.md en TODAS las tomas que correspondan.
+- Carpeta: la actual. Skill: ${skillPath}. Guía: ${skillDir}/HISTORIA.md.
+
+PASOS
+1. Lee cartoon/story.ts, cartoon/escena.ts (si existe) y lo que el pedido toca. Si vas a usar decorado.ts o vestuario.ts y no están en cartoon/, no los copies: el motor los pone.
+2. Aplica el cambio.
+3. AUDITA: node ${motor}comprobar-historia.mjs . --formato ${fmt}  — corrige hasta que no quede ningún ✘.
+4. MIRA: node ${motor}fotos.mjs . out/fotos/e_ <un cuadro por toma cambiada, separados por comas> 0.5 --formato ${fmt}, abre cada foto, confirma que el cambio se ve y mide python3 ${motor}comprobar-look.py out/fotos/e_*.jpg. Corrige los ✘ (como mucho tres vueltas).
+Al terminar responde solo con un resumen corto de lo que cambiaste. No renderices el video: lo hace TRAMA después.`
 }

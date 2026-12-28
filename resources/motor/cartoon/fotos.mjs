@@ -13,6 +13,7 @@ import { createRequire } from 'node:module'
 import { join, resolve } from 'node:path'
 import os from 'node:os'
 import { CHROME, COMPOSICION, buscarRuntime, empaquetar, palabrasDe, prepararCarpeta } from './proyecto.mjs'
+import { leerSubtitulos } from './subtitulos.mjs'
 
 const args = process.argv.slice(2)
 const opt = { _: [] }
@@ -34,7 +35,7 @@ const formato = opt.formato === 'horizontal' ? 'horizontal' : 'vertical'
 const trabajo = join(base || os.tmpdir(), 'out', `fotos-${formato}`)
 const { words, total } = plantilla ? { words: [], total: 67.5 } : palabrasDe(base, { estimada: Boolean(opt['voz-estimada']) })
 await fs.mkdir(trabajo, { recursive: true })
-await prepararCarpeta({ dir: trabajo, fuente: base ? join(base, 'cartoon') : null, formato, words, total, runtime })
+await prepararCarpeta({ dir: trabajo, fuente: base ? join(base, 'cartoon') : null, formato, words, total, runtime, subtitulos: base ? leerSubtitulos(base) : null })
 const t0 = Date.now()
 const serveUrl = await empaquetar({ dir: trabajo, runtime, salida: join(trabajo, 'bundle') })
 console.log(`bundle ${((Date.now() - t0) / 1000).toFixed(0)} s`)

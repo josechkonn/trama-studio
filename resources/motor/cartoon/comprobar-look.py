@@ -13,6 +13,8 @@
 #   c90       croma CIELAB p90 ≥ 30 (skill ~55): colores «dirigidos», no apagados
 #   tinta     LÍNEAS de tinta (oscuro fino junto a claro) 2–14 % de la imagen a 540 px (la referencia 2,6–10 %, mediana 5):
 #             pocas líneas = sin siluetas ni relieve (todo pintado plano)
+#   vacío     parte del cuadro sin ningún detalle (cielo, suelo o pared lisos) ≤ 55 %; el puente: mediana 29 %,
+#             máximo 50 %. Más de 65 % es ✘: falta decorado (HISTORIA.md, «Escenas ricas»)
 #   limón     amarillo limón iluminado ≤ 2 % (la skill: «nunca limón»)
 #   lavanda   lavanda clara ≤ 2 % (la skill: «nunca caras lavanda iluminadas»)
 # Sale con código 1 si hay ✘ (limón, lavanda o una toma lejos de todo rango); los ⚠ se miran y se arreglan.
@@ -22,7 +24,8 @@ import numpy as np
 from PIL import Image
 
 # p5–p95 de los 38 cuadros de referencia (luma 0,26–0,68, sat 0,32–0,66, c90 25–79, líneas de tinta 2,6–10 %, medidas a 540 px) y el puente
-RANGOS = {"luma": (0.28, 0.64), "p5": (0.06, 1.0), "sat": (0.32, 0.68), "c90": (30.0, 999.0), "tinta": (0.02, 0.14)}
+RANGOS = {"luma": (0.28, 0.64), "p5": (0.06, 1.0), "sat": (0.32, 0.68), "c90": (30.0, 999.0), "tinta": (0.02, 0.14), "vacio": (0.0, 0.55)}
+VACIO_MAL = 0.65
 CONSEJO = {
     "luma": ("muy oscuro: sube la luz o aclara albedos", "muy claro, se ve lavado: albedos más profundos (la skill: ladrillo, ocre, terracota apagados), más cielo saturado, menos blanco plano"),
     "p5": ("negros aplastados: levanta las sombras (lift de lights.ts) o aclara lo más oscuro", ""),
@@ -30,6 +33,7 @@ CONSEJO = {
     "c90": ("sin colores fuertes: algún acento con croma (ropa, tejados, toldos)", ""),
     "tinta": ("casi sin tinta: la tinta del mundo dibuja siluetas, saltos de profundidad y pliegues; da relieve a la geometría (columnas, cornisas, marcos, objetos sueltos) en vez de pintarlo plano",
               "demasiada tinta: geometría demasiado fragmentada o personajes demasiado lejos"),
+    "vacio": ("", "escena pobre: llena fondo, plano medio y primer plano con decorado.ts, viste a los personajes con vestuario.ts o cierra el encuadre"),
 }
 
 
@@ -40,6 +44,14 @@ def lab(rgb):
     xyz = c @ M.T / np.array([0.95047, 1, 1.08883])
     f = np.where(xyz > 0.008856, np.cbrt(xyz), 7.787 * xyz + 16 / 116)
     return 116 * f[..., 1] - 16, 500 * (f[..., 0] - f[..., 1]), 200 * (f[..., 1] - f[..., 2])
+
+
+def vacio(y):
+    """fracción de casillas de 27 px sin bordes: lo que el ojo ve como «no hay nada»"""
+    from scipy import ndimage
+    g = np.hypot(ndimage.gaussian_filter(y, 1.2, order=(0, 1)), ndimage.gaussian_filter(y, 1.2, order=(1, 0))) > 0.02
+    h, w = y.shape[0] // 27, y.shape[1] // 27
+    return float((g[:h * 27, :w * 27].reshape(h, 27, w, 27).mean((1, 3)) < 0.03).mean())
 
 
 def medir(im):
@@ -58,6 +70,7 @@ def medir(im):
     linea = (y < 0.32) & (claro - y > 0.3)
     return {"luma": float(y[nin].mean()), "p5": float(np.percentile(y[nin], 5)), "sat": float(sat[nin].mean()),
             "c90": float(np.percentile(C[nin], 90)), "tinta": float(linea.mean()),
+            "vacio": vacio(y),
             "limon": float(((h > 85) & (h < 105) & (C > 55) & (L > 80)).mean()),
             "lavanda": float(((h > 280) & (h < 320) & (C > 18) & (L > 65)).mean())}
 
@@ -98,6 +111,7 @@ def main():
         muestras = [(os.path.basename(p), abrir(p)) for p in args]
     mal, aviso, filas = [], [], []
     for nombre, im in muestras:
+        if im.std() < 4: continue  # un flash blanco o un fundido a negro, no una escena
         m = medir(im)
         filas.append((nombre, m))
         fuera = 0
@@ -108,13 +122,14 @@ def main():
                 aviso.append(f"{nombre}: {k} {m[k]:.3f} > {hi} → {CONSEJO[k][1]}"); fuera += 1
         if m["limon"] > 0.02: mal.append(f"{nombre}: {m['limon'] * 100:.1f} % de amarillo limón iluminado (la skill: nunca limón; ocre o mostaza apagados)")
         if m["lavanda"] > 0.02: mal.append(f"{nombre}: {m['lavanda'] * 100:.1f} % de lavanda clara (la skill: nunca caras ni muros lavanda iluminados)")
+        if m["vacio"] > VACIO_MAL: mal.append(f"{nombre}: el {m['vacio'] * 100:.0f} % del cuadro no tiene ningún detalle (la referencia, 29 %; tope 65 %): {CONSEJO['vacio'][1]}")
         if fuera >= 3: mal.append(f"{nombre}: se sale de {fuera} rangos a la vez: no tiene el look de la skill")
-    print("LOOK  (luma / p5 / sat / c90 / tinta %)   rangos: luma 0,28–0,64 · p5 ≥ 0,06 · sat 0,32–0,68 · c90 ≥ 30 · tinta 2–14 %")
+    print("LOOK  (luma / p5 / sat / c90 / tinta % / vacío %)   rangos: luma 0,28–0,64 · p5 ≥ 0,06 · sat 0,32–0,68 · c90 ≥ 30 · tinta 2–14 % · vacío ≤ 55 %")
     for nombre, m in filas:
-        print(f"  {nombre:>14}: {m['luma']:.3f} / {m['p5']:.3f} / {m['sat']:.3f} / {m['c90']:.1f} / {m['tinta'] * 100:.1f} %")
+        print(f"  {nombre:>14}: {m['luma']:.3f} / {m['p5']:.3f} / {m['sat']:.3f} / {m['c90']:.1f} / {m['tinta'] * 100:.1f} % / {m['vacio'] * 100:.0f} %")
     if filas:
         med = {k: float(np.median([m[k] for _, m in filas])) for k in RANGOS}
-        print(f"  {'mediana':>14}: {med['luma']:.3f} / {med['p5']:.3f} / {med['sat']:.3f} / {med['c90']:.1f} / {med['tinta'] * 100:.1f} %")
+        print(f"  {'mediana':>14}: {med['luma']:.3f} / {med['p5']:.3f} / {med['sat']:.3f} / {med['c90']:.1f} / {med['tinta'] * 100:.1f} % / {med['vacio'] * 100:.0f} %")
     for x in mal: print(f"✘ {x}")
     for x in aviso: print(f"⚠ {x}")
     if not mal and not aviso: print("✔ Dentro del look de la skill.")

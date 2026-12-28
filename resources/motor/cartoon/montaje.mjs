@@ -22,6 +22,8 @@ import { pintarMiniatura, tituloCorto } from '../miniatura.mjs'
 import { estiloUsuarioParaManifest } from '../estilo-usuario-runtime.mjs'
 import { AQUI, CHROME, COMPOSICION, FPS, alinearGuion, cargarHistoria, locucion, normalizarPalabras, prepararCarpeta, pythonConNumpy, resolverTiempo } from './proyecto.mjs'
 import { auditarHistoria } from './comprobar-historia.mjs'
+import { leerSubtitulos } from './subtitulos.mjs'
+import { repararCuadrosRotos } from '../flujo/reparar-cuadros.mjs'
 import { dividirSegmentosPorTope, firmaDirectorio, hashObjeto, renderIncremental } from '../render-incremental.mjs'
 
 const exec = promisify(execFile)
@@ -120,8 +122,9 @@ export async function prepararCartoon({ dir, investigacion, formato = 'vertical'
   if (!words?.length || !total) throw new Error('Faltan las palabras con tiempo de la voz.')
 
   herramienta(send, 't_proyecto', 'Proyecto Remotion', 'plantilla del puente + cartoon/ + voz + formato')
-  const { src } = await prepararCarpeta({ dir, fuente, formato, words, total, runtime })
-  terminada(send, 't_proyecto', `Proyecto listo (${formato}).`)
+  const subtitulos = leerSubtitulos(investigacion)
+  const { src } = await prepararCarpeta({ dir, fuente, formato, words, total, runtime, subtitulos })
+  terminada(send, 't_proyecto', `Proyecto listo (${formato}${subtitulos.activo ? ', con subtítulos' : ''}).`)
 
   herramienta(send, 't_historia', 'Auditoría de la historia', 'comprobar-historia: palabras, tomas, cámara, lente, montaje')
   let mod
@@ -141,7 +144,7 @@ export async function prepararCartoon({ dir, investigacion, formato = 'vertical'
     portada: { ...(await leerJson(join(fuente, 'portada.json')) ?? {}) },
     auditoria: { errores: auditoria.errores, avisos: auditoria.avisos, metricas: auditoria.metricas },
     scenes: mod.historia.SHOTS.map((s) => ({ id: `toma-${s.id}`, title: `Toma ${s.id} (${s.light})`, text: words.filter((w) => w.s * FPS >= s.a && w.s * FPS < s.b).map((w) => w.w).join(' '), duration: redondear((s.b - s.a) / FPS) })),
-    character: null,
+    character: null, subtitulos,
     production: { status: 'ready', engine: 'cartoon' }
   }
   if (prior?.render) manifest.render = prior.render
