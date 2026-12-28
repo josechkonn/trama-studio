@@ -6,6 +6,8 @@ import { EstiloPropioCreator } from './EstiloPropioCreator';
 import { SelectorEstilos } from './estilos/SelectorEstilos';
 import { FichasEstilos } from './estilos/FichasEstilos';
 import { PermisosMcp } from './estilos/PermisosMcp';
+import { GuardarEstilo } from './estilos/GuardarEstilo';
+import { pedirEstilos, useTrabajosEstilo } from '../useTrabajosEstilo';
 import { MenuMenciones, mencionEnCurso, opcionesMencion } from './estilos/MenuMenciones';
 import { useCatalogoEstilos } from '../useCatalogoEstilos';
 import { alternarEstilo, derivarLegado, estilosDe, hacerPrincipal, mencionesDe, refPaquete, refVisual } from '../../resources/motor/estilos/proyecto.mjs';
@@ -921,6 +923,17 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
   const { catalogo, recargar: recargarEstilos } = useCatalogoEstilos();
   const [selectorAbierto, setSelectorAbierto] = useState(false);
   const activos = estilosDe(project);
+  const { trabajos: trabajosEstilo, de: trabajoDe, mirar: mirarTrabajos } = useTrabajosEstilo();
+  const [guardandoEstilo, setGuardandoEstilo] = useState(false);
+  const [errorEstilo, setErrorEstilo] = useState('');
+  const trabajoGuardar = trabajoDe(`proyecto:${project.id}`);
+  const pedirTrabajo = async (ruta: string, body: object) => {
+    setErrorEstilo('');
+    try { await pedirEstilos(ruta, 'POST', { model: selectedModel, effort: project.aiModel === selectedModel ? project.aiReasoningEffort : undefined, ...body }); await mirarTrabajos(); }
+    catch (e) { setErrorEstilo((e as Error).message); }
+  };
+  const empezarGuardado = () => pedirTrabajo('/guardar', { projectId: project.id, conversacion: project.messages.filter((m) => m.sender === 'user').map((m) => String(m.text || '')).slice(-12) });
+  const probarEstilo = (ref: string) => pedirTrabajo('/probar', { ref });
   const cambiarEstilos = (cambio: (actuales: EstiloActivo[]) => EstiloActivo[]) => setProject((prev) => {
     const antes = estilosDe(prev), estilos = cambio(antes);
     const base = { ...prev, estilos, repartoEstilos: prev.repartoEstilos?.filter((r) => estilos.some((e) => e.id === r.estiloId)) };
@@ -1783,6 +1796,14 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
       <MenuMenciones opciones={menciones} indice={indiceMencion} arriba={isSidebar} darkMode={darkMode} onElegir={elegirMencion} />
       <FichasEstilos activos={activos} catalogo={catalogo} darkMode={darkMode} onPrincipal={(ref) => cambiarEstilos((l) => hacerPrincipal(l, ref))} onQuitar={(ref) => cambiarEstilos((l) => l.filter((x) => x.id !== ref))} onAbrir={() => setSelectorAbierto(true)} />
       <PermisosMcp activos={activos} darkMode={darkMode} />
+      {!activos.length && project.videoGenerado && (
+        <div className={`flex items-center gap-2 pb-1 text-xs ${darkMode ? 'text-[#A1A1AA]' : 'text-[#575760]'}`}>
+          <button type="button" onClick={() => { setGuardandoEstilo(true); if (!trabajoGuardar) empezarGuardado(); }} className={`h-7 font-medium ${darkMode ? 'text-[#F4F1EC]' : 'text-[#141417]'}`}>
+            {trabajoGuardar?.fase === 'trabajando' ? 'Preparando el estilo…' : trabajoGuardar?.fase === 'propuesta' ? 'Revisar y guardar el estilo' : trabajoGuardar?.fase === 'listo' ? `${trabajoGuardar.resultado?.nombre} guardado` : 'Guardar como estilo'}
+          </button>
+          {errorEstilo && <span role="alert" className="text-amber-500 truncate">{errorEstilo}</span>}
+        </div>
+      )}
       {/* Fila Superior: Adjuntar + Input Texto (100% ancho) + Enviar/Detener */}
       <div className="flex items-center space-x-2 w-full">
         <ControlAdjuntos
@@ -2738,12 +2759,18 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
         </div>
       )}
 
+      {guardandoEstilo && (
+        <GuardarEstilo trabajo={trabajoGuardar} videoUrl={project.videoUrl} darkMode={darkMode} onEmpezar={empezarGuardado} onCambio={() => { mirarTrabajos().catch(() => {}); }}
+          onGuardado={() => { recargarEstilos(); }} onProbar={probarEstilo} onCerrar={() => setGuardandoEstilo(false)} />
+      )}
       {selectorAbierto && (
         <SelectorEstilos
           catalogo={catalogo} activos={activos} texto={inputText || project.titulo} darkMode={darkMode}
           onAlternar={alternar} onCerrar={() => setSelectorAbierto(false)}
           onNuevo={() => { setSelectorAbierto(false); setCreadorEstilo({ estilo: null }); }}
           onImportar={importarPaqueteEstilo}
+          onProbar={(e) => probarEstilo(e.ref)}
+          probando={trabajosEstilo.find((t) => t.tipo === 'probar' && t.fase === 'trabajando')?.clave.replace(/^estilo:/, '') || null}
           onEditar={(e) => { const propio = estilosPropios.find((x) => x.id === e.id); if (propio) { setSelectorAbierto(false); setCreadorEstilo({ estilo: propio }); } }}
         />
       )}

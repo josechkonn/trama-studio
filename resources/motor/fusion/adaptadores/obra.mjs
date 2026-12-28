@@ -34,6 +34,14 @@ async function tramosMuertos(ruta) {
   return [...negros, ...quietos]
 }
 
+/** What is wrong with a finished picture, in words for the user; empty when it is fine. */
+export async function revisarImagen(ruta) {
+  const m = await medirImagen(ruta)
+  if (m.cuadros < m.fps * 3) return ['El video dura menos de 3 segundos.']
+  const parpadeo = await auditarParpadeoVideo(ruta, { fps: m.fps }).catch(() => null)
+  return [...await tramosMuertos(ruta), ...(parpadeo && !parpadeo.ok ? parpadeo.parpadeos.slice(0, 5).map((p) => `Un cuadro parpadea en ${p.segundo} s.`) : [])]
+}
+
 export const obra = {
   id: 'obra', scripts: [], skill: null, fuente: 'imagen.mp4',
   instrucciones: ({ motorDir, skillPath, encargo, runtime, estilo = {}, python = 'python3' }) => {

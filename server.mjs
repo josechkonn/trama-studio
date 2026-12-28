@@ -120,6 +120,9 @@ import { fijarPaquete, listarCatalogo, paqueteFijado, resolverEstilos } from './
 import { conectarMcps, crearAlmacenMcp } from './resources/motor/estilos/mcps.mjs';
 import { crearRegistro, unirRegistros } from './resources/motor/estilos/registro.mjs';
 import { adaptadorDe } from './resources/motor/fusion/adaptadores/index.mjs';
+import { revisarImagen } from './resources/motor/fusion/adaptadores/obra.mjs';
+import { criticarVideo } from './resources/motor/critico-visual.mjs';
+import { correrPruebaReal, promptProduccionPrueba } from './resources/motor/laboratorio/prueba-real.mjs';
 import { esFusion } from './resources/motor/fusion/produccion.mjs';
 import { buildGuionFusionPrompt, seccionEstilosActivos } from './resources/motor/fusion/prompt-guion.mjs';
 import { ordenDeReparto, repartoDeGuion, soloReparto } from './resources/motor/fusion/tomas.mjs';
@@ -7866,7 +7869,38 @@ registrarEstilos(app, {
   leerProyectos: leerProyectosGuardados,
   ffmpeg: () => detectarBinariosLocales().ffmpeg || 'ffmpeg',
   dirMuestras: join(APP_SUPPORT, 'estilos-muestras'),
-  almacenMcp
+  almacenMcp,
+  guardar: {
+    instrucciones: TRAMA_INSTRUCCIONES,
+    proyectoDe: (id) => carpetaInvestigacion(id),
+    // What code of a style may import: what ships with TRAMA, not what happens to be installed on this computer.
+    revisar: async () => ({
+      python: resolverPython() || null,
+      modulosNode: new Set(Object.keys(JSON.parse(readFileSync(join(resolveVideoRuntime(), 'package.json'), 'utf8')).dependencies || {}))
+    }),
+    escribir: async ({ id, carpeta, prompt, model, effort, signal }) => {
+      const { baseModel, validEffort } = resolveAgyModel(model, effort);
+      await ejecutarAcp({ projectId: `estilo-guardar-${id}`, model: baseModel, effort: validEffort, text: prompt, images: [], signal, customWorkspacePath: carpeta, promptTimeoutMs: 60 * 60 * 1000 });
+    },
+    medir: revisarImagen,
+    producir: async ({ paqueteDir, brief, id, estilo, model, effort, signal, avisar }) => {
+      const { baseModel, validEffort } = resolveAgyModel(model, effort);
+      const manifest = JSON.parse(readFileSync(join(paqueteDir, 'manifest.json'), 'utf8'));
+      const pedir = async (text, dir, images = []) => (await ejecutarAcp({
+        projectId: `estilo-muestra-${id}`, model: baseModel, effort: validEffort, text, images, signal, customWorkspacePath: dir, promptTimeoutMs: 60 * 60 * 1000, estilosMcp: [estilo.ref],
+        mcpExtra: images.length ? [] : [...mcpVoz({ serverUrl: `http://127.0.0.1:${PORT}` }), ...mcpSonido({ proyecto: dir, estilo: 'motion-flujo', libreActivo: configSonidoLibre.activo(), licencia: configSonidoLibre.licenciaActual() })]
+      }))?.chatText || '';
+      const [r] = await correrPruebaReal({
+        paqueteDir, rondas: 1, alFase: avisar,
+        producir: async ({ dir }) => { await pedir(`${promptProduccionPrueba({ manifest, paqueteDir, motorDir: TRAMA_MOTOR_DIR, brief })}\n\n${await reglasEficiencia({ model, rol: 'director' })}`, dir); },
+        criticar: ({ dir, video, notas }) => criticarVideo({
+          video, salidaDir: join(dir, 'critica'), notas, intencion: `un video corto que luzca el estilo «${manifest.nombre}»`,
+          estilo: { nombre: manifest.nombre, descripcion: manifest.descripcion }, extraerJson: extractJsonFromText, preguntar: (texto, imagenes) => pedir(texto, dir, imagenes)
+        })
+      });
+      return { aprobado: r.aprobado, video: r.video || null, motivo: r.fallos?.[0]?.problema || r.resumen || '' };
+    }
+  }
 });
 
 // ───── Laboratorio: chat de autoevaluación con métricas, council de 5 asesores, vault de demos y decisiones al grafo.

@@ -154,6 +154,7 @@ export const SelectorEstilos: React.FC<Props> = ({ catalogo, activos, texto, dar
               </div>
               <div className="flex-shrink-0 px-4 pb-4">
                 <p className={`text-[13px] leading-snug mb-3 line-clamp-2 ${suave}`}>{actual.ficha?.paraQue || actual.descripcion}</p>
+                {actual.verificacion && !actual.verificacion.pasa && actual.verificacion.motivo && <p className="text-xs text-amber-500 mb-3 line-clamp-2" title={actual.verificacion.motivo}>La muestra no pasó: {actual.verificacion.motivo}</p>}
                 <div className="flex items-center gap-1">
                   {actual.muestras.length > 1 && (
                     <div className="flex gap-1 w-24 mr-2">
@@ -162,7 +163,7 @@ export const SelectorEstilos: React.FC<Props> = ({ catalogo, activos, texto, dar
                       ))}
                     </div>
                   )}
-                  {onProbar && actual.clase !== 'fabrica' && (actual.estado === 'borrador' || !actual.muestras.length) && (
+                  {onProbar && actual.clase === 'paquete' && (actual.estado === 'borrador' || !actual.muestras.length) && (
                     <button type="button" className={boton} disabled={Boolean(probando)} onClick={() => onProbar(actual)}>{probando === actual.ref ? 'Creando muestra…' : 'Crear muestra'}</button>
                   )}
                   {onEditar && actual.clase === 'visual' && <button type="button" className={boton} onClick={() => onEditar(actual)}>Editar</button>}
