@@ -196,7 +196,8 @@ export class RpcLineas {
     this.proc.on('exit', (code) => {
       this.finalizar(new Error(`${this.nombre} se cerró (código ${code})${this.ultimoError()}.`), false);
     });
-    this.proc.stdin.on('error', (e) => this.finalizar(e));
+    // A process that dies while starting breaks the pipe first; its exit, right after, says why.
+    this.proc.stdin.on('error', (e) => { setTimeout(() => this.finalizar(e), 1000).unref(); });
   }
 
   siguiente = 0;
