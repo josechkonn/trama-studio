@@ -114,8 +114,8 @@ import {
 import { generarEjemplosVozCroquis } from './resources/motor/video-propio/ejemplo-voz.mjs';
 import { crearTranscriptor } from './resources/motor/medicion.mjs';
 import { registrarLaboratorio } from './resources/motor/laboratorio/rutas.mjs';
-import cors from 'cors';
 import { rutasLaboratorio } from './resources/motor/laboratorio/laboratorio.mjs';
+import cors from 'cors';
 import { existsSync, rmSync, createReadStream, createWriteStream, statSync, readFileSync, readdirSync, writeFileSync, realpathSync, mkdirSync, renameSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import { pipeline } from 'node:stream/promises';
@@ -278,6 +278,8 @@ app.use((req, res, next) => {
   next();
 });
 app.use(cors({ origin: (origin, cb) => cb(null, !origin || esLocal(origin)) }));
+// All the projects travel in one save, attachments included: past the general limit nothing was saved any more.
+app.use('/api/workspace/proyectos', express.json({ limit: '1gb' }));
 app.use(express.json({ limit: '100mb' }));
 // Every request works with one TikTok account from start to end: the one it names, the one of its project, or the active one.
 app.use('/api', (req, res, next) => {
