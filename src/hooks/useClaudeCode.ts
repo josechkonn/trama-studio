@@ -3,7 +3,12 @@ import type { CodexModel } from './useCodex';
 
 export type ClaudeCodeModel = CodexModel & { resolvedModel: string | null };
 export interface ClaudeLimitRow { id: string; label: string; usedPercent: number | null; resetsAt: string | null; status?: string; observedAt?: string }
+export interface ClaudeVersion {
+  version: string | null; ultima: string | null; revisadoEn: string | null; error: string | null;
+  fase: 'buscando' | 'descargando' | 'instalando' | null; progreso: number | null; hayNueva: boolean; requiereTrama: boolean; fijado: boolean;
+}
 export interface ClaudeCodeStatus {
+  version?: ClaudeVersion;
   account: { email: string | null; organization: string | null; subscriptionType: string | null; authMethod: string | null; apiProvider: string | null; loginExpiresAt: string | null } | null;
   models: ClaudeCodeModel[];
   usage: { available: boolean; rows: ClaudeLimitRow[]; extra: { enabled: boolean; monthlyLimit: number | null; usedCredits: number | null; usedPercent: number | null; currency: string | null } | null } | null;
