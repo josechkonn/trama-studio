@@ -4,12 +4,13 @@ import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import fs from 'node:fs/promises'
 import { join } from 'node:path'
+import { aMaestro } from './linea.mjs'
 
 const r2 = (v) => Math.round(v * 100) / 100
 const huella = (v) => createHash('sha256').update(JSON.stringify(v)).digest('hex').slice(0, 24)
 
 /** Everything one style has to know about its part of the video. */
-export function crearEncargo({ estilo, local, tomas, reparto, formato, titulo, nombres = {} }) {
+export function crearEncargo({ estilo, local, tomas, reparto, formato, titulo, nombres = {}, grabaciones = [] }) {
   const orden = tomas.map((t) => t.id)
   const de = new Map(reparto.map((r) => [r.tomaId, r]))
   const vecino = (id, paso) => {
@@ -23,13 +24,14 @@ export function crearEncargo({ estilo, local, tomas, reparto, formato, titulo, n
     cortesObligados: local.cortes.map((c) => r2(c / local.fps)),
     tomas: local.tomas.map((t) => {
       const g = tomas.find((x) => x.id === t.id) || {}
-      return { id: t.id, escena: g.nombre, inicio: r2(t.inicio / local.fps), fin: r2(t.fin / local.fps), locucion: t.texto, direccionVisual: g.visual || '', motivo: de.get(t.id)?.motivo || '', vieneDe: vecino(t.id, -1), pasaA: vecino(t.id, 1) }
-    })
+      return { id: t.id, escena: g.nombre, inicio: r2(t.inicio / local.fps), fin: r2(t.fin / local.fps), enElVideo: r2(aMaestro(local.partes, t.inicio / local.fps) ?? 0), locucion: t.texto, direccionVisual: g.visual || '', motivo: de.get(t.id)?.motivo || '', vieneDe: vecino(t.id, -1), pasaA: vecino(t.id, 1) }
+    }),
+    ...(grabaciones.length ? { grabaciones } : {})
   }
 }
 
 /** Changes when the author has to work again. A new recording with the same words only moves times: nothing to rewrite. */
-export const huellaEncargo = (e) => huella({ ...e, total: 0, cuadros: 0, cortesObligados: e.cortesObligados.length, tomas: e.tomas.map(({ inicio, fin, ...t }) => t) })
+export const huellaEncargo = (e) => huella({ ...e, total: 0, cuadros: 0, cortesObligados: e.cortesObligados.length, tomas: e.tomas.map(({ inicio, fin, enElVideo, ...t }) => t) })
 
 /** Leaves the folder ready: assignment, script and timed words, in the places each style's tools already read. */
 export async function sembrarCarpeta({ carpeta, encargo, local, adaptador, motorDir }) {
@@ -40,7 +42,7 @@ export async function sembrarCarpeta({ carpeta, encargo, local, adaptador, motor
   await adaptador.sembrar?.({ carpeta, motorDir, encargo })
 }
 
-export function buildAutorPrompt({ adaptador, encargo, carpeta, motorDir, skillPath, seccionEstilo = '', instrucciones = '', notas = [], problemas = [], yaExiste = false, investigacion = null }) {
+export function buildAutorPrompt({ adaptador, encargo, carpeta, motorDir, skillPath, seccionEstilo = '', instrucciones = '', notas = [], problemas = [], yaExiste = false, investigacion = null, estilo = {}, runtime = '', python }) {
   const lista = encargo.tomas.map((t) => [
     `- ${t.id} (${t.inicio}–${t.fin} s) «${t.locucion}»`, t.direccionVisual && `  Se ve: ${t.direccionVisual}`, t.motivo && `  Por qué este estilo: ${t.motivo}`,
     t.vieneDe && `  Antes hay una toma en ${t.vieneDe.estilo}: ${t.vieneDe.visual || t.vieneDe.texto}`, t.pasaA && `  Después sigue una toma en ${t.pasaA.estilo}: ${t.pasaA.visual || t.pasaA.texto}`
@@ -58,10 +60,10 @@ LO QUE YA ESTÁ DECIDIDO (no lo cambies)
 - Sin subtítulos: si el video los lleva, los pone el motor igual en todas las tomas.
 ${encargo.cortesObligados.length ? `- Corte seco obligado en ${encargo.cortesObligados.map((c) => `${c} s`).join(', ')}: ahí el video estaba en otro estilo. Ninguna escena, transición ni movimiento
   cruza ese instante, y lo que sale después ya está en pantalla y en movimiento desde su primer cuadro.\n` : ''}- Donde tu toma toca otra de otro estilo, usa el elemento que las une (forma, color, posición o gesto) si se propone.
-${investigacion ? `- La investigación del video está en «${investigacion}» (solo lectura).\n` : ''}${yaExiste ? `\nTU TRABAJO ANTERIOR ESTÁ EN ESTA CARPETA: parte de él y cambia solo lo necesario.\n` : ''}${notas.length ? `\nCAMBIO QUE PIDE EL USUARIO (manda sobre lo anterior; aplícalo a tus tomas):\n${notas.map((n) => `- ${n}`).join('\n')}\n` : ''}${problemas.length ? `\nTU ENTREGA ANTERIOR NO PASÓ LA REVISIÓN DEL MOTOR. Corrige esto:\n${problemas.map((p) => `- ${p}`).join('\n')}\n` : ''}
+${encargo.grabaciones?.length ? `- Grabaciones del usuario: ${encargo.grabaciones.map((g) => `"${g.path}"${g.duration ? ` (${r2(g.duration)} s)` : ''}`).join(', ')}. Si su audio es la voz aprobada, el segundo X de la voz es el segundo X de la grabación: usa "enElVideo" de cada toma para que los labios coincidan.\n` : ''}${investigacion ? `- La investigación del video está en «${investigacion}» (solo lectura).\n` : ''}${yaExiste ? `\nTU TRABAJO ANTERIOR ESTÁ EN ESTA CARPETA: parte de él y cambia solo lo necesario.\n` : ''}${notas.length ? `\nCAMBIO QUE PIDE EL USUARIO (manda sobre lo anterior; aplícalo a tus tomas):\n${notas.map((n) => `- ${n}`).join('\n')}\n` : ''}${problemas.length ? `\nTU ENTREGA ANTERIOR NO PASÓ LA REVISIÓN DEL MOTOR. Corrige esto:\n${problemas.map((p) => `- ${p}`).join('\n')}\n` : ''}
 Carpeta: "${carpeta}". Escribe solo dentro de ella. Skill: ${skillPath}
 
-${adaptador.instrucciones({ carpeta, motorDir, skillPath, encargo })}
+${adaptador.instrucciones({ carpeta, motorDir, skillPath, encargo, estilo, runtime, python })}
 
 Termina con una o dos frases: qué se ve en tus tomas.`
 }
@@ -82,7 +84,7 @@ export async function autorarEstilo({ estilo, adaptador, encargo, local, carpeta
   for (let vuelta = 0; ; vuelta++) {
     if (signal?.aborted) throw new Error('Preparación cancelada.')
     if (pendiente) {
-      await escribir({ estilo, carpeta, prompt: buildAutorPrompt({ ...promptBase, adaptador, encargo, carpeta, motorDir, investigacion, notas, problemas, yaExiste: hecho() && previa !== null }) })
+      await escribir({ estilo, carpeta, prompt: buildAutorPrompt({ ...promptBase, estilo, adaptador, encargo, carpeta, motorDir, investigacion, notas, problemas, yaExiste: hecho() && previa !== null }) })
       if (!hecho()) problemas = [`Falta ${adaptador.fuente}.`]
     }
     if (hecho()) {

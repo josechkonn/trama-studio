@@ -119,6 +119,7 @@ import { registrarEstilos } from './resources/motor/estilos/rutas.mjs';
 import { fijarPaquete, listarCatalogo, paqueteFijado, resolverEstilos } from './resources/motor/estilos/catalogo.mjs';
 import { conectarMcps, crearAlmacenMcp } from './resources/motor/estilos/mcps.mjs';
 import { crearRegistro, unirRegistros } from './resources/motor/estilos/registro.mjs';
+import { adaptadorDe } from './resources/motor/fusion/adaptadores/index.mjs';
 import { esFusion } from './resources/motor/fusion/produccion.mjs';
 import { buildGuionFusionPrompt, seccionEstilosActivos } from './resources/motor/fusion/prompt-guion.mjs';
 import { ordenDeReparto, repartoDeGuion, soloReparto } from './resources/motor/fusion/tomas.mjs';
@@ -407,7 +408,17 @@ const variosEstilos = {
     const propia = estilo.clase === 'paquete'
       ? await seccionEstiloUsuario({ workspace: dirname(dirname(estilo.carpeta)), id: estilo.id, motorDir: TRAMA_MOTOR_DIR, skillsDir: TRAMA_SKILLS_DIR, valores: body.camposEstilo, enfoque: 'render' })
       : estilo.clase === 'visual' ? seccionEstiloPropio(await leerEstilo(ws, estilo.id)) : '';
-    return { instrucciones: TRAMA_INSTRUCCIONES, skillPath: resolveTramaSkillForStyle(estilo.motor).skillPath, seccionEstilo: [eficiencia, propia].filter(Boolean).join('\n\n') };
+    return {
+      instrucciones: TRAMA_INSTRUCCIONES, runtime: resolveVideoRuntime(), python: resolverPython() || 'python3',
+      skillPath: estilo.clase === 'paquete' && adaptadorDe({ id: estilo.ref, motor: estilo.motor })?.id === 'obra' ? join(estilo.carpeta, 'SKILL.md') : resolveTramaSkillForStyle(estilo.motor).skillPath,
+      seccionEstilo: [eficiencia, propia].filter(Boolean).join('\n\n')
+    };
+  },
+  materialDe: async ({ estilo, body }) => {
+    if (estilo.motor !== 'video-propio') return [];
+    const grabaciones = (await leerGrabacionesUsuario(body.researchPath || carpetaInvestigacion(body.projectId))).filter((g) => !EXT_AUDIO_GRABACION.test(g.path));
+    if (!grabaciones.length) throw Object.assign(new Error(`${estilo.nombre} necesita tu grabación. Súbela en el chat o usa otro estilo en esas escenas.`), { status: 409 });
+    return grabaciones.map((g) => ({ path: g.path, duration: Number(g.duration) || 0 }));
   },
   escribir: async ({ estilo, prompt, carpeta, body, signal, onEvent }) => {
     const { baseModel, validEffort } = resolveAgyModel(body.model, body.effort);
@@ -415,7 +426,7 @@ const variosEstilos = {
     await ejecutarAcp({
       ...body, projectId: `fusion-${body.projectId}-${estilo.ref}`, estiloUsuarioId: estilo.clase === 'paquete' ? estilo.id : null, model: baseModel, effort: validEffort, text: prompt, images: [], signal,
       customWorkspacePath: carpeta, promptTimeoutMs: 60 * 60 * 1000,
-      mcpExtra: perfilDe(estilo.motor) ? mcpSonido({ proyecto: carpeta, estilo: estilo.motor, libreActivo, licencia: configSonidoLibre.licenciaActual() }) : []
+      mcpExtra: estilo.motor === 'tutorial-web' ? mcpNavegador(carpeta, body.format) : perfilDe(estilo.motor) ? mcpSonido({ proyecto: carpeta, estilo: estilo.motor, libreActivo, licencia: configSonidoLibre.licenciaActual() }) : []
     }, onEvent);
   }
 };

@@ -47,7 +47,7 @@ export function estilosDelCambio(nota, { estilos, reparto, escenas }) {
  *   each with its frozen folder in `fijado`
  * @param {(o: object) => Promise<void>} deps.escribir runs the AI author of one style
  */
-export function crearFusion({ dirFor, motorDir, runtime, transcribe, resolver, escribir, promptBase = async () => ({}), adaptadores = ADAPTADORES }) {
+export function crearFusion({ dirFor, motorDir, runtime, transcribe, resolver, escribir, promptBase = async () => ({}), materialDe = async () => [], adaptadores = ADAPTADORES }) {
   const ocupados = new Set()
   const enExclusiva = async (dir, fn) => {
     if (ocupados.has(dir)) throw fallo('El proyecto tiene una operación en curso.', 409)
@@ -103,7 +103,7 @@ export function crearFusion({ dirFor, motorDir, runtime, transcribe, resolver, e
       const hechos = await Promise.allSettled([...usados].map(async (id) => {
         const c = contextos.get(id), estilo = estilos.find((e) => e.ref === id)
         const local = lineaDeEstilo(linea, tramos, id)
-        const encargo = crearEncargo({ estilo: c, local, tomas, reparto, formato, titulo, nombres })
+        const encargo = crearEncargo({ estilo: c, local, tomas, reparto, formato, titulo, nombres, grabaciones: await materialDe({ estilo, body }) })
         const aviso = avisarComo(onEvent, c), registro = crearRegistro({ servidores: (estilo.mcps || []).map((m) => m.nombre || m.name || m.id) })
         await fs.mkdir(c.carpeta, { recursive: true })
         const suyas = notas.filter((n) => estilosDelCambio(n, { estilos, reparto, escenas }).has(id))

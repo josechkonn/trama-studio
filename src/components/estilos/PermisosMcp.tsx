@@ -40,7 +40,7 @@ export const PermisosMcp: React.FC<{ activos: EstiloActivo[]; darkMode: boolean 
           <button type="button" onClick={() => { setClaves({}); setError(''); setViendo(p); }} className={`h-7 px-2 flex-shrink-0 font-medium ${darkMode ? 'text-[#F4F1EC]' : 'text-[#141417]'}`}>Revisar</button>
         </div>
       )}
-      <dialog ref={ref} aria-label="Permiso para un programa externo" onClose={() => setViendo(null)} className={`m-auto w-[min(480px,calc(100vw-32px))] rounded-xl p-6 backdrop:bg-black/60 ${darkMode ? 'bg-dark-panel text-[#F4F1EC]' : 'bg-white text-[#141417]'}`}>
+      <dialog ref={ref} aria-label="Permiso para un programa externo" onClose={() => setViendo(null)} className={`m-auto w-[min(480px,calc(100vw-32px))] rounded-xl p-6 backdrop:bg-black/60 ${darkMode ? 'bg-dark-card text-[#F4F1EC]' : 'bg-white text-[#141417]'}`}>
         {viendo && (
           <form onSubmit={permitir} className="space-y-4 text-[13px]">
             <h2 className="text-base font-semibold">¿Permitir que {viendo.estilo} use {viendo.id}?</h2>

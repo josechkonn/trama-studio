@@ -11,6 +11,9 @@ const guardar = async (ruta, valor) => { const tmp = `${ruta}.${process.pid}.tmp
 /** Folder where one style works. Two styles never write the same file. */
 export const carpetaDeEstilo = (dir, estiloId) => join(dir, 'estilos', String(estiloId).replace(/[^\w-]/g, '_'))
 
+// Only Cartoon mixes with its own vocabulary; every other style uses the shared sound engine.
+const sonidoDe = (estilo, adaptadores) => (adaptadorDe(estilo, adaptadores)?.id === 'obra' ? 'motion-flujo' : adaptadorDe(estilo, adaptadores)?.id || estilo.id)
+
 /** Labels one style's events and turns its progress into its share of the whole video. */
 export function avisarComo(send, estilo, { desde = 0, parte = 1 } = {}) {
   const id = (x) => `${estilo.id}:${x}`
@@ -76,7 +79,7 @@ export async function producirFusion({ dir, linea, estilos, reparto, comun = {},
   const imagen = join(trabajo, 'imagen.mp4')
   await ensamblar.unirImagen({ linea, tramos, producciones, formato, subtitulos: comun.subtitulos, color: comun.color, trabajo, salida: imagen, signal })
   const video = join(trabajo, 'video.mp4')
-  const sonido = await ensamblar.ponerSonido({ imagen, voz: audio, linea, eventos, principal: adaptadorDe(principal, adaptadores)?.id || principal.id, carpetaPrincipal: principal.carpeta, motorDir, trabajo, salida: video })
+  const sonido = await ensamblar.ponerSonido({ imagen, voz: audio, linea, eventos, principal: sonidoDe(principal, adaptadores), carpetaPrincipal: principal.carpeta, motorDir, trabajo, salida: video })
 
   send({ type: 'tool_complete', toolId: 't_unir', output: `${linea.cuadros} cuadros · ${sonido.lufs} LUFS (pico ${sonido.truePeak} dBTP)` })
 
