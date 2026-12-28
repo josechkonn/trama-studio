@@ -50,7 +50,7 @@ export const GuardarEstilo: React.FC<Props> = ({ trabajo, videoUrl, darkMode, on
   ] : [];
 
   return (
-    <dialog ref={ref} aria-labelledby="guardar-estilo" onClose={onCerrar} className={`m-auto w-[min(640px,calc(100vw-32px))] max-h-[calc(100vh-48px)] overflow-y-auto rounded-xl p-6 text-[13px] backdrop:bg-black/60 ${darkMode ? 'bg-dark-card text-[#F4F1EC]' : 'bg-white text-[#141417]'}`}>
+    <dialog ref={ref} aria-labelledby="guardar-estilo" onClose={onCerrar} className={`!m-auto w-[min(640px,calc(100vw-32px))] max-h-[calc(100vh-48px)] overflow-y-auto rounded-xl p-6 text-[13px] backdrop:bg-black/60 ${darkMode ? 'bg-dark-card text-[#F4F1EC]' : 'bg-white text-[#141417]'}`}>
       {trabajo?.fase === 'listo' && trabajo.resultado ? (
         <div className="space-y-4">
           <h2 id="guardar-estilo" className="text-base font-semibold">{trabajo.resultado.nombre} está en tus estilos</h2>

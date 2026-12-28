@@ -6,11 +6,13 @@ import { fileURLToPath } from 'node:url'
 import { estiloDeMotor } from '../interfaz/capacidades.mjs'
 import { CARPETA_ESTILOS_USUARIO, listarEstilosUsuario } from '../estilos-paquete.mjs'
 import { listarEstilos } from '../estilos-propios.mjs'
+import { fueraDelAsar } from '../plataforma.mjs'
 import { completarContrato, validarMcps } from './contrato.mjs'
 import { refPaquete, refVisual } from './proyecto.mjs'
 import { puedeCombinarse } from '../fusion/adaptadores/index.mjs'
 
-export const DIR_NATIVOS = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', 'estilos-nativos')
+// Outside the app's archive: ffmpeg and the authors open these files with their own programs.
+export const DIR_NATIVOS = fueraDelAsar(resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', 'estilos-nativos'))
 
 const json = async (ruta) => { try { return JSON.parse(await fs.readFile(ruta, 'utf8')) } catch { return null } }
 

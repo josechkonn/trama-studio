@@ -79,7 +79,7 @@ export async function revisarPaquete(dir, { usados = {}, modulosNode = new Set()
   if (textos.has('mcps.json')) { try { declarados = validarMcps(JSON.parse(textos.get('mcps.json'))).mcps.map((m) => m.id) } catch {} }
   const md = textos.get('SKILL.md') || ''
   // Only the servers the style itself talks about: the ones TRAMA gives to every project need no declaration.
-  const citados = [...MCPS_TRAMA, ...(usados.mcps || [])].filter((id) => id !== 'archivos-pc' && new RegExp(`(?<![\\w-])${id.replace(/[^\w-]/g, '')}(?![\\w-])`).test(md))
+  const citados = [...MCPS_TRAMA, ...(usados.mcps || [])].filter((id) => !['archivos-pc', 'omni'].includes(id) && new RegExp(`(?<![\\w-])${id.replace(/[^\w-]/g, '')}(?![\\w-])`).test(md))
   const sinDeclarar = [...new Set(citados)].filter((id) => !declarados.includes(id))
   if (sinDeclarar.length) problemas.push(`SKILL.md usa ${sinDeclarar.join(', ')} y mcps.json no lo declara.`)
   return { claves, problemas, rutas }

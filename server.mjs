@@ -7887,7 +7887,7 @@ registrarEstilos(app, {
       const { baseModel, validEffort } = resolveAgyModel(model, effort);
       const manifest = JSON.parse(readFileSync(join(paqueteDir, 'manifest.json'), 'utf8'));
       const pedir = async (text, dir, images = []) => (await ejecutarAcp({
-        projectId: `estilo-muestra-${id}`, model: baseModel, effort: validEffort, text, images, signal, customWorkspacePath: dir, promptTimeoutMs: 60 * 60 * 1000, estilosMcp: [estilo.ref],
+        projectId: `estilo-muestra-${id}`, model: baseModel, effort: validEffort, text, images, signal, customWorkspacePath: dir, promptTimeoutMs: 60 * 60 * 1000, estilosMcp: [estilo.ref], estiloUsuarioId: images.length ? null : estilo.id,
         mcpExtra: images.length ? [] : [...mcpVoz({ serverUrl: `http://127.0.0.1:${PORT}` }), ...mcpSonido({ proyecto: dir, estilo: 'motion-flujo', libreActivo: configSonidoLibre.activo(), licencia: configSonidoLibre.licenciaActual() })]
       }))?.chatText || '';
       const [r] = await correrPruebaReal({
