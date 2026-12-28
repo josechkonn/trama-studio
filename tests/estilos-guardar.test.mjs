@@ -53,6 +53,20 @@ test('a free chat becomes a complete draft with its scripts, tools and a real co
   assert.ok(existsSync(join(e.carpeta, 'scripts', 'hacer.mjs'))); assert.ok(!existsSync(join(e.carpeta, 'herramientas-usadas.json'))); assert.ok(!existsSync(carpeta))
 }))
 
+test('a video made with Google Flow gives a style that says so and explains how to ask for its shots', () => escenario(async ({ proyecto, carpeta }) => {
+  await fs.writeFile(join(proyecto, 'libre-salida', 'resultado.json'), JSON.stringify({ titulo: 'Luz', motor: 'Veo 3 en Google Flow + ffmpeg' }))
+  const pedidos = []
+  const r = await proponerEstilo({ proyecto, carpeta, revisar, escribir: async ({ carpeta: d, prompt }) => {
+    pedidos.push(prompt)
+    if (pedidos.length === 1) return escribirBueno(d)
+    await fs.writeFile(join(d, 'manifest.json'), JSON.stringify({ ...MANIFEST, googleFlow: true }))
+    await fs.writeFile(join(d, 'SKILL.md'), `${SKILL}## Planos\nPide cada plano a Google Flow.\n`)
+  } })
+  assert.equal(pedidos.length, 2)
+  assert.match(pedidos[1], /Google Flow.*"googleFlow": true.*SKILL\.md/s)
+  assert.deepEqual(r.avisos, [])
+}))
+
 test('saving twice with the same name never replaces the first style', () => escenario(async ({ ws, proyecto, carpeta }) => {
   const ids = []
   for (let i = 0; i < 2; i++) {

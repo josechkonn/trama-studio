@@ -21,7 +21,10 @@ export async function fuentesDe(proyecto) {
   const rutas = (await archivosDe(proyecto)).filter((r) => !IGNORAR.test(r))
   const usados = await json(join(proyecto, 'herramientas-usadas.json')) || {}
   const video = [join(proyecto, 'libre-salida', 'video.mp4')].find(existsSync) || null
-  return { rutas, usados, video, resultado: await json(join(proyecto, 'libre-salida', 'resultado.json')), codigo: rutas.filter((r) => CODIGO.test(r)) }
+  const resultado = await json(join(proyecto, 'libre-salida', 'resultado.json'))
+  // Videos made before tools were recorded only say it in their result.
+  const conFlow = (usados.mcps || []).includes('omni') || /google flow|\bveo\b/i.test(JSON.stringify(resultado || ''))
+  return { rutas, usados, video, resultado, conFlow, codigo: rutas.filter((r) => CODIGO.test(r)) }
 }
 
 export function promptGuardar({ proyecto, fuentes, conversacion = [], instrucciones = '', problemas = [] }) {
@@ -43,7 +46,7 @@ ESCRIBE en tu carpeta de trabajo:
 1. scripts/ y plantillas/: el código del proyecto, generalizado y funcionando. Textos, tiempos, colores, medidas, duración, formato y rutas entran como parámetros o por un archivo JSON de datos; nada de este tema queda escrito dentro. Copia del proyecto lo que funcione en vez de reescribirlo. Deja plantillas/datos-ejemplo.json con otro tema y prueba con él que el código corre y produce imagen.
 2. recursos/: solo lo que es parte del estilo (texturas, tramas, fuentes con licencia libre). Ni fotos ni audio de este video.
 3. referencias/direccion.md: reglas visuales y de ritmo con números (tamaños, duraciones, curvas, márgenes), qué hacer y qué evitar.
-4. SKILL.md: empieza con frontmatter (name en minúsculas con guiones, description en una frase) y explica paso a paso cómo hacer un video nuevo, qué archivo se usa en cada paso y con qué comando. Incluye "## Formato" con cómo cambia en vertical y en horizontal, y "## Tomas sueltas" con cómo producir solo unos segundos exactos sin audio, para combinarlo con otros estilos.
+4. SKILL.md: empieza con frontmatter (name en minúsculas con guiones, description en una frase) y explica paso a paso cómo hacer un video nuevo, qué archivo se usa en cada paso y con qué comando. Incluye "## Formato" con cómo cambia en vertical y en horizontal, y "## Tomas sueltas" con cómo producir solo unos segundos exactos sin audio, para combinarlo con otros estilos.${fuentes.conFlow ? ' Los planos de este video se generaron con Google Flow: explica también cómo pedir cada plano de otro tema (prompt base con cámara, luz, color y lo que se debe evitar, duración y formato).' : ''}
 5. manifest.json:
 {"schemaVersion":2,"id":"nombre-en-minusculas","nombre":"2 o 3 palabras que lo distingan","descripcion":"una frase","motorBase":"personalizado","version":"1.0.0","categoria":"${Object.keys(CATEGORIAS).join('|')}","palabrasClave":["6 a 10"],"identidad":{"fondo":"#rrggbb","texto":"#rrggbb","acento":"#rrggbb","tipografia":"familia real"},"ficha":{"paraQue":"para qué contenido sirve","domina":["qué hace mejor que otros"],"evita":"cuándo no usarlo"},"skills":[],"capacidades":[],"fusion":true,"etapas":[{"nombre":"Idea","listo":"fuentes/concepto.md","fase":"idea"},{"nombre":"Guion","listo":"guiones/guion.md","fase":"guion"},{"nombre":"Video","listo":"out/video.mp4","fase":"video"}],"reglas":{"formatoDual":true,"voz":"opcional"}}
    Los colores y la letra son los del video. "skills" lleva solo skills de TRAMA que el estilo necesite. Si los planos se generaron con Google Flow (Veo, Omni), añade "googleFlow": true: TRAMA conecta esa herramienta sola y no va en mcps.json.
@@ -71,7 +74,8 @@ async function comprobar(dir, opciones) {
   if (existsSync(join(dir, 'mcps.json'))) mcps = await json(join(dir, 'mcps.json')) || '__invalido__'
   const v = verificarEstiloNativo({ manifest, skillMd, archivos: revision.rutas, mcps })
   const identidad = manifest.identidad?.fondo && manifest.identidad?.acento ? [] : ['manifest.json no dice los colores del estilo en "identidad".']
-  return { ...revision, manifest, skillMd, mcps, errores: v.errores, problemas: [...v.errores, ...identidad, ...revision.problemas] }
+  const flow = opciones.conFlow && !(manifest.googleFlow === true && /google flow/i.test(skillMd)) ? ['Los planos de este video se generaron con Google Flow: pon "googleFlow": true en manifest.json y explica en SKILL.md cómo pedir cada plano de otro tema.'] : []
+  return { ...revision, manifest, skillMd, mcps, errores: v.errores, problemas: [...v.errores, ...identidad, ...flow, ...revision.problemas] }
 }
 
 /** The AI writes the package in a folder of its own and corrects what the review finds. Nothing reaches the catalogue yet. */
@@ -80,7 +84,7 @@ export async function proponerEstilo({ proyecto, carpeta, conversacion, instrucc
   if (!fuentes.video && !fuentes.codigo.length) throw error('Todavía no hay nada que guardar: primero haz un video en este chat.', 409)
   await fs.rm(carpeta, { recursive: true, force: true })
   await fs.mkdir(carpeta, { recursive: true })
-  const opciones = { ...revisar, usados: fuentes.usados, teniaCodigo: fuentes.codigo.length > 0 }
+  const opciones = { ...revisar, usados: fuentes.usados, conFlow: fuentes.conFlow, teniaCodigo: fuentes.codigo.length > 0 }
   avisar('separando')
   await escribir({ carpeta, prompt: promptGuardar({ proyecto, fuentes, conversacion, instrucciones }) })
   avisar('revisando')
