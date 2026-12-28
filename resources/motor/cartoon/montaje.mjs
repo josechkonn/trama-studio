@@ -70,7 +70,7 @@ export function planSonido({ historia, sonido = null, words, total, voz = null, 
   }
 }
 
-async function mezclar(plan, trabajo) {
+export async function mezclar(plan, trabajo) {
   const archivo = join(trabajo, 'plan-sonido.json')
   await fs.writeFile(archivo, JSON.stringify(plan))
   const py = await pythonConNumpy()
@@ -95,7 +95,7 @@ async function leerJson(path) { try { return JSON.parse(await fs.readFile(path, 
  * Prepara un corto en `dir`. `investigacion` es la carpeta del video (cartoon/, guiones/, sonido.json); `audio` la voz
  * aprobada (o null para una prueba: `words`/`total` estimados).
  */
-export async function prepararCartoon({ dir, investigacion, formato = 'vertical', audio = null, words = null, total = null, transcribe = null, runtime, titulo = null, prior = null, estiloUsuario = null, send = () => {}, signal } = {}) {
+export async function prepararCartoon({ dir, investigacion, formato = 'vertical', audio = null, words = null, total = null, transcribe = null, cortes = [], sinSubtitulos = false, runtime, titulo = null, prior = null, estiloUsuario = null, send = () => {}, signal } = {}) {
   const fuente = join(investigacion, 'cartoon')
   if (!existsSync(join(fuente, 'story.ts'))) throw Object.assign(new Error('Falta el corto: cartoon/story.ts en la carpeta del video (la IA copia la plantilla y escribe la historia).'), { status: 400 })
   await fs.mkdir(join(investigacion, 'voz'), { recursive: true })
@@ -122,14 +122,14 @@ export async function prepararCartoon({ dir, investigacion, formato = 'vertical'
   if (!words?.length || !total) throw new Error('Faltan las palabras con tiempo de la voz.')
 
   herramienta(send, 't_proyecto', 'Proyecto Remotion', 'plantilla del puente + cartoon/ + voz + formato')
-  const subtitulos = leerSubtitulos(investigacion)
+  const subtitulos = sinSubtitulos ? { ...leerSubtitulos(investigacion), activo: false } : leerSubtitulos(investigacion)
   const { src } = await prepararCarpeta({ dir, fuente, formato, words, total, runtime, subtitulos })
   terminada(send, 't_proyecto', `Proyecto listo (${formato}${subtitulos.activo ? ', con subtítulos' : ''}).`)
 
   herramienta(send, 't_historia', 'Auditoría de la historia', 'comprobar-historia: palabras, tomas, cámara, lente, montaje')
   let mod
   try { mod = await cargarHistoria({ src, runtime }) } catch (e) { throw Object.assign(new Error(`story.ts no compila:\n${e.message.slice(0, 2000)}`), { status: 400 }) }
-  const auditoria = auditarHistoria(mod, { formato })
+  const auditoria = auditarHistoria(mod, { formato, cortes })
   const m = auditoria.metricas
   terminada(send, 't_historia', [`${m.tomas} tomas en ${m.duracion} s, toma media ${m.tomaMedia} s, pico ${m.picoPx} px/cuadro, DOF ${m.dofPorCiento} %.`, ...auditoria.errores.map((e) => `✘ ${e}`), ...auditoria.avisos.map((a) => `⚠ ${a}`)].join('\n'))
   if (auditoria.errores.length) throw Object.assign(new Error(`La historia no cuadra con la voz:\n- ${auditoria.errores.slice(0, 10).join('\n- ')}`), { status: 400 })
@@ -155,7 +155,7 @@ export async function prepararCartoon({ dir, investigacion, formato = 'vertical'
 
 // ───────────────────────── Renderizar ─────────────────────────
 
-export async function renderizarCartoon({ dir, manifest, runtime, motorDir, send = () => {}, cancelado = () => false }) {
+export async function renderizarCartoon({ dir, manifest, runtime, motorDir, send = () => {}, cancelado = () => false, mudo = null }) {
   const req = createRequire(join(runtime, 'package.json'))
   const { bundle } = req('@remotion/bundler')
   const { renderMedia, renderStill, selectComposition, openBrowser } = req('@remotion/renderer')
@@ -260,6 +260,16 @@ export async function renderizarCartoon({ dir, manifest, runtime, motorDir, send
       rotos.reparados.length ? `${rotos.reparados.length} cuadro(s) roto(s) rehecho(s): ${enSegundos(rotos.reparados)}.` : 'Ningún cuadro roto.',
       ...(rotos.sinArreglo.length ? [`⚠ No se pudieron rehacer: ${enSegundos(rotos.sinArreglo)}.`] : [])
     ].join('\n'))
+
+    // Fused videos only need the silent picture and the sound events: the final step mixes the whole video.
+    if (mudo) {
+      if (composition.durationInFrames < mudo.cuadros) throw new Error(`Cartoon hizo ${composition.durationInFrames} cuadros y se necesitan ${mudo.cuadros}.`)
+      const video = join(dir, 'mudo.mp4')
+      await fs.rename(soloVideo, video)
+      await fs.rm(trabajo, { recursive: true, force: true }).catch(() => {})
+      const sonido = planSonido({ historia: mod.historia, sonido: await leerJson(join(manifest.researchPath, 'cartoon', 'sonido.json')), words: palabras.words, total: composition.durationInFrames / composition.fps })
+      return { video, cuadros: composition.durationInFrames, plan: sonido.plan, avisos: sonido.avisos, rotos, cache: resInc.reutilizados === resInc.totalSegmentos }
+    }
 
     // Portada: el cuadro que pida cartoon/portada.json ({"cuadro": n} o {"en": "palabra"}), si no el final del gancho.
     const total = composition.durationInFrames / composition.fps

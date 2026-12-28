@@ -372,12 +372,27 @@ H2 va antes que la interfaz a propósito: es lo que puede invalidar el diseño. 
 
 **Regla de compatibilidad:** con un solo estilo se usa siempre el camino actual. La fusión se activa solo con dos o más.
 
-### 7.12 Lo que aún no está demostrado
+### 7.12 Resultado de la prueba de fusión (H2)
+
+Video real de 30,5 s y seis tomas, con Cartoon 3D en las impares y Flujo en las pares, y la voz de un proyecto existente.
+
+| Medida | Resultado |
+|---|---|
+| Cuadros | 916 pedidos y 916 entregados |
+| Cambios de estilo | Los cinco caen en su cuadro (163, 351, 567, 744 y 824) |
+| Tiempo desde cero | 134 s: Cartoon 45, Flujo 68, unión y sonido 21 |
+| Rehacer solo un estilo | 72 s: el otro sale de la caché |
+| Sonido | −15 LUFS y pico de −2,3 dBTP |
+
+**Lo que cambió en el diseño al probarlo**
+- Cada estilo trabaja en **un solo proyecto con todas sus tomas seguidas y el reloj en cero**, no en uno por tramo. Así conserva su mundo y sus personajes, y sus verificaciones valen sin cambios.
+- Las uniones entre estilos son **cortes secos en el cuadro exacto**. No se renderizan cuadros extra para fundir.
+- Tras un corte, Flujo muestra lo primero ya entrando. Antes empezaba con un cuadro vacío.
+- Un subtítulo nunca sobrevive al corte.
+
+### 7.13 Lo que aún no está demostrado
 
 | Duda | Dónde se resuelve |
 |---|---|
-| Que Flujo y Cartoon puedan crear solo sus tomas sin escribir el video entero | H2 |
-| Que el cambio de motor se vea como una decisión y no como un pegado | H2, viendo el resultado |
-| Cuánto tarda un video con varios motores | H2, medido |
 | Dónde guardar claves de forma segura en macOS y Windows | H8 |
 | Que la IA generalice bien un script hecho para un solo tema | H9, con la muestra de verificación |
