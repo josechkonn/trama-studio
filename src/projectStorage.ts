@@ -1,6 +1,7 @@
 import type { VideoProject } from './types';
 import { crearGuardadoSerializado } from './guardadoSerializado';
 import { aligerarProyectos, unirCopias } from './proyectosGuardados';
+import { migrarProyecto } from '../resources/motor/estilos/proyecto.mjs';
 const KEY = 'trama_projects_v1';
 const PENDIENTE = 'trama_projects_pendiente';
 let database: Promise<IDBDatabase> | undefined;
@@ -20,6 +21,9 @@ const valid = (saved: unknown): saved is VideoProject[] =>
 // The workspace folder chosen in Settings is the source of truth; IndexedDB is the local fallback, and it completes
 // the projects whose last changes never reached the folder.
 export async function loadProjects(): Promise<VideoProject[] | null> {
+  return (await leerProyectos())?.map(migrarProyecto) ?? null;
+}
+async function leerProyectos(): Promise<VideoProject[] | null> {
   try {
     const data = await (await fetch(API)).json();
     if (valid(data.proyectos)) return unirCopias(data.proyectos, await loadLocal().catch(() => null), localStorage.getItem(PENDIENTE) === '1');

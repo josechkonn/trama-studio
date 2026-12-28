@@ -40,6 +40,8 @@ import { CLAVE_CONFIG_INICIAL, CLAVE_DEPENDENCIAS_OMITIDAS } from './primerArran
 import { esModoGrabacion } from './modoGrabacion';
 import { actualizacionDeRender } from './renderReciente';
 import { VideoProject, ChatMessage, Stage, RenderedVideo, GalleryImage, Model3DItem, ToolCall, WorkTimeEntry, CreadorCuenta, CreadorRecomendacion, ProjectScene, ProjectGuion } from './types';
+import { estilosDe } from '../resources/motor/estilos/proyecto.mjs';
+import { pideProducir } from '../resources/motor/estilos/conversacion.mjs';
 import { pideSintetizarVoz, pideGrabarVozPropia, proveedorPedido, opcionesFalloVoz } from '../resources/motor/director-voz.mjs';
 
 
@@ -274,10 +276,11 @@ export const App: React.FC = () => {
     {
       id: 'proj_default',
       titulo: 'Nuevo Proyecto de Video',
-      estilo: 'explicativo-3d',
-      formato: 'horizontal',
-      duracionSegundos: 120,
-      palabras: 260,
+      estilo: 'libre',
+      estilos: [],
+      formato: 'vertical',
+      duracionSegundos: 60,
+      palabras: 150,
       etapaActual: 'idea', // Inicia limpiamente en IDEA
       vozModo: 'ai-studio',
       vozSeleccionada: 'Achird',
@@ -471,10 +474,11 @@ export const App: React.FC = () => {
     const newProj: VideoProject = {
       id: newId,
       titulo: `Proyecto ${projects.length + 1}`,
-      estilo: 'explicativo-3d',
-      formato: 'horizontal',
-      duracionSegundos: 120,
-      palabras: 260,
+      estilo: 'libre',
+      estilos: [],
+      formato: 'vertical',
+      duracionSegundos: 60,
+      palabras: 150,
       etapaActual: 'idea',
       vozModo: 'ai-studio',
       vozSeleccionada: 'Achird',
@@ -1209,6 +1213,8 @@ export const App: React.FC = () => {
         ? (activeProject.videoPropio?.grabaciones?.length || attachmentsToSave.some((a) => a.startsWith('video-path:') || a.startsWith('audio-path:'))
             ? 'Video Propio · Sincronización + Voz Estudio + Edición Dinámica'
             : 'Video Propio · Croquis B/N y Guía de Rodaje')
+        : estilosDe(activeProject).length === 0 && !hasExistingGuion && !hasExistingVideo && !pideProducir(text)
+          ? 'Conversación'
         : isLibreStyle && !isChatOnlyFollowUp
           ? (hasExistingVideo ? 'Modo Libre · Iteración de video por IA' : 'Modo Libre · Generación autónoma de video')
           : isChatOnlyFollowUp
@@ -1233,6 +1239,7 @@ export const App: React.FC = () => {
           model: modelToUse,
           effort: effortToUse,
           style: activeProject.estilo,
+          estilos: estilosDe(activeProject),
           estiloPropioId: activeProject.estilo === 'motion-flujo' ? activeProject.estiloPropioId : undefined,
           estiloUsuarioId: activeProject.estiloUsuarioId ?? null,
           camposEstilo: activeProject.estiloUsuarioId ? activeProject.camposEstilo : undefined,
@@ -1245,7 +1252,7 @@ export const App: React.FC = () => {
           elevenLabsModel: activeProject.elevenLabsModel,
           voiceStudioVoiceId: activeProject.voiceStudioVoiceId,
           hasExistingGuion,
-          historial: (activeProject.messages || []).slice(-8).map((m) => ({ sender: m.sender, text: String(m.text || '').slice(0, 500) })),
+          historial: (activeProject.messages || []).slice(-12).map((m) => ({ sender: m.sender, text: String(m.text || '').slice(0, 900) })),
           chatOnly: (isLibreStyle || isVideoPropioStyle) ? isChatOnlyFollowUp : (isChatOnlyFollowUp && pideCopyOPregunta),
           modoCreador: Boolean(activeProject.modoCreador),
           // Without any connected account there is nothing to choose: Modo Creador works with the niche alone.
@@ -1961,6 +1968,8 @@ Puedes revisar el desglose en el panel central o elegir una opción rápida para
           title: project.titulo,
           format: project.formato,
           style: project.estilo,
+          estilos: estilosDe(project),
+          repartoEstilos: project.repartoEstilos,
           estiloUsuarioId: project.estiloUsuarioId ?? null,
           camposEstilo: project.estiloUsuarioId ? project.camposEstilo : undefined,
           regenerate: Boolean(opts?.regenerate),

@@ -689,7 +689,7 @@ export interface EstiloCatalogo {
   skills: string[];
   mcps: { id: string; tipo: 'trama' | 'externo'; obligatorio: boolean; comando?: string; args?: string[]; secretos?: string[]; herramientas?: string[]; paraQue?: string }[];
   /** Clips to preview it: samples of the style first, then videos made with it. */
-  muestras: { url: string; titulo?: string }[];
+  muestras: { url: string; foto: string; titulo?: string }[];
   /** False while its engine cannot make single takes for a video with several styles. */
   combinable: boolean;
   verificacion?: { fecha: string; tema: string; pasa: boolean; motivo?: string };

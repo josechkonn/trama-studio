@@ -2,7 +2,7 @@
 // the final step joins them. A failure keeps what is done in cache and never swaps a style on its own.
 import fs from 'node:fs/promises'
 import { join } from 'node:path'
-import { ADAPTADORES } from './adaptadores/index.mjs'
+import { ADAPTADORES, adaptadorDe } from './adaptadores/index.mjs'
 import { ponerSonido, unirImagen } from './ensamblado.mjs'
 import { aMaestro, agruparTramos, lineaDeEstilo } from './linea.mjs'
 
@@ -22,7 +22,7 @@ export const carpetaDeEstilo = (dir, estiloId) => join(dir, 'estilos', String(es
 export async function producirFusion({ dir, linea, estilos, reparto, comun = {}, formato = 'vertical', audio = null, titulo = 'Video', motorDir, runtime, adaptadores = ADAPTADORES, ensamblar = { unirImagen, ponerSonido }, send = () => {}, cancelado = () => false, signal }) {
   const tramos = agruparTramos(linea, reparto)
   const usados = estilos.filter((e) => tramos.some((t) => t.estiloId === e.id))
-  for (const e of usados) if (!adaptadores.has(e.id)) throw new Error(`El estilo «${e.nombre || e.id}» todavía no se puede combinar con otros.`)
+  for (const e of usados) if (!adaptadorDe(e, adaptadores)) throw new Error(`El estilo «${e.nombre || e.id}» todavía no se puede combinar con otros.`)
   const principal = estilos[0]
   const trabajo = join(dir, 'ensamblado')
   await fs.rm(trabajo, { recursive: true, force: true })
@@ -32,7 +32,7 @@ export async function producirFusion({ dir, linea, estilos, reparto, comun = {},
   const producciones = new Map()
   for (const e of usados) {
     if (cancelado()) throw new Error('Render cancelado.')
-    const adaptador = adaptadores.get(e.id)
+    const adaptador = adaptadorDe(e, adaptadores)
     const local = lineaDeEstilo(linea, tramos, e.id)
     const propio = carpetaDeEstilo(dir, e.id)
     await fs.mkdir(propio, { recursive: true })

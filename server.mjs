@@ -115,6 +115,9 @@ import {
 import { generarEjemplosVozCroquis } from './resources/motor/video-propio/ejemplo-voz.mjs';
 import { crearTranscriptor } from './resources/motor/medicion.mjs';
 import { registrarLaboratorio } from './resources/motor/laboratorio/rutas.mjs';
+import { registrarEstilos } from './resources/motor/estilos/rutas.mjs';
+import { listarCatalogo } from './resources/motor/estilos/catalogo.mjs';
+import { buildExplorarPrompt, pideProducir } from './resources/motor/estilos/conversacion.mjs';
 import { rutasLaboratorio } from './resources/motor/laboratorio/laboratorio.mjs';
 import cors from 'cors';
 import { existsSync, rmSync, createReadStream, createWriteStream, statSync, readFileSync, readdirSync, writeFileSync, realpathSync, mkdirSync, renameSync } from 'node:fs';
@@ -5466,7 +5469,7 @@ const VOCES_DIRECTOR_SET = new Set([
  * clasificador ve un cambio del video, se itera igual en vez de caer al pipeline estándar (video genérico).
  */
 function entraRamaLibre({ esLibre, hasVideo, chatOnly, intent }) {
-  if (!esLibre) return false;
+  if (!esLibre || intent === 'explorar') return false;
   if (!(hasVideo && chatOnly === true)) return true;
   return intent === 'editar_video' || intent === 'montar_video';
 }
@@ -5581,6 +5584,10 @@ function clasificarIntencionDirector(topic = '', state = {}) {
         message: `🧭 **Secuencia de producción · Estás en la Etapa 1 (Idea)**\n\nTodavía no hay un **Guion (Etapa 2)** creado en este proyecto, por lo que aún no podemos pasar a **Voz** ni modificar el **Video**.\n\nCuéntame primero **de qué trata el video que deseas crear** (puedes escribir el tema, pegar una noticia o adjuntar imágenes) para investigar y estructurar el guion.`,
         opciones: []
       };
+    }
+    // Free creation (no style active): the chat explores until the user clearly asks for a video.
+    if (state.sinEstilos && !modoDirecto && !pideProducir(t) && !(hasIdea && esAprobacionFase(t, 'idea'))) {
+      return { intent: 'explorar', allowed: true, etapaActual: 'idea' };
     }
     if (checkpointFlow) {
       if (modoDirecto) {
@@ -6007,6 +6014,7 @@ async function generarVideoConAcp(req,res,stream) {
       videoPreparado: Boolean(projectCtx.videoPreparado ?? projectCtx.videoProjectPath ?? (projectCtx.videoFase && ['preparado', 'renderizado'].includes(projectCtx.videoFase))),
       etapaActual: projectCtx.etapaActual,
       style: body.style || projectCtx.estilo || 'explicativo-3d',
+      sinEstilos: Array.isArray(body.estilos) && body.estilos.length === 0,
       checkpointFlow: body.checkpointFlow !== false,
       modoDirecto: Boolean(body.modoDirecto),
       selectedVoice: body.selectedVoice || projectCtx.vozSeleccionada || 'Achird',
@@ -7236,7 +7244,8 @@ async function generarVideoConAcp(req,res,stream) {
     }
 
     // 3. Si es una conversación, pregunta o solicitud de copy (TikTok, YouTube, Reels, dudas, opiniones):
-    const isConversationalQuery = body.chatOnly === true || routeDecision.intent === 'chat';
+    const explorando = routeDecision.intent === 'explorar';
+    const isConversationalQuery = body.chatOnly === true || routeDecision.intent === 'chat' || explorando;
 
     if (isConversationalQuery) {
       const started = Date.now();
@@ -7257,7 +7266,15 @@ async function generarVideoConAcp(req,res,stream) {
         body.mcpExtra = [...(body.mcpExtra || []), ...mcpNavegador(cwd, body.format)];
         body.promptTimeoutMs = Math.max(Number(body.promptTimeoutMs) || 0, 45 * 60 * 1000);
       }
-      const chatPrompt = frenteEstilo + await eficienciaDe('chat') + buildFollowUpChatPrompt({
+      const chatPrompt = explorando ? buildExplorarPrompt({
+        topic: body.topic || textoUsuario,
+        format: body.format,
+        durationSeconds: body.durationSeconds,
+        historial: Array.isArray(body.historial) ? body.historial.slice(-12) : [],
+        imagenes: images,
+        cwd,
+        estilos: await listarCatalogo(workspace).catch(() => [])
+      }) : frenteEstilo + await eficienciaDe('chat') + buildFollowUpChatPrompt({
         topic: body.topic,
         style: body.style,
         format: body.format,
@@ -7724,6 +7741,29 @@ app.delete('/api/estilos-propios/:id', async (req, res) => {
 });
 
 app.post('/api/ai/generate-stream',(req,res)=>generarConAcp(req,res,true));
+
+// ───── Style engine: one catalogue with real previews of each style.
+let proyectosLeidos = { marca: '', lista: [] };
+async function leerProyectosGuardados() {
+  const ruta = join(workspaceConfig.rootPath, ARCHIVO_PROYECTOS);
+  const st = await fs.stat(ruta);
+  const marca = `${ruta}|${st.mtimeMs}|${st.size}`;
+  if (proyectosLeidos.marca !== marca) {
+    // The file can weigh tens of MB: only what the previews need stays in memory.
+    const lista = (JSON.parse(actualizarRaices(await fs.readFile(ruta, 'utf8'))).proyectos || []).map((p) => ({
+      id: p.id, titulo: p.titulo, estilo: p.estilo, estilos: p.estilos, estiloPropioId: p.estiloPropioId, estiloUsuarioId: p.estiloUsuarioId,
+      videoGenerado: p.videoGenerado, renderPath: p.renderPath, videoMetadata: p.videoMetadata && { videoPath: p.videoMetadata.videoPath, duration: p.videoMetadata.duration, exportedAt: p.videoMetadata.exportedAt }
+    }));
+    proyectosLeidos = { marca, lista };
+  }
+  return proyectosLeidos.lista;
+}
+registrarEstilos(app, {
+  raiz: () => workspaceConfig.rootPath,
+  leerProyectos: leerProyectosGuardados,
+  ffmpeg: () => detectarBinariosLocales().ffmpeg || 'ffmpeg',
+  dirMuestras: join(APP_SUPPORT, 'estilos-muestras')
+});
 
 // ───── Laboratorio: chat de autoevaluación con métricas, council de 5 asesores, vault de demos y decisiones al grafo.
 registrarLaboratorio(app, {

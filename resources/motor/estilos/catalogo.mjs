@@ -8,6 +8,7 @@ import { CARPETA_ESTILOS_USUARIO, listarEstilosUsuario } from '../estilos-paquet
 import { listarEstilos } from '../estilos-propios.mjs'
 import { completarContrato, validarMcps } from './contrato.mjs'
 import { refPaquete, refVisual } from './proyecto.mjs'
+import { puedeCombinarse } from '../fusion/adaptadores/index.mjs'
 
 export const DIR_NATIVOS = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', 'estilos-nativos')
 
@@ -51,7 +52,7 @@ export async function listarCatalogo(ws, { dirNativos = DIR_NATIVOS } = {}) {
     identidad: { fondo: e.paleta?.fondo, texto: e.paleta?.texto, acento: e.paleta?.acento, tipografia: e.identidad?.tipografiaTitulos || e.identidad?.tipografia },
     ficha: { paraQue: e.descripcion, domina: flujo?.ficha?.domina || [], evita: flujo?.ficha?.evita || '' }, capacidades: flujo?.capacidades || [], skills: flujo?.skills || [], mcps: flujo?.mcps || [], muestras: [], actualizado: e.actualizado
   }))
-  return [...nativos, ...paquetes, ...visuales]
+  return [...nativos, ...paquetes, ...visuales].map((e) => ({ ...e, combinable: puedeCombinarse(e) }))
 }
 
 /** The active styles of a project, in order, with everything the catalogue knows. Missing ones come back in `faltan`. */
