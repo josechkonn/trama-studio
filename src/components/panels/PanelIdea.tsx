@@ -149,14 +149,14 @@ export const PanelIdea: React.FC<PanelIdeaProps> = ({
       <div className="w-full max-w-5xl mx-auto space-y-6 min-w-0">
         
         {/* Encabezado del Panel */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-800/80">
+        <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-slate-800/80">
           <div className="min-w-0">
             <h2 className="text-xl sm:text-2xl font-semibold tracking-tight text-slate-100 flex items-center space-x-2">
               <span>Investigación</span>
             </h2>
           </div>
 
-          <div className="flex items-center space-x-2 flex-shrink-0 flex-wrap gap-2">
+          <div className="flex items-center flex-wrap gap-2">
             <button
               onClick={cargarRecursos}
               disabled={cargandoRecursos}
