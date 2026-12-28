@@ -156,6 +156,7 @@ export function registerClaudeCodeRoutes(app) {
     stopLogin();
     loginError = null;
     const child = spawn(requireBinary(), ['auth', 'login', '--claudeai'], { stdio: ['pipe', 'pipe', 'pipe'] });
+    child.stdin.on('error', () => {}); // its exit reports the failure
     const current = { child, authUrl: null };
     login = current;
     let output = '';

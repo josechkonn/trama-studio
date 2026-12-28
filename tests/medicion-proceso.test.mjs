@@ -24,3 +24,8 @@ test('a Python error keeps its own last line as the message', async () => {
   const [bin, args] = nodo("process.stderr.write('Traceback...\\nValueError: La voz tiene que llegar en WAV\\n'); process.exit(1)");
   await assert.rejects(runProcess(bin, args, ''), { message: 'ValueError: La voz tiene que llegar en WAV' });
 });
+
+test('a process that dies without reading its input still reports its own error', async () => {
+  const [bin, args] = nodo("process.stdin.destroy(); process.stderr.write('ValueError: sin memoria\\n'); process.exitCode = 1");
+  await assert.rejects(runProcess(bin, args, 'x'.repeat(8e6)), { message: 'ValueError: sin memoria' });
+});

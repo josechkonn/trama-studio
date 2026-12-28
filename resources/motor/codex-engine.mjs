@@ -38,7 +38,8 @@ export class CodexRpc {
     this.closed = false;
     this.child = spawn(binary, ['app-server', '-c', 'model_provider="openai"'], { stdio: ['pipe', 'pipe', 'pipe'] });
     this.child.stderr.resume();
-    this.child.stdin.on('error', error => this.fail(error));
+    // A process that dies breaks the pipe first; its exit, right after, says it better.
+    this.child.stdin.on('error', error => { setTimeout(() => this.fail(error), 1000).unref(); });
     this.child.on('error', error => this.fail(error));
     this.child.on('exit', () => this.fail(new Error('La conexión con Codex se cerró. Vuelve a conectar.')));
     this.lines = createInterface({ input: this.child.stdout });
