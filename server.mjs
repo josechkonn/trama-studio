@@ -115,6 +115,7 @@ import { generarEjemplosVozCroquis } from './resources/motor/video-propio/ejempl
 import { crearTranscriptor } from './resources/motor/medicion.mjs';
 import { registrarLaboratorio } from './resources/motor/laboratorio/rutas.mjs';
 import cors from 'cors';
+import { rutasLaboratorio } from './resources/motor/laboratorio/laboratorio.mjs';
 import { existsSync, rmSync, createReadStream, createWriteStream, statSync, readFileSync, readdirSync, writeFileSync, realpathSync, mkdirSync, renameSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import { pipeline } from 'node:stream/promises';
@@ -283,7 +284,7 @@ app.use('/api', (req, res, next) => {
   try {
     const pedida = String(req.body?.creadorCuentaId || req.query.creadorCuentaId || '');
     const existe = existeCuenta(APP_SUPPORT, pedida);
-    if (pedida && !existe && (req.path.startsWith('/creador/') || req.body?.modoCreador)) {
+    if (pedida && !existe && (/^\/(creador|laboratorio)\//.test(req.path) || req.body?.modoCreador)) {
       return res.status(404).json({ success: false, error: 'La cuenta de TikTok de este video ya no está conectada. Elige otra.' });
     }
     const delProyecto = cuentaAsignadaAProyecto(APP_SUPPORT, req.body?.projectId || req.query.projectId);
@@ -915,8 +916,9 @@ app.delete('/api/creador/cuentas/:id', (req, res) => {
       if (motorCreador.estaOcupada() || analisisCuentas.estado().activo) throw new Error('TRAMA está leyendo o analizando esta cuenta. Espera a que termine y vuelve a intentarlo.');
       if (cuentaEnUso(id) || [...activeRuns.keys()].some((p) => cuentaAsignadaAProyecto(APP_SUPPORT, p) === id)) throw new Error('Se está haciendo un video con esta cuenta. Espera a que termine o detenlo y vuelve a intentarlo.');
       eliminarCuentaCreador(APP_SUPPORT);
-      // Its notes go too. The first account shares its folder with the memory of the whole studio, so that one stays.
-      if (id !== CUENTA_PRINCIPAL) rmSync(rutaBovedaMemoria(workspaceConfig.rootPath || getDefaultWorkspace()), { recursive: true, force: true, maxRetries: 3 });
+      // Its notes and evaluations go too. The first account shares those folders with the whole studio, so they stay.
+      const ws = workspaceConfig.rootPath || getDefaultWorkspace();
+      if (id !== CUENTA_PRINCIPAL) for (const dir of [rutaBovedaMemoria(ws), rutasLaboratorio(ws).raiz]) rmSync(dir, { recursive: true, force: true, maxRetries: 3 });
     });
     conexionesCreador.delete(id);
     conCuentaCreador(null, () => res.json({ success: true, ...estadoCreadorCompleto() }));

@@ -16,8 +16,11 @@ const ap = await import('../resources/motor/creador/aprendizaje.mjs')
 const { crearAnalisisCuentas, limpiarPropuesta, promptNicho } = await import('../resources/motor/creador/analisis-cuenta.mjs')
 const { crearMotorCreador } = await import('../resources/motor/creador/tiktok.mjs')
 const grafo = await import('../resources/motor/creador/grafo-memoria.mjs')
-const { rutaBovedaMemoria } = await import('../resources/motor/memoria-vault.mjs')
+const { construirContextoMemoriaCompacto, rutaBovedaMemoria } = await import('../resources/motor/memoria-vault.mjs')
 const decisiones = await import('../resources/motor/laboratorio/decisiones.mjs')
+const { agregarAlVault, rutasLaboratorio } = await import('../resources/motor/laboratorio/laboratorio.mjs')
+const { registrarLaboratorio } = await import('../resources/motor/laboratorio/rutas.mjs')
+const { default: express } = await import('express')
 const { conCuentaCreador: como } = cuentas
 
 const nuevoApp = () => mkdtempSync(join(HOGAR, 'app-'))
@@ -355,6 +358,61 @@ test('a video moved to another account and back keeps its record', () => {
   assert.deepEqual(ap.leerAprendizaje(app).videos.map((v) => v.proyectoId).sort(), ['px', 'py'])
 })
 
+test('Laboratorio: evaluations, demos and what the AI reads belong to one account, and its decisions reach only its videos', async () => {
+  const { app, id } = dosCuentas()
+  const ws = mkdtempSync(join(HOGAR, 'ws-'))
+  writeFileSync(join(ws, 'trama-proyectos.json'), JSON.stringify([{ id: 'p1', titulo: 'Clase de redes', estilo: 'cine' }, { id: 'p2', titulo: 'Truco con robots', estilo: 'cine' }]))
+  cuentas.asignarProyectoACuenta(app, 'p2', id)
+  config.guardarConfigCreador({ nicho: { nombre: 'Educación tech', estrategia: ['Empezar con pregunta'] } }, app)
+  config.guardarCuentaPropia({ videos: [publicado('1', 'Clase de redes', 100)] }, app)
+  como(id, () => {
+    config.guardarConfigCreador({ nicho: { nombre: 'Video con IA', relato: 'muestro mi proceso', estrategia: ['Mostrar el antes y el después'] } }, app)
+    config.guardarCuentaPropia({ videos: [publicado('2', 'Truco con robots', 900)] }, app)
+  })
+  const prompts = []
+  let enUso
+  const srvApp = express()
+  srvApp.use(express.json(), (req, _res, next) => como(req.query.creadorCuentaId || 'principal', next))
+  registrarLaboratorio(srvApp, {
+    raiz: () => ws, appSupport: app, estadoVoces: async () => ({}), extraerJson: JSON.parse, marcaPorDefecto: join(ws, 'nada.json'),
+    ejecutarAcp: async ({ text }) => { prompts.push(text); enUso = cuentas.cuentaEnUso(id); return { chatText: '{"respuesta":"ok"}' } }
+  })
+  const srv = srvApp.listen(0, '127.0.0.1')
+  await new Promise((r) => srv.once('listening', r))
+  const pedir = async (cuenta, ruta, method = 'GET', body) => (await fetch(`http://127.0.0.1:${srv.address().port}/api/laboratorio${ruta}?creadorCuentaId=${cuenta}`, { method, headers: { 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) })).json()
+  const preguntar = async (cuenta) => {
+    const { conversacion } = await pedir(cuenta, '/conversaciones', 'POST', {})
+    await pedir(cuenta, `/conversaciones/${conversacion.id}/mensaje`, 'POST', { texto: '¿Qué mejoro?' })
+    for (let i = 0; i < 100; i++) {
+      const c = (await pedir(cuenta, `/conversaciones/${conversacion.id}`)).conversacion
+      if (!c.trabajo) { assert.equal(c.mensajes.at(-1).texto, 'ok'); return c.id }
+      await new Promise((r) => setTimeout(r, 10))
+    }
+    assert.fail('the answer never arrived')
+  }
+  try {
+    const una = await preguntar('principal')
+    const dos = await preguntar(id)
+    assert.ok(enUso, 'the account cannot be removed while its evaluation runs')
+    assert.deepEqual((await pedir('principal', '/conversaciones')).conversaciones.map((c) => c.id), [una])
+    assert.deepEqual((await pedir(id, '/conversaciones')).conversaciones.map((c) => c.id), [dos])
+    assert.equal((await pedir(id, `/conversaciones/${una}`)).success, false)
+    assert.ok(existsSync(join(ws, 'laboratorio', 'conversaciones', `${una}.json`)), 'the first account keeps the folder it already had')
+    const [p1, p2] = prompts
+    for (const t of [/Educación tech/, /Empezar con pregunta/, /Clase de redes/]) { assert.match(p1, t); assert.doesNotMatch(p2, t) }
+    for (const t of [/Video con IA/, /muestro mi proceso/, /antes y el después/, /Truco con robots/]) { assert.match(p2, t); assert.doesNotMatch(p1, t) }
+
+    como(id, () => agregarAlVault(ws, { tipo: 'voz', titulo: 'Demo' }))
+    assert.equal((await pedir(id, '/vault')).items.length, 1)
+    assert.equal((await pedir('principal', '/vault')).items.length, 0)
+
+    await pedir(id, '/decisiones', 'POST', { titulo: 'Corto', regla: 'Videos de 25 s.', ambito: 'formato' })
+    const contexto = (projectId) => como(cuentas.cuentaAsignadaAProyecto(app, projectId) || 'principal', () => construirContextoMemoriaCompacto({ tema: 'x', estilo: 'cine', workspaceRoot: ws, appSupportDir: app }).texto)
+    assert.match(contexto('p2'), /25 s/)
+    assert.doesNotMatch(contexto('p1'), /25 s/)
+  } finally { srv.close() }
+})
+
 test('gateway: requests use the named account, the one of the project, or the active one', async () => {
   const { app: servidor } = await import('../server.mjs')
   const { appDataDir } = await import('../resources/motor/plataforma.mjs')
@@ -388,6 +446,9 @@ test('gateway: requests use the named account, the one of the project, or the ac
     const boveda = como(id, () => rutaBovedaMemoria(getDefaultWorkspace()))
     mkdirSync(boveda, { recursive: true })
     writeFileSync(join(boveda, 'nota.md'), 'x')
+    const lab = como(id, () => rutasLaboratorio(getDefaultWorkspace()).raiz)
+    const labPrincipal = como('principal', () => rutasLaboratorio(getDefaultWorkspace()).raiz)
+    mkdirSync(lab, { recursive: true })
     let terminar
     const video = como(id, () => cuentas.usandoCuenta(datos, () => new Promise((si) => { terminar = si })))
     assert.equal((await pedir(`/cuentas/${id}`, 'DELETE')).status, 409, 'not while a video is being made')
@@ -395,6 +456,9 @@ test('gateway: requests use the named account, the one of the project, or the ac
     await video
     const tras = await pedir(`/cuentas/${id}`, 'DELETE')
     assert.ok(!existsSync(boveda), 'its memory notes go with it')
+    assert.ok(!existsSync(lab) && existsSync(labPrincipal), 'and its evaluations, never those of the first account')
+    const delLab = await fetch(`http://127.0.0.1:${srv.address().port}/api/laboratorio/conversaciones?creadorCuentaId=${id}`)
+    assert.equal(delLab.status, 404, 'a removed account never falls back to the data of another one')
     assert.deepEqual(tras.cuentas.map((c) => c.handle), ['@primera'])
     assert.equal(tras.tiktok.handle, '@primera')
   } finally { srv.close() }

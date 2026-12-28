@@ -11,7 +11,8 @@ import {
 } from '../rea-video.mjs';
 import { analizarCuentaPropia } from '../creador/algoritmo.mjs';
 import { leerConfigCreador, leerCuentaPropia } from '../creador/config.mjs';
-import { cuentaUsaYouTube } from '../creador/cuentas.mjs';
+import { bloqueAprendizaje } from '../creador/aprendizaje.mjs';
+import { cuentaUsaYouTube, filtroProyectosDeCuenta, usandoCuenta } from '../creador/cuentas.mjs';
 import { analizarCuentaYouTube, cruzarTikTokYYouTube, leerCuentaYouTube } from '../creador/youtube.mjs';
 import { mcpKit } from '../kit/kit-mcp.mjs';
 import { bloqueKitParaArquitecto, resumenAprendizajesParaIA } from '../kit/aprendizajes.mjs';
@@ -46,15 +47,18 @@ const normal = (s = '') => String(s || '').toLowerCase().normalize('NFD').replac
 const slugArchivo = (s) => normal(s).replace(/ /g, '-').slice(0, 40) || 'demo';
 const fmt = (n) => Number(n || 0).toLocaleString('es');
 
-/** Videos producidos en TRAMA con la voz y el estilo que usaron, cruzados con sus vistas en TikTok por título. */
-export function rendimientoPorProduccion(workspaceRoot, videosTikTok = []) {
+/**
+ * Videos producidos en TRAMA con la voz y el estilo que usaron, cruzados con sus vistas en TikTok por título.
+ * `esDeLaCuenta(id)` leaves out the videos made for another account.
+ */
+export function rendimientoPorProduccion(workspaceRoot, videosTikTok = [], esDeLaCuenta = () => true) {
   let proyectos = [];
   try {
     const parsed = JSON.parse(readFileSync(join(workspaceRoot, 'trama-proyectos.json'), 'utf8'));
     proyectos = Array.isArray(parsed) ? parsed : parsed?.proyectos || [];
   } catch {}
   const tik = videosTikTok.map((v) => ({ v, k: normal(`${v.titulo} ${v.descripcion || ''}`) }));
-  return proyectos.filter((p) => p?.titulo).slice(0, 40).map((p) => {
+  return proyectos.filter((p) => p?.titulo && esDeLaCuenta(p.id)).slice(0, 40).map((p) => {
     const k = normal(p.titulo);
     const palabras = k.split(' ').filter((w) => w.length > 3);
     const hit = tik.find((t) => k && (t.k.includes(k) || (palabras.length >= 3 && palabras.filter((w) => t.k.includes(w)).length / palabras.length >= 0.7)));
@@ -97,7 +101,13 @@ export function registrarLaboratorio(app, deps) {
     try { marca = JSON.parse(readFileSync(join(ws, 'marca.json'), 'utf8')); } catch {
       try { marca = JSON.parse(readFileSync(deps.marcaPorDefecto, 'utf8')); } catch {}
     }
-    if (marca.nicho || marca.habla) l.push(`- Nicho: ${marca.nicho || '?'} · Habla: ${marca.habla || '?'}${marca.voz_studio ? ` · Voz de la marca: ${marca.voz_studio}` : ''}${marca.personaje ? ` · Personaje: ${marca.personaje}` : ''}`);
+    // The niche of the account in use wins over the one of the shared brand file.
+    const { nicho } = leerConfigCreador(appSupport);
+    if (nicho.nombre) l.push(`- Nicho de esta cuenta: ${nicho.nombre}`);
+    if (nicho.nombre || marca.nicho || marca.habla) l.push(`- ${nicho.nombre ? 'Marca del estudio' : `Nicho: ${marca.nicho || '?'}`} · Habla: ${marca.habla || '?'}${marca.voz_studio ? ` · Voz de la marca: ${marca.voz_studio}` : ''}${marca.personaje ? ` · Personaje: ${marca.personaje}` : ''}`);
+
+    const aprendizaje = bloqueAprendizaje(appSupport);
+    if (aprendizaje) l.push(aprendizaje.trimEnd());
 
     const cuenta = leerCuentaPropia(appSupport);
     const videos = cuenta?.videos || [];
@@ -177,7 +187,7 @@ export function registrarLaboratorio(app, deps) {
       l.push('', '## Métricas de YouTube', '- YouTube está conectado pero aún sin videos sincronizados. Pídele pulsar «Sincronizar» en YouTube arriba del chat.');
     }
 
-    const filas = rendimientoPorProduccion(ws, videos);
+    const filas = rendimientoPorProduccion(ws, videos, filtroProyectosDeCuenta(appSupport));
     if (filas.length) {
       l.push('', '## Videos hechos en TRAMA (voz · estilo · vistas si se encontraron en TikTok)');
       for (const f of filas.slice(0, 12)) l.push(`- «${f.titulo.slice(0, 60)}» · voz ${f.voz || '?'} · ${f.estilo || '?'}${f.vistas != null ? ` · ${fmt(f.vistas)} vistas` : ''}`);
@@ -305,7 +315,8 @@ export function registrarLaboratorio(app, deps) {
 
   function lanzar(ws, convId, trabajo, fn) {
     trabajos.set(convId, nuevoTrabajo(trabajo));
-    Promise.resolve().then(fn).catch((e) => {
+    // The account cannot be removed while the AI works on its evaluation.
+    usandoCuenta(appSupport, fn).catch((e) => {
       console.error(`[laboratorio] ${trabajo.tipo} falló:`, e?.message || e);
       anotar(ws, convId, mensajeError(trabajo.tipo, e, trabajo.modelo, trabajo.reintento));
     }).finally(() => trabajos.delete(convId));
@@ -423,7 +434,7 @@ export function registrarLaboratorio(app, deps) {
   }));
 
   // ───── demos → vault ─────
-  app.post('/api/laboratorio/demos', (req, res) => responder(res, async () => {
+  app.post('/api/laboratorio/demos', (req, res) => responder(res, () => usandoCuenta(appSupport, async () => {
     const ws = raiz(req);
     const [demo] = normalizarDemos([req.body?.demo]);
     if (!demo) throw Object.assign(new Error('Demo inválida.'), { status: 400 });
@@ -475,7 +486,7 @@ export function registrarLaboratorio(app, deps) {
     }
     return { item: guardado };
     } finally { demosEnCurso.delete(claveDemo); }
-  }));
+  })));
 
   app.get('/api/laboratorio/vault', (req, res) => responder(res, () => ({ items: leerVault(raiz(req)) })));
   app.patch('/api/laboratorio/vault/:id', (req, res) => responder(res, () => ({ item: actualizarItemVault(raiz(req), req.params.id, req.body || {}) })));

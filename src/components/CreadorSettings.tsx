@@ -411,7 +411,7 @@ export const CreadorSettings: React.FC<CreadorSettingsProps> = ({ t, btnPrimary,
   const usarCuenta = (id: string) => accionCuenta(`cuenta:${id}`, () => pedirCreador('/cuentas/activar', { method: 'POST', body: { id } }));
 
   const quitarCuenta = (id: string, nombre: string, principal: boolean) => {
-    if (!window.confirm(`¿Quitar ${nombre}? Se borrarán de este equipo su sesión, sus métricas, su nicho, sus referencias y lo que TRAMA aprendió de ella${principal ? ' (las notas de Memoria de tu carpeta de trabajo se conservan)' : ', incluidas sus notas de Memoria'}. No se puede deshacer. Tus videos y tu cuenta de TikTok no se tocan.`)) return;
+    if (!window.confirm(`¿Quitar ${nombre}? Se borrarán de este equipo su sesión, sus métricas, su nicho, sus referencias y lo que TRAMA aprendió de ella${principal ? ' (las notas de Memoria y las evaluaciones del Laboratorio se conservan)' : ', incluidas sus notas de Memoria y sus evaluaciones, demos y decisiones del Laboratorio'}. No se puede deshacer. Tus videos y tu cuenta de TikTok no se tocan.`)) return;
     void accionCuenta(`cuenta:${id}`, () => pedirCreador(`/cuentas/${id}`, { method: 'DELETE' }), `${nombre} se quitó de TRAMA.`);
   };
 

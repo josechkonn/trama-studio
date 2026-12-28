@@ -10,11 +10,15 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, w
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { AMBITOS } from './decisiones.mjs';
+import { CUENTA_PRINCIPAL, cuentaEnContexto } from '../creador/cuentas.mjs';
 
 // ───────────────────────── almacenamiento ─────────────────────────
 
+// Evaluations and demos belong to the TikTok account in use. The first one keeps the folder it always had.
 export function rutasLaboratorio(workspaceRoot) {
-  const raiz = join(workspaceRoot, 'laboratorio');
+  const cuenta = cuentaEnContexto() || CUENTA_PRINCIPAL;
+  const comun = join(workspaceRoot, 'laboratorio');
+  const raiz = cuenta === CUENTA_PRINCIPAL ? comun : join(comun, 'cuentas', cuenta);
   return { raiz, conversaciones: join(raiz, 'conversaciones'), vault: join(raiz, 'vault'), indiceVault: join(raiz, 'vault', 'vault.json') };
 }
 

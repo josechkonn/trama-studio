@@ -2,7 +2,7 @@
 // No genera videos: opina con razones, propone demos (voz, imagen, video de muestra) que se guardan en el vault,
 // convoca un council de 5 asesores para las dudas grandes y guarda lo que decidan en el grafo de conocimiento,
 // de donde lo leen los próximos videos.
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   FlaskConical, Plus, Send, Loader2, Trash2, Landmark, Mic, Image as ImageIcon, Film, Star, Paperclip, X,
   BookmarkCheck, ChevronDown, ChevronRight, Sparkles, Orbit, Undo2, FileText, Check, Cpu, RotateCcw, RefreshCw, BarChart3,
@@ -13,6 +13,9 @@ import { BarraYouTube } from '../YouTubePanel';
 import { FEATURE_FLAGS } from '../../featureFlags';
 import { MotorIA, useModelosCuenta, type Intensidad } from './MotorIA';
 import { TallerEstilos } from './TallerEstilos';
+import { pedirCreador } from '../AsistenteCuentaTikTok';
+import { SelectorCuentaTikTok } from '../produccion/SelectorCuentaTikTok';
+import type { CreadorCuenta } from '../../types';
 
 const SERVER = 'http://localhost:4949';
 const API = `${SERVER}/api/laboratorio`;
@@ -57,6 +60,10 @@ export async function pedir<T = any>(url: string, init?: RequestInit): Promise<T
   return data;
 }
 
+/** Requests of one TikTok account, so a change of the active account elsewhere never mixes its evaluations. */
+const pedirDeCuenta = (cuentaId: string) => <T = any,>(url: string, init?: RequestInit) =>
+  pedir<T>(cuentaId ? `${url}?creadorCuentaId=${encodeURIComponent(cuentaId)}` : url, init);
+
 interface EstadoTikTok {
   conectado: boolean; handle: string; metodo: string | null; ultimaSincronizacion: string | null; totalVideos: number;
   analytics: { actualizadoEn: string; videos: number; paneles: string[] } | null; conectandoStudio: boolean;
@@ -69,16 +76,17 @@ const hace = (iso?: string | null) => {
 };
 
 /** Métricas de TikTok que ve el Laboratorio: sincroniza como el Modo Creador y lee TikTok Studio Analytics. */
-function BarraTikTok() {
+function BarraTikTok({ cuentaId }: { cuentaId: string }) {
+  const pedir = useMemo(() => pedirDeCuenta(cuentaId), [cuentaId]);
   const [t, setT] = useState<EstadoTikTok | null>(null);
   const [aviso, setAviso] = useState('');
   const cargar = useCallback(async () => {
     try { const r = await pedir<{ tiktok: EstadoTikTok }>(`${API}/tiktok`); setT(r.tiktok); return r.tiktok; } catch { return null; }
-  }, []);
+  }, [pedir]);
   const sincronizar = useCallback(async () => {
     try { const r = await pedir<{ tiktok: EstadoTikTok }>(`${API}/tiktok/sincronizar`, { method: 'POST', body: '{}' }); setT({ ...r.tiktok, sync: { ...r.tiktok.sync, activo: true } }); }
     catch (e: any) { setAviso(e.message); }
-  }, []);
+  }, [pedir]);
   const conectarStudio = async () => {
     try { const r = await pedir<{ tiktok: EstadoTikTok; mensaje: string }>(`${API}/tiktok/conectar-studio`, { method: 'POST', body: '{}' }); setT({ ...r.tiktok, conectandoStudio: true }); setAviso(r.mensaje); }
     catch (e: any) { setAviso(e.message); }
@@ -235,15 +243,51 @@ export function CouncilVista({ council }: { council: NonNullable<Mensaje['counci
   );
 }
 
-export const Laboratorio: React.FC<{
+type VistaLab = 'evaluacion' | 'estilos';
+interface PropsLaboratorio {
   selectedModel?: string;
   onOpenMemoria?: () => void;
-  initialTab?: 'evaluacion' | 'estilos';
+  initialTab?: VistaLab;
   initialSessionId?: string | null;
-  /** El menú principal está a la vista; el Laboratorio lo oculta al entrar para dar espacio. */
-}> = ({ selectedModel, onOpenMemoria, initialTab = 'evaluacion', initialSessionId = null }) => {
-  const [labTab, setLabTab] = useState<'evaluacion' | 'estilos'>(initialTab);
+}
+
+/** Evaluates one TikTok account at a time: each one has its own evaluations, demos, metrics and decisions. */
+export const Laboratorio: React.FC<PropsLaboratorio> = ({ initialTab = 'evaluacion', ...props }) => {
+  const [labTab, setLabTab] = useState<VistaLab>(initialTab);
   useEffect(() => { setLabTab(initialTab); }, [initialTab]);
+  const [cuentas, setCuentas] = useState<CreadorCuenta[]>([]);
+  const [cuentaId, setCuentaId] = useState<string | null>(null);
+  useEffect(() => {
+    let vigente = true;
+    const cargar = () => pedirCreador('/config').then((d) => {
+      if (!vigente) return;
+      setCuentas(d.cuentas);
+      setCuentaId((id) => (d.cuentas.some((c: CreadorCuenta) => c.id === id) ? id : d.cuentaId));
+    }).catch(() => { if (vigente) setCuentaId((id) => id ?? ''); });
+    void cargar();
+    window.addEventListener('trama_creador_updated', cargar);
+    return () => { vigente = false; window.removeEventListener('trama_creador_updated', cargar); };
+  }, []);
+  // As in a video: the chosen account is also the one the rest of the studio starts with.
+  const elegirCuenta = (id: string) => {
+    setCuentaId(id);
+    pedirCreador('/cuentas/activar', { method: 'POST', body: { id } })
+      .then((d) => window.dispatchEvent(new CustomEvent('trama_creador_updated', { detail: d })))
+      .catch(() => {});
+  };
+  if (cuentaId === null) return <div className="flex-1 bg-light-surface dark:bg-dark-base" />;
+  return <LaboratorioDeCuenta key={cuentaId} {...props} labTab={labTab} setLabTab={setLabTab} cuentas={cuentas} cuentaId={cuentaId} onElegirCuenta={elegirCuenta} />;
+};
+
+const LaboratorioDeCuenta: React.FC<Omit<PropsLaboratorio, 'initialTab'> & {
+  labTab: VistaLab;
+  setLabTab: (v: VistaLab) => void;
+  cuentas: CreadorCuenta[];
+  cuentaId: string;
+  onElegirCuenta: (id: string) => void;
+}> = ({ selectedModel, onOpenMemoria, initialSessionId = null, labTab, setLabTab, cuentas, cuentaId, onElegirCuenta }) => {
+  const pedir = useMemo(() => pedirDeCuenta(cuentaId), [cuentaId]);
+  const handle = cuentas.find((c) => c.id === cuentaId)?.handle || '';
   const [convs, setConvs] = useState<ResumenConv[]>([]);
   const [conv, setConv] = useState<Conversacion | null>(null);
   const [vault, setVault] = useState<ItemVault[]>([]);
@@ -283,12 +327,12 @@ export const Laboratorio: React.FC<{
     ]);
     setConvs(c.conversaciones); setVault(v.items); setDecisiones(d.decisiones);
     return c.conversaciones;
-  }, []);
+  }, [pedir]);
 
   const abrir = useCallback(async (id: string) => {
     try { setConv((await pedir<{ conversacion: Conversacion }>(`${API}/conversaciones/${id}`)).conversacion); setError(''); }
     catch (e: any) { setError(e.message); }
-  }, []);
+  }, [pedir]);
 
   useEffect(() => { cargarListas().then((lista) => { if (lista[0]) abrir(lista[0].id); }); }, [cargarListas, abrir]);
   const trabajo = conv?.trabajo || null;
@@ -399,6 +443,10 @@ export const Laboratorio: React.FC<{
             </button>
           ))}
         </div>
+        {labTab === 'evaluacion' && (
+          <SelectorCuentaTikTok cuentas={cuentas} valor={cuentaId} onChange={onElegirCuenta} etiqueta="Cuenta de TikTok que se evalúa"
+            ayuda="Cuenta de TikTok que se evalúa. Cada una tiene sus conversaciones, sus demos, sus métricas y sus decisiones." />
+        )}
       </header>
       {labTab === 'estilos' ? (
         <TallerEstilos
@@ -435,7 +483,7 @@ export const Laboratorio: React.FC<{
         <div className="flex flex-wrap items-center gap-2 px-3 py-2 border-b border-slate-800">
           <MotorIA modelo={modelo} intensidad={intensidad} onCambiarModelo={cambiarModelo} onCambiarIntensidad={cambiarIntensidad} deshabilitado={ocupado} />
           <div className="flex-1 min-w-0 flex flex-wrap items-center justify-center gap-x-4 gap-y-1">
-            <BarraTikTok />
+            <BarraTikTok cuentaId={cuentaId} />
             {FEATURE_FLAGS.youtube && <BarraYouTube />}
           </div>
           <select value={conv?.id || ''} onChange={(e) => e.target.value && abrir(e.target.value)}
@@ -608,6 +656,7 @@ export const Laboratorio: React.FC<{
           <div className="flex-1 overflow-y-auto p-2 space-y-2">
             <p className="text-[11px] text-slate-500 px-1">Las decisiones vigentes se inyectan en el guion de cada video nuevo y aparecen en tu grafo de memoria.</p>
             {onOpenMemoria ? <button type="button" onClick={onOpenMemoria} className="w-full flex items-center justify-center gap-1.5 py-1.5 rounded-md text-[12px] text-slate-400 hover:text-slate-100 hover:bg-slate-800"><Orbit className="w-3.5 h-3.5" /> Ver en el grafo (Memoria 3D)</button> : null}
+            {handle && cuentas.length > 1 ? <p className="text-[11px] text-slate-500 px-2">Se aplican a los videos de {handle}. Solo los aprendizajes de estilos valen para todas tus cuentas.</p> : null}
             {decisiones.length === 0 ? <p className="text-[12px] text-slate-500 p-2">Todavía no hay decisiones. Cuando lleguemos a una conclusión en el chat, guárdala desde su conclusión.</p> : null}
             {decisiones.map((d) => (
               <div key={d.archivo} className={`rounded-lg border border-slate-800 p-2.5 space-y-1 ${d.estado === 'vigente' ? '' : 'opacity-60'}`}>
