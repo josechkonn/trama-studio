@@ -1,5 +1,6 @@
 import React from 'react';
 import { Paperclip } from 'lucide-react';
+import { PASTILLA } from './Pastilla';
 import type { TipoAdjunto } from '../../../resources/motor/interfaz/capacidades.mjs';
 
 /** `accept` attribute for the allowed attachment kinds (all four = the studio's historic list). */
@@ -43,7 +44,8 @@ export const ControlAdjuntos: React.FC<ControlAdjuntosProps> = ({ adjuntos, cant
       <button
         type="button"
         onClick={() => inputRef.current?.click()}
-        className="p-2 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800/80 transition-colors flex-shrink-0 relative"
+        className={`${PASTILLA} w-8 justify-center`}
+        aria-label="Adjuntar"
         title="Añadir imagen, audio, video o documento"
       >
         <Paperclip className="w-4 h-4" />

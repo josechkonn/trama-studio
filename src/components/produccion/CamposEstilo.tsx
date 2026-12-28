@@ -1,4 +1,5 @@
 import React from 'react';
+import { PASTILLA, PASTILLA_ACTIVA, PastillaSelect } from './Pastilla';
 import type { CampoPropio, ValorCampo } from '../../../resources/motor/interfaz/capacidades.mjs';
 
 interface CamposEstiloProps {
@@ -7,16 +8,7 @@ interface CamposEstiloProps {
   onChange: (id: string, valor: ValorCampo) => void;
 }
 
-// Compact pills that flow in the same row as the studio's own controls: "Label  value ⌄".
-const pastilla = 'relative inline-flex items-center gap-1.5 h-8 px-2.5 rounded-control border border-slate-700 hover:border-slate-500 text-[12px] transition-colors max-w-full';
-const etiqueta = 'text-slate-500 whitespace-nowrap';
-const valorTxt = 'font-medium text-slate-200 truncate';
-
-const Chevron = () => (
-  <svg width="10" height="10" viewBox="0 0 10 10" fill="none" aria-hidden className="shrink-0 text-slate-500">
-    <path d="M2 3.5 5 6.5 8 3.5" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
-  </svg>
-);
+const etiqueta = 'text-slate-400 whitespace-nowrap';
 
 /** Controls a style declares in its interfaz.json (select, toggle, texto, numero), as compact pills. Renders nothing without campos. */
 export const CamposEstilo: React.FC<CamposEstiloProps> = ({ campos, valores, onChange }) => {
@@ -36,10 +28,10 @@ export const CamposEstilo: React.FC<CamposEstiloProps> = ({ campos, valores, onC
               aria-checked={on}
               onClick={() => onChange(c.id, !on)}
               title={c.ayuda}
-              className={`${pastilla} cursor-pointer`}
+              className={`${PASTILLA} ${on ? PASTILLA_ACTIVA : ''}`}
             >
               <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${on ? 'bg-emerald-400' : 'bg-slate-600'}`} />
-              <span className={on ? 'font-medium text-slate-200' : etiqueta}>{c.etiqueta}</span>
+              <span>{c.etiqueta}</span>
             </button>
           );
         }
@@ -48,26 +40,17 @@ export const CamposEstilo: React.FC<CamposEstiloProps> = ({ campos, valores, onC
           const opciones = c.opciones || [];
           const actual = opciones.find((o) => o.valor === String(valor));
           return (
-            <label key={c.id} className={`${pastilla} cursor-pointer`} title={c.ayuda}>
-              <span className={etiqueta}>{c.etiqueta}</span>
-              <span className={valorTxt}>{actual?.etiqueta ?? String(valor)}</span>
-              <Chevron />
-              <select
-                value={String(valor)}
-                onChange={(e) => onChange(c.id, e.target.value)}
-                aria-label={c.etiqueta}
-                className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
-              >
-                {opciones.map((o) => (
-                  <option key={o.valor} value={o.valor}>{o.etiqueta}</option>
-                ))}
-              </select>
-            </label>
+            <PastillaSelect
+              key={c.id} etiqueta={c.etiqueta} ayuda={c.ayuda} valor={String(valor)}
+              texto={<><span className="text-slate-400">{c.etiqueta}</span> {actual?.etiqueta ?? String(valor)}</>}
+              opciones={opciones.map((o) => ({ valor: o.valor, texto: o.etiqueta }))}
+              onChange={(v) => onChange(c.id, v)}
+            />
           );
         }
 
         return (
-          <label key={c.id} className={pastilla} title={c.ayuda}>
+          <label key={c.id} className={PASTILLA} title={c.ayuda}>
             <span className={etiqueta}>{c.etiqueta}</span>
             {c.tipo === 'texto' ? (
               <input

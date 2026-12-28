@@ -2,11 +2,9 @@
 
 <div align="center">
 
-<img width="100%" alt="TRAMA Studio — Director audiovisual autónomo" src="docs/assets/trama-banner.gif" />
+<img width="100%" alt="TRAMA Studio. Cuenta una idea, recibe un video." src="docs/assets/trama-banner.webp" />
 
 <h1>TRAMA Studio</h1>
-
-<p><strong>Le das una idea. Te devuelve un video.</strong></p>
 
 <p>
 <a href="https://github.com/josechkonn/trama-studio/releases/latest"><img src="https://img.shields.io/github/v/release/josechkonn/trama-studio?style=for-the-badge&labelColor=111114&color=DC2E38" alt="Última versión"></a>
@@ -36,8 +34,8 @@
 <br/>
 
 <p>
-Crear un video con ritmo, guion investigado, voz de estudio, escenas 3D, subtítulos sincronizados y portada suele tomar días entre cinco herramientas distintas.
-<strong>TRAMA Studio reúne un equipo autónomo de agentes de IA en una sola suite de escritorio que investiga, produce, renderiza, masteriza y audita cada cuadro antes de entregártelo.</strong>
+Una app de escritorio que convierte una conversación en un video terminado.<br/>
+Investiga el tema, escribe el guion, pone la voz, anima las escenas y te entrega el MP4 con su portada.
 </p>
 
 </div>
@@ -46,93 +44,101 @@ Crear un video con ritmo, guion investigado, voz de estudio, escenas 3D, subtít
 
 ## Míralo en acción
 
-<div align="center">
-
-<p>
-De la idea al MP4 listo para publicar: selector de estilos, chat con el Director, galería de entregas, modelos 3D, Laboratorio con métricas reales y bóveda de Memoria 3D en un mismo espacio.
+<p align="center">
+  <img width="100%" src="docs/assets/trama-demo.webp" alt="Escribir una idea, elegir dos estilos, ver el video terminado y abrir la Memoria 3D" />
 </p>
-
-<img width="100%" src="docs/assets/trama-demo.gif" alt="Recorrido por TRAMA Studio en modo oscuro Cinema Grading Bay" />
-
-<sub><i>Si TRAMA Studio te ahorra horas de edición y producción, una ⭐ en GitHub ayuda a que más creadores lo encuentren.</i></sub>
-
-</div>
 
 ---
 
-## Por qué TRAMA Studio
+## Qué hace
 
-- **🎬 Producción completa de extremo a extremo:** investiga fuentes reales, normaliza cifras fonéticamente, genera locución masterizada a estándar broadcast (`-16 LUFS` / `-1.5 dBTP`), alinea palabra por palabra con Whisper, renderiza en 3D con Remotion + Three.js e inyecta la portada sin recodificar.
-- **🤖 Trae tu propio motor de IA:** conecta **Antigravity (ACP)**, **Claude Code**, **Codex** o **Cursor** usando tus sesiones oficiales, con rotación automática entre cuentas cuando un proveedor limita cuota.
-- **🎙️ Voz local o en la nube:** compatible con **VoiceStudio** (síntesis local en macOS, Windows y Linux) y **Gemini TTS** vía Google AI Studio, con perfiles ajustables de tono, ritmo y estilo.
-- **🧠 Memoria 3D compartida:** cada video, decisión del Laboratorio y métrica de tu canal se indexa como notas `.md` conectadas en un grafo 3D para ahorrar hasta ~99% de tokens y nunca repetir temas.
-- **🔍 Auditoría visual automática:** antes de entregar, comprueba movimiento, encuadre y fondos, y genera una **hoja de contactos** con fotogramas clave para que verifiques todo de un vistazo.
+- **Empieza con un chat.** Cuenta tu idea y listo. No hace falta elegir un estilo ni llenar un formulario.
+- **Combina estilos en un mismo video.** Una escena puede ser cartoon y la siguiente, tipografía en movimiento.
+- **Guarda lo que te gusta como estilo.** Un resultado del chat se convierte en un estilo que puedes reutilizar, exportar e importar.
+- **Usa la IA que ya tienes.** Funciona con tu sesión de Antigravity, Claude Code o Codex.
+- **Cuida la voz.** Usa voces locales de VoiceStudio, Gemini TTS, ElevenLabs o tu propia grabación, que TRAMA limpia y nivela.
+- **Revisa antes de entregar.** Comprueba movimiento, encuadre y fondos, y deja una hoja de contactos para que lo verifiques.
 
 ---
 
 ## Estilos de video
 
-Cada estilo es una tarjeta con su propio ritmo narrativo, lenguaje visual y diseño sonoro:
-
 <p align="center">
-  <img src="docs/assets/screenshots/director-estilos.webp" width="100%" alt="Selector de estilos audiovisuales y Modo Creador en TRAMA Studio" />
+  <img src="docs/assets/screenshots/estilos.webp" width="100%" alt="Selector de estilos con la vista previa de un video hecho en Cartoon 3D" />
 </p>
 
-| Estilo | Formato | Qué produce |
-|---|---|---|
-| **3D Explicativo** | `16:9` · `9:16` | Explica un tema en un mundo 3D continuo que la cámara recorre sin cortes, con modelos orbitales y mascota/narrador. |
-| **Tutorial Web** | `16:9` · `9:16` | La IA controla Chrome, recorre tu app o sitio web y graba un tutorial guiado de 1 a 15 minutos con cursor y voz sincronizada. |
-| **Flujo · Motion graphics** | `16:9` · `9:16` | *Motion graphics* de autor donde nada se queda quieto y cada escena se transforma en la siguiente sin cortes bruscos. |
-| **Cartoon 3D · Historias** | `16:9` · `9:16` | Historias con personajes 2D entintados integrados dentro de escenarios 3D pintados en Three.js. |
-| **Video Propio · Cámara** | `9:16` · `16:9` | Genera croquis B/N y guía plano a plano para grabarte a cámara y arma el montaje final con ritmo probado. |
-| **Libre · IA Autónoma** | `16:9` · `9:16` | Sin plantilla fija: el agente diseña la estructura, el ritmo y la dirección visual desde cero según tu prompt. |
-| **+ Crea tu propio estilo** | Personalizado | Le cuentas o le muestras referencias del formato que buscas y TRAMA construye una skill reutilizable con tus reglas. |
+Los estilos son opcionales. Puedes trabajar de tres formas:
 
-> [!TIP]
-> También incluye los estilos clásicos **El Diff** (noticiero vertical con tu sello y despedida), **Documental** (montaje rápido de archivo sobre toma a cámara) y **Reel de comedia** (sketch paso a paso con poses recortadas).
+| Estilos elegidos | Qué ocurre |
+|---|---|
+| **Ninguno** | La IA decide: usa uno, mezcla varios por escena o inventa un aspecto nuevo para tu idea. |
+| **Uno** | Todo el video sigue ese estilo. |
+| **Varios** | Cada escena usa el que mejor le va. El principal marca la voz, los subtítulos, el color y la música. |
+
+También puedes decirlo en el chat. Escribe `@` para nombrar un estilo: «la apertura en @Cartoon 3D y las cifras en @Flujo».
+
+### Estilos incluidos
+
+| Estilo | Para qué sirve |
+|---|---|
+| **3D Explicativo** | Explicar un tema en un mundo 3D que la cámara recorre sin cortes. |
+| **Flujo** | Cifras, listas, conceptos y frases en *motion graphics*, donde cada escena se transforma en la siguiente. |
+| **Cartoon 3D** | Historias con personajes 2D dentro de escenarios 3D pintados. |
+| **Tutorial Web** | Grabar un tutorial guiado de tu web o app, con cursor y voz sincronizados. |
+| **Video Propio** | Grabarte a cámara con una guía plano a plano y recibir el montaje. |
+
+Todos admiten `16:9` y `9:16`.
+
+### Crea los tuyos
+
+**Guardar como estilo** empaqueta lo que hizo funcionar un video: reglas creativas, *skills*, scripts y herramientas MCP. El estilo queda como borrador y pasa a verificado cuando produce bien una muestra con otro tema. Si usa programas externos, TRAMA te pide permiso antes de ejecutarlos, y tus claves nunca viajan dentro del paquete.
 
 ---
 
 ## Módulos de la suite
 
-### Studio Director & Entrega
+### Studio Director
 
-Chat directo con el agente productor, barra de progreso por etapas (`Idea → Guion → Voz → Video → Entrega`), **Modo Creador** con radar de tendencias y varias cuentas de TikTok independientes (cada una con su nicho, sus referencias y su memoria), reproductor integrado y **hoja de contactos** para auditar cada plano.
+El chat y la producción en un solo lugar. Sigue cada etapa (`Idea → Guion → Voz → Video → Entrega`) y pide cambios cuando quieras. El **Modo Creador** añade las tendencias de tu nicho y admite varias cuentas de TikTok, cada una con su propia memoria.
 
 <p align="center">
-  <img src="docs/assets/screenshots/entrega-director.webp" width="100%" alt="Studio Director mostrando un video exportado, chat con el director y controles de entrega" />
+  <img src="docs/assets/screenshots/inicio.webp" width="100%" alt="Pantalla de inicio con estilos sugeridos y la caja de chat" />
 </p>
 
-### Galería de Recursos
-
-Almacén automático de todos tus videos renderizados e imágenes generadas, filtrable por formato (`16:9 YouTube` / `9:16 Shorts`) y estilo, con acceso instantáneo de vuelta al Director.
-
 <p align="center">
-  <img src="docs/assets/screenshots/galeria.webp" width="100%" alt="Galería de Recursos con videos renderizados en formato vertical y horizontal" />
+  <img src="docs/assets/screenshots/entrega-director.webp" width="100%" alt="Video terminado junto al chat con el Director" />
 </p>
 
-### Vitrina de Modelos 3D
+### Galería
 
-Biblioteca reutilizable de objetos procedurales en **React Three Fiber / Three.js**, shaders y mallas `.glb` generadas con Tripo AI para insertar en cualquier nueva producción con un clic.
+Todos tus videos e imágenes, con filtros por formato.
 
 <p align="center">
-  <img src="docs/assets/screenshots/modelos-3d.webp" width="100%" alt="Galería de Modelos 3D reutilizables en React Three Fiber" />
+  <img src="docs/assets/screenshots/galeria.webp" width="100%" alt="Galería con videos verticales y horizontales" />
 </p>
 
-### Laboratorio (Evalúa, mejora & decide)
+### Modelos 3D
 
-Sincroniza tu canal de **TikTok Studio** y **YouTube**, analiza retención y alcance con un *Council* multi-perspectiva, genera **demos A/B de voz** en segundos y guarda conclusiones que el Director respeta automáticamente en tus próximos videos.
+Los objetos 3D de tus videos quedan guardados para usarlos en el siguiente.
 
 <p align="center">
-  <img src="docs/assets/screenshots/laboratorio.webp" width="100%" alt="Laboratorio de autoevaluación con Council, demos de voz A/B y conclusiones para el grafo" />
+  <img src="docs/assets/screenshots/modelos-3d.webp" width="100%" alt="Biblioteca de modelos 3D reutilizables" />
 </p>
 
-### Memoria 3D · Agujero Negro & Bóveda `.md`
+### Laboratorio
 
-Toda la memoria de tu estudio vive en archivos Markdown locales conectados entre sí. Explóralos como una galaxia 3D interactiva o en vista de grafo 2D estilo Obsidian: los agentes consultan solo el subgrafo relevante y reducen el consumo de tokens hasta en un ~99%.
+Pregunta por qué un video funcionó o no. El Laboratorio lee tus métricas de TikTok, crea demos de voz para comparar y guarda las conclusiones, que el Director aplica en los próximos videos.
 
 <p align="center">
-  <img src="docs/assets/screenshots/memoria-3d.webp" width="100%" alt="Bóveda de Memoria 3D con visualización de Agujero Negro y notas Markdown conectadas" />
+  <img src="docs/assets/screenshots/laboratorio.webp" width="100%" alt="Laboratorio con preguntas sugeridas para mejorar un video" />
+</p>
+
+### Memoria 3D
+
+Cada video, tema y decisión se guarda como una nota Markdown en tu equipo, conectada con las demás. La IA consulta solo las notas relacionadas con lo que estás haciendo.
+
+<p align="center">
+  <img src="docs/assets/screenshots/memoria-3d.webp" width="100%" alt="Notas conectadas alrededor de un agujero negro en la Memoria 3D" />
 </p>
 
 ---
@@ -166,22 +172,10 @@ Todas las versiones están disponibles en [GitHub Releases](https://github.com/j
 
 ## Cómo usarlo
 
-### 1. Configura tu motor de IA y tu voz
-Abre **Opciones & Motores** (esquina inferior izquierda o barra superior):
-- **Motor de IA:** elige entre **Antigravity (ACP)**, **Claude Code**, **Codex** o **Cursor**. Cada uno usa tu sesión oficial local (TRAMA nunca guarda ni reenvía tus credenciales).
-- **Voz:** conecta **VoiceStudio** (local) o una o varias cuentas de **Google AI Studio (Gemini TTS)** con rotación automática.
-- **Carpeta de trabajo:** elige dónde guardar tus proyectos, guiones, audios y renders.
-
-### 2. Elige un estilo y describe tu idea
-Haz clic en **`+ Nuevo Proyecto`**, selecciona una tarjeta de estilo (por ejemplo *3D Explicativo*, *Flujo* o *Tutorial Web*), define el formato (`16:9` o `9:16`), la duración y la voz, y escribe tu tema o pega un enlace.
-
-### 3. Sigue la producción en vivo
-TRAMA ejecuta el pipeline en dos fases y te muestra cada paso en tiempo real:
-1. **Fase 1 (Dirección):** investiga datos verificados, redacta el guion con normalización fonética, crea la escaleta JSON y genera la locución masterizada.
-2. **Fase 2 (Montaje y Render):** prepara recortes de personaje, logos, modelos 3D, alinea palabra por palabra con Whisper, renderiza en Remotion + Three.js e inyecta la portada.
-
-### 4. Audita, descarga y mejora
-Revisa el video y la **hoja de contactos** directamente en la etapa **Entrega**, pide ajustes rápidos desde el **Chat Director**, o pásalo por el **Laboratorio** para cruzar métricas de TikTok/YouTube y guardar aprendizajes en tu **Memoria 3D**.
+1. **Conecta tu IA y tu voz.** En **Opciones**, elige el motor de IA, la voz y la carpeta donde se guardan tus proyectos.
+2. **Cuenta tu idea.** Crea un proyecto y escribe el tema, pega un enlace o adjunta archivos. Si quieres, elige formato, voz, duración y estilos.
+3. **Sigue la producción.** Verás la investigación, el guion y el reparto de estilos por escena antes de que empiece el montaje.
+4. **Revisa y descarga.** En **Entrega**, mira el video y pide ajustes por el chat.
 
 ---
 
@@ -191,14 +185,14 @@ La producción sigue **11 pasos en dos fases** (especificación completa en [PIP
 
 ```mermaid
 flowchart LR
-    A[💡 Idea] --> B[🔍 Investigación<br/>y dossier]
-    B --> C[📝 Guion, escaleta<br/>y subtítulos]
-    C --> D[🎙️ Voz TTS / Local<br/>-16 LUFS]
-    D --> E[🧊 Personaje, logos<br/>y modelos 3D]
-    E --> F[⏱️ Alineación<br/>Whisper]
-    F --> G[🎬 Render Remotion<br/>+ Three.js]
-    G --> H[🎚️ Masterización<br/>y portada]
-    H --> I[✅ Hoja de contactos<br/>y entrega]
+    A[Idea] --> B[Investigación<br/>y dossier]
+    B --> C[Guion, escaleta<br/>y subtítulos]
+    C --> D[Voz TTS / Local<br/>-16 LUFS]
+    D --> E[Personaje, logos<br/>y modelos 3D]
+    E --> F[Alineación<br/>Whisper]
+    F --> G[Render Remotion<br/>+ Three.js]
+    G --> H[Masterización<br/>y portada]
+    H --> I[Hoja de contactos<br/>y entrega]
 ```
 
 <details>
