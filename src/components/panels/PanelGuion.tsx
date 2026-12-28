@@ -10,7 +10,6 @@ import {
   Download, 
   ArrowRight, 
   MessageSquare, 
-  Sparkles,
   Layers,
   Code,
   Loader2
@@ -192,7 +191,7 @@ export const PanelGuion: React.FC<PanelGuionProps> = ({
             <div className="flex items-center justify-between border-b border-slate-800/80 pb-2">
               <div className="flex items-center space-x-2 text-xs font-mono text-amber-400">
                 <span className="w-2 h-2 rounded-full bg-amber-400 animate-ping" />
-                <span>✎ Escribiendo en vivo: {liveGuionDraft.path}</span>
+                <span>Escribiendo {liveGuionDraft.path}</span>
               </div>
               <span className="text-[11px] font-mono text-slate-400">
                 {liveGuionDraft.text.length} caracteres
@@ -212,16 +211,16 @@ export const PanelGuion: React.FC<PanelGuionProps> = ({
             <div className="w-12 h-12 rounded-2xl text-amber-400 mx-auto flex items-center justify-center">
               <FileText className="w-6 h-6" />
             </div>
-            <h3 className="text-base font-bold text-slate-200">Aún no hay un guion generado</h3>
+            <h3 className="text-base font-bold text-slate-200">Aún no hay guion</h3>
             <p className="text-xs text-slate-400 max-w-md mx-auto">
-              Envía tu idea en el Chat del Director para que el Agente AI redacte el guion escena por escena con métricas fonéticas exactas.
+              Cuenta tu idea en el chat y aquí verás el guion por escenas.
             </p>
             <button
               onClick={onNavigateToChat}
               className="px-4 py-2 rounded-xl text-xs font-bold bg-trama-500 text-[#F4F1EC] hover:bg-amber-400 transition-all inline-flex items-center space-x-2 shadow-lg shadow-amber-500/20"
             >
               <MessageSquare className="w-4 h-4" />
-              <span>Abrir Chat del Director</span>
+              <span>Ir al chat</span>
             </button>
           </div>
         ) : viewMode === 'raw' ? (
@@ -232,7 +231,7 @@ export const PanelGuion: React.FC<PanelGuionProps> = ({
             <pre className="whitespace-pre-wrap">{guion.textoCompletoMd || JSON.stringify(guion.escenas, null, 2)}</pre>
           </div>
         ) : (
-          /* Vista de Guion Continuo y Tarjetas de Escena */
+          /* Vista de Guion completo y Tarjetas de Escena */
           <div className="space-y-4">
             {/* Cuadro de Guion Completo / Lectura Continua con Botón Copiar */}
             <div className={`p-4 sm:p-5 rounded-2xl border transition-all ${
@@ -244,7 +243,7 @@ export const PanelGuion: React.FC<PanelGuionProps> = ({
                     <FileText className="w-4 h-4" />
                   </div>
                   <div>
-                    <h3 className="text-sm font-bold text-slate-100">Guion Continuo</h3>
+                    <h3 className="text-sm font-bold text-slate-100">Guion completo</h3>
                     <span className="text-[11px] text-slate-400">
                       {guion.escenas.length} escenas · ~{guion.palabrasTotales} palabras
                     </span>
@@ -275,11 +274,11 @@ export const PanelGuion: React.FC<PanelGuionProps> = ({
             </div>
 
             {/* Barra de Métricas del Guion */}
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
+            <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
               <div className={`p-3.5 rounded-2xl border ${
                 darkMode ? 'bg-slate-900/50 border-slate-800' : 'bg-white border-zinc-200'
               }`}>
-                <span className="text-[11px] text-slate-400 block font-semibold">Duración Estimada</span>
+                <span className="text-[11px] text-slate-400 block font-semibold">Duración estimada</span>
                 <span className="text-base font-semibold text-amber-400 font-mono">
                   {Math.floor(guion.duracionEstimada / 60)}m {guion.duracionEstimada % 60}s
                 </span>
@@ -287,25 +286,9 @@ export const PanelGuion: React.FC<PanelGuionProps> = ({
               <div className={`p-3.5 rounded-2xl border ${
                 darkMode ? 'bg-slate-900/50 border-slate-800' : 'bg-white border-zinc-200'
               }`}>
-                <span className="text-[11px] text-slate-400 block font-semibold">Total Palabras</span>
+                <span className="text-[11px] text-slate-400 block font-semibold">Ritmo</span>
                 <span className="text-base font-semibold text-slate-200 font-mono">
-                  {guion.palabrasTotales} palabras
-                </span>
-              </div>
-              <div className={`p-3.5 rounded-2xl border ${
-                darkMode ? 'bg-slate-900/50 border-slate-800' : 'bg-white border-zinc-200'
-              }`}>
-                <span className="text-[11px] text-slate-400 block font-semibold">Ritmo Fonético</span>
-                <span className="text-base font-semibold text-emerald-400 font-mono">
-                  ~224 PPM (3.7 p/s)
-                </span>
-              </div>
-              <div className={`p-3.5 rounded-2xl border ${
-                darkMode ? 'bg-slate-900/50 border-slate-800' : 'bg-white border-zinc-200'
-              }`}>
-                <span className="text-[11px] text-slate-400 block font-semibold">Escenas Listadas</span>
-                <span className="text-base font-semibold text-slate-200 font-mono">
-                  {guion.escenas.length} Escenas
+                  {guion.duracionEstimada > 0 ? `${Math.round((guion.palabrasTotales / guion.duracionEstimada) * 60)} palabras/min` : '—'}
                 </span>
               </div>
             </div>
@@ -345,7 +328,7 @@ export const PanelGuion: React.FC<PanelGuionProps> = ({
                         disabled={generandoEjemploVoz}
                         className="h-8 px-2.5 rounded-control text-[12px] text-slate-300 hover:text-slate-100 hover:bg-slate-800 flex items-center gap-1.5 transition-colors disabled:opacity-50"
                       >
-                        {generandoEjemploVoz ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
+                        {generandoEjemploVoz ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : null}
                         <span>{generandoEjemploVoz ? 'Generando voz…' : (project.videoPropio?.audioEjemploCompletoUrl ? 'Regenerar ejemplo de voz' : 'Generar ejemplo de voz por escena')}</span>
                       </button>
                     )}
@@ -371,7 +354,7 @@ export const PanelGuion: React.FC<PanelGuionProps> = ({
                     <button
                       type="button"
                       onClick={() => setLightboxItem({ src: fullBoard, title: 'Storyboard de Rodaje' })}
-                      title="Haz clic para ver en pantalla completa"
+                      title="Ampliar storyboard"
                       className="w-full rounded-xl overflow-hidden border border-slate-700 bg-white hover:opacity-95 transition-opacity block cursor-zoom-in"
                     >
                       <img

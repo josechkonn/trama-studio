@@ -502,7 +502,6 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
   onOpenTallerEstilosConSesion,
   onProgresoProceso
 }) => {
-  const [copilotOpen, setCopilotOpen] = useState(false);
   const [inputText, setInputText] = useState('');
   const [expandedThinking, setExpandedThinking] = useState<Record<string, boolean>>({});
   const [aiSpeed, setAiSpeed] = useState<AISpeed>('fast');
@@ -1103,8 +1102,8 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
       sender: 'agent',
       timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
       text: useNanoBanana
-        ? `🎲 **Modelado 3D: Nano Banana + Tripo AI**\n\n1. Generando objeto de referencia fotorrealista con **Nano Banana** (Google Imagen 3)...\n2. Reconstruyendo malla volumétrica PBR con **Tripo 3D AI** (*"${promptToUse}"*)...`
-        : `🎲 **Generador 3D Tripo Activado**\nIniciando modelado volumétrico procedural PBR a partir de: *"${promptToUse}"*...`,
+        ? `**Modelado 3D: Nano Banana + Tripo AI**\n\n1. Generando objeto de referencia fotorrealista con **Nano Banana** (Google Imagen 3)...\n2. Reconstruyendo malla volumétrica PBR con **Tripo 3D AI** (*"${promptToUse}"*)...`
+        : `**Generador 3D Tripo Activado**\nIniciando modelado volumétrico procedural PBR a partir de: *"${promptToUse}"*...`,
       tripoTask: initialTaskData
     };
 
@@ -1835,12 +1834,12 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                 ? (project.estilo === 'libre'
                     ? 'Pide cambios directos sobre el video libre, o haz una pregunta…'
                     : project.estilo === 'video-propio'
-                      ? 'Sube tu grabación (📎), pega un enlace de TikTok o pide ajustes…'
+                      ? 'Sube tu grabación, pega un enlace de TikTok o pide ajustes…'
                       : 'Responde, pide un cambio, pega una imagen o suelta un archivo…')
                 : project.estilo === 'video-propio'
                   ? (project.modoCreador
                       ? 'Escribe tu idea o pega un TikTok: buscaré un viral, haré croquis B/N y te pediré grabar…'
-                      : 'Adjunta tu video grabado (📎) para editarlo directo, o pega un enlace de TikTok para generar croquis B/N…')
+                      : 'Adjunta tu video grabado para editarlo directo, o pega un enlace de TikTok para generar croquis B/N…')
                   : project.modoCreador
                     ? (project.estilo === 'libre'
                         ? 'Escribe tu concepto: primero evaluaré tendencias y tu TikTok antes de producirlo en Modo Libre…'
@@ -2020,22 +2019,6 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
               </div>
 
               <div className="flex items-center space-x-2 sm:space-x-3 flex-shrink-0">
-                <button
-                  type="button"
-                  onClick={() => setCopilotOpen(!copilotOpen)}
-                  className={`p-1.5 rounded-control border transition-colors ${
-                    copilotOpen
-                      ? darkMode
-                        ? 'bg-trama-500 text-[#F4F1EC] border-trama-400'
-                        : 'bg-trama-600 text-white border-trama-700'
-                      : darkMode
-                        ? 'bg-dark-elevated border-dark-border text-[#A1A1AA] hover:text-[#F4F1EC]'
-                        : 'bg-light-card border-light-border text-[#575760] hover:text-[#141417]'
-                  }`}
-                  title="Detalles Técnicos"
-                >
-                  <Sliders className="w-3.5 h-3.5" />
-                </button>
 
                 {/* Si el chat está colapsado, botón para reabrirlo desde la sub-barra */}
                 {isChatCollapsed && (
@@ -2045,7 +2028,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                     className={`px-3 py-1 rounded-control text-xs font-medium flex items-center space-x-1.5 transition-colors ${
                       darkMode ? 'bg-trama-500 hover:bg-trama-400 text-[#F4F1EC]' : 'bg-trama-600 hover:bg-trama-700 text-white'
                     }`}
-                    title="Mostrar Chat Director"
+                    title="Mostrar chat"
                   >
                     <MessageSquare className="w-3.5 h-3.5" />
                     <span>Chat</span>
@@ -2176,7 +2159,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                 <div className="flex items-center space-x-2 flex-1 min-w-0 mr-2">
                   <span className={`w-2 h-2 rounded-full flex-shrink-0 ${isGenerating ? 'bg-trama-400 animate-ping' : 'bg-emerald-500'}`} />
                   <span className={`text-xs font-semibold truncate ${darkMode ? 'text-[#F4F1EC]' : 'text-[#141417]'}`}>
-                    Chat Director
+                    Chat
                   </span>
                 </div>
 
@@ -2340,7 +2323,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                         <div className="p-3 bg-dark-card/90 border-b border-slate-800 flex items-center justify-between">
                           <span className="text-xs font-bold text-slate-200 flex items-center space-x-1.5">
                             <Box className="w-3.5 h-3.5 text-amber-400" />
-                            <span>Pipeline 3D: Nano Banana + Tripo AI</span>
+                            <span>Modelo 3D</span>
                           </span>
                           <span className={`text-[11px] font-mono font-bold px-2 py-0.5 rounded-full ${
                             msg.tripoTask.status === 'success'
@@ -2348,10 +2331,10 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                               : 'text-amber-400 animate-pulse'
                           }`}>
                             {msg.tripoTask.status === 'success' 
-                              ? 'Listo para Remotion' 
+                              ? 'Listo' 
                               : msg.tripoTask.stage === 'generating-image'
-                                ? 'Nano Banana (Gris Estudio)...'
-                                : `Tripo 3D (${msg.tripoTask.progress || 50}%)`}
+                                ? 'Creando referencia…'
+                                : (msg.tripoTask.progress ? `Modelando ${msg.tripoTask.progress} %` : 'Modelando…')}
                           </span>
                         </div>
                         
@@ -2364,8 +2347,8 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                                 alt="Nano Banana Reference" 
                                 className="w-24 h-24 object-cover rounded-xl border border-slate-700/80 shadow-md bg-[#808080]"
                               />
-                              <span className="absolute bottom-1 left-1 right-1 text-[11px] font-bold text-center bg-black/70 backdrop-blur-sm text-slate-300 py-0.5 rounded px-1 truncate">
-                                Objeto Fotorrealista
+                              <span className="absolute bottom-1 left-1 right-1 text-[11px] font-bold text-center bg-black/70 text-slate-300 py-0.5 rounded px-1 truncate">
+                                Referencia
                               </span>
                             </div>
                           )}
@@ -2377,12 +2360,6 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                               isSuccess={msg.tripoTask.status === 'success'}
                               color="#38BDF8"
                             />
-                            {msg.tripoTask.status === 'success' && (
-                              <div className="absolute top-2 right-2 flex items-center gap-1.5 bg-emerald-950/80 backdrop-blur-sm px-2 py-0.5 rounded-lg text-[11px] font-bold text-emerald-300">
-                                <Sparkles className="w-2.5 h-2.5" />
-                                <span>GLB PBR 2K</span>
-                              </div>
-                            )}
                           </div>
                         </div>
 
@@ -2424,7 +2401,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                               type="button"
                               onClick={() => setZoomedCroquis({ src: fullBoard, title: 'Storyboard monocromático de rodaje' })}
                               className="w-full rounded-xl overflow-hidden border border-slate-700 bg-white hover:opacity-95 transition-opacity block text-left cursor-zoom-in"
-                              title="Haz clic para ampliar el storyboard completo"
+                              title="Ampliar storyboard"
                             >
                               <img src={fullBoard} alt="Storyboard monocromático de rodaje" className="w-full max-h-72 object-contain block" />
                             </button>
@@ -2523,8 +2500,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                               onClick={() => handleSend('Ya subí mi grabación, edita el video ahora (Fase 4)')}
                               className="px-3.5 py-1.5 rounded-xl text-xs font-bold bg-emerald-500 hover:bg-emerald-400 text-slate-950 flex items-center space-x-1.5 transition-all shadow-md disabled:opacity-50"
                             >
-                              <Sparkles className="w-3.5 h-3.5" />
-                              <span>Editar video ahora (Voz Estudio + Montaje)</span>
+                              <span>Editar video</span>
                             </button>
                           )}
                         </div>
@@ -2599,7 +2575,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                     {msg.turnEnd && (
                       <div className="mt-1.5 flex items-center justify-between text-[11px] font-mono tabular-nums text-[#787882]">
                         <span>
-                          {msg.turnEnd.ok ? '✓ Turno completado' : `✕ ${msg.turnEnd.error || 'Turno detenido'}`}
+                          {msg.turnEnd.ok ? 'Turno completado' : `${msg.turnEnd.error || 'Turno detenido'}`}
                           {msg.turnEnd.durationMs ? ` · ${formatElapsed(msg.turnEnd.durationMs)}` : ''}
                         </span>
                         {/* No alucinar costo; solo mostrar tokens si están disponibles */}
@@ -2952,8 +2928,6 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
 
           {/* Sugerencias en Arrastre Horizontal (si Modo Creador está ON y hay tendencias detectadas, las prioriza) */}
           <div className="w-full max-w-5xl mx-auto px-6 mb-2 relative group">
-            <div className={`absolute left-6 top-0 bottom-0 w-8 bg-gradient-to-r to-transparent pointer-events-none z-10 ${darkMode ? 'from-dark-base' : 'from-light-base'}`} />
-            <div className={`absolute right-6 top-0 bottom-0 w-8 bg-gradient-to-l to-transparent pointer-events-none z-10 ${darkMode ? 'from-dark-base' : 'from-light-base'}`} />
 
             <div 
               ref={scrollContainerRef}
@@ -2974,9 +2948,9 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
               {(() => {
                 const tendenciasChips = project.modoCreador
                   ? [
-                      ...(creadorEstado?.ultimoPulsoResumen?.topClusters || []).map((c) => `🔥 Tendencia (${c.outlierMax}x): ${c.tema}`),
-                      ...(creadorEstado?.ultimoPulsoResumen?.topCisnes || []).map((c) => `⚡ Cisne negro (${c.outlierMax}x): ${c.tema}`),
-                      ...(creadorEstado?.ultimoPulsoResumen?.senalesExternas || []).slice(0, 3).map((s) => `🌐 ${s.titulo}`)
+                      ...(creadorEstado?.ultimoPulsoResumen?.topClusters || []).map((c) => `Tendencia (${c.outlierMax}x): ${c.tema}`),
+                      ...(creadorEstado?.ultimoPulsoResumen?.topCisnes || []).map((c) => `Cisne negro (${c.outlierMax}x): ${c.tema}`),
+                      ...(creadorEstado?.ultimoPulsoResumen?.senalesExternas || []).slice(0, 3).map((s) => `Noticia: ${s.titulo}`)
                     ]
                   : [];
                 const lista = tendenciasChips.length > 0 ? tendenciasChips : minimalistRecommendations;
@@ -2984,7 +2958,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                   <button
                     key={idx}
                     type="button"
-                    onClick={() => handleCardClick(rec.replace(/^(?:🔥 Tendencia \([^)]+\): |⚡ Cisne negro \([^)]+\): |🌐 )/, ''))}
+                    onClick={() => handleCardClick(rec.replace(/^(?:🔥 Tendencia \([^)]+\): |⚡ Cisne negro \([^)]+\): |Noticia: )/, ''))}
                     className={`flex-shrink-0 px-3.5 py-1.5 rounded-control text-xs font-medium border transition-colors active:scale-[0.98] ${
                       darkMode
                         ? 'text-[#A1A1AA] hover:text-[#F4F1EC] bg-dark-card hover:bg-dark-elevated border-dark-border hover:border-trama-500/50'
@@ -3009,45 +2983,6 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
         </div>
       )}
 
-      {/* Drawer Lateral Copiloto */}
-      {copilotOpen && (
-        <aside className={`w-[380px] flex-shrink-0 flex flex-col h-full border-l select-text z-40 transition-colors ${
-          darkMode ? 'bg-dark-surface border-dark-border shadow-trama-modal' : 'bg-light-card border-light-border shadow-trama-light-float'
-        } absolute right-0 top-0 bottom-0`}>
-          <div className={`p-4 border-b flex items-center justify-between select-none ${darkMode ? 'border-dark-border-subtle' : 'border-light-border-subtle'}`}>
-            <div className="flex items-center space-x-2">
-              <Sparkles className={`w-4 h-4 ${darkMode ? 'text-trama-400' : 'text-trama-600'}`} />
-              <h3 className={`text-[11px] font-semibold ${darkMode ? 'text-[#F4F1EC]' : 'text-[#141417]'}`}>
-                Detalles Técnicos del Pipeline
-              </h3>
-            </div>
-            <button
-              onClick={() => setCopilotOpen(false)}
-              className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-
-          <div className="flex-1 overflow-y-auto p-4 space-y-3 text-xs">
-            <div className={`p-3 rounded-panel border space-y-1.5 ${darkMode ? 'bg-dark-card border-dark-border-subtle' : 'bg-light-surface border-light-border-subtle'}`}>
-              <span className={`font-semibold block ${darkMode ? 'text-trama-400' : 'text-trama-600'}`}>Configuración de Proyecto</span>
-              <p className={darkMode ? 'text-[#A1A1AA]' : 'text-[#575760]'}>Estilo: <strong className={darkMode ? 'text-[#F4F1EC]' : 'text-[#141417]'}>{project.estilo}</strong></p>
-              <p className={darkMode ? 'text-[#A1A1AA]' : 'text-[#575760]'}>Formato: <strong className={darkMode ? 'text-[#F4F1EC]' : 'text-[#141417]'}>{project.formato === 'horizontal' ? '16:9 YouTube' : '9:16 Shorts'}</strong></p>
-              <p className={darkMode ? 'text-[#A1A1AA]' : 'text-[#575760]'}>Duración: <strong className={`font-mono tabular-nums ${darkMode ? 'text-[#F4F1EC]' : 'text-[#141417]'}`}>{project.duracionSegundos}s ({project.palabras} palabras)</strong></p>
-              <p className={darkMode ? 'text-[#A1A1AA]' : 'text-[#575760]'}>Locución: <strong className={darkMode ? 'text-[#F4F1EC]' : 'text-[#141417]'}>{project.vozModo === 'elevenlabs' ? `ElevenLabs (${project.vozSeleccionada})` : project.vozModo === 'ai-studio' ? `Gemini Flash (${project.vozSeleccionada})` : 'Audio Propio'}</strong></p>
-              <p className={darkMode ? 'text-[#A1A1AA]' : 'text-[#575760]'}>Modelo IA: <strong className={darkMode ? 'text-[#F4F1EC]' : 'text-[#141417]'}>{selectedModel} ({aiSpeed})</strong></p>
-            </div>
-
-            <div className={`p-3 rounded-panel border space-y-1.5 ${darkMode ? 'bg-dark-card border-dark-border-subtle' : 'bg-light-surface border-light-border-subtle'}`}>
-              <span className={`font-semibold block ${darkMode ? 'text-emerald-400' : 'text-emerald-700'}`}>Hardware & Render</span>
-              <p className={darkMode ? 'text-[#A1A1AA]' : 'text-[#575760]'}>Engine: <strong className={darkMode ? 'text-[#F4F1EC]' : 'text-[#141417]'}>Remotion WebCodecs GPU Metal</strong></p>
-              <p className={darkMode ? 'text-[#A1A1AA]' : 'text-[#575760]'}>Target Audio: <strong className={`font-mono tabular-nums ${darkMode ? 'text-[#F4F1EC]' : 'text-[#141417]'}`}>-16.0 LUFS · -1.5 dBTP</strong></p>
-              <p className={darkMode ? 'text-[#A1A1AA]' : 'text-[#575760]'}>Subtítulos: <strong className={darkMode ? 'text-[#F4F1EC]' : 'text-[#141417]'}>Whisper Word-Level Alignment</strong></p>
-            </div>
-          </div>
-        </aside>
-      )}
       {/* Lightbox de croquis B/N ampliado */}
       <CroquisLightboxModal item={zoomedCroquis} onClose={() => setZoomedCroquis(null)} />
     </div>

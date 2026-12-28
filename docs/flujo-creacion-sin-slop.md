@@ -2,7 +2,7 @@
 
 El problema más serio del flujo actual no es estético: varias etiquetas dicen «verificado» sin haber comprobado nada. Después vienen el texto que explica lo evidente y la jerga interna. Este documento fija qué se quita, qué se queda y dónde está cada caso.
 
-Estado: auditoría por lectura de código (2026-12-28). La aplicación no se ha modificado.
+Estado: aplicado en el flujo de creación (2026-12-28), salvo Q6 y Q14, que dependen del modal de estilos (hito H6), y parte de Q11.
 
 ## La prueba para decidir
 
