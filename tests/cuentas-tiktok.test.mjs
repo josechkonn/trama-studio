@@ -413,6 +413,66 @@ test('Laboratorio: evaluations, demos and what the AI reads belong to one accoun
   } finally { srv.close() }
 })
 
+test('Laboratorio: TikTok is read again before answering, once, and a failed reading never blocks the answer', async () => {
+  const app = nuevoApp()
+  const ws = mkdtempSync(join(HOGAR, 'ws-'))
+  conectar(app, '@primera')
+  config.guardarConfigCreador({ tiktok: { ultimaSincronizacion: new Date(Date.now() - 5 * 3600e3).toISOString() } }, app)
+  config.guardarCuentaPropia({ videos: [publicado('1', 'Video viejo', 100)] }, app)
+  const sync = { activo: false, fase: '', error: '', aviso: '', terminado: null }
+  let lecturas = 0
+  let falla = false
+  const motorCreador = {
+    estadoSync: () => ({ ...sync }),
+    async sincronizarTodo() {
+      lecturas++
+      Object.assign(sync, { activo: true, fase: 'Leyendo tus videos de TikTok…', error: '' })
+      await new Promise((r) => setTimeout(r, 30))
+      if (falla) sync.error = 'TikTok no respondió'
+      else {
+        config.guardarCuentaPropia({ videos: [publicado('1', 'Video viejo', 100), publicado('2', 'Recién subido', 50, 0)] }, app)
+        config.guardarConfigCreador({ tiktok: { ultimaSincronizacion: new Date().toISOString() } }, app)
+      }
+      Object.assign(sync, { activo: false, fase: '', terminado: new Date().toISOString() })
+    }
+  }
+  const prompts = []
+  const srvApp = express()
+  srvApp.use(express.json(), (_req, _res, next) => como('principal', next))
+  registrarLaboratorio(srvApp, {
+    raiz: () => ws, appSupport: app, motorCreador, estadoVoces: async () => ({}), extraerJson: JSON.parse, marcaPorDefecto: join(ws, 'nada.json'),
+    ejecutarAcp: async ({ text }) => { prompts.push(text); return { chatText: '{"respuesta":"ok"}' } }
+  })
+  const srv = srvApp.listen(0, '127.0.0.1')
+  await new Promise((r) => srv.once('listening', r))
+  const pedir = async (ruta, body) => (await fetch(`http://127.0.0.1:${srv.address().port}/api/laboratorio${ruta}`, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : undefined)).json()
+  const { conversacion } = await pedir('/conversaciones', {})
+  const preguntar = async () => {
+    const antes = prompts.length
+    const r = await pedir(`/conversaciones/${conversacion.id}/mensaje`, { texto: `¿Cómo van? ${antes}` })
+    for (let i = 0; i < 200; i++) {
+      if (!(await pedir(`/conversaciones/${conversacion.id}`)).conversacion.trabajo) { assert.equal(prompts.length, antes + 1); return r }
+      await new Promise((ok) => setTimeout(ok, 10))
+    }
+    assert.fail('the answer never arrived')
+  }
+  try {
+    await preguntar()
+    assert.equal(lecturas, 1, 'five hours old: read again')
+    assert.match(prompts[0], /Recién subido/)
+    await preguntar()
+    assert.equal(lecturas, 1, 'just read: not again')
+    config.guardarConfigCreador({ tiktok: { ultimaSincronizacion: new Date(Date.now() - 3600e3).toISOString() } }, app)
+    sync.terminado = null
+    falla = true
+    await preguntar()
+    assert.equal(lecturas, 2)
+    assert.match(prompts[2], /TikTok no respondió/, 'the AI knows the metrics may be old')
+    await preguntar()
+    assert.equal(lecturas, 2, 'a failure is not retried in every message')
+  } finally { srv.close() }
+})
+
 test('gateway: requests use the named account, the one of the project, or the active one', async () => {
   const { app: servidor } = await import('../server.mjs')
   const { appDataDir } = await import('../resources/motor/plataforma.mjs')

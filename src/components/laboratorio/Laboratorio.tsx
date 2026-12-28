@@ -76,7 +76,7 @@ const hace = (iso?: string | null) => {
 };
 
 /** Métricas de TikTok que ve el Laboratorio: sincroniza como el Modo Creador y lee TikTok Studio Analytics. */
-function BarraTikTok({ cuentaId }: { cuentaId: string }) {
+function BarraTikTok({ cuentaId, respondiendo }: { cuentaId: string; respondiendo: boolean }) {
   const pedir = useMemo(() => pedirDeCuenta(cuentaId), [cuentaId]);
   const [t, setT] = useState<EstadoTikTok | null>(null);
   const [aviso, setAviso] = useState('');
@@ -100,6 +100,8 @@ function BarraTikTok({ cuentaId }: { cuentaId: string }) {
     window.addEventListener('trama_creador_updated', onCreadorUpdated);
     return () => window.removeEventListener('trama_creador_updated', onCreadorUpdated);
   }, [cargar, sincronizar]);
+  // Asking a question may read TikTok again: show it when it starts and when the answer arrives.
+  useEffect(() => { void cargar(); }, [respondiendo, cargar]);
   const trabajando = Boolean(t?.sync.activo || t?.conectandoStudio);
   useEffect(() => {
     if (!trabajando) return;
@@ -483,7 +485,7 @@ const LaboratorioDeCuenta: React.FC<Omit<PropsLaboratorio, 'initialTab'> & {
         <div className="flex flex-wrap items-center gap-2 px-3 py-2 border-b border-slate-800">
           <MotorIA modelo={modelo} intensidad={intensidad} onCambiarModelo={cambiarModelo} onCambiarIntensidad={cambiarIntensidad} deshabilitado={ocupado} />
           <div className="flex-1 min-w-0 flex flex-wrap items-center justify-center gap-x-4 gap-y-1">
-            <BarraTikTok cuentaId={cuentaId} />
+            <BarraTikTok cuentaId={cuentaId} respondiendo={Boolean(trabajo)} />
             {FEATURE_FLAGS.youtube && <BarraYouTube />}
           </div>
           <select value={conv?.id || ''} onChange={(e) => e.target.value && abrir(e.target.value)}

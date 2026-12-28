@@ -94,6 +94,34 @@ export function rendimientoPorVoz(filas = []) {
 export function registrarLaboratorio(app, deps) {
   const { raiz, appSupport, ejecutarAcp, extraerJson, sintetizarVoz, obtenerGeminiApiKey, estadoVoces, escucharAudio, procesosDir } = deps;
 
+  // ───── métricas al día antes de responder ─────
+  const FRESCAS_MS = 10 * 60 * 1000;
+  const ESPERA_LECTURA_MS = 3 * 60 * 1000;
+  const ultimaLectura = () => Date.parse(leerConfigCreador(appSupport).tiktok?.ultimaSincronizacion || '') || 0;
+
+  /**
+   * Reads TikTok again when the saved metrics are not recent, so the AI also sees what was just published. It waits
+   * for a reading already under way, and a failed or endless one never blocks the answer: it goes on with what is saved.
+   */
+  async function refrescarTikTok(convId) {
+    const motor = deps.motorCreador;
+    if (!motor?.sincronizarTodo || !leerConfigCreador(appSupport).tiktok?.conectado) return;
+    const { activo, terminado } = motor.estadoSync();
+    if (!activo) {
+      // A failed attempt also counts: it is not repeated in every message.
+      if (Date.now() - Math.max(ultimaLectura(), Date.parse(terminado || '') || 0) < FRESCAS_MS) return;
+      motor.sincronizarTodo({ onFin: () => deps.sincronizarGrafo?.() }).catch(() => {});
+    }
+    const trabajo = trabajos.get(convId);
+    const mensaje = trabajo?.mensaje;
+    const limite = Date.now() + ESPERA_LECTURA_MS;
+    for (let s = motor.estadoSync(); s.activo && Date.now() < limite; s = motor.estadoSync()) {
+      if (trabajo && s.fase) trabajo.mensaje = s.fase;
+      await new Promise((ok) => setTimeout(ok, 250));
+    }
+    if (trabajo) trabajo.mensaje = mensaje;
+  }
+
   // ───── contexto que ve la IA ─────
   async function contexto(ws) {
     const l = ['## Datos del creador'];
@@ -115,6 +143,9 @@ export function registrarLaboratorio(app, deps) {
       const a = analizarCuentaPropia(videos, []);
       l.push('', `## Métricas de su cuenta${cuenta.handle ? ` (@${cuenta.handle})` : ''}`);
       l.push(`- ${a.totalVideos} videos · mediana ${fmt(a.medianaVistas)} vistas · guardados ${a.tasaGuardadosMediaPct}% · compartidos ${a.tasaCompartidosMediaPct}%${a.duracionOptimaSeg ? ` · duración que mejor rinde ≈ ${a.duracionOptimaSeg}s` : ''}`);
+      const leido = ultimaLectura();
+      const fallo = deps.motorCreador?.estadoSync?.().error;
+      if (leido) l.push(`- Leídas de TikTok hace ${Math.round((Date.now() - leido) / 60000)} min.${fallo ? ` La última lectura falló (${fallo}): puede faltar algún video reciente; dilo si importa.` : ' Un video que no salga aquí no era público en ese momento o es de otra cuenta.'}`);
       if (a.resumenEjecutivo) l.push(`- Resumen: ${a.resumenEjecutivo}`);
       if (a.mejoresFormulas?.length) l.push(`- Fórmulas que mejor rinden: ${a.mejoresFormulas.slice(0, 3).map((f) => `${f.formula} (${f.ratioVsMediana}x)`).join(', ')}`);
       if (a.peoresFormulas?.length) l.push(`- Fórmulas que peor rinden: ${a.peoresFormulas.slice(0, 3).map((f) => `${f.formula} (${f.ratioVsMediana}x)`).join(', ')}`);
@@ -363,6 +394,7 @@ export function registrarLaboratorio(app, deps) {
       guardarConversacion(ws, conv);
     }
     lanzar(ws, conv.id, { tipo: 'mensaje', fase: 'pensando', mensaje: `Pensando con ${nombreModelo(model)}…`, modelo: model, reintento: { tipo: 'mensaje', texto: mensaje } }, async () => {
+      await refrescarTikTok(conv.id);
       const prompt = promptAnalista({ mensaje, historial, contexto: await contexto(ws), adjuntos: await adjuntosTexto(ws, vaultIds) });
       let json = null;
       let crudo = '';
@@ -402,6 +434,7 @@ export function registrarLaboratorio(app, deps) {
       guardarConversacion(ws, conv);
     }
     lanzar(ws, conv.id, { tipo: 'council', fase: 'asesores', mensaje: `Convocando al council con ${nombreModelo(model)}…`, modelo: model, reintento: { tipo: 'council', texto: pregunta } }, async () => {
+      await refrescarTikTok(conv.id);
       const preguntaEnmarcada = enmarcarPregunta({ pregunta, contexto: await contexto(ws), historial });
       const rapida = preguntarIA(ws, { model, effort: 'low' });
       const profunda = preguntarIA(ws, { model, effort: normalizarIntensidad(req.body?.effort) });
