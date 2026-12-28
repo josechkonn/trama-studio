@@ -10,9 +10,10 @@ import { camaConPulso } from '../flujo/montaje.mjs'
 import { mezclar as mezclarCartoon, planSonido } from '../cartoon/montaje.mjs'
 import { leerPlan, mezclarSonido, resumirInforme } from '../sonido/motor.mjs'
 import { documentoAss } from './subtitulos.mjs'
+import { fueraDelAsar } from '../plataforma.mjs'
 
 const exec = promisify(execFile)
-const FUENTES = resolve(import.meta.dirname, '..', 'montaje-material', 'fuentes').replace(/app\.asar(?=[\\/]|$)/, 'app.asar.unpacked')
+const FUENTES = fueraDelAsar(resolve(import.meta.dirname, '..', 'montaje-material', 'fuentes'))
 const LIENZO = { vertical: [1080, 1920], horizontal: [1920, 1080] }
 
 export async function contarCuadros(video) {

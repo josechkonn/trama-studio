@@ -7,7 +7,7 @@ El Director pasa a arrancar en conversación libre, sin estilo. Los estilos se c
 | 1 | Requisitos y auditoría (secciones 1 a 5) | Aprobada el 2026-12-28 |
 | 2 | Decisiones, supuestos e interfaz (sección 6) | Aprobada el 2026-12-28 |
 | 3 | Arquitectura y plan por hitos (sección 7) | Aprobada el 2026-12-28 |
-| 4 | Implementación hito por hito | **En curso: H0** |
+| 4 | Implementación hito por hito | H0 a H11 construidos; falta publicar |
 
 Este documento es la fuente de verdad del diseño. Auditoría hecha el 2026-12-28 por lectura de código sobre `feat/tiktok-multicuenta`, con cambios sin confirmar en el árbol; no se ejecutó la aplicación. Los números de línea corresponden a ese estado.
 
@@ -390,9 +390,15 @@ Video real de 30,5 s y seis tomas, con Cartoon 3D en las impares y Flujo en las 
 - Tras un corte, Flujo muestra lo primero ya entrando. Antes empezaba con un cuadro vacío.
 - Un subtítulo nunca sobrevive al corte.
 
-### 7.13 Lo que aún no está demostrado
+### 7.13 Cómo quedó construido (H7 a H11)
 
-| Duda | Dónde se resuelve |
+| Pieza | Decisión |
 |---|---|
-| Dónde guardar claves de forma segura en macOS y Windows | H8 |
-| Que la IA generalice bien un script hecho para un solo tema | H9, con la muestra de verificación |
+| Estilos con motor propio | Flujo y Cartoon 3D renderizan sus tomas con su motor (`fusion/adaptadores/flujo.mjs` y `cartoon.mjs`) |
+| Los demás estilos | 3D Explicativo, Tutorial Web, Video Propio y los del usuario usan un solo adaptador, `obra.mjs`: el autor construye sus tomas con la skill, los scripts y las herramientas del estilo y entrega la imagen muda. Solo se acepta si tiene los cuadros, la cadencia y el tamaño exactos; negro, imagen congelada o parpadeo vuelven al autor |
+| Video Propio | Necesita la grabación del usuario. Cada toma sabe su segundo en la voz, para que los labios coincidan |
+| Correcciones | Hasta dos por estilo. Después se avisa; nunca se cambia de estilo en silencio |
+| Claves de MCP externos | En un archivo de la carpeta de datos de la app, legible solo por el usuario del equipo. No están cifradas. Nunca van en el paquete ni en el proyecto |
+| Qué se usó de verdad | `herramientas-usadas.json`, en la carpeta del proyecto. Lo leen «Por qué» y «Guardar como estilo» |
+| Guardar como estilo | `estilos/guardar.mjs` y `estilos/revision.mjs`. Una clave bloquea el guardado; una carpeta personal, un módulo que TRAMA no trae o una herramienta sin declarar vuelven a la IA hasta dos veces |
+| Muestra | Copia limpia del paquete, sin el video de origen, con otro tema. Pasa si la imagen está sana y el crítico visual la aprueba |

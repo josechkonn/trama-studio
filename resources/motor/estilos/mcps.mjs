@@ -6,8 +6,8 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSy
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { resolverMcps } from '../fusion/conflictos.mjs'
+import { fueraDelAsar } from '../plataforma.mjs'
 
-const fueraDelAsar = (p) => p.replace(/app\.asar(?=[\\/])/, 'app.asar.unpacked')
 const estable = ({ comando, args, secretos, herramientas }) => JSON.stringify([comando, args || [], [...(secretos || [])].sort(), [...(herramientas || [])].sort()])
 
 /** Any change in what runs, which keys it asks for or which tools it offers needs a new permission. */
