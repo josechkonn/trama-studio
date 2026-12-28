@@ -4,7 +4,8 @@ import { pathToFileURL } from 'node:url';
 import { randomUUID } from 'node:crypto';
 import { estaDentroDe } from './almacenamiento.mjs';
 import { paginaDeArchivo, portadaDeVideo, videoEnsamblado } from './vista-archivo.mjs';
-import { compilarConAutoCorreccion, sanearSintaxisProyecto } from './saneador-sintaxis.mjs';
+import { sanearSintaxisProyecto } from './saneador-sintaxis.mjs';
+import { compilarVistaPrevia } from './vista-previa.mjs';
 
 // The preview compiles the selected project's actual Composition and dependencies.
 export function registrarMotor(app, motorDir, workspaceRoot) {
@@ -49,8 +50,10 @@ export function registrarMotor(app, motorDir, workspaceRoot) {
 export const registerRoot = r => { globalThis.__tramaRaiz = r };
 export const Composition = p => { (globalThis.__tramaComposiciones ??= []).push(p); return null };
 export const Still = p => { (globalThis.__tramaComposiciones ??= []).push({...p, durationInFrames:1, fps:30, still:true}); return null };
-export const Folder = ({children}) => children;`;
-      const result = await compilarConAutoCorreccion(esbuild, {
+export const Folder = ({children}) => children;
+// Remotion forbids getInputProps() inside a <Player>; a composition that asks for render options gets none here.
+export const getInputProps = () => ({});`;
+      const result = await compilarVistaPrevia(esbuild, {
         stdin: { contents: readFileSync(join(motorDir, 'motor-pagina.jsx'), 'utf8'), resolveDir: folder, loader: 'jsx' },
         absWorkingDir: folder, bundle: true, write: false, format: 'iife', platform: 'browser', jsx: 'automatic',
         define: { 'process.env.NODE_ENV': '"production"' }, logLevel: 'silent',
