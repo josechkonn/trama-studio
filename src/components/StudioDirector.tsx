@@ -1,10 +1,12 @@
 import { useCodex, useAntigravity, effortLabel, type CodexModel } from '../hooks/useCodex';
 import { useClaudeCode } from '../hooks/useClaudeCode';
 import { animateCanvas } from '../canvasAnimation';
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useLayoutEffect } from 'react';
 import { EstiloPropioCreator } from './EstiloPropioCreator';
 import { SelectorEstilos } from './estilos/SelectorEstilos';
-import { FichasEstilos } from './estilos/FichasEstilos';
+import { FichasEstilos, nombreDeEstilo } from './estilos/FichasEstilos';
+import { EstilosRapidos, MarcaFondo, TendenciasInicio } from './estilos/InicioEstudio';
+import { Flecha, PASTILLA, PASTILLA_ACTIVA, PASTILLA_ICONO } from './produccion/Pastilla';
 import { PermisosMcp } from './estilos/PermisosMcp';
 import { GuardarEstilo } from './estilos/GuardarEstilo';
 import { pedirEstilos, useTrabajosEstilo } from '../useTrabajosEstilo';
@@ -30,6 +32,7 @@ import {
   CheckCircle2,
   Cpu,
   MessageSquare,
+  Square,
   X,
   Lightbulb,
   ArrowRight,
@@ -52,10 +55,7 @@ import {
   AlertCircle,
   Palette,
   Plus,
-  Flame,
   Wand2,
-  Settings2,
-  TrendingUp,
   Video,
   Loader2
 } from 'lucide-react';
@@ -1381,33 +1381,15 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
     setExpandedThinking(prev => ({ ...prev, [msgId]: !prev[msgId] }));
   };
 
-  // Drag-to-scroll horizontal sin scrollbar visible
-  const scrollContainerRef = useRef<HTMLDivElement>(null);
-  const [isDragging, setIsDragging] = useState(false);
-  const [startX, setStartX] = useState(0);
-  const [scrollLeftState, setScrollLeftState] = useState(0);
-
-  const handleMouseDown = (e: React.MouseEvent) => {
-    if (!scrollContainerRef.current) return;
-    setIsDragging(true);
-    setStartX(e.pageX - scrollContainerRef.current.offsetLeft);
-    setScrollLeftState(scrollContainerRef.current.scrollLeft);
-  };
-
-  const handleMouseLeave = () => setIsDragging(false);
-  const handleMouseUp = () => setIsDragging(false);
-
-  const handleMouseMove = (e: React.MouseEvent) => {
-    if (!isDragging || !scrollContainerRef.current) return;
-    e.preventDefault();
-    const x = e.pageX - scrollContainerRef.current.offsetLeft;
-    const walk = (x - startX) * 1.5;
-    scrollContainerRef.current.scrollLeft = scrollLeftState - walk;
-  };
-
-  const handleCardClick = (recText: string) => {
-    setInputText(recText);
-  };
+  const cajaTexto = useRef<HTMLTextAreaElement>(null);
+  // The box grows with the text up to its max height, then scrolls.
+  useLayoutEffect(() => {
+    const t = cajaTexto.current;
+    if (!t) return;
+    t.style.height = 'auto';
+    t.style.height = `${t.scrollHeight}px`;
+  }, [inputText, project.messages?.length, activos.length]);
+  const abrirEstilos = () => { recargarEstilos(); setSelectorAbierto(true); };
 
   const { status: codexStatus } = useCodex();
   const { status: claudeStatus } = useClaudeCode();
@@ -1520,17 +1502,17 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
   const soloChat = hasMessages && !project.ideaData && !project.guionData && !project.videoGenerado && !project.videoPropio?.croquis && !project.vozGenerada && project.estilo === 'libre';
 
   // Renderizador del Selector de Motor de IA con Capacidad (Independiente por ubicación: input, chat-header, stage-header)
-  const renderAiSelector = (placement: 'input' | 'chat-header' | 'stage-header' = 'input') => {
+  const renderAiSelector = (placement: 'input' | 'chat-header' | 'stage-header' = 'input', compacto = false) => {
     const isOpen = activeAiMenu === placement;
     const isCompact = placement !== 'input';
     const menuPositionClass =
       placement === 'input'
-        ? 'bottom-full left-0 mb-2'
+        ? 'bottom-full right-0 mb-2'
         : placement === 'chat-header'
           ? 'top-full left-0 mt-2'
           : 'top-full right-0 mt-2';
     const subMenuPositionClass =
-      placement === 'stage-header'
+      placement !== 'chat-header'
         ? 'right-full top-0 mr-1.5'
         : 'left-full top-0 ml-1.5';
 
@@ -1542,23 +1524,14 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
             setActiveAiMenu(isOpen ? null : placement);
             setHoveredModelId(null);
           }}
-          className={`rounded-control border flex items-center gap-1.5 transition-colors font-medium ${
-            isCompact
-              ? 'px-2 py-1 text-[12px]'
-              : 'px-2.5 py-1.5 text-[12px]'
-          } ${
-            isOpen
-              ? 'bg-slate-800 text-slate-100 border-slate-500'
-              : 'border-slate-700 text-slate-200 hover:border-slate-500'
-          }`}
-          title="Cambiar Motor de IA y Capacidad de Razonamiento"
+          aria-expanded={isOpen}
+          className={`${PASTILLA} ${isOpen ? PASTILLA_ACTIVA : ''}`}
+          title="Modelo de IA y nivel de razonamiento"
         >
-          <Cpu className="w-3.5 h-3.5 text-slate-400" />
-          <span className="font-semibold text-[11px]">{currentModelObj.shortName}</span>
-          <span className="text-[12px] text-slate-400">
-            {effortLabel(aiCapacity) || 'Predeterminado'}
-          </span>
-          <ChevronDown className={`w-3 h-3 text-slate-400 ${isOpen ? 'rotate-180' : ''}`} />
+          {!compacto && <Cpu className={PASTILLA_ICONO} />}
+          <span>{currentModelObj.shortName}</span>
+          {!compacto && <span className="text-slate-400">{effortLabel(aiCapacity) || 'Predeterminado'}</span>}
+          <Flecha abierta={isOpen} />
         </button>
 
         {/* Popover de Modelos */}
@@ -1567,14 +1540,6 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
             onMouseLeave={() => setHoveredModelId(null)}
             className={`absolute ${menuPositionClass} w-72 rounded-2xl bg-dark-card border border-slate-600/90 shadow-[0_25px_60px_-15px_rgba(0,0,0,0.95)] ring-1 ring-white/10 p-2 z-50 animate-fadeIn space-y-1.5 select-none`}
           >
-            <div className="flex items-center justify-between pb-1.5 border-b border-slate-700/80 px-2 pt-1">
-              <span className="text-[11px] font-bold text-slate-300 flex items-center space-x-1.5">
-                <Cpu className="w-3.5 h-3.5 text-amber-400" />
-                <span>Motor de IA</span>
-              </span>
-              <span className="text-[11px] text-amber-400 font-mono font-bold">Antigravity · Codex · Claude</span>
-            </div>
-
             <div className="max-h-[min(60vh,440px)] overflow-y-auto pr-0.5 space-y-2.5 [scrollbar-width:thin]">
               {gruposModelos.map((g) => {
                 const abierto = !!gruposAbiertos[g.id];
@@ -1647,7 +1612,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
 
   // Renderizador unificado y reutilizable de la cápsula de prompt input
   const renderInputCapsule = (isSidebar: boolean = false) => (
-    <div className={`relative w-full rounded-xl border transition-colors p-3 flex flex-col space-y-2.5 ${
+    <div className={`relative w-full rounded-xl border transition-colors flex flex-col ${isSidebar ? 'p-2 space-y-1.5' : 'p-3 space-y-2.5'} ${
       darkMode 
         ? 'bg-dark-card border-dark-border focus-within:border-dark-border-strong' 
         : 'bg-white border-zinc-300 focus-within:border-zinc-400'
@@ -1784,8 +1749,8 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
         </div>
       )}
 
-      <MenuMenciones opciones={menciones} indice={indiceMencion} arriba={isSidebar} darkMode={darkMode} onElegir={elegirMencion} />
-      <FichasEstilos activos={activos} catalogo={catalogo} darkMode={darkMode} onPrincipal={(ref) => cambiarEstilos((l) => hacerPrincipal(l, ref))} onQuitar={(ref) => cambiarEstilos((l) => l.filter((x) => x.id !== ref))} onAbrir={() => setSelectorAbierto(true)} />
+      <MenuMenciones opciones={menciones} indice={indiceMencion} arriba darkMode={darkMode} onElegir={elegirMencion} />
+      {(!isSidebar || activos.length > 1) && <FichasEstilos activos={activos} catalogo={catalogo} darkMode={darkMode} onPrincipal={(ref) => cambiarEstilos((l) => hacerPrincipal(l, ref))} onQuitar={(ref) => cambiarEstilos((l) => l.filter((x) => x.id !== ref))} onAbrir={() => setSelectorAbierto(true)} />}
       <PermisosMcp activos={activos} darkMode={darkMode} />
       {!activos.length && project.videoGenerado && (
         <div className={`flex items-center gap-2 pb-1 text-xs ${darkMode ? 'text-[#A1A1AA]' : 'text-[#575760]'}`}>
@@ -1795,18 +1760,11 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
           {errorEstilo && <span role="alert" className="text-amber-500 truncate">{errorEstilo}</span>}
         </div>
       )}
-      {/* Fila Superior: Adjuntar + Input Texto (100% ancho) + Enviar/Detener */}
-      <div className="flex items-center space-x-2 w-full">
-        <ControlAdjuntos
-          adjuntos={cap.entradas.adjuntos}
-          cantidad={project.imagenesAdjuntas?.length || 0}
-          inputRef={fileInputRef}
-          onChange={handleFileUpload}
-        />
-
         {/* Input de Texto (Soporta Steering en mitad del turno estilo TRAMA Jn) */}
-        <input
-          type="text"
+        <textarea
+          ref={cajaTexto}
+          rows={isSidebar || activos.length ? 1 : 2}
+          aria-label="Mensaje"
           value={inputText}
           onChange={(e) => { setInputText(e.target.value); setMencionCerrada(false); setIndiceMencion(0); }}
           onKeyDown={(e) => {
@@ -1825,9 +1783,27 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
               ? 'Enter le llega ya, en mitad del turno'
               : cap.placeholder ?? (hasMessages ? 'Responde o pide un cambio' : 'Cuenta tu idea')
           }
-          className="flex-1 bg-transparent border-none text-xs md:text-sm text-slate-100 placeholder-slate-400 focus:outline-none px-2 min-w-0"
+          className="block w-full resize-none bg-transparent border-none text-[14px] leading-[22px] text-slate-100 placeholder-slate-400 focus:outline-none focus-visible:outline-none px-2 pt-1 max-h-[176px] overflow-y-auto"
         />
 
+      {/* What the message is about on the left; who answers and sending on the right. The side chat puts it all in one group. */}
+      <div className={isSidebar ? 'flex flex-wrap items-center gap-0.5' : 'flex flex-col gap-2'}>
+      <div className={isSidebar ? 'contents' : 'flex flex-wrap items-center gap-1'}>
+        <ControlAdjuntos adjuntos={cap.entradas.adjuntos} cantidad={project.imagenesAdjuntas?.length || 0} inputRef={fileInputRef} onChange={handleFileUpload} />
+        <button type="button" onClick={abrirEstilos} aria-haspopup="dialog" aria-label="Estilos" title="Estilos" className={`${PASTILLA} ${isSidebar && activos.length === 1 ? PASTILLA_ACTIVA : ''}`}>
+          <Plus className={PASTILLA_ICONO} /><span className="truncate max-w-[92px]">{isSidebar && activos.length === 1 ? nombreDeEstilo(catalogo, activos[0].id) : 'Estilos'}</span>
+        </button>
+
+        {/* Botón Activar / Desactivar Modo Creador de Contenido */}
+        {cap.controles.modoCreador && (
+          <ToggleModoCreador compacto={isSidebar} activo={Boolean(project.modoCreador)} onToggle={toggleModoCreador} />
+        )}
+        {cap.controles.modoCreador && project.modoCreador && (
+          <SelectorCuentaTikTok cuentas={creadorEstado?.cuentas || []} valor={project.creadorCuentaId || creadorEstado?.cuentaId || ''} onChange={elegirCuentaTikTok} />
+        )}
+
+        <div className={`ml-auto flex items-center gap-1.5 ${isSidebar ? 'order-last' : ''}`}>
+          {renderAiSelector('input', isSidebar)}
         {/* Si está corriendo y hay texto escrito, mostrar botón ↑ (Enviar ya, en mitad del turno) junto a ■ Detener */}
         {isGenerating ? (
           <div className="flex items-center space-x-1.5 flex-shrink-0">
@@ -1835,19 +1811,19 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
               <button
                 type="button"
                 onClick={() => handleSend()}
-                className="w-8 h-8 rounded-xl bg-trama-500 text-[#F4F1EC] hover:bg-amber-400 transition-colors flex items-center justify-center shadow-md font-semibold text-sm"
+                className="w-8 h-8 grid place-items-center rounded-control bg-trama-500 text-[#F4F1EC] hover:bg-trama-600 transition-colors"
                 title="Enviar ya, en mitad del turno (Enter)"
               >
-                ↑
+                <Send className="w-4 h-4" />
               </button>
             )}
             <button
               type="button"
               onClick={() => onStopGeneration?.()}
-              className="w-8 h-8 rounded-xl bg-red-500/20 text-red-400 hover:bg-red-500/30 transition-colors flex items-center justify-center shadow-sm font-bold text-xs"
+              className="w-8 h-8 grid place-items-center rounded-control bg-slate-800 text-slate-100 hover:bg-slate-700 transition-colors"
               title="Detener respuesta"
             >
-              ■
+              <Square className="w-3 h-3 fill-current" />
             </button>
           </div>
         ) : (
@@ -1855,31 +1831,18 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
             type="button"
             onClick={() => handleSend()}
             disabled={!inputText.trim() && (!project.imagenesAdjuntas || project.imagenesAdjuntas.length === 0)}
-            className="p-2 rounded-xl bg-trama-500 text-[#F4F1EC] disabled:opacity-40 hover:bg-amber-400 transition-colors flex-shrink-0 shadow-md font-bold"
+            className="w-8 h-8 grid place-items-center rounded-control bg-trama-500 text-[#F4F1EC] hover:bg-trama-600 disabled:bg-slate-800 disabled:text-slate-500 transition-colors flex-shrink-0"
+            aria-label="Enviar"
             title="Enviar (Enter)"
           >
             <Send className="w-4 h-4" />
           </button>
         )}
+        </div>
       </div>
 
-      {/* Fila Inferior (Abajo): Selector de IA siempre abajo + Modo Creador + [3D Tripo, Formato, Duración, Voz en pantalla inicial] */}
-      <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-800/80 text-[11px]">
-        {/* Selector de IA ubicado en la barra inferior debajo del input */}
-        {renderAiSelector('input')}
-
-        <button type="button" onClick={() => { recargarEstilos(); setSelectorAbierto(true); }} aria-haspopup="dialog" className="px-2.5 py-1.5 rounded-control border border-slate-700 text-slate-400 hover:border-slate-500 hover:text-slate-200 flex items-center gap-1.5 transition-colors font-medium">
-          <Plus className="w-3.5 h-3.5" />Estilos
-        </button>
-
-        {/* Botón Activar / Desactivar Modo Creador de Contenido */}
-        {cap.controles.modoCreador && (
-          <ToggleModoCreador activo={Boolean(project.modoCreador)} onToggle={toggleModoCreador} />
-        )}
-        {cap.controles.modoCreador && project.modoCreador && (
-          <SelectorCuentaTikTok cuentas={creadorEstado?.cuentas || []} valor={project.creadorCuentaId || creadorEstado?.cuentaId || ''} onChange={elegirCuentaTikTok} />
-        )}
-
+      {/* Settings of the video. */}
+      <div className={isSidebar ? 'contents' : `flex flex-wrap items-center gap-1 pt-2 border-t ${darkMode ? 'border-dark-border' : 'border-light-border'}`}>
         {!isSidebar && (
           <>
           {/* Selector de Modo 3D Tripo (bajo feature flag FEATURE_FLAGS.tripoAi) */}
@@ -1954,6 +1917,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
           valores={{ ...valoresCamposPorDefecto(cap), ...(project.camposEstilo || {}) }}
           onChange={(id, valor) => setProject(prev => ({ ...prev, camposEstilo: { ...(prev.camposEstilo || {}), [id]: valor } }))}
         />
+      </div>
       </div>
     </div>
   );
@@ -2633,120 +2597,21 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
         /* ======================================================== */
         /* ESTADO INICIAL HERO CUANDO NO HAY MENSAJES (FULL WIDTH)  */
         /* ======================================================== */
-        <div className="flex-1 flex flex-col justify-between h-full overflow-y-auto">
-          <div className="flex-1 flex flex-col items-center justify-center p-6 max-w-5xl mx-auto w-full animate-fadeIn">
-            <div className="w-full max-w-[680px]">{renderInputCapsule(false)}</div>
-          </div>
-
-          {/* Franja de estado del Modo Creador cuando está encendido */}
-          {project.modoCreador && (
-            <div className="w-full max-w-5xl mx-auto px-6 mb-2 animate-fadeIn">
-              <div className={`rounded-panel border px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs ${
-                darkMode
-                  ? 'border-trama-500/35 bg-dark-card text-[#F4F1EC]'
-                  : 'border-trama-600/30 bg-light-card text-[#141417]'
-              }`}>
-                <div className="flex flex-wrap items-center gap-2 min-w-0">
-                  <span className={`inline-flex items-center gap-1.5 font-semibold ${darkMode ? 'text-trama-400' : 'text-trama-600'}`}>
-                    <Flame className="w-3.5 h-3.5" />
-                    Modo Creador activo
-                  </span>
-                  <span className={darkMode ? 'text-[#63636E]' : 'text-[#8A8A94]'}>·</span>
-                  <span className={`truncate ${darkMode ? 'text-[#A1A1AA]' : 'text-[#575760]'}`}>
-                    {creadorEstado?.nicho?.nombre
-                      ? <>Nicho: <strong className={darkMode ? 'text-[#F4F1EC]' : 'text-[#141417]'}>{creadorEstado.nicho.nombre}</strong></>
-                      : 'Sin nicho fijo (deducirá tendencias desde tu tema)'}
-                  </span>
-                  {creadorEstado?.tiktok?.conectado && (
-                    <>
-                      <span className={darkMode ? 'text-[#63636E]' : 'text-[#8A8A94]'}>·</span>
-                      <span className={`font-medium inline-flex items-center gap-1 ${darkMode ? 'text-emerald-400' : 'text-emerald-700'}`}>
-                        <TrendingUp className="w-3 h-3" />
-                        TikTok {creadorEstado.tiktok.handle}
-                        {creadorEstado.cuentaPropiaResumen?.analisis?.tieneDatos
-                          ? ` (mediana ${creadorEstado.cuentaPropiaResumen.analisis.medianaVistas.toLocaleString('es')})`
-                          : ''}
-                      </span>
-                    </>
-                  )}
-                  {(creadorEstado?.cuentaPropiaResumen?.analisis?.alertasFatiga?.length || 0) > 0 && (
-                    <span
-                      className={`px-2 py-0.5 rounded-clip border text-[11px] font-semibold ${
-                        darkMode
-                          ? 'bg-trama-500/15 text-trama-300'
-                          : 'bg-trama-600/10 text-trama-700'
-                      }`}
-                      title={creadorEstado?.cuentaPropiaResumen?.analisis?.alertasFatiga?.[0]?.mensaje}
-                    >
-                      Fatiga de fórmula detectada
-                    </span>
-                  )}
-                </div>
-                <div className="flex items-center gap-2 flex-shrink-0">
-                  <span className={`text-[11px] hidden sm:inline ${darkMode ? 'text-[#A1A1AA]' : 'text-[#575760]'}`}>
-                    Te recomendará tema y fórmula antes de producir
-                  </span>
-                  {onOpenCreadorSettings && (
-                    <button
-                      type="button"
-                      onClick={async () => { if (creadorEstado?.cuentaId) await activarCuentaTikTok(creadorEstado.cuentaId); onOpenCreadorSettings(); }}
-                      className="px-2.5 py-1 rounded-lg bg-slate-800/90 hover:bg-slate-700 border border-slate-700 text-slate-200 text-[11px] font-semibold inline-flex items-center gap-1 transition-colors"
-                    >
-                      <Settings2 className="w-3 h-3 text-amber-400" />
-                      Configurar
-                    </button>
-                  )}
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* Sugerencias en Arrastre Horizontal (si Modo Creador está ON y hay tendencias detectadas, las prioriza) */}
-          <div className="w-full max-w-5xl mx-auto px-6 mb-2 relative group">
-
-            <div 
-              ref={scrollContainerRef}
-              onMouseDown={handleMouseDown}
-              onMouseLeave={handleMouseLeave}
-              onMouseUp={handleMouseUp}
-              onMouseMove={handleMouseMove}
-              onWheel={(e) => {
-                if (scrollContainerRef.current) {
-                  scrollContainerRef.current.scrollLeft += e.deltaY;
-                }
-
-              }}
-              className={`flex items-center space-x-2 overflow-x-auto no-scrollbar py-2 px-3 select-none ${
-                isDragging ? 'cursor-grabbing' : 'cursor-grab'
-              }`}
-            >
-              {(() => {
-                const tendenciasChips = project.modoCreador
-                  ? [
-                      ...(creadorEstado?.ultimoPulsoResumen?.topClusters || []).map((c) => `Tendencia (${c.outlierMax}x): ${c.tema}`),
-                      ...(creadorEstado?.ultimoPulsoResumen?.topCisnes || []).map((c) => `Cisne negro (${c.outlierMax}x): ${c.tema}`),
-                      ...(creadorEstado?.ultimoPulsoResumen?.senalesExternas || []).slice(0, 3).map((s) => `Noticia: ${s.titulo}`)
-                    ]
-                  : [];
-                const lista = tendenciasChips;
-                return lista.map((rec, idx) => (
-                  <button
-                    key={idx}
-                    type="button"
-                    onClick={() => handleCardClick(rec.replace(/^(?:🔥 Tendencia \([^)]+\): |⚡ Cisne negro \([^)]+\): |Noticia: )/, ''))}
-                    className={`flex-shrink-0 px-3.5 py-1.5 rounded-control text-xs font-medium border transition-colors active:scale-[0.98] ${
-                      darkMode
-                        ? 'text-[#A1A1AA] hover:text-[#F4F1EC] bg-dark-card hover:bg-dark-elevated border-dark-border hover:border-trama-500/50'
-                        : 'text-[#575760] hover:text-[#141417] bg-light-card hover:bg-light-elevated border-light-border hover:border-trama-600/50'
-                    }`}
-                  >
-                    {rec}
-                  </button>
-                ));
-              })()}
+        <div className="flex-1 min-h-0 flex flex-col">
+          <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar flex flex-col">
+            <div className="my-auto w-full max-w-[760px] mx-auto px-6 py-6 flex flex-col gap-7">
+              <MarcaFondo darkMode={darkMode} />
+              <EstilosRapidos catalogo={catalogo} activos={activos} darkMode={darkMode} onAlternar={alternar} onVerTodos={abrirEstilos} />
+              {cap.controles.modoCreador && project.modoCreador && (
+                <TendenciasInicio
+                  estado={creadorEstado} darkMode={darkMode}
+                  onElegir={(tema) => { setInputText(tema); cajaTexto.current?.focus(); }}
+                  onConfigurar={onOpenCreadorSettings && (async () => { if (creadorEstado?.cuentaId) await activarCuentaTikTok(creadorEstado.cuentaId); onOpenCreadorSettings(); })}
+                />
+              )}
             </div>
           </div>
-
+          <div className="flex-shrink-0 w-full max-w-[760px] mx-auto px-6 pt-2 pb-5">{renderInputCapsule(false)}</div>
         </div>
       )}
 

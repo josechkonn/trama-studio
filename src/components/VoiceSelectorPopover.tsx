@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect, useMemo } from 'react';
+import { Flecha, PASTILLA, PASTILLA_ACTIVA, PASTILLA_ICONO } from './produccion/Pastilla';
 import {
   Mic,
   ChevronDown,
@@ -221,34 +222,31 @@ export const VoiceSelectorPopover: React.FC<VoiceSelectorPopoverProps> = ({
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
-        className={`rounded-control border flex items-center gap-1.5 transition-colors font-medium px-2.5 py-1.5 text-[12px] ${
-          open
-            ? 'bg-slate-800 text-slate-100 border-slate-500'
-            : 'border-slate-700 text-slate-200 hover:border-slate-500'
-        }`}
+        aria-expanded={open}
+        className={`${PASTILLA} ${open ? PASTILLA_ACTIVA : ''}`}
         title="Elegir motor y voz (VoiceStudio local, ElevenLabs v4, Google AI Studio o Audio propio)"
       >
-        <Mic className={`w-3.5 h-3.5 ${activeMode === 'voicestudio' ? 'text-emerald-400' : 'text-slate-400'}`} />
-        <span className="font-semibold text-[11px] max-w-[110px] truncate">{currentVoiceName}</span>
-        <span className="text-slate-500">·</span>
-        <span className="text-[11px] text-slate-400 font-medium">
-          {providerBadge.label}
-        </span>
-        <ChevronDown className={`w-3 h-3 text-slate-400 transition-transform ${open ? 'rotate-180' : ''}`} />
+        <Mic className={PASTILLA_ICONO} />
+        <span className="max-w-[110px] truncate">{currentVoiceName}</span>
+        <Flecha abierta={open} />
       </button>
 
       {open && (
         <div
           className={`absolute ${menuPositionClass} w-80 rounded-2xl bg-dark-card border border-slate-600/90 shadow-[0_25px_60px_-15px_rgba(0,0,0,0.95)] ring-1 ring-white/10 p-2.5 z-50 animate-fadeIn space-y-2 select-none`}
         >
-          {/* Cabecera estilo Selector de IA */}
-          <div className="flex items-center justify-between pb-1.5 border-b border-slate-700/80 px-1.5 pt-0.5">
-            <span className="text-[11px] font-bold text-slate-300 flex items-center space-x-1.5">
-              <Mic className="w-3.5 h-3.5 text-amber-400" />
-              <span>Motor de Voz</span>
-            </span>
-            <div className="flex items-center space-x-1.5">
-              <span className="text-[11px] text-emerald-400 font-mono font-bold">Local · Eleven · Google</span>
+          {/* Buscador rápido */}
+          <div className="flex items-center gap-1">
+          <div className="relative flex-1 px-0.5">
+            <Search className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Buscar voz"
+              className="w-full pl-8 pr-2.5 py-1.5 rounded-xl bg-light-elevated dark:bg-dark-elevated border border-slate-800 text-[11px] text-slate-100 placeholder-slate-500 outline-none focus:border-slate-500/70"
+            />
+          </div>
               {onOpenVozSettings && (
                 <button
                   type="button"
@@ -256,25 +254,13 @@ export const VoiceSelectorPopover: React.FC<VoiceSelectorPopoverProps> = ({
                     setOpen(false);
                     onOpenVozSettings();
                   }}
-                  className="p-1 rounded-lg text-slate-400 hover:text-amber-300 hover:bg-slate-800 transition-colors"
-                  title="Configurar conectores de voz"
+                  aria-label="Configurar voces"
+                  className="w-8 h-8 flex-shrink-0 grid place-items-center rounded-control text-slate-400 hover:text-slate-100 hover:bg-slate-800 transition-colors"
+                  title="Configurar voces"
                 >
                   <Settings2 className="w-3.5 h-3.5" />
                 </button>
               )}
-            </div>
-          </div>
-
-          {/* Buscador rápido */}
-          <div className="relative px-0.5">
-            <Search className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type="text"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Buscar voz (Bity, Achird, Kore…)"
-              className="w-full pl-8 pr-2.5 py-1.5 rounded-xl bg-light-elevated dark:bg-dark-elevated border border-slate-800 text-[11px] text-slate-100 placeholder-slate-500 outline-none focus:border-amber-400/70"
-            />
           </div>
 
           {/* Lista agrupada por proveedor */}
