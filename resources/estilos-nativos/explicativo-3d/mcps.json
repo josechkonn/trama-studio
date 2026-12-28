@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "mcps": [
+    {
+      "id": "sonido-trama",
+      "tipo": "trama",
+      "obligatorio": false
+    }
+  ]
+}

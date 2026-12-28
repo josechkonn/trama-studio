@@ -37,6 +37,13 @@ import {
   sincronizarGrafoMemoria
 } from './creador/grafo-memoria.mjs';
 import { leerConfigCreador, leerCuentaPropia } from './creador/config.mjs';
+import {
+  CUENTA_PRINCIPAL,
+  conCuentaCreador,
+  cuentaCreadorActual,
+  cuentaEnContexto,
+  filtroProyectosDeCuenta
+} from './creador/cuentas.mjs';
 import { bloqueDecisionesParaPrompt } from './laboratorio/decisiones.mjs';
 
 const CARPETAS_BASE = [
@@ -112,8 +119,10 @@ function escaparYaml(v = '') {
   return s;
 }
 
+/** Vault of the TikTok account in use. The first account keeps `memoria-vault`; the others have a sibling folder. */
 export function rutaBovedaMemoria(workspaceRoot) {
-  return join(workspaceRoot, 'memoria-vault');
+  const cuenta = cuentaEnContexto() || CUENTA_PRINCIPAL;
+  return join(workspaceRoot, cuenta === CUENTA_PRINCIPAL ? 'memoria-vault' : `memoria-vault-${cuenta}`);
 }
 
 function asegurarRutaEnBoveda(vaultRoot, relPath) {
@@ -325,6 +334,12 @@ function escribirNotaAutoSiCorresponde(absPath, contenidoBase) {
   return { escrita: true, preservada: false };
 }
 
+/** Ending (`-xxxxxx.md`) of the note of a TRAMA project; see nombreArchivoVideo. */
+function sufijoNotaProyecto(proyectoId) {
+  const id = String(proyectoId).startsWith('proj_') ? String(proyectoId) : `proj_${proyectoId}`;
+  return `-${createHash('sha1').update(`vid:trama:${id.replace(/[^a-zA-Z0-9_-]/g, '')}`).digest('hex').slice(0, 6)}.md`.slice(-9);
+}
+
 function nombreArchivoVideo(nodo) {
   const hashCorto = createHash('sha1').update(String(nodo.id || nodo.etiqueta)).digest('hex').slice(0, 6);
   const slug = slugArchivoMd(nodo.etiqueta || 'video', 'video').slice(0, 52);
@@ -339,7 +354,11 @@ function nombreArchivoHub(etiqueta, fallback = 'hub') {
  * Sincroniza el grafo de memoria + TODOS los proyectos de TRAMA Studio + cuenta propia TikTok
  * en archivos Markdown reales (.md) dentro de `<workspaceRoot>/memoria-vault/`.
  */
-export function sincronizarBovedaMarkdown({ workspaceRoot, appSupportDir }) {
+export function sincronizarBovedaMarkdown(opciones) {
+  return conCuentaCreador(cuentaCreadorActual(opciones.appSupportDir), () => sincronizarBovedaDeCuenta(opciones));
+}
+
+function sincronizarBovedaDeCuenta({ workspaceRoot, appSupportDir }) {
   if (!workspaceRoot) throw new Error('Falta workspaceRoot para sincronizar la bóveda de memoria.');
   const vaultRoot = rutaBovedaMemoria(workspaceRoot);
   for (const c of CARPETAS_BASE) mkdirSync(join(vaultRoot, c), { recursive: true });
@@ -1225,7 +1244,11 @@ export function eliminarNotaMarkdown(workspaceRoot, relPath) {
  * Construye un bloque compacto (~250–420 tokens) de memoria compartida desde la bóveda .md
  * para inyectar en TODOS los videos de TRAMA Studio (clásicos y Estilo Libre, con o sin Modo Creador).
  */
-export function construirContextoMemoriaCompacto({
+export function construirContextoMemoriaCompacto(opciones = {}) {
+  return conCuentaCreador(cuentaCreadorActual(opciones.appSupportDir), () => contextoDeCuenta(opciones));
+}
+
+function contextoDeCuenta({
   tema = '',
   estilo = '',
   proyectoIdActual = '',
@@ -1260,6 +1283,10 @@ export function construirContextoMemoriaCompacto({
   }
 
   const mapa = construirMapaBoveda({ workspaceRoot });
+  // Notes of videos that now belong to another account stay on disk but never reach this account's prompts.
+  const esDeEstaCuenta = filtroProyectosDeCuenta(appSupportDir);
+  const ajenas = new Set([...leerProyectosTramaDetallados(workspaceRoot).keys()].filter((id) => !esDeEstaCuenta(id)).map(sufijoNotaProyecto));
+  if (ajenas.size) mapa.notas = mapa.notas.filter((n) => n.carpeta !== 'Videos TRAMA' || !ajenas.has(n.path.slice(-9)));
   if (!mapa.totalNotas) return conDecisiones({ texto: '', tokens: 0, notasUsadas: 0, ahorroTokensPct: 0 });
 
   const temasConsulta = new Set(extraerTemasNormalizados(tema, 10));

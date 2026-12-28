@@ -65,6 +65,46 @@ export interface CreadorNichoConfig {
   watchlist: string[];
   umbralOutlier: number;
   cadenciaPulso: 'diario' | 'manual';
+  /** What the creator says about the account, in their own words. */
+  relato: string;
+  /** Rules learned from the results of the account. */
+  estrategia: string[];
+  /** Lets new results adjust the niche on their own. */
+  evolucionAuto: boolean;
+}
+
+export interface CreadorCuenta {
+  id: string;
+  activa: boolean;
+  principal: boolean;
+  conectado: boolean;
+  handle: string;
+  nombrePerfil: string;
+  seguidores: number;
+  nicho: string;
+}
+
+export interface CreadorAnalisisEstado {
+  activo: boolean;
+  tipo: string;
+  pasos: { clave: string; texto: string; estado: 'pendiente' | 'activo' | 'listo' | 'error'; detalle?: string }[];
+  resumen: string;
+  aviso: string;
+  conIA: boolean;
+  terminado: string | null;
+}
+
+export interface CreadorAprendizaje {
+  creados: number;
+  medidos: number;
+  videos: {
+    proyectoId: string;
+    titulo: string;
+    formula: string;
+    fecha: string;
+    resultado: { url: string; vistas: number; ratio: number; guardadosPct: number; nivel: 'funciono' | 'normal' | 'flojo' } | null;
+  }[];
+  ajustes: { id: string; fecha: string; motivo: string; resumen: string; despues: Record<string, unknown> }[];
 }
 
 export interface CreadorTikTokCuenta {
@@ -228,6 +268,10 @@ export interface CreadorGrafoComprobacion {
 
 export interface CreadorEstadoPublico {
   listo: boolean;
+  cuentaId: string;
+  cuentas: CreadorCuenta[];
+  analisis?: CreadorAnalisisEstado;
+  aprendizaje?: CreadorAprendizaje;
   conectandoChrome?: boolean;
   conectandoStudio?: boolean;
   studioSync?: { activo: boolean; fase: string; error: string; aviso: string; terminado: string | null };
@@ -364,6 +408,11 @@ export interface ProjectScene {
   queHacer?: string;
   enEdicion?: string;
   palabras: number;
+  /** Reference of the style the director proposes for the scene, and why. */
+  estilo?: string;
+  motivoEstilo?: string;
+  estiloPedido?: boolean;
+  tomas?: { locucion: string; direccionVisual?: string; estilo?: string; motivoEstilo?: string }[];
 }
 
 export interface ProjectGuion {
@@ -373,6 +422,8 @@ export interface ProjectGuion {
   ppm: number;
   escenas: ProjectScene[];
   textoCompletoMd: string;
+  /** Several styles: captions over the whole video, only when the user asks. */
+  subtitulos?: boolean;
   character?: {
     name?: string;
     sourcePath?: string;
@@ -622,10 +673,45 @@ export interface EstiloPropio {
   actualizado?: string;
 }
 
+/** A style active in a project. The first one of the list is the main style. */
+export interface EstiloActivo { id: string; version?: string }
+/** What was decided when a video was asked for with no active style. `nuevo` is the look the AI created for it. */
+export interface EleccionEstilos { origen: 'ia' | 'usuario'; refs: string[]; motivo?: string; nuevo?: { nombre: string; direccion: string } }
+/** Which style makes a take, who decided it and why. */
+export interface RepartoEstilo { tomaId: string; escenaId?: string; estiloId: string; origen: 'usuario' | 'ia'; motivo?: string }
+/** A style as the catalogue lists it (GET /api/estilos/catalogo). */
+export interface EstiloCatalogo {
+  ref: string;
+  id: string;
+  clase: 'fabrica' | 'paquete' | 'visual';
+  motor: VideoStyleId;
+  motorBase: string;
+  nombre: string;
+  descripcion: string;
+  version: string;
+  categoria: string;
+  palabrasClave: string[];
+  estado: 'borrador' | 'verificado';
+  identidad: { fondo?: string; texto?: string; acento?: string; tipografia?: string };
+  ficha: { paraQue: string; domina: string[]; evita: string };
+  capacidades: string[];
+  skills: string[];
+  mcps: { id: string; tipo: 'trama' | 'externo'; obligatorio: boolean; comando?: string; args?: string[]; secretos?: string[]; herramientas?: string[]; paraQue?: string }[];
+  /** Clips to preview it: samples of the style first, then videos made with it. */
+  muestras: { url: string; foto: string; titulo?: string }[];
+  /** False while its engine cannot make single takes for a video with several styles. */
+  combinable: boolean;
+  verificacion?: { fecha: string; tema: string; pasa: boolean; motivo?: string };
+}
+
 export interface VideoProject {
   id: string;
   titulo: string;
   estilo: VideoStyleId;
+  /** Active styles, main one first; empty = free creation. The three fields below are derived from it. */
+  estilos?: EstiloActivo[];
+  repartoEstilos?: RepartoEstilo[];
+  eleccionEstilos?: EleccionEstilos;
   /** Estilo visual propio del usuario (solo con el motor Flujo): el video usa su look fijo. */
   estiloPropioId?: string;
   /** Laboratorio style package (estilos-usuario/<id>) that directs the production. */
@@ -659,6 +745,8 @@ export interface VideoProject {
   elevenLabsModel?: string;
   voiceStudioVoiceId?: string;
   archivoVozPropio?: string;
+  /** false: the creator prefers their recording as it is, without the studio voice. */
+  vozEstudio?: boolean;
   imagenesAdjuntas: string[];
   renderPath?: string;
   portadaPath?: string;
@@ -692,6 +780,8 @@ export interface VideoProject {
   workTimeEntries?: WorkTimeEntry[];
   /** Modo Creador de Contenido: activa investigación de tendencias, análisis de cuenta TikTok propia y recomendaciones pre-video. */
   modoCreador?: boolean;
+  /** TikTok account this video is made for; projects without it belong to the first account. */
+  creadorCuentaId?: string;
   creadorRecomendacion?: CreadorRecomendacion | null;
   creadorRecomendacionAprobada?: boolean;
   /** Estado del flujo de 5 fases para Video Propio (croquis B/N, grabaciones subidas y fase actual). */

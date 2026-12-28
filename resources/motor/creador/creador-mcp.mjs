@@ -31,6 +31,7 @@ import {
   crearMotorCreador,
   leerHistorialTrama
 } from './tiktok.mjs'
+import { bloqueAprendizaje } from './aprendizaje.mjs'
 import { descargarYDiseccionar } from './deconstructor.mjs'
 import {
   consultarGrafoAntiRepeticion,
@@ -39,6 +40,14 @@ import {
   resumenGrafoPublico,
   sincronizarGrafoMemoria
 } from './grafo-memoria.mjs'
+import {
+  conCuentaCreador,
+  cuentaAsignadaAProyecto,
+  cuentaCreadorActual,
+  cuentaUsaYouTube,
+  existeCuenta,
+  filtroProyectosDeCuenta
+} from './cuentas.mjs'
 import { listarDecisiones } from '../laboratorio/decisiones.mjs'
 import { analizarCuentaYouTube, crearMotorYouTube, cruzarTikTokYYouTube, leerCuentaYouTube } from './youtube.mjs'
 
@@ -48,6 +57,13 @@ const WORKSPACE = process.env.TRAMA_WORKSPACE ? resolve(process.env.TRAMA_WORKSP
 
 const motor = crearMotorCreador(APP_SUPPORT, { workspaceRoot: () => WORKSPACE })
 const motorYouTube = crearMotorYouTube(APP_SUPPORT)
+const PROYECTO_ID = PROYECTO ? PROYECTO.split(/[\\/]/).pop() : ''
+const historialDeCuenta = () => leerHistorialTrama(WORKSPACE, filtroProyectosDeCuenta(APP_SUPPORT))
+/** The video's current account: a reused AI session must not keep an account the user already changed. */
+const cuentaDelVideo = () => {
+  const asignada = PROYECTO_ID && cuentaAsignadaAProyecto(APP_SUPPORT, PROYECTO_ID)
+  return existeCuenta(APP_SUPPORT, asignada) ? asignada : cuentaCreadorActual(APP_SUPPORT)
+}
 const texto = (t) => [{ type: 'text', text: typeof t === 'string' ? t : JSON.stringify(t, null, 2) }]
 
 /** Cuenta cuántas veces aparece cada @creador en las URLs de referencia ya usadas en el grafo. */
@@ -224,12 +240,14 @@ const LLAMADAS = {
   async perfil_creador() {
     const estado = estadoPublicoCreador(APP_SUPPORT)
     const bib = leerBibliotecaFormulas(APP_SUPPORT)
-    const historialTrama = leerHistorialTrama(WORKSPACE).slice(0, 8)
+    const historialTrama = historialDeCuenta().slice(0, 8)
     const { grafo } = sincronizarGrafoMemoria({ appSupportDir: APP_SUPPORT, workspaceRoot: WORKSPACE })
     const grafoResumen = resumenGrafoPublico(APP_SUPPORT, { nicho: estado.nicho })
-    const ytEstado = motorYouTube.estadoPublico()
+    const ytEstado = cuentaUsaYouTube(APP_SUPPORT) ? motorYouTube.estadoPublico() : {}
     return texto({
       ...estado,
+      cuentas: undefined, // the other accounts are none of this video's business
+      aprendizaje: bloqueAprendizaje(APP_SUPPORT),
       youtubeResumen: ytEstado.conectado ? {
         canal: ytEstado.canal,
         ultimaSincronizacion: ytEstado.ultimaSincronizacion,
@@ -267,7 +285,7 @@ const LLAMADAS = {
     }
     const cfg = leerConfigCreador(APP_SUPPORT)
     const cuenta = leerCuentaPropia(APP_SUPPORT)
-    const historial = leerHistorialTrama(WORKSPACE)
+    const historial = historialDeCuenta()
     const analisis = cuenta?.videos?.length
       ? analizarCuentaPropia(cuenta.videos, historial)
       : analizarCuentaPropia([], historial)
@@ -307,7 +325,7 @@ const LLAMADAS = {
     const cfg = leerConfigCreador(APP_SUPPORT)
     const pulso = leerUltimoPulso(APP_SUPPORT)
     const cuenta = leerCuentaPropia(APP_SUPPORT)
-    const historial = leerHistorialTrama(WORKSPACE)
+    const historial = historialDeCuenta()
     const analisisPropio = cuenta?.videos?.length
       ? analizarCuentaPropia(cuenta.videos, historial)
       : cuenta?.analisis || null
@@ -438,6 +456,7 @@ const LLAMADAS = {
   },
 
   async analizar_canal_youtube({ sincronizar = false } = {}) {
+    if (!cuentaUsaYouTube(APP_SUPPORT)) return texto({ conectado: false, mensaje: 'El canal de YouTube conectado pertenece a otra cuenta de TikTok: no lo uses para esta.' })
     let cuenta = leerCuentaYouTube(APP_SUPPORT)
     if (sincronizar || !cuenta?.videos?.length) {
       try { cuenta = await motorYouTube.sincronizarTodo() } catch (e) {
@@ -496,7 +515,8 @@ export function mcpCreador({ proyecto, appSupport, workspace = '' }) {
   const env = {
     ELECTRON_RUN_AS_NODE: '1',
     TRAMA_PROYECTO: String(proyecto || ''),
-    TRAMA_WORKSPACE: String(workspace || '')
+    TRAMA_WORKSPACE: String(workspace || ''),
+    TRAMA_CREADOR_CUENTA: cuentaCreadorActual(appSupport)
   }
   if (appSupport) env.TRAMA_APP_SUPPORT = String(appSupport)
   if (process.env.TRAMA_CREADOR_DIR) env.TRAMA_CREADOR_DIR = process.env.TRAMA_CREADOR_DIR
@@ -542,7 +562,7 @@ if (esMain) {
           return
         }
         try {
-          const content = await fn(params?.arguments || {})
+          const content = await conCuentaCreador(cuentaDelVideo(), () => fn(params?.arguments || {}))
           enviar({ jsonrpc: '2.0', id, result: { content } })
         } catch (err) {
           enviar({ jsonrpc: '2.0', id, result: { isError: true, content: texto(`Error en ${nombre}: ${err.message}`) } })

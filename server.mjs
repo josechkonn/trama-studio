@@ -20,7 +20,7 @@ import { APIS as APIS_RECURSOS, guardarApis, probarApi, resumenApis } from './re
 import { buildTutorialWebPrompt, mcpNavegador } from './resources/motor/tutorial-web/prompt.mjs';
 import { grabarCapturasDePlanes } from './resources/motor/grabacion-web.mjs';
 import { buildFlujoPrompt, buildEdicionFlujoPrompt, identidadesRecientes } from './resources/motor/flujo/prompt.mjs';
-import { aprender, eliminarEstilo, guardarEstilo, leerEstilo, listarEstilos, promptDisenoEstilo, validarEstilo } from './resources/motor/estilos-propios.mjs';
+import { aprender, eliminarEstilo, guardarEstilo, leerEstilo, listarEstilos, promptDisenoEstilo, seccionEstiloPropio, validarEstilo } from './resources/motor/estilos-propios.mjs';
 import { reglasEficiencia } from './resources/motor/eficiencia.mjs';
 import { seccionEstiloUsuario, aplicarCapacidadesAIntencion } from './resources/motor/estilo-usuario-runtime.mjs';
 import { mcpArchivos } from './resources/motor/archivos-mcp.mjs';
@@ -33,10 +33,11 @@ import { leerAvanceEnDisco } from './resources/motor/avance-en-disco.mjs';
 import { mcpMesa, leerMesa } from './resources/motor/mesa-mcp.mjs';
 import { mcpReferenciasPlano } from './resources/motor/referencia-plano/mcp.mjs';
 import { mcpEscenaDigital } from './resources/motor/escena-digital/mcp.mjs';
-import { pideSintetizarVoz, pideGrabarVozPropia, nombraOtroPaso } from './resources/motor/director-voz.mjs';
+import { pideMejorarVoz, modoMejoraVoz, ordenaCambio, pideOtraVoz, pideOtroCambioVideo, proveedorPedido, pideSintetizarVoz, pideGrabarVozPropia, nombraOtroPaso } from './resources/motor/director-voz.mjs';
+import { aplicarVozEstudio, esVozEstudio, esVozPropia, resumenVoz, rutaOriginal, vozDeEstudio } from './resources/motor/voz-estudio.mjs';
 import { leerReferencias } from './resources/motor/referencia-plano/generar.mjs';
 import { leerEstiloUsuario } from './resources/motor/estilos-paquete.mjs';
-import { buildCartoonPrompt } from './resources/motor/cartoon/prompt.mjs';
+import { buildCartoonPrompt, buildEdicionCartoonPrompt } from './resources/motor/cartoon/prompt.mjs';
 import {
   esModoDirecto,
   esAprobacionFase,
@@ -62,8 +63,14 @@ import {
   leerCuentaPropia,
   leerUltimoPulso,
   leerBibliotecaFormulas,
-  detectarBinariosLocales
+  detectarBinariosLocales,
+  comprobarHandleDeCuenta,
+  eliminarCuentaCreador,
+  prepararCuentaNueva
 } from './resources/motor/creador/config.mjs';
+import { CUENTA_PRINCIPAL, activarCuentaCreador, asignarProyectoACuenta, conCuentaCreador, cuentaAsignadaAProyecto, cuentaCreadorActual, cuentaEnUso, cuentaUsaYouTube, usandoCuenta, existeCuenta, filtroProyectosDeCuenta } from './resources/motor/creador/cuentas.mjs';
+import { crearAnalisisCuentas } from './resources/motor/creador/analisis-cuenta.mjs';
+import { bloqueAprendizaje, deshacerUltimoAjuste, feedbackDeVideo, registrarVideoCreado, resumenAprendizaje } from './resources/motor/creador/aprendizaje.mjs';
 import { evaluarConceptoYRecomendar, analizarCuentaPropia } from './resources/motor/creador/algoritmo.mjs';
 import { crearMotorCreador, leerHistorialTrama } from './resources/motor/creador/tiktok.mjs';
 import { crearMotorYouTube, leerCuentaYouTube } from './resources/motor/creador/youtube.mjs';
@@ -108,8 +115,23 @@ import {
 import { generarEjemplosVozCroquis } from './resources/motor/video-propio/ejemplo-voz.mjs';
 import { crearTranscriptor } from './resources/motor/medicion.mjs';
 import { registrarLaboratorio } from './resources/motor/laboratorio/rutas.mjs';
+import { registrarEstilos } from './resources/motor/estilos/rutas.mjs';
+import { fijarPaquete, listarCatalogo, paqueteFijado, resolverEstilos } from './resources/motor/estilos/catalogo.mjs';
+import { conectarMcps, crearAlmacenMcp } from './resources/motor/estilos/mcps.mjs';
+import { crearRegistro, unirRegistros } from './resources/motor/estilos/registro.mjs';
+import { adaptadorDe } from './resources/motor/fusion/adaptadores/index.mjs';
+import { revisarImagen } from './resources/motor/fusion/adaptadores/obra.mjs';
+import { criticarVideo } from './resources/motor/critico-visual.mjs';
+import { correrPruebaReal, promptProduccionPrueba } from './resources/motor/laboratorio/prueba-real.mjs';
+import { esFusion } from './resources/motor/fusion/produccion.mjs';
+import { buildGuionFusionPrompt, seccionEstilosActivos } from './resources/motor/fusion/prompt-guion.mjs';
+import { ordenDeReparto, repartoDeGuion, soloReparto } from './resources/motor/fusion/tomas.mjs';
+import { asignar } from './resources/motor/fusion/reparto.mjs';
+import { seccionEstiloNuevo } from './resources/motor/estilos/eleccion.mjs';
+import { buildExplorarPrompt, pideProducir } from './resources/motor/estilos/conversacion.mjs';
+import { rutasLaboratorio } from './resources/motor/laboratorio/laboratorio.mjs';
 import cors from 'cors';
-import { existsSync, createReadStream, createWriteStream, statSync, readFileSync, readdirSync, writeFileSync, realpathSync, mkdirSync, renameSync } from 'node:fs';
+import { existsSync, rmSync, createReadStream, createWriteStream, statSync, readFileSync, readdirSync, writeFileSync, realpathSync, mkdirSync, renameSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import { pipeline } from 'node:stream/promises';
 import { exec, execFile, spawn } from 'node:child_process';
@@ -156,6 +178,7 @@ const VERSION_APP = (() => { try { return JSON.parse(readFileSync(join(__dirname
 // Packaged app only: the video runtime ships as one package (fast installs and updates) unpacked into app data.
 const runtimeVideo = crearRuntimeVideo({ version: VERSION_APP, descargar: descargarArchivo });
 const APP_SUPPORT = TRAMA_APP_SUPPORT;
+const almacenMcp = crearAlmacenMcp(join(APP_SUPPORT, 'data'));
 
 const ACP_BIN_CANDIDATES = [
   process.env.TRAMA_ACP_BIN,
@@ -271,7 +294,26 @@ app.use((req, res, next) => {
   next();
 });
 app.use(cors({ origin: (origin, cb) => cb(null, !origin || esLocal(origin)) }));
+// All the projects travel in one save, attachments included: past the general limit nothing was saved any more.
+app.use('/api/workspace/proyectos', express.json({ limit: '1gb' }));
 app.use(express.json({ limit: '100mb' }));
+// Every request works with one TikTok account from start to end: the one it names, the one of its project, or the active one.
+app.use('/api', (req, res, next) => {
+  try {
+    const pedida = String(req.body?.creadorCuentaId || req.query.creadorCuentaId || '');
+    const existe = existeCuenta(APP_SUPPORT, pedida);
+    if (pedida && !existe && (/^\/(creador|laboratorio)\//.test(req.path) || req.body?.modoCreador)) {
+      return res.status(404).json({ success: false, error: 'La cuenta de TikTok de este video ya no está conectada. Elige otra.' });
+    }
+    const delProyecto = cuentaAsignadaAProyecto(APP_SUPPORT, req.body?.projectId || req.query.projectId);
+    const id = existe ? pedida : existeCuenta(APP_SUPPORT, delProyecto) ? delProyecto : cuentaCreadorActual(APP_SUPPORT);
+    conCuentaCreador(id, next);
+  } catch (e) {
+    // A damaged account file only stops what needs an account.
+    if (!req.path.startsWith('/creador/') && !req.body?.modoCreador) return next();
+    res.status(500).json({ success: false, error: `No se pudieron leer tus cuentas de TikTok: ${e.message}` });
+  }
+});
 const codexConnection = registerCodexRoutes(app);
 process.once('exit', () => codexConnection.close());
 const claudeCode = registerClaudeCodeRoutes(app);
@@ -351,7 +393,49 @@ async function planificarLibre({ body, cwd, guion, palabrasPorSegundo, onEvent, 
   const planes = await planificarProduccion({ dirProyecto: cwd, escenas, estiloUsuario: { id: body.estiloUsuarioId, campos: body.camposEstilo || {} }, body, onEvent, signal });
   return planes?.ok ? seccionPlanEscenas(planes.dirPlanes) : '';
 }
+// Several styles in one video: the catalogue gives the styles and one AI author per style writes only its takes.
+const variosEstilos = {
+  resolver: async (body) => {
+    const ws = body.workspace || body.customWorkspacePath || workspaceConfig.rootPath;
+    const r = await resolverEstilos(ws, body.estilos);
+    for (const e of r.estilos) if (e.clase === 'paquete') {
+      const version = body.estilos.find((a) => a.id === e.ref)?.version;
+      e.carpeta = (version && paqueteFijado(body.dir, e.id, version)) || await fijarPaquete(body.dir, e);
+      e.version = JSON.parse(readFileSync(join(e.carpeta, 'manifest.json'), 'utf8')).version;
+    }
+    return r;
+  },
+  promptBase: async ({ estilo, body }) => {
+    const ws = body.workspace || body.customWorkspacePath || workspaceConfig.rootPath;
+    const eficiencia = await reglasEficiencia({ model: body.model, rol: 'codigo' });
+    // A package is read from the copy frozen in the project: editing the style never changes a video already started.
+    const propia = estilo.clase === 'paquete'
+      ? await seccionEstiloUsuario({ workspace: dirname(dirname(estilo.carpeta)), id: estilo.id, motorDir: TRAMA_MOTOR_DIR, skillsDir: TRAMA_SKILLS_DIR, valores: body.camposEstilo, enfoque: 'render' })
+      : estilo.clase === 'visual' ? seccionEstiloPropio(await leerEstilo(ws, estilo.id)) : '';
+    return {
+      instrucciones: TRAMA_INSTRUCCIONES, runtime: resolveVideoRuntime(), python: resolverPython() || 'python3',
+      skillPath: estilo.clase === 'paquete' && adaptadorDe({ id: estilo.ref, motor: estilo.motor })?.id === 'obra' ? join(estilo.carpeta, 'SKILL.md') : resolveTramaSkillForStyle(estilo.motor).skillPath,
+      seccionEstilo: [eficiencia, propia].filter(Boolean).join('\n\n')
+    };
+  },
+  materialDe: async ({ estilo, body }) => {
+    if (estilo.motor !== 'video-propio') return [];
+    const grabaciones = (await leerGrabacionesUsuario(body.researchPath || carpetaInvestigacion(body.projectId))).filter((g) => !EXT_AUDIO_GRABACION.test(g.path));
+    if (!grabaciones.length) throw Object.assign(new Error(`${estilo.nombre} necesita tu grabación. Súbela en el chat o usa otro estilo en esas escenas.`), { status: 409 });
+    return grabaciones.map((g) => ({ path: g.path, duration: Number(g.duration) || 0 }));
+  },
+  escribir: async ({ estilo, prompt, carpeta, body, signal, onEvent }) => {
+    const { baseModel, validEffort } = resolveAgyModel(body.model, body.effort);
+    const libreActivo = configSonidoLibre.activo();
+    await ejecutarAcp({
+      ...body, projectId: `fusion-${body.projectId}-${estilo.ref}`, estiloUsuarioId: estilo.clase === 'paquete' ? estilo.id : null, model: baseModel, effort: validEffort, text: prompt, images: [], signal,
+      customWorkspacePath: carpeta, promptTimeoutMs: 60 * 60 * 1000,
+      mcpExtra: estilo.motor === 'tutorial-web' ? mcpNavegador(carpeta, body.format) : perfilDe(estilo.motor) ? mcpSonido({ proyecto: carpeta, estilo: estilo.motor, libreActivo, licencia: configSonidoLibre.licenciaActual() }) : []
+    }, onEvent);
+  }
+};
 const produccion = registrarProduccion(app, {
+  varios: variosEstilos,
   planificar: ({ dirProyecto, manifest, body, onEvent, signal }) => planificarProduccion({ dirProyecto, escenas: escenasParaPlan(manifest), estiloUsuario: manifest.estiloUsuario, body, onEvent, signal }),
   // cartoon-3d / tutorial-web: one AI pass applies the scene plans to the visuals that were written before the voice existed.
   aplicarPlanes: async ({ motor, body, researchPath, archivoObjetivo, planes, onEvent, signal }) => {
@@ -428,9 +512,26 @@ const produccion = registrarProduccion(app, {
       format: body.format || 'vertical',
       notas: body.steeredNotes,
       historial: Array.isArray(body.historial) ? body.historial.slice(-8).map((t) => String(t).slice(0, 500)) : [],
+      avisos: body.avisosPrevios || [],
       characterInfo: body.characterQuery || body.characterPath ? { name: body.characterQuery, sourcePath: body.characterPath || body.characterCarpeta } : null
     }) + (planes?.dirPlanes ? seccionPlanEscenas(planes.dirPlanes) : '');
     await ejecutarAcp({ ...body, model: baseModel, effort: validEffort, text: prompt, images: [], signal, customWorkspacePath: body.researchPath, promptTimeoutMs: 30 * 60 * 1000 }, onEvent);
+  },
+  // Cartoon 3D: a visual change asked in the chat on a delivered short is written into cartoon/ by the AI.
+  editarCartoon: async ({ body, researchPath, onEvent, signal }) => {
+    const { baseModel, validEffort } = resolveAgyModel(body.model, body.effort);
+    onEvent({ type: 'thinking_delta', delta: `Aplicando tu cambio sobre el corto: ${body.steeredNotes.join(' · ')}\n` });
+    const estiloRender = await seccionRenderDelProyecto(body);
+    const eficiencia = await reglasEficiencia({ model: body.model, rol: 'codigo' });
+    const prompt = (estiloRender ? `${estiloRender.trim()}\n\n` : '') + (eficiencia ? `${eficiencia}\n\n` : '') + buildEdicionCartoonPrompt({
+      instrucciones: TRAMA_INSTRUCCIONES,
+      skillPath: resolveTramaSkillForStyle('cartoon-3d').skillPath,
+      format: body.format || 'vertical',
+      notas: body.steeredNotes,
+      historial: Array.isArray(body.historial) ? body.historial.slice(-8).map((t) => String(t).slice(0, 500)) : [],
+      avisos: body.avisosPrevios || []
+    });
+    await ejecutarAcp({ ...body, model: baseModel, effort: validEffort, text: prompt, images: [], signal, customWorkspacePath: researchPath, promptTimeoutMs: 60 * 60 * 1000 }, onEvent);
   },
   generateVisuals: async args => {
     // Construcción, rondas y reparación del plan van en una sola conversación, que además sobrevive a cortes:
@@ -763,9 +864,165 @@ const estadoCreadorCompleto = () => {
           paneles: Object.keys(studio.paneles || {})
         }
       : null,
+    analisis: analisisCuentas.estado(),
+    aprendizaje: resumenAprendizaje(APP_SUPPORT),
     ...estadoPublicoCreador(APP_SUPPORT)
   };
 };
+
+const sincronizarMemoriaCreador = () => sincronizarGrafoMemoria({ appSupportDir: APP_SUPPORT, workspaceRoot: workspaceConfig.rootPath || getDefaultWorkspace() });
+
+// Asks the chosen AI and, if it is not available, the other connected ones.
+async function pedirIACreador(texto, { modelo = '', etiqueta = 'nicho' } = {}) {
+  const intentar = async (model) => {
+    const r = await ejecutarAcp({
+      projectId: `creador-${etiqueta}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      model: resolveAgyModel(model).baseModel, effort: 'medium', text: texto,
+      customWorkspacePath: carpeta, promptTimeoutMs: 4 * 60 * 1000
+    });
+    const json = extractJsonFromText(r?.chatText || '');
+    if (!json) throw new Error('La IA no devolvió una respuesta válida.');
+    return json;
+  };
+  const carpeta = join(workspaceConfig.rootPath || getDefaultWorkspace(), 'laboratorio');
+  await fs.mkdir(carpeta, { recursive: true });
+  const codex = async () => (await (await fetch(`http://127.0.0.1:${PORT}/api/codex/status`)).json()).models?.[0]?.id;
+  let primerError = null;
+  const probados = new Set();
+  for (const opcion of [modelo || null, 'gemini-3.8-flash', 'claude-code:default', codex]) {
+    try {
+      const model = typeof opcion === 'function' ? await opcion() : opcion;
+      if (!model || probados.has(model)) continue;
+      probados.add(model);
+      // Antigravity without a session waits minutes for a login nobody asked for.
+      if (!isCodexModel(model) && !isClaudeCodeModel(model)) {
+        const listado = await gestorCuentas.listarCuentas().catch(() => null);
+        if (listado && !listado.cuentas?.length) throw new Error('Antigravity no tiene ninguna cuenta conectada.');
+      }
+      return await intentar(model);
+    } catch (e) { primerError ||= e; }
+  }
+  throw primerError || new Error('No hay ninguna IA conectada.');
+}
+
+const analisisCuentas = crearAnalisisCuentas({
+  appSupport: APP_SUPPORT,
+  motor: motorCreador,
+  pedirIA: pedirIACreador,
+  alTerminar: sincronizarMemoriaCreador
+});
+
+// Records what a finished Modo Creador video tried, starts the review of results and returns the feedback for the chat.
+function aprenderDeVideo(body, video) {
+  // The account may have been removed while the video was being made.
+  if (!body.modoCreador || !existeCuenta(APP_SUPPORT, cuentaCreadorActual(APP_SUPPORT))) return '';
+  try {
+    const registrado = registrarVideoCreado({ proyectoId: body.projectId, ...video }, APP_SUPPORT);
+    analisisCuentas.mejorar({ modelo: body.model });
+    return `\n\n${feedbackDeVideo(registrado, APP_SUPPORT)}`;
+  } catch (e) {
+    console.warn('No se pudo registrar el aprendizaje del video:', e.message);
+    return '';
+  }
+}
+
+// ───── Several TikTok accounts: connect, switch, analyse and remove ─────
+// Progress of the connections, kept apart because a failed new account is removed.
+const conexionesCreador = new Map();
+
+app.post('/api/creador/cuentas/conectar', async (req, res) => {
+  const { metodo, handle = '', relato = '', model: modelo = '' } = req.body || {};
+  let cuenta = null;
+  const fallo = (error) => {
+    conexionesCreador.set(cuenta.id, { estado: 'error', error });
+    if (cuenta.creada) try {
+      conCuentaCreador(cuenta.id, () => { if (!leerConfigCreador(APP_SUPPORT).tiktok.conectado) eliminarCuentaCreador(APP_SUPPORT); });
+    } catch {}
+  };
+  const conectada = () => {
+    conexionesCreador.set(cuenta.id, { estado: 'conectada' });
+    activarCuentaCreador(APP_SUPPORT, cuenta.id);
+    analisisCuentas.analizar({ modelo });
+  };
+  try {
+    cuenta = prepararCuentaNueva(APP_SUPPORT, { handle, ocupada: (id) => conexionesCreador.get(id)?.estado === 'esperando' });
+    conexionesCreador.set(cuenta.id, { estado: 'esperando' });
+    await conCuentaCreador(cuenta.id, async () => {
+      if (String(relato).trim()) guardarConfigCreador({ nicho: { relato } }, APP_SUPPORT);
+      if (metodo === 'handle') {
+        await motorCreador.conectarHandle(handle, { sincronizar: false });
+        conectada();
+      } else {
+        await motorCreador.conectarConChrome({ handle, onFin: (r) => (r.ok ? conectada() : fallo(r.error)) });
+      }
+    });
+    res.json({ success: true, cuentaId: cuenta.id });
+  } catch (e) {
+    if (cuenta) fallo(e.message);
+    res.status(400).json({ success: false, error: e.message });
+  }
+});
+
+app.get('/api/creador/cuentas/:id/progreso', (req, res) => {
+  const { id } = req.params;
+  const conexion = conexionesCreador.get(id) || { estado: 'conectada' };
+  if (!existeCuenta(APP_SUPPORT, id)) {
+    return res.json({ success: true, conexion: conexion.error ? conexion : { estado: 'error', error: 'Esa cuenta ya no existe.' } });
+  }
+  conCuentaCreador(id, () => {
+    try { res.json({ success: true, conexion, estado: estadoCreadorCompleto() }); }
+    catch (e) { res.status(500).json({ success: false, error: e.message }); }
+  });
+});
+
+app.post('/api/creador/cuentas/activar', (req, res) => {
+  try {
+    const id = String(req.body?.id || '');
+    activarCuentaCreador(APP_SUPPORT, id);
+    conCuentaCreador(id, () => res.json({ success: true, ...estadoCreadorCompleto() }));
+  } catch (e) {
+    res.status(400).json({ success: false, error: e.message });
+  }
+});
+
+app.delete('/api/creador/cuentas/:id', (req, res) => {
+  const { id } = req.params;
+  if (!existeCuenta(APP_SUPPORT, id)) return res.status(404).json({ success: false, error: 'Esa cuenta ya no existe.' });
+  try {
+    conCuentaCreador(id, () => {
+      if (motorCreador.estaOcupada() || analisisCuentas.estado().activo) throw new Error('TRAMA está leyendo o analizando esta cuenta. Espera a que termine y vuelve a intentarlo.');
+      if (cuentaEnUso(id) || [...activeRuns.keys()].some((p) => cuentaAsignadaAProyecto(APP_SUPPORT, p) === id)) throw new Error('Se está haciendo un video con esta cuenta. Espera a que termine o detenlo y vuelve a intentarlo.');
+      eliminarCuentaCreador(APP_SUPPORT);
+      // Its notes and evaluations go too. The first account shares those folders with the whole studio, so they stay.
+      const ws = workspaceConfig.rootPath || getDefaultWorkspace();
+      if (id !== CUENTA_PRINCIPAL) for (const dir of [rutaBovedaMemoria(ws), rutasLaboratorio(ws).raiz]) rmSync(dir, { recursive: true, force: true, maxRetries: 3 });
+    });
+    conexionesCreador.delete(id);
+    conCuentaCreador(null, () => res.json({ success: true, ...estadoCreadorCompleto() }));
+  } catch (e) {
+    res.status(409).json({ success: false, error: e.message });
+  }
+});
+
+app.post('/api/creador/analizar', (req, res) => {
+  try {
+    if (analisisCuentas.estado().activo) throw new Error('Ya se está analizando esta cuenta.');
+    const { relato, correccion, model: modelo } = req.body || {};
+    analisisCuentas.analizar({ relato, correccion: String(correccion || '').trim().slice(0, 2000), modelo });
+    res.json({ success: true, ...estadoCreadorCompleto() });
+  } catch (e) {
+    res.status(409).json({ success: false, error: e.message });
+  }
+});
+
+app.post('/api/creador/aprendizaje/deshacer', (_req, res) => {
+  try {
+    deshacerUltimoAjuste(APP_SUPPORT);
+    res.json({ success: true, ...estadoCreadorCompleto() });
+  } catch (e) {
+    res.status(400).json({ success: false, error: e.message });
+  }
+});
 
 app.get('/api/creador/config', (req, res) => {
   try {
@@ -792,9 +1049,13 @@ app.post('/api/creador/api/:id', async (req, res) => {
   const clave = String(req.body?.clave || '').trim();
   if (!clave) return res.status(400).json({ success: false, error: 'Pega la clave o token.' });
   const prueba = await probarProveedorCreador(id, clave);
-  if (!prueba.ok) return res.json({ success: false, error: prueba.error, ...estadoPublicoCreador(APP_SUPPORT) });
+  if (!prueba.ok) return res.json({ success: false, error: prueba.error, ...estadoCreadorCompleto() });
   const parche = { claves: { [id]: clave } };
+  const primeraVez = id === 'tiktokToken' && !leerConfigCreador(APP_SUPPORT).tiktok.conectado;
   if (id === 'tiktokToken' && prueba.perfil) {
+    try { comprobarHandleDeCuenta(prueba.perfil.handle, APP_SUPPORT); } catch (e) {
+      return res.status(400).json({ success: false, error: e.message });
+    }
     parche.tiktok = {
       conectado: true,
       metodo: 'api',
@@ -806,19 +1067,20 @@ app.post('/api/creador/api/:id', async (req, res) => {
     };
   }
   guardarConfigCreador(parche, APP_SUPPORT);
-  res.json({ success: true, detalle: prueba.detalle, ...estadoPublicoCreador(APP_SUPPORT) });
+  if (primeraVez) analisisCuentas.analizar({ modelo: req.body?.model });
+  res.json({ success: true, detalle: prueba.detalle, ...estadoCreadorCompleto() });
 });
 
 app.post('/api/creador/api/:id/probar', async (req, res) => {
   const id = req.params.id;
   const cfg = leerConfigCreador(APP_SUPPORT);
   const prueba = await probarProveedorCreador(id, cfg.claves?.[id]);
-  res.json({ success: prueba.ok, error: prueba.error, detalle: prueba.detalle, ...estadoPublicoCreador(APP_SUPPORT) });
+  res.json({ success: prueba.ok, error: prueba.error, detalle: prueba.detalle, ...estadoCreadorCompleto() });
 });
 
 app.delete('/api/creador/api/:id', (req, res) => {
   guardarConfigCreador({ claves: { [req.params.id]: '' } }, APP_SUPPORT);
-  res.json({ success: true, ...estadoPublicoCreador(APP_SUPPORT) });
+  res.json({ success: true, ...estadoCreadorCompleto() });
 });
 
 app.post('/api/creador/tiktok/conectar', async (req, res) => {
@@ -832,10 +1094,10 @@ app.post('/api/creador/tiktok/conectar', async (req, res) => {
       success: true,
       ...resultado,
       conectandoChrome: motorCreador.estaConectandoChrome(),
-      ...estadoPublicoCreador(APP_SUPPORT)
+      ...estadoCreadorCompleto()
     });
   } catch (e) {
-    res.status(400).json({ success: false, error: e.message, ...estadoPublicoCreador(APP_SUPPORT) });
+    res.status(400).json({ success: false, error: e.message, ...estadoCreadorCompleto() });
   }
 });
 
@@ -844,7 +1106,8 @@ app.post('/api/creador/tiktok/sincronizar', async (req, res) => {
     const r = await motorCreador.sincronizarTodo({
       conAnalytics: req.body?.analytics !== false,
       onFin: () => {
-        try { sincronizarGrafoMemoria({ appSupportDir: APP_SUPPORT, workspaceRoot: workspaceConfig.rootPath || getDefaultWorkspace() }); } catch {}
+        try { sincronizarMemoriaCreador(); } catch {}
+        analisisCuentas.mejorar({ modelo: req.body?.model });
       }
     });
     if (r?.sync?.error) {
@@ -879,29 +1142,29 @@ app.post('/api/creador/tiktok/importar', (req, res) => {
   try {
     const r = motorCreador.importarVideosPropios(req.body?.contenido ?? req.body?.videos, { handle: req.body?.handle });
     try { sincronizarGrafoMemoria({ appSupportDir: APP_SUPPORT, workspaceRoot: workspaceConfig.rootPath || getDefaultWorkspace() }); } catch {}
-    res.json({ success: true, ...r, ...estadoPublicoCreador(APP_SUPPORT) });
+    res.json({ success: true, ...r, ...estadoCreadorCompleto() });
   } catch (e) {
-    res.status(400).json({ success: false, error: e.message, ...estadoPublicoCreador(APP_SUPPORT) });
+    res.status(400).json({ success: false, error: e.message, ...estadoCreadorCompleto() });
   }
 });
 
 app.delete('/api/creador/tiktok/cuenta', (req, res) => {
   motorCreador.desconectarTikTok();
-  res.json({ success: true, ...estadoPublicoCreador(APP_SUPPORT) });
+  res.json({ success: true, ...estadoCreadorCompleto() });
 });
 
 app.post('/api/creador/pulso', async (req, res) => {
   try {
     const pulso = await motorCreador.ejecutarPulsoTendencias({ keywordsExtra: req.body?.keywordsExtra || [] });
-    res.json({ success: true, pulso, ...estadoPublicoCreador(APP_SUPPORT) });
+    res.json({ success: true, pulso, ...estadoCreadorCompleto() });
   } catch (e) {
-    res.status(500).json({ success: false, error: e.message, ...estadoPublicoCreador(APP_SUPPORT) });
+    res.status(500).json({ success: false, error: e.message, ...estadoCreadorCompleto() });
   }
 });
 
 app.get('/api/creador/radar', (req, res) => {
   try {
-    const estado = estadoPublicoCreador(APP_SUPPORT);
+    const estado = estadoCreadorCompleto();
     const pulso = leerUltimoPulso(APP_SUPPORT);
     const cuenta = leerCuentaPropia(APP_SUPPORT);
     const biblioteca = leerBibliotecaFormulas(APP_SUPPORT);
@@ -3052,31 +3315,22 @@ app.post('/api/voice/upload', async (req, res) => {
     const base64Clean = audioBase64.includes(',') ? audioBase64.split(',')[1] : audioBase64;
     await fs.writeFile(tempUploadPath, Buffer.from(base64Clean, 'base64'));
 
-    // Convertir y normalizar a WAV 24kHz mono (-16 LUFS) con FFmpeg
+    // The recording is kept as it came (48 kHz, no processing): the studio take is made from it.
     await new Promise((resolve) => {
-      execFile('ffmpeg', [
-        '-y',
-        '-i', tempUploadPath,
-        '-af', 'loudnorm=I=-16:TP=-1.5:LRA=11',
-        '-ar', '24000',
-        '-ac', '1',
-        '-c:a', 'pcm_s16le',
-        finalWavPath
-      ], (err) => {
-        if (err) {
-          // Si falla el filtro loudnorm, copia/convierte directo a wav
-          execFile('ffmpeg', ['-y', '-i', tempUploadPath, '-ar', '24000', '-ac', '1', finalWavPath], () => resolve(null));
-        } else {
-          resolve(null);
-        }
-      });
+      execFile('ffmpeg', ['-y', '-i', tempUploadPath, '-vn', '-ar', '48000', '-c:a', 'pcm_s16le', finalWavPath], () => resolve(null));
     });
 
     if (existsSync(tempUploadPath) && tempUploadPath !== finalWavPath) {
       await fs.unlink(tempUploadPath).catch(() => {});
     }
 
-    const finalPath = existsSync(finalWavPath) ? finalWavPath : tempUploadPath;
+    const grabacion = existsSync(finalWavPath) ? finalWavPath : tempUploadPath;
+    let voz = null;
+    let avisoVoz;
+    if (req.body?.vozEstudio !== false) {
+      try { voz = await vozDeEstudio(grabacion); } catch (err) { avisoVoz = `No pude mejorar tu voz (${err.message}); uso la grabación tal cual.`; }
+    }
+    const finalPath = voz?.ruta || grabacion;
     const durationSec = await measureAudioDuration(finalPath);
     const relAudioUrl = `/api/workspace/file?path=${encodeURIComponent(finalPath)}&t=${Date.now()}`;
 
@@ -3095,11 +3349,37 @@ app.post('/api/voice/upload', async (req, res) => {
       audioPath: finalPath,
       audioUrl: `http://localhost:${PORT}${relAudioUrl}`,
       duration: durationSec,
-      origen: 'custom-upload'
+      origen: 'custom-upload',
+      vozEstudio: Boolean(voz),
+      resumenVoz: voz ? resumenVoz(voz.reporte) : avisoVoz
     });
   } catch (err) {
     console.error('Error subiendo audio de voz:', err);
     return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// Studio voice on demand: improves the project's voice (or goes back to the recording with `usarOriginal`).
+app.post('/api/voice/estudio', async (req, res) => {
+  try {
+    const { projectId, audioPath, modo, usarOriginal } = req.body || {};
+    const carpeta = resolve(join(workspaceConfig.rootPath, 'audio', 'locuciones'));
+    if (typeof audioPath !== 'string' || !resolve(audioPath).startsWith(carpeta + sep) || !existsSync(audioPath)) {
+      return res.status(400).json({ success: false, error: 'No encuentro la voz de este proyecto.' });
+    }
+    const voz = usarOriginal ? null : await vozDeEstudio(audioPath, { modo });
+    const ruta = voz ? voz.ruta : rutaOriginal(audioPath);
+    if (!existsSync(ruta)) return res.status(404).json({ success: false, error: 'Ya no está la grabación original.' });
+    const url = `/api/workspace/file?path=${encodeURIComponent(ruta)}&t=${Date.now()}`;
+    const project = getProjectState(projectId);
+    project.archivoVozPropio = ruta;
+    project.audioLocucionUrl = url;
+    res.json({
+      success: true, audioPath: ruta, audioUrl: `http://localhost:${PORT}${url}`, duration: await measureAudioDuration(ruta),
+      vozEstudio: esVozEstudio(ruta), resumenVoz: voz ? resumenVoz(voz.reporte) : 'Vuelve a sonar tu grabación original.'
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
   }
 });
 
@@ -3795,8 +4075,19 @@ async function ejecutarAcp(body,onEvent=()=>{},res=null,validateResponse=null,{k
   }else if(libreUsaOmni({...body,projectId})){
     body={...body,text:`${body.text||''}\n${bloqueOmni('libre')}`,mcpExtra:[...(body.mcpExtra||[]),...mcpOmni({proyecto:cwd,formato:body.format,serverUrl:`http://127.0.0.1:${PORT}`})]};
   }
+  // External servers the active styles declare: only with the user's permission, each style with its own.
+  const refsActivos=body.estilosMcp||(body.estiloUsuarioId?[`paquete:${body.estiloUsuarioId}`]:[]);
+  if(refsActivos.length){
+    const {estilos}=await resolverEstilos(workspaceConfig.rootPath||getDefaultWorkspace(),refsActivos.map(id=>({id})));
+    const externos=conectarMcps(estilos,almacenMcp,{cwd});
+    if(externos.mcpExtra.length)body={...body,mcpExtra:[...(body.mcpExtra||[]),...externos.mcpExtra]};
+    for(const aviso of externos.avisos)onEvent({type:'thinking_delta',delta:`\n${aviso}\n`});
+  }
   // Every engine can look into the user's computer (projects, what changed, text), not only Antigravity.
   if(!(body.mcpExtra||[]).some(m=>m.name==='archivos-pc'))body={...body,mcpExtra:[...mcpArchivos({proyecto:cwd}),...(body.mcpExtra||[])]};
+  // What this turn really uses, kept next to the project: «Por qué» and «Guardar como estilo» read it.
+  const registro=crearRegistro({servidores:body.mcpExtra||[]}), avisar=onEvent;
+  onEvent=ev=>{registro.ver(ev);avisar(ev);};
   const controller=new AbortController();
   const run={projectId,controller,steeredMessages:[],sendEvent:onEvent,aborted:false};
   activeRuns.set(projectId,run);
@@ -3872,6 +4163,12 @@ async function ejecutarAcp(body,onEvent=()=>{},res=null,validateResponse=null,{k
       }
     }
   } finally {
+    const uso=registro.resumen();
+    if(body.projectId&&body.customWorkspacePath&&(uso.mcps.length||uso.skills.length||uso.scripts.length)){
+      const ruta=join(cwd,'herramientas-usadas.json');
+      let previo=null; try{previo=JSON.parse(readFileSync(ruta,'utf8'));}catch{}
+      await fs.writeFile(ruta,JSON.stringify(unirRegistros(previo,uso),null,1)).catch(()=>{});
+    }
     if(ajustesEstilo){
       try{
         const despues=leerAjustesEstilo(cwd);
@@ -5243,7 +5540,7 @@ const VOCES_DIRECTOR_SET = new Set([
  * clasificador ve un cambio del video, se itera igual en vez de caer al pipeline estándar (video genérico).
  */
 function entraRamaLibre({ esLibre, hasVideo, chatOnly, intent }) {
-  if (!esLibre) return false;
+  if (!esLibre || intent === 'explorar') return false;
   if (!(hasVideo && chatOnly === true)) return true;
   return intent === 'editar_video' || intent === 'montar_video';
 }
@@ -5274,7 +5571,11 @@ function clasificarIntencionDirector(topic = '', state = {}) {
 
   // 0. A question about what already exists (the script, a shot, a take, a style rule) is explained, never turned into
   // the next document or an edit, unless it is a request phrased as a question («¿puedes cambiar…?»).
-  const pideCambioCortes = /^\s*¿?\s*(?:puedes|podr[ií]as|me\s+(?:puedes|podr[ií]as)|quiero\s+que|haz|cambia|pon|quita|a[ñn]ade|agrega)(?![a-záéíóúñ])/i.test(t);
+  const inicio = t.replace(/^(?:¿?\s*(?:ok(?:ay|ey)?|vale|bueno|bien|perfecto|genial|gracias|listo|mira|oye|hola|pero|y|porfa(?:vor)?|por\s+favor)(?![a-záéíóúñ])[\s,.:;!]*)+/i, '');
+  // «ajusta la voz, no sé cómo mejorarla» asks for a change; the doubt is only how to word it.
+  const sinDuda = t.replace(/\bno\s+s[eé]\s+(?:qu[eé]|c[oó]mo|por\s+qu[eé])(?:\s+[a-záéíóúñ]+)?/gi, ' ');
+  const dudaDeFormas = sinDuda !== t && (pideMejorarVoz(sinDuda) || ordenaCambio(sinDuda));
+  const pideCambioCortes = dudaDeFormas || /^\s*¿?\s*(?:puedes|podr[ií]as|me\s+(?:puedes|podr[ií]as)|quiero\s+que|haz|cambia|pon|quita|a[ñn]ade|agrega|ajusta|mejora)(?![a-záéíóúñ])/i.test(inicio);
   const pideOtroVideo = /\b(?:un|otro|nuevo)\s+video\b|\bvideo\s+(?:sobre|de|acerca)\b|\bgui[oó]n\s+sobre\b/i.test(t);
   const pideExplicacion = !pideCambioCortes && !pideOtroVideo && (hasIdea || hasGuion || hasVideo)
     && /(?:^|[^a-záéíóúñ])(?:no\s+(?:entiendo|entend[ií]|me\s+queda\s+claro|s[eé]\s+(?:qu[eé]|c[oó]mo|por\s+qu[eé]))|expl[ií]ca(?:me|nos)|me\s+explicas|por\s+qu[eé]|qu[eé]\s+(?:significa|quiere\s+decir|es\s+(?:el|la|un|una|eso|esto))|a\s+qu[eé]\s+te\s+refieres|para\s+qu[eé]\s+(?:sirve|es)|c[oó]mo\s+(?:se\s+)?(?:graba|grabo|ruedo|filmo|hago|hace))(?![a-záéíóúñ])/i.test(t);
@@ -5299,7 +5600,7 @@ function clasificarIntencionDirector(topic = '', state = {}) {
   // («añadelo en cada escena», «rehaz el video con Bity», «Reajustar y exportar el video con las guías»): it is applied, not discussed.
   // Excludes complaints about unchanged renders and `tutorial-web` (which has no score-only patcher: the AI must edit tutorial.json / app first).
   const pideCambioVideoHecho = hasVideo && hasVoz && style !== 'tutorial-web' && !esQuejaSinCambios && !pideCopyOPregunta && !pideSubirVoz && !pideGenerarOCambiarVoz
-    && /\b(?:a[ñn]ad\w*|agreg\w*|suma\w*|sumar|pon|ponle|ponlo|poner|mete\w*|incluy\w*|incluir|quit\w*|saca\w*|elimin\w*|cambi\w*|modific\w*|ajust\w*|reajust\w*|rehaz\w*|rehac\w*|mueve\w*|mover|corrig\w*|arregl\w*|mejora\w*|integr\w*|coloca\w*|colocar|cort\w*|recort\w*)\b/i.test(t)
+    && /\b(?:a[ñn][aá]d\w*|agr[eé]g\w*|suma\w*|sumar|pon|ponle|ponlo|poner|mete\w*|incluy\w*|incluir|qu[ií]t\w*|s[aá]ca\w*|elim[ií]n\w*|c[aá]mbi\w*|modif[ií]c\w*|aj[uú]st\w*|reajust\w*|rehaz\w*|rehac\w*|mueve\w*|mover|corrig\w*|arregl\w*|mejora\w*|integr\w*|coloca\w*|colocar|cort\w*|recort\w*)\b/i.test(t)
     && !/\b(?:gui[oó]n|locuci[oó]n|lo\s+que\s+dice|la\s+voz|narrador|locutor)\b/i.test(t);
   const pideExportarVideo = !pideCambioVideoHecho && !esQuejaSinCambios && /\b(?:exportar|exporta|iniciar\s+exportaci[oó]n|renderizar|renderiza|descargar|descarga)\b[\s\S]{0,30}\b(?:el\s+)?(?:video|mp4|render)\b/i.test(t);
   const pideEditarVideo = !esMontajeExplicito && !esQuejaSinCambios && (pideCambioVideoHecho || !pideExportarVideo && (
@@ -5355,6 +5656,10 @@ function clasificarIntencionDirector(topic = '', state = {}) {
         opciones: []
       };
     }
+    // Free creation (no style active): the chat explores until the user clearly asks for a video.
+    if (state.sinEstilos && !modoDirecto && !pideProducir(t) && !(hasIdea && esAprobacionFase(t, 'idea'))) {
+      return { intent: 'explorar', allowed: true, etapaActual: 'idea' };
+    }
     if (checkpointFlow) {
       if (modoDirecto) {
         return style === 'libre'
@@ -5372,6 +5677,24 @@ function clasificarIntencionDirector(topic = '', state = {}) {
   }
 
   // CASO B: El proyecto YA tiene guion (Etapas 2, 3, 4 o 5)
+  // B.0: que su voz grabada suene mejor. Se mejora esa grabación: nunca se cambia por una voz sintética ni se le pide subir otra.
+  const ajustaSuVoz = pideGenerarOCambiarVoz && !pideSintetizarVoz(t) && !pideOtraVoz(t)
+    && !/\b(?:gui[oó]n|frases?|textos?|r[aá]pid[ao]|lent[ao]|velocidad)\b|\bno\s+(?:me\s+|la\s+)?(?:mejores|toques|cambies|ajustes)\b/i.test(t);
+  const nombraVozSintetica = t.split(/[^A-Za-zÁÉÍÓÚáéíóúñÑ]+/).some((w) => VOCES_DIRECTOR_SET.has(w.toLowerCase()));
+  if (hasVoz && state.vozPropia && !pideSubirVoz && !nombraVozSintetica && (pideMejorarVoz(t) || ajustaSuVoz) && (pideCambioCortes || !pideCopyOPregunta)) {
+    const mejorarVoz = modoMejoraVoz(t);
+    const otroCambio = pideOtroCambioVideo(t);
+    if (!hasVideo && !videoPreparado) {
+      return { intent: 'mejorar_voz', allowed: true, etapaActual, mejorarVoz, directorAction: { type: 'enhance_voice', mejorarVoz } };
+    }
+    // tutorial-web has no patcher: the AI edits tutorial.json in the chat and the improved voice travels with its action.
+    if (otroCambio && style === 'tutorial-web') return { intent: 'chat', allowed: true, etapaActual, strictReadOnly: false, mejorarVoz };
+    return {
+      intent: 'editar_video', allowed: true, etapaActual, mejorarVoz, visualNote: otroCambio ? t : undefined,
+      directorAction: { type: 'prepare_video', regenerate: true, mejorarVoz, soloVoz: !otroCambio, visualNote: otroCambio ? t : undefined }
+    };
+  }
+
   if (checkpointFlow && style === 'libre' && !hasVideo) {
     if ((esAprobacionFase(t, 'guion') && !nombraOtroPaso(t)) || modoDirecto) {
       return { intent: 'producir_libre', allowed: true, etapaActual: 'guion', modoDirecto };
@@ -5617,12 +5940,13 @@ function buildFollowUpChatPrompt({ topic, style, format, projectContext = {}, st
 
   const reglaVideo = style === 'tutorial-web'
     ? `  3. Si el usuario pide corregir, cambiar o volver a grabar el **video** de este **tutorial-web** y YA hay voz (\`hasVoz: true\`): el motor de grabación **NO aplica \`visualNote\`**; graba exactamente los \`pasos\` guardados en \`guiones/tutorial.json\`. Por eso, **PRIMERO debes editar y guardar \`guiones/tutorial.json\` en disco** (y si ajustaste selectores o pasos dudosos, compruébalo con \`navegador-trama\`), y **SOLO DESPUÉS** añade al final \`<accion_director>{"type":"prepare_video","regenerate":true}</accion_director>\`. Nunca lances \`prepare_video\` sin haber guardado el cambio en \`guiones/tutorial.json\` (salvo que el usuario pida regrabar exactamente lo mismo sin cambios).`
-    : `  3. Si el usuario pide cambiar o volver a montar el **video** y YA hay voz (\`hasVoz: true\`), responde brevemente y añade al final \`<accion_director>{"type":"prepare_video","regenerate":true,"visualNote":"<el cambio completo en una o dos frases, juntando lo que pidió en la conversación reciente>"}</accion_director>\`.`;
+    : `  3. Si el usuario pide cambiar o volver a montar el **video** y YA hay voz (\`hasVoz: true\`), responde brevemente y añade al final \`<accion_director>{"type":"prepare_video","regenerate":true,"visualNote":"<el cambio completo en una o dos frases, juntando lo que pidió en la conversación reciente>"}</accion_director>\`.${style === 'cartoon-3d' ? ' Los subtítulos de este estilo los pone el motor: si los pide (o pide cambiar su color, tamaño o posición, o quitarlos), dilo tal cual en `visualNote`, sin mezclar cambios que no pidió.' : ''}`;
 
   const instruccionesSecuencia = strictReadOnly ? '' : `
 - Si el usuario está pidiendo realizar una acción del flujo de producción, respeta estrictamente la secuencia de etapas:
   1. Si el proyecto está en **Etapa 2 (Guion)** (\`hasVoz: false\`) y el usuario pide cambiar, montar o renderizar el **video**, NO ejecutes ninguna acción; explícale en español que primero debe generar o subir la **Voz (Etapa 3)** antes de pasar al **Video (Etapa 4)**.
   2. Si el usuario pide cambiar o sintetizar la **voz** y ya hay guion (\`hasGuion: true\`), responde brevemente y añade al final \`<accion_director>{"type":"synthesize_voice","forceRegen":true}</accion_director>\`.
+  2b. Si lo que quiere es que **su voz grabada suene mejor** (volumen, ruido, graves, agudos, calidad), TRAMA lo hace solo: ${hasVideo ? 'añade \`"mejorarVoz":true\` a la acción \`prepare_video\` (con \`"regenerate":true\`, y \`"visualNote"\` si además pidió otros cambios)' : 'añade al final \`<accion_director>{"type":"enhance_voice","mejorarVoz":true}</accion_director>\`'}. NUNCA uses \`synthesize_voice\` para eso, no proceses tú el audio ni le pidas que suba un archivo.
 ${reglaVideo}
 - Si el usuario pide un cambio (o responde a una pregunta tuya sobre un cambio), NO le pidas que elija entre opciones ni le hagas más preguntas: decide tú lo que no dijo con criterio de director y lanza la acción en este mismo turno.`;
 
@@ -5734,7 +6058,8 @@ app.post('/api/ai/plano-audio', async (req, res) => {
   }
 });
 
-async function generarConAcp(req,res,stream) {
+const generarConAcp = (req, res, stream) => usandoCuenta(APP_SUPPORT, () => generarVideoConAcp(req, res, stream));
+async function generarVideoConAcp(req,res,stream) {
   const body=req.body||{};
   if(!String(body.topic||'').trim()&&!body.attachments?.length)return res.status(400).json({success:false,error:'Se requiere un tema.'});
   const send=event=>{if(!res.destroyed&&!res.writableEnded)res.write(`data: ${JSON.stringify(event)}\n\n`);};
@@ -5743,6 +6068,7 @@ async function generarConAcp(req,res,stream) {
     const workspace = body.customWorkspacePath || workspaceConfig.rootPath;
     if (!body.projectId) throw new Error('Se requiere projectId para aislar la investigación.');
     const cwd = carpetaInvestigacion(body.projectId, workspace);
+    asignarProyectoACuenta(APP_SUPPORT, body.projectId);
     // customWorkspacePath becomes the project folder below; the planners still need the real workspace to find the style package.
     body.workspace = workspace;
     body.customWorkspacePath = cwd;
@@ -5751,6 +6077,11 @@ async function generarConAcp(req,res,stream) {
     const existingGuionFile = existsSync(join(cwd, 'guiones', 'segments.json')) || existsSync(join(cwd, 'guiones', 'guion.md')) || Boolean(body.hasExistingGuion);
     const existingIdeaFile = existsSync(join(cwd, 'idea.json'));
     const projectCtx = body.projectContext || getProjectState(body.projectId) || {};
+    // Several styles: no engine owns the conversation. 'fusion' keeps every single-style branch below out of the way.
+    const varios = esFusion(body) ? await resolverEstilos(workspace, body.estilos) : null;
+    if (varios?.faltan.length) throw Object.assign(new Error(`Ya no existe el estilo «${varios.faltan[0]}». Quítalo o elige otro.`), { status: 409 });
+    if (varios) { body.estilosMcp = varios.estilos.map((e) => e.ref); body.style = 'fusion'; body.estiloUsuarioId = null; body.estiloPropioId = undefined; }
+    const repartirGuion = (escenas) => repartoDeGuion({ escenas, estilos: varios.estilos, previo: body.repartoEstilos || [], formato: body.format });
     const directorState = {
       hasIdea: existingIdeaFile || Boolean(projectCtx.hasIdea || projectCtx.ideaData?.titulo || projectCtx.ideaData?.resumen),
       hasGuion: existingGuionFile || Boolean(projectCtx.hasGuion || projectCtx.guionData?.escenas?.length),
@@ -5759,10 +6090,36 @@ async function generarConAcp(req,res,stream) {
       videoPreparado: Boolean(projectCtx.videoPreparado ?? projectCtx.videoProjectPath ?? (projectCtx.videoFase && ['preparado', 'renderizado'].includes(projectCtx.videoFase))),
       etapaActual: projectCtx.etapaActual,
       style: body.style || projectCtx.estilo || 'explicativo-3d',
+      sinEstilos: Array.isArray(body.estilos) && body.estilos.length === 0,
       checkpointFlow: body.checkpointFlow !== false,
       modoDirecto: Boolean(body.modoDirecto),
-      selectedVoice: body.selectedVoice || projectCtx.vozSeleccionada || 'Achird'
+      selectedVoice: body.selectedVoice || projectCtx.vozSeleccionada || 'Achird',
+      vozPropia: projectCtx.vozOrigen === 'custom-upload' || esVozPropia(projectCtx.archivoVozPropio)
     };
+
+    // «la escena 3 en @Cartoon»: the assignment changes here, without asking any AI.
+    const escenasGuion = projectCtx.guionData?.escenas || leerGuionDeDisco(cwd)?.guion?.escenas || [];
+    if (varios && directorState.hasGuion && escenasGuion.length) {
+      const ordenes = ordenDeReparto(body.topic, { estilos: varios.estilos, escenas: escenasGuion });
+      if (ordenes.length) {
+        body.repartoEstilos = ordenes.reduce((r, o) => asignar(r, o), repartirGuion(escenasGuion).reparto);
+        const { reparto, avisos } = repartirGuion(escenasGuion);
+        body.repartoEstilos = reparto;
+        if (stream) send({ type: 'reparto', reparto });
+        if (soloReparto(body.topic, varios.estilos)) {
+          const nombre = (ref) => varios.estilos.find((e) => e.ref === ref)?.nombre || ref;
+          const rehacer = directorState.hasVideo || directorState.videoPreparado;
+          const lineas = ordenes.map((o) => `Escena ${o.escenaId.slice(1)}: ${nombre(reparto.find((r) => r.escenaId === o.escenaId)?.estiloId)}.`);
+          const resultado = {
+            success: true, chatOnly: true, repartoEstilos: reparto, opciones: [], durationSeconds: 0,
+            chatText: [...lineas, ...avisos.map((a) => a.mensaje), rehacer ? 'Rehago solo lo que cambia.' : ''].filter(Boolean).join('\n'),
+            ...(rehacer ? { directorAction: { type: 'prepare_video', regenerate: true } } : {})
+          };
+          if (stream) { send({ type: 'done', ...resultado }); res.end(); } else res.json(resultado);
+          return;
+        }
+      }
+    }
 
     // Estilo del creador (Laboratorio): se resuelve una vez por petición y llega a TODAS las ejecuciones de la IA.
     // El id y los valores de sus controles se guardan en el estado del proyecto para que el render no dependa del frontend.
@@ -5786,7 +6143,9 @@ async function generarConAcp(req,res,stream) {
       ? await seccionEstiloUsuario({ workspace, id: String(body.estiloUsuarioId), motorDir: TRAMA_MOTOR_DIR, skillsDir: TRAMA_SKILLS_DIR, valores: body.camposEstilo, enfoque: 'director' })
         + resumenProcesoParaDirector(leerProceso({ proyectoDir: cwd, manifest: estiloUsuarioDirector.manifest }))
       : '';
-    const frenteEstilo = seccionEstiloDirector ? `${seccionEstiloDirector.trimStart()}\n\n` : '';
+    const frenteEstilo = varios ? seccionEstilosActivos(varios.estilos, escenasGuion.length ? repartirGuion(escenasGuion).reparto : [])
+      : seccionEstiloDirector ? `${seccionEstiloDirector.trimStart()}\n\n`
+      : body.style === 'libre' ? seccionEstiloNuevo(body.estiloNuevo) : '';
     // Ponytail (resources/skills/ponytail): token-saving rules per agent role; never lowers a quality bar.
     const eficienciaDe = async (rol) => { const t = await reglasEficiencia({ model: body.model, rol }); return t ? `${t}\n\n` : ''; };
 
@@ -5965,7 +6324,7 @@ async function generarConAcp(req,res,stream) {
     const esVideoPropio = body.style === 'video-propio';
     const modoCreadorActivo = Boolean(body.modoCreador);
     const cfgCreador = modoCreadorActivo ? leerConfigCreador(APP_SUPPORT) : null;
-    const estadoCreador = modoCreadorActivo ? estadoPublicoCreador(APP_SUPPORT) : null;
+    const estadoCreador = modoCreadorActivo ? { ...estadoPublicoCreador(APP_SUPPORT), bloqueAprendizaje: bloqueAprendizaje(APP_SUPPORT) } : null;
 
     // Contexto de grabaciones y croquis previos si el estilo es video-propio
     const estadoVp = esVideoPropio ? await leerEstadoVideoPropio(cwd) : null;
@@ -6064,7 +6423,7 @@ async function generarConAcp(req,res,stream) {
       const conceptoBase = recPreviaCreador?.conceptoOriginal || textoUsuario || body.topic;
       const pulsoPrevio = leerUltimoPulso(APP_SUPPORT);
       const cuentaPropia = leerCuentaPropia(APP_SUPPORT);
-      const historialTrama = leerHistorialTrama(workspace);
+      const historialTrama = leerHistorialTrama(workspace, filtroProyectosDeCuenta(APP_SUPPORT));
       const analisisPropio = cuentaPropia?.videos?.length
         ? analizarCuentaPropia(cuentaPropia.videos, historialTrama)
         : cuentaPropia?.analisis || null;
@@ -6105,7 +6464,7 @@ async function generarConAcp(req,res,stream) {
         format: body.format || 'vertical',
         durationSeconds: Number(body.durationSeconds) || 60,
         estadoCreador,
-        cuentaYouTube: leerCuentaYouTube(APP_SUPPORT),
+        cuentaYouTube: cuentaUsaYouTube(APP_SUPPORT) ? leerCuentaYouTube(APP_SUPPORT) : null,
         dictamenPrevio,
         memoriaGrafo,
         memoriaContexto: memoriaContextoCreador,
@@ -6355,7 +6714,14 @@ async function generarConAcp(req,res,stream) {
             researchPath: cwd,
             source: sourceName,
             data: null,
-            chatText: resumenEntrega,
+            chatText: resumenEntrega + aprenderDeVideo(body, {
+              titulo: entrega.titulo,
+              tema: croquisExistente?.titulo || estrategiaPrevia?.temaRecomendado || entrega.titulo,
+              hook: estrategiaPrevia?.hookPropuesto,
+              formula: estrategiaPrevia?.formulaRecomendada,
+              estilo: 'video-propio',
+              duracionSeg: entrega.duration
+            }),
             opciones: opciones.length ? opciones : [
               'Ver video final en el reproductor de Entrega',
               'Darle más dinamismo y zooms al gancho inicial',
@@ -6805,6 +7171,11 @@ async function generarConAcp(req,res,stream) {
       const temaLibre = `${temaBaseLibre}${ideaContextoLibre}${bloqueGuionLibre}`;
 
       const seccionPlanesLibre = await planificarLibre({ body, cwd, guion: guionAprobadoLibre, palabrasPorSegundo: capEstilo?.palabrasPorSegundo, onEvent: stream ? send : () => {} });
+      const pedidoVozLibre = directorState.vozPropia && pideMejorarVoz(textoUsuario) ? modoMejoraVoz(textoUsuario) : undefined;
+      const vozLibre = ultimoAudioAdjuntoPath ? null : (await aplicarVozEstudio(
+        { audioPath: projectCtx.archivoVozPropio, mejorarVoz: pedidoVozLibre, regenerate: true, vozEstudio: projectCtx.vozEstudio },
+        { onEvent: stream ? send : () => {} }
+      )).body.audioPath;
       const librePrompt = frenteEstilo + await eficienciaDe('codigo') + buildLibrePrompt({
         instrucciones: TRAMA_INSTRUCCIONES,
         topic: temaLibre,
@@ -6815,7 +7186,7 @@ async function generarConAcp(req,res,stream) {
         elevenLabsVoiceId: body.elevenLabsVoiceId || projectCtx.elevenLabsVoiceId || '',
         elevenLabsModel: body.elevenLabsModel || projectCtx.elevenLabsModel || '',
         voiceStudioVoiceId: body.voiceStudioVoiceId || projectCtx.voiceStudioVoiceId || '',
-        audioAdjuntoPath: ultimoAudioAdjuntoPath || projectCtx.archivoVozPropio || null,
+        audioAdjuntoPath: ultimoAudioAdjuntoPath || vozLibre || null,
         imagePaths: images,
         cwd,
         runtimeRoot: resolveVideoRuntime(),
@@ -6882,7 +7253,14 @@ async function generarConAcp(req,res,stream) {
           researchPath: cwd,
           source: sourceName,
           data: null,
-          chatText: resumenEntrega,
+          chatText: resumenEntrega + aprenderDeVideo(body, {
+            titulo: entrega.titulo,
+            tema: estrategiaPrevia?.temaRecomendado || entrega.titulo,
+            hook: estrategiaPrevia?.hookPropuesto,
+            formula: estrategiaPrevia?.formulaRecomendada,
+            estilo: 'libre',
+            duracionSeg: entrega.duration
+          }),
           opciones: opciones.length ? opciones : [
             'Ver video final en el reproductor de Entrega',
             'Hacer el gancho de los primeros 3 segundos más impactante',
@@ -6941,12 +7319,15 @@ async function generarConAcp(req,res,stream) {
     }
 
     // 2. Si el usuario pide una acción válida de Voz, Video o Navegación de etapa desde el chat:
-    if (['generar_voz', 'subir_voz', 'montar_video', 'editar_video', 'exportar_video', 'ir_a_etapa'].includes(routeDecision.intent)) {
+    if (['generar_voz', 'mejorar_voz', 'subir_voz', 'montar_video', 'editar_video', 'exportar_video', 'ir_a_etapa'].includes(routeDecision.intent)) {
       const etiquetasAccion = {
         generar_voz: `🎙️ **Etapa 3 (Voz):** Iniciando síntesis de locución con **${routeDecision.voice || directorState.selectedVoice}**…`,
         subir_voz: `🎙️ **Etapa 3 (Voz):** He abierto la sección **Voz** para que subas tu archivo de audio.`,
         montar_video: `🎬 **Etapa 4 (Video):** Pasando al montaje de escenas sincronizado con la voz aprobada…`,
-        editar_video: `🎬 **Etapa 4 (Video):** Aplicando tus ajustes visuales sobre el montaje del video conservando intactos el guion y la voz…`,
+        mejorar_voz: `🎙️ **Etapa 3 (Voz):** Dejando tu grabación con sonido de estudio: sin ruido de fondo, con mejor tono y volumen parejo…`,
+        editar_video: routeDecision.mejorarVoz
+          ? `🎬 **Etapa 4 (Video):** Mejoro tu voz (ruido, tono y volumen)${routeDecision.visualNote ? ', aplico los demás cambios que pediste' : ''} y vuelvo a montar el video. No tienes que subir nada.`
+          : `🎬 **Etapa 4 (Video):** Aplicando tus ajustes sobre el montaje del video conservando intactos el guion y la voz…`,
         exportar_video: `🚀 **Etapa 4 (Video):** Iniciando la exportación del video MP4…`,
         ir_a_etapa: `🧭 **Etapa activa:** Has pasado a la sección **${(routeDecision.targetStage || '').toUpperCase()}**.`
       };
@@ -6965,7 +7346,8 @@ async function generarConAcp(req,res,stream) {
     }
 
     // 3. Si es una conversación, pregunta o solicitud de copy (TikTok, YouTube, Reels, dudas, opiniones):
-    const isConversationalQuery = body.chatOnly === true || routeDecision.intent === 'chat';
+    const explorando = routeDecision.intent === 'explorar';
+    const isConversationalQuery = body.chatOnly === true || routeDecision.intent === 'chat' || explorando;
 
     if (isConversationalQuery) {
       const started = Date.now();
@@ -6986,7 +7368,15 @@ async function generarConAcp(req,res,stream) {
         body.mcpExtra = [...(body.mcpExtra || []), ...mcpNavegador(cwd, body.format)];
         body.promptTimeoutMs = Math.max(Number(body.promptTimeoutMs) || 0, 45 * 60 * 1000);
       }
-      const chatPrompt = frenteEstilo + await eficienciaDe('chat') + buildFollowUpChatPrompt({
+      const chatPrompt = explorando ? buildExplorarPrompt({
+        topic: body.topic || textoUsuario,
+        format: body.format,
+        durationSeconds: body.durationSeconds,
+        historial: Array.isArray(body.historial) ? body.historial.slice(-12) : [],
+        imagenes: images,
+        cwd,
+        estilos: await listarCatalogo(workspace).catch(() => [])
+      }) : frenteEstilo + await eficienciaDe('chat') + buildFollowUpChatPrompt({
         topic: body.topic,
         style: body.style,
         format: body.format,
@@ -7030,8 +7420,11 @@ async function generarConAcp(req,res,stream) {
       }
       const { limpio: sinAccion, directorAction: rawAction } = parseAccionDirector(output?.chatText || '');
       let validatedAction = rawAction;
-      if (validatedAction?.type === 'prepare_video' && !directorState.hasVoz) {
+      if (['prepare_video', 'enhance_voice'].includes(validatedAction?.type) && !directorState.hasVoz) {
         validatedAction = null;
+      }
+      if (routeDecision.mejorarVoz) {
+        validatedAction = { ...(validatedAction || { type: 'prepare_video', regenerate: true }), mejorarVoz: routeDecision.mejorarVoz };
       }
       // Si el agente editó guiones/tutorial.json, segments.json o guion.md en disco durante este turno,
       // sincronizamos el estado del proyecto y devolvemos `data` para que la UI, la voz y el montaje usen el guion nuevo.
@@ -7125,7 +7518,12 @@ async function generarConAcp(req,res,stream) {
     if (esFlujo) body.promptTimeoutMs = Math.max(Number(body.promptTimeoutMs) || 0, 45 * 60 * 1000);
     // Cartoon 3D: la IA escribe el corto en TypeScript (story.ts y lo que cambie del mundo), lo audita y lo mira en fotos.
     if (esCartoon) body.promptTimeoutMs = Math.max(Number(body.promptTimeoutMs) || 0, 60 * 60 * 1000);
-    const prompt = esCartoon ? buildCartoonPrompt({
+    const guionPrevioVarios = varios && directorState.hasGuion ? projectCtx.guionData || leerGuionDeDisco(cwd)?.guion || null : null;
+    const prompt = varios ? buildGuionFusionPrompt({
+      topic: body.topic || 'Analiza los adjuntos', format: body.format || 'vertical', cwd,
+      durationSeconds: Math.min(600, Math.max(10, Number(body.durationSeconds) || 60)), selectedVoice: body.selectedVoice || 'Fola',
+      estilos: varios.estilos, reparto: body.repartoEstilos || [], marca: marcaWorkspace, steeredNotes: body.steeredNotes || [], esEdicion: Boolean(guionPrevioVarios), guionPrevio: guionPrevioVarios
+    }) : esCartoon ? buildCartoonPrompt({
       instrucciones: TRAMA_INSTRUCCIONES,
       direccionIA: DIRECCION_IA,
       skillPath: resolveTramaSkillForStyle('cartoon-3d').skillPath,
@@ -7189,7 +7587,7 @@ async function generarConAcp(req,res,stream) {
     const seccionIdeaAprobada = routeDecision.intent === 'crear_guion' ? buildIdeaContextSection(cwd) : '';
     // El estilo del creador va al FRENTE (manda sobre las reglas genéricas) y se recuerda al final.
     const recordatorioEstilo = frenteEstilo ? '\n\nRecuerda: el ESTILO DEL CREADOR del inicio manda sobre las reglas genéricas.' : '';
-    const promptConContexto = frenteEstilo + await eficienciaDe(esCartoon || esFlujo ? 'codigo' : 'director') + prompt + seccionCreadorProd + seccionMemoriaUniversal + seccionIdeaAprobada + seccionEdicionGuion + recordatorioEstilo;
+    const promptConContexto = (varios ? `${TRAMA_INSTRUCCIONES}\n\n` : frenteEstilo) + await eficienciaDe(esCartoon || esFlujo ? 'codigo' : 'director') + prompt + seccionCreadorProd + seccionMemoriaUniversal + seccionIdeaAprobada + seccionEdicionGuion + recordatorioEstilo;
     const started=Date.now();
 
     let output = null;
@@ -7319,6 +7717,7 @@ async function generarConAcp(req,res,stream) {
       }
     }
     await saveGeneratedArtifacts(cwd,data);
+    if (varios) data.repartoEstilos = repartirGuion(data.guion.escenas).reparto;
     // Estilo propio: lo que el cliente pidió cambiar del estilo en este chat queda guardado para los próximos videos.
     if (body.estiloPropioId && data?.estiloAprendido) {
       try {
@@ -7382,6 +7781,14 @@ async function generarConAcp(req,res,stream) {
     } catch {}
     let {limpio,opciones}=parseTramaOpciones(data.respuestaChat||data.chatText||output.chatText);
     if (data.avisoDuracion) limpio = `${data.avisoDuracion}\n\n${limpio}`;
+    limpio += aprenderDeVideo(body, {
+      titulo: projectData.titulo,
+      tema: data.idea?.tema || body.topic,
+      hook: data.guion?.escenas?.[0]?.locucion?.slice(0, 140),
+      formula: leerEstrategiaProyecto()?.formulaRecomendada,
+      estilo: body.style,
+      duracionSeg: data.guion?.duracionEstimada || body.durationSeconds
+    });
     const result={
       success:true,
       source: isClaudeCodeModel(body.model) ? 'claude-code' : isCodexModel(body.model) ? 'codex-chatgpt' : usedDirectGemini ? 'gemini-api-direct' : 'antigravity-acp',
@@ -7442,6 +7849,67 @@ app.delete('/api/estilos-propios/:id', async (req, res) => {
 });
 
 app.post('/api/ai/generate-stream',(req,res)=>generarConAcp(req,res,true));
+
+// ───── Style engine: one catalogue with real previews of each style.
+let proyectosLeidos = { marca: '', lista: [] };
+async function leerProyectosGuardados() {
+  const ruta = join(workspaceConfig.rootPath, ARCHIVO_PROYECTOS);
+  const st = await fs.stat(ruta);
+  const marca = `${ruta}|${st.mtimeMs}|${st.size}`;
+  if (proyectosLeidos.marca !== marca) {
+    // The file can weigh tens of MB: only what the previews need stays in memory.
+    const lista = (JSON.parse(actualizarRaices(await fs.readFile(ruta, 'utf8'))).proyectos || []).map((p) => ({
+      id: p.id, titulo: p.titulo, estilo: p.estilo, estilos: p.estilos, estiloPropioId: p.estiloPropioId, estiloUsuarioId: p.estiloUsuarioId,
+      videoGenerado: p.videoGenerado, renderPath: p.renderPath, videoMetadata: p.videoMetadata && { videoPath: p.videoMetadata.videoPath, duration: p.videoMetadata.duration, exportedAt: p.videoMetadata.exportedAt }
+    }));
+    proyectosLeidos = { marca, lista };
+  }
+  return proyectosLeidos.lista;
+}
+registrarEstilos(app, {
+  raiz: () => workspaceConfig.rootPath,
+  leerProyectos: leerProyectosGuardados,
+  ffmpeg: () => detectarBinariosLocales().ffmpeg || 'ffmpeg',
+  dirMuestras: join(APP_SUPPORT, 'estilos-muestras'),
+  almacenMcp,
+  preguntar: async ({ prompt, projectId, model, effort, signal }) => {
+    const { baseModel, validEffort } = resolveAgyModel(model, effort);
+    const cwd = carpetaInvestigacion(projectId);
+    await fs.mkdir(cwd, { recursive: true });
+    return (await ejecutarAcp({ projectId: `estilo-elegir-${projectId}`, model: baseModel, effort: validEffort, text: prompt, images: [], signal, customWorkspacePath: cwd, promptTimeoutMs: 4 * 60 * 1000 }))?.chatText || '';
+  },
+  guardar: {
+    instrucciones: TRAMA_INSTRUCCIONES,
+    proyectoDe: (id) => carpetaInvestigacion(id),
+    // What code of a style may import: what ships with TRAMA, not what happens to be installed on this computer.
+    revisar: async () => ({
+      python: resolverPython() || null,
+      modulosNode: new Set(Object.keys(JSON.parse(readFileSync(join(resolveVideoRuntime(), 'package.json'), 'utf8')).dependencies || {}))
+    }),
+    escribir: async ({ id, carpeta, prompt, model, effort, signal }) => {
+      const { baseModel, validEffort } = resolveAgyModel(model, effort);
+      await ejecutarAcp({ projectId: `estilo-guardar-${id}`, model: baseModel, effort: validEffort, text: prompt, images: [], signal, customWorkspacePath: carpeta, promptTimeoutMs: 60 * 60 * 1000 });
+    },
+    medir: revisarImagen,
+    producir: async ({ paqueteDir, brief, id, estilo, model, effort, signal, avisar }) => {
+      const { baseModel, validEffort } = resolveAgyModel(model, effort);
+      const manifest = JSON.parse(readFileSync(join(paqueteDir, 'manifest.json'), 'utf8'));
+      const pedir = async (text, dir, images = []) => (await ejecutarAcp({
+        projectId: `estilo-muestra-${id}`, model: baseModel, effort: validEffort, text, images, signal, customWorkspacePath: dir, promptTimeoutMs: 60 * 60 * 1000, estilosMcp: [estilo.ref], estiloUsuarioId: images.length ? null : estilo.id,
+        mcpExtra: images.length ? [] : [...mcpVoz({ serverUrl: `http://127.0.0.1:${PORT}` }), ...mcpSonido({ proyecto: dir, estilo: 'motion-flujo', libreActivo: configSonidoLibre.activo(), licencia: configSonidoLibre.licenciaActual() })]
+      }))?.chatText || '';
+      const [r] = await correrPruebaReal({
+        paqueteDir, rondas: 1, alFase: avisar,
+        producir: async ({ dir }) => { await pedir(`${promptProduccionPrueba({ manifest, paqueteDir, motorDir: TRAMA_MOTOR_DIR, brief })}\n\n${await reglasEficiencia({ model, rol: 'director' })}`, dir); },
+        criticar: ({ dir, video, notas }) => criticarVideo({
+          video, salidaDir: join(dir, 'critica'), notas, intencion: `un video corto que luzca el estilo «${manifest.nombre}»`,
+          estilo: { nombre: manifest.nombre, descripcion: manifest.descripcion }, extraerJson: extractJsonFromText, preguntar: (texto, imagenes) => pedir(texto, dir, imagenes)
+        })
+      });
+      return { aprobado: r.aprobado, video: r.video || null, motivo: r.fallos?.[0]?.problema || r.resumen || '' };
+    }
+  }
+});
 
 // ───── Laboratorio: chat de autoevaluación con métricas, council de 5 asesores, vault de demos y decisiones al grafo.
 registrarLaboratorio(app, {
@@ -7681,4 +8149,4 @@ if (server) {
   server.keepAliveTimeout = 65_000;
 }
 
-export { buildTramaPrompt, resolveTramaSkillForStyle, clasificarIntencionDirector, entraRamaLibre, esConsultaPostProyecto, buildFollowUpChatPrompt, buildContextualScriptEditSection, app, server };
+export { buildTramaPrompt, resolveTramaSkillForStyle, clasificarIntencionDirector, entraRamaLibre, esConsultaPostProyecto, buildFollowUpChatPrompt, buildContextualScriptEditSection, app, server, workspaceConfig };

@@ -9,6 +9,7 @@ import { candidatosNavegador, tipoEnlaceCarpeta, fueraDelAsar } from '../platafo
 import { candidatosPython } from '../plataforma.mjs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { normalizarSubtitulos } from './subtitulos.mjs'
 
 export const AQUI = fueraDelAsar(dirname(fileURLToPath(import.meta.url)))
 export const PLANTILLA = join(AQUI, 'plantilla')
@@ -75,7 +76,7 @@ export function palabrasDe(base, { estimada = false, ppm = 180 } = {}) {
  * Prepara `dir` para Remotion. `fuente` es la carpeta cartoon/ de la investigación (o null: la plantilla tal cual).
  * Devuelve las rutas que importan.
  */
-export async function prepararCarpeta({ dir, fuente = null, formato = 'vertical', words, total, runtime }) {
+export async function prepararCarpeta({ dir, fuente = null, formato = 'vertical', words, total, runtime, subtitulos = null }) {
   const src = join(dir, 'src')
   await fs.rm(src, { recursive: true, force: true })
   await fs.mkdir(join(src, 'datos'), { recursive: true })
@@ -84,11 +85,18 @@ export async function prepararCarpeta({ dir, fuente = null, formato = 'vertical'
     // Lo que escribió la IA pisa la plantilla; nunca sus datos (los pone el montaje) ni basura de compilación.
     await fs.cp(fuente, src, { recursive: true, force: true, filter: (p) => !/\/(datos|node_modules|out)(\/|$)/.test(p.slice(fuente.length)) })
   }
+  // La entrada y los subtítulos son del motor: la carpeta de la IA puede traer una copia vieja de la plantilla.
+  for (const f of ['index.tsx', 'Subtitulos.tsx', 'rotulos.ts']) await fs.copyFile(join(PLANTILLA, f), join(src, f))
+  await fs.writeFile(join(src, 'datos', 'subtitulos.json'), JSON.stringify(normalizarSubtitulos(subtitulos)))
   await fs.writeFile(join(src, 'datos', 'palabras.json'), JSON.stringify({ total: +Number(total).toFixed(3), words: normalizarPalabras(words) }))
   await fs.writeFile(join(src, 'datos', 'formato.json'), JSON.stringify({ formato: formato === 'horizontal' ? 'horizontal' : 'vertical' }))
   const publico = join(dir, 'public')
   await fs.mkdir(publico, { recursive: true })
   await fs.cp(join(AQUI, 'kenney'), join(publico, 'kenney'), { recursive: true, force: true })
+  if (subtitulos?.activo) {
+    await fs.mkdir(join(publico, 'fuentes'), { recursive: true })
+    await fs.copyFile(resolve(AQUI, '..', 'montaje-material', 'fuentes', 'Poppins-ExtraBold.ttf'), join(publico, 'fuentes', 'Poppins-ExtraBold.ttf'))
+  }
   if (fuente && existsSync(join(fuente, 'public'))) await fs.cp(join(fuente, 'public'), publico, { recursive: true, force: true })
   await fs.writeFile(join(dir, 'package.json'), JSON.stringify({ name: 'trama-cartoon', private: true }))
   if (runtime) {

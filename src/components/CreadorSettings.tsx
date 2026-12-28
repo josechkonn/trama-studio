@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   Flame,
   TrendingUp,
@@ -20,9 +20,12 @@ import {
   Network,
   ShieldAlert,
   Search,
-  Orbit
+  Orbit,
+  Plus
 } from 'lucide-react';
 import { CreadorEstadoPublico, CreadorGrafoResumen, CreadorGrafoComprobacion } from '../types';
+import { AsistenteCuentaTikTok, modeloElegido, pedirCreador } from './AsistenteCuentaTikTok';
+import { AprendizajeCuenta } from './AprendizajeCuenta';
 
 const API = 'http://localhost:4949';
 
@@ -125,6 +128,7 @@ export const CreadorSettings: React.FC<CreadorSettingsProps> = ({ t, btnPrimary,
 
   // Cuenta de TikTok propia
   const [tiktokHandleInput, setTiktokHandleInput] = useState('');
+  const [cambiandoUsuario, setCambiandoUsuario] = useState(false);
   const [mostrarImportador, setMostrarImportador] = useState(false);
   const [importTexto, setImportTexto] = useState('');
 
@@ -139,9 +143,20 @@ export const CreadorSettings: React.FC<CreadorSettingsProps> = ({ t, btnPrimary,
   const [resultadoPrueba, setResultadoPrueba] = useState<CreadorGrafoComprobacion | null>(null);
   const [nodoHover, setNodoHover] = useState<string | null>(null);
 
+  // Everything on this screen belongs to the account it shows, even if another one is activated elsewhere.
+  const cuentaRef = useRef('');
+  const estadoRef = useRef<CreadorEstadoPublico | null>(null);
+  const pedir = (url: string, init?: RequestInit) =>
+    fetch(cuentaRef.current ? `${url}?creadorCuentaId=${encodeURIComponent(cuentaRef.current)}` : url, init);
+  /** Assistant open: '' connects a new account, an id analyses that one again. */
+  const [asistente, setAsistente] = useState<string | null>(null);
+  /** Account that was still connecting when the assistant was closed. */
+  const [pendiente, setPendiente] = useState('');
+  const [relato, setRelato] = useState('');
+
   const cargarGrafo = (sincronizar = false) => {
     const url = sincronizar ? `${API}/api/creador/grafo/sincronizar` : `${API}/api/creador/grafo`;
-    return fetch(url, sincronizar ? { method: 'POST' } : undefined)
+    return pedir(url, sincronizar ? { method: 'POST' } : undefined)
       .then((r) => r.json())
       .then((d) => {
         if (d?.success && d.grafo) setGrafo(d.grafo);
@@ -151,14 +166,17 @@ export const CreadorSettings: React.FC<CreadorSettingsProps> = ({ t, btnPrimary,
   };
 
   useEffect(() => {
+    if (!estado?.cuentaId) return;
+    setGrafo(null);
+    setResultadoPrueba(null);
     void cargarGrafo(false);
-  }, []);
+  }, [estado?.cuentaId]);
 
   const comprobarConceptoEnGrafo = async () => {
     if (!pruebaConcepto.trim()) return;
     setOcupado('grafo:test');
     try {
-      const r = await fetch(`${API}/api/creador/grafo/comprobar`, {
+      const r = await pedir(`${API}/api/creador/grafo/comprobar`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ concepto: pruebaConcepto.trim() })
@@ -174,7 +192,7 @@ export const CreadorSettings: React.FC<CreadorSettingsProps> = ({ t, btnPrimary,
     if (!window.confirm(`¿Olvidar «${titulo}» del grafo de memoria? (TRAMA volvería a permitir ese tema).`)) return;
     setOcupado(`grafo:del:${id}`);
     try {
-      const r = await fetch(`${API}/api/creador/grafo/nodo/${encodeURIComponent(id)}`, { method: 'DELETE' });
+      const r = await pedir(`${API}/api/creador/grafo/nodo/${encodeURIComponent(id)}`, { method: 'DELETE' });
       const d = await r.json();
       if (d?.success && d.grafo) setGrafo(d.grafo);
     } finally {
@@ -184,10 +202,16 @@ export const CreadorSettings: React.FC<CreadorSettingsProps> = ({ t, btnPrimary,
 
   const aplicarEstado = (d: any, sincronizarInputs = false) => {
     if (!d || typeof d !== 'object') return;
+    if (!d.cuentaId) return;
+    // Another account or a finished analysis brings a new niche: the form must not keep the old one.
+    if (d.cuentaId !== estadoRef.current?.cuentaId || d.analisis?.terminado !== estadoRef.current?.analisis?.terminado) sincronizarInputs = true;
+    estadoRef.current = d;
+    cuentaRef.current = d.cuentaId;
     setEstado(d as CreadorEstadoPublico);
     onEstado?.(Boolean(d.listo));
     window.dispatchEvent(new CustomEvent('trama_creador_updated', { detail: d }));
     if (sincronizarInputs && d.nicho) {
+      setRelato(d.nicho.relato || '');
       setNichoNombre(d.nicho.nombre || '');
       setNichoDesc(d.nicho.descripcion || '');
       setNichoAudiencia(d.nicho.audiencia || '');
@@ -206,7 +230,7 @@ export const CreadorSettings: React.FC<CreadorSettingsProps> = ({ t, btnPrimary,
 
   const cargar = async (syncInputs = false) => {
     try {
-      const r = await fetch(`${API}/api/creador/config`);
+      const r = await pedir(`${API}/api/creador/config`);
       const d = await r.json();
       if (d.success) aplicarEstado(d, syncInputs);
     } catch {
@@ -219,18 +243,32 @@ export const CreadorSettings: React.FC<CreadorSettingsProps> = ({ t, btnPrimary,
   }, []);
 
   // Polling mientras se conecta Chrome, TikTok Studio o sincroniza
-  const esperandoChrome = Boolean(estado?.conectandoChrome || estado?.conectandoStudio || estado?.studioSync?.activo);
+  const esperandoChrome = Boolean(estado?.conectandoChrome || estado?.conectandoStudio || estado?.studioSync?.activo || estado?.analisis?.activo);
   useEffect(() => {
     if (!esperandoChrome) return;
     const timer = window.setInterval(() => cargar(false), 2000);
     return () => window.clearInterval(timer);
   }, [esperandoChrome]);
 
+  useEffect(() => {
+    if (!pendiente) return;
+    const timer = window.setInterval(async () => {
+      try {
+        const d = await pedirCreador(`/cuentas/${pendiente}/progreso`);
+        if (d.conexion.estado === 'esperando') return;
+        setPendiente('');
+        if (d.conexion.estado === 'error') setFeedback({ ok: false, texto: d.conexion.error });
+        else aplicarEstado(d.estado, true);
+      } catch { /* the next read tries again */ }
+    }, 2000);
+    return () => window.clearInterval(timer);
+  }, [pendiente]);
+
   const guardarConfigParcial = async (parcial: Record<string, any>, msgOk = 'Configuración guardada.') => {
     setOcupado('config');
     setFeedback(null);
     try {
-      const r = await fetch(`${API}/api/creador/config`, {
+      const r = await pedir(`${API}/api/creador/config`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(parcial)
@@ -250,6 +288,7 @@ export const CreadorSettings: React.FC<CreadorSettingsProps> = ({ t, btnPrimary,
     guardarConfigParcial(
       {
         nicho: {
+          relato,
           nombre: nichoNombre,
           descripcion: nichoDesc,
           audiencia: nichoAudiencia,
@@ -269,10 +308,10 @@ export const CreadorSettings: React.FC<CreadorSettingsProps> = ({ t, btnPrimary,
     setOcupado(`tiktok:${metodo}`);
     setFeedback(null);
     try {
-      const r = await fetch(`${API}/api/creador/tiktok/conectar`, {
+      const r = await pedir(`${API}/api/creador/tiktok/conectar`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ metodo, handle: tiktokHandleInput })
+        body: JSON.stringify({ metodo, handle: metodo === 'handle' ? tiktokHandleInput : estado?.tiktok?.handle, model: modeloElegido() })
       });
       const d = await r.json();
       if (!r.ok || !d.success) throw new Error(d.error || 'No se pudo conectar TikTok.');
@@ -292,10 +331,10 @@ export const CreadorSettings: React.FC<CreadorSettingsProps> = ({ t, btnPrimary,
     setOcupado('tiktok:sync');
     setFeedback(null);
     try {
-      const r = await fetch(`${API}/api/creador/tiktok/sincronizar`, {
+      const r = await pedir(`${API}/api/creador/tiktok/sincronizar`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ analytics: true })
+        body: JSON.stringify({ analytics: true, model: modeloElegido() })
       });
       const d = await r.json();
       if (!r.ok || !d.success) throw new Error(d.error || 'No se pudo sincronizar TikTok.');
@@ -313,7 +352,7 @@ export const CreadorSettings: React.FC<CreadorSettingsProps> = ({ t, btnPrimary,
     setOcupado('tiktok:studio');
     setFeedback(null);
     try {
-      const r = await fetch(`${API}/api/creador/tiktok/conectar-studio`, {
+      const r = await pedir(`${API}/api/creador/tiktok/conectar-studio`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: '{}'
@@ -334,10 +373,10 @@ export const CreadorSettings: React.FC<CreadorSettingsProps> = ({ t, btnPrimary,
     setOcupado('tiktok:import');
     setFeedback(null);
     try {
-      const r = await fetch(`${API}/api/creador/tiktok/importar`, {
+      const r = await pedir(`${API}/api/creador/tiktok/importar`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ contenido: importTexto, handle: tiktokHandleInput })
+        body: JSON.stringify({ contenido: importTexto, handle: estado?.tiktok?.handle })
       });
       const d = await r.json();
       if (!r.ok || !d.success) throw new Error(d.error || 'No se pudo importar.');
@@ -352,21 +391,36 @@ export const CreadorSettings: React.FC<CreadorSettingsProps> = ({ t, btnPrimary,
     }
   };
 
-  const desconectarTikTok = async () => {
-    if (!window.confirm('¿Desconectar tu cuenta de TikTok y borrar sus métricas guardadas en este equipo?')) return;
-    setOcupado('tiktok:delete');
+  /** Runs an action that returns the full state of an account and shows it. */
+  const accionCuenta = async (clave: string, accion: () => Promise<any>, msgOk = '') => {
+    setOcupado(clave);
+    setFeedback(null);
     try {
-      const r = await fetch(`${API}/api/creador/tiktok/cuenta`, { method: 'DELETE' });
-      const d = await r.json();
-      if (d.success) {
-        aplicarEstado(d, false);
-        setTiktokHandleInput('');
-        setFeedback({ ok: true, texto: 'Cuenta de TikTok desconectada.' });
-      }
+      const d = await accion();
+      if (d.cuentaId) aplicarEstado(d, true);
+      if (msgOk) setFeedback({ ok: true, texto: msgOk });
+      return true;
+    } catch (e: any) {
+      setFeedback({ ok: false, texto: e.message });
+      return false;
     } finally {
       setOcupado('');
     }
   };
+
+  const usarCuenta = (id: string) => accionCuenta(`cuenta:${id}`, () => pedirCreador('/cuentas/activar', { method: 'POST', body: { id } }));
+
+  const quitarCuenta = (id: string, nombre: string, principal: boolean) => {
+    if (!window.confirm(`¿Quitar ${nombre}? Se borrarán de este equipo su sesión, sus métricas, su nicho, sus referencias y lo que TRAMA aprendió de ella${principal ? ' (las notas de Memoria y las evaluaciones del Laboratorio se conservan)' : ', incluidas sus notas de Memoria y sus evaluaciones, demos y decisiones del Laboratorio'}. No se puede deshacer. Tus videos y tu cuenta de TikTok no se tocan.`)) return;
+    void accionCuenta(`cuenta:${id}`, () => pedirCreador(`/cuentas/${id}`, { method: 'DELETE' }), `${nombre} se quitó de TRAMA.`);
+  };
+
+  const analizarConIA = async () => {
+    const id = cuentaRef.current;
+    if (await accionCuenta('analizar', () => pedirCreador('/analizar', { cuentaId: id, method: 'POST', body: { relato, model: modeloElegido() } }))) setAsistente(id);
+  };
+
+  const deshacerAjuste = () => accionCuenta('deshacer', () => pedirCreador('/aprendizaje/deshacer', { cuentaId: cuentaRef.current, method: 'POST' }), 'Se deshizo el último cambio del nicho.');
 
   const accionarProveedor = async (id: string, accion: 'guardar' | 'probar' | 'borrar') => {
     setOcupado(`${accion}:${id}`);
@@ -377,9 +431,9 @@ export const CreadorSettings: React.FC<CreadorSettingsProps> = ({ t, btnPrimary,
         : {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: accion === 'guardar' ? JSON.stringify({ clave: (valoresClaves[id] || '').trim() }) : undefined
+            body: accion === 'guardar' ? JSON.stringify({ clave: (valoresClaves[id] || '').trim(), model: modeloElegido() }) : undefined
           };
-      const r = await fetch(`${API}${url}`, init);
+      const r = await pedir(`${API}${url}`, init);
       const d = await r.json();
       aplicarEstado(d, false);
       setEstadoProveedores((prev) => ({
@@ -402,7 +456,7 @@ export const CreadorSettings: React.FC<CreadorSettingsProps> = ({ t, btnPrimary,
     setOcupado('pulso');
     setFeedback(null);
     try {
-      const r = await fetch(`${API}/api/creador/pulso`, {
+      const r = await pedir(`${API}/api/creador/pulso`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({})
@@ -422,6 +476,7 @@ export const CreadorSettings: React.FC<CreadorSettingsProps> = ({ t, btnPrimary,
     }
   };
 
+  const conectadas = (estado?.cuentas || []).filter((c) => c.conectado);
   const analisis = estado?.cuentaPropiaResumen?.analisis || null;
   const pulso = estado?.ultimoPulsoResumen || null;
   const studio = estado?.studioAnalytics || null;
@@ -505,10 +560,47 @@ export const CreadorSettings: React.FC<CreadorSettingsProps> = ({ t, btnPrimary,
         </div>
       )}
 
+      {asistente !== null && (
+        <AsistenteCuentaTikTok
+          key={asistente || 'nueva'}
+          t={t}
+          btnPrimary={btnPrimary}
+          btnGhost={btnGhost}
+          inputCls={inputCls}
+          cuentaInicial={asistente}
+          onCerrar={(id) => { setAsistente(null); setPendiente(id); }}
+          onEstado={(d) => aplicarEstado(d, false)}
+        />
+      )}
+
       {/* TAB 1: CUENTA Y TIKTOK */}
       {tab === 'cuenta' && (
         <div className="space-y-5">
-          <Group t={t} title="TikTok">
+          <Group t={t} title="Cuentas de TikTok" footer={conectadas.length > 1 ? 'La cuenta en uso es la de los proyectos nuevos. En cada video puedes elegir otra junto a Modo Creador.' : undefined}>
+            {conectadas.map((c) => (
+              <Row
+                key={c.id}
+                t={t}
+                title={c.handle || c.nombrePerfil || 'Cuenta conectada'}
+                hint={[c.nicho || 'Sin nicho todavía', c.seguidores ? `${c.seguidores.toLocaleString('es')} seguidores` : ''].filter(Boolean).join(' · ')}
+              >
+                {c.id === estado?.cuentaId
+                  ? <Status t={t} ok>En uso</Status>
+                  : <button type="button" onClick={() => usarCuenta(c.id)} disabled={!!ocupado} className={btnGhost}>Usar</button>}
+                <button type="button" onClick={() => quitarCuenta(c.id, c.handle || 'esta cuenta', c.principal)} disabled={!!ocupado} className={btnGhost} aria-label={`Quitar ${c.handle}`}>
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              </Row>
+            ))}
+            <Row t={t} title={conectadas.length ? 'Agregar otra cuenta' : 'Conecta tu cuenta'} hint="TRAMA la analiza y define su nicho. Cada cuenta guarda su propia memoria.">
+              <button type="button" onClick={() => setAsistente('')} disabled={asistente !== null} className={conectadas.length ? btnGhost : btnPrimary}>
+                <Plus className="w-3.5 h-3.5" />
+                Agregar cuenta
+              </button>
+            </Row>
+          </Group>
+
+          <Group t={t} title={conectadas.length ? 'Cuenta en uso' : 'Tus métricas'}>
             <Row
               t={t}
               title={
@@ -535,9 +627,6 @@ export const CreadorSettings: React.FC<CreadorSettingsProps> = ({ t, btnPrimary,
                   <button type="button" onClick={sincronizarTikTok} disabled={!!ocupado || esperandoChrome} className={btnGhost}>
                     {ocupado === 'tiktok:sync' || studioSync?.activo ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
                     {studioSync?.activo ? (studioSync.fase || 'Sincronizando…') : 'Sincronizar'}
-                  </button>
-                  <button type="button" onClick={desconectarTikTok} disabled={!!ocupado || esperandoChrome} className={btnGhost} aria-label="Desconectar TikTok">
-                    <Trash2 className="w-3.5 h-3.5" />
                   </button>
                 </>
               )}
@@ -577,27 +666,37 @@ export const CreadorSettings: React.FC<CreadorSettingsProps> = ({ t, btnPrimary,
 
             <div className="px-4 py-3 space-y-2.5">
               <div className="flex items-center gap-2">
-                <input
-                  type="text"
-                  value={tiktokHandleInput}
-                  onChange={(e) => setTiktokHandleInput(e.target.value)}
-                  placeholder="@tu_usuario"
-                  className={`${inputCls} flex-1 min-w-0`}
-                />
-                <button type="button" onClick={() => conectarTikTok('chrome')} disabled={!!ocupado || esperandoChrome} className={`${btnPrimary} flex-shrink-0`}>
-                  {ocupado === 'tiktok:chrome' || estado?.conectandoChrome ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Globe className="w-3.5 h-3.5" />}
-                  Conectar con Chrome
-                </button>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <button type="button" onClick={() => conectarTikTok('handle')} disabled={!!ocupado || !tiktokHandleInput.trim()} className={btnGhost}>
-                  Guardar @usuario
-                </button>
+                {estado?.tiktok?.conectado && (
+                  <button type="button" onClick={() => conectarTikTok('chrome')} disabled={!!ocupado || esperandoChrome} className={btnGhost}>
+                    {ocupado === 'tiktok:chrome' || estado?.conectandoChrome ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Globe className="w-3.5 h-3.5" />}
+                    Volver a iniciar sesión
+                  </button>
+                )}
+                {estado?.tiktok?.conectado && (
+                  <button type="button" onClick={() => setCambiandoUsuario((v) => !v)} aria-expanded={cambiandoUsuario} className={btnGhost}>
+                    Cambiar @usuario
+                  </button>
+                )}
                 <button type="button" onClick={() => setMostrarImportador((v) => !v)} className={btnGhost}>
                   <Upload className="w-3.5 h-3.5" />
                   Importar CSV
                 </button>
               </div>
+
+              {cambiandoUsuario && (
+                <div className="space-y-2 pt-2 border-t border-white/[0.06]">
+                  <label className="block space-y-1">
+                    <span className={`text-xs ${t.muted}`}>Solo si esta misma cuenta cambió de nombre en TikTok o lo escribiste mal. Para otra cuenta usa «Agregar cuenta».</span>
+                    <input type="text" value={tiktokHandleInput} onChange={(e) => setTiktokHandleInput(e.target.value)} placeholder="@tu_usuario" className={inputCls} />
+                  </label>
+                  <div className="flex justify-end">
+                    <button type="button" onClick={async () => { await conectarTikTok('handle'); setCambiandoUsuario(false); }} disabled={!!ocupado || !tiktokHandleInput.trim()} className={btnPrimary}>
+                      {ocupado === 'tiktok:handle' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
+                      Guardar usuario
+                    </button>
+                  </div>
+                </div>
+              )}
 
               {mostrarImportador && (
                 <div className="space-y-2 pt-2 border-t border-white/[0.06]">
@@ -725,6 +824,43 @@ export const CreadorSettings: React.FC<CreadorSettingsProps> = ({ t, btnPrimary,
 
       {/* TAB 2: NICHO Y RADAR */}
       {tab === 'nicho' && (
+        <div className="space-y-5">
+        <Group t={t} title="Sobre tu cuenta">
+          <div className="p-4 space-y-3">
+            <label className="block space-y-1">
+              <span className={`text-xs ${t.muted}`}>Cuéntanos un poco más sobre tu nicho o lo que haces</span>
+              <textarea
+                rows={3}
+                maxLength={3000}
+                value={relato}
+                onChange={(e) => setRelato(e.target.value)}
+                placeholder="Qué haces, para quién, qué quieres conseguir y cómo te gusta hablar"
+                className={textareaCls}
+              />
+            </label>
+            <div className="flex justify-end">
+              <button type="button" onClick={analizarConIA} disabled={!!ocupado || Boolean(estado?.analisis?.activo)} className={btnPrimary}>
+                {ocupado === 'analizar' || estado?.analisis?.activo ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
+                {estado?.analisis?.activo ? 'Analizando…' : 'Definir nicho con IA'}
+              </button>
+            </div>
+          </div>
+        </Group>
+
+        <Group t={t} title="Aprendizaje">
+          <Row t={t} title="Ajustar el nicho según los resultados" hint="Cuando hay videos nuevos medidos, la IA afina el nicho, las búsquedas y la estrategia. Tu texto y tu país no cambian.">
+            <Switch
+              t={t}
+              on={estado?.nicho?.evolucionAuto !== false}
+              label="Ajustar el nicho según los resultados"
+              onChange={(v) => guardarConfigParcial({ nicho: { evolucionAuto: v } })}
+            />
+          </Row>
+          {estado?.aprendizaje && (
+            <AprendizajeCuenta t={t} btnGhost={btnGhost} aprendizaje={estado.aprendizaje} estrategia={estado.nicho.estrategia} ocupado={!!ocupado} onDeshacer={deshacerAjuste} />
+          )}
+        </Group>
+
         <Group t={t} title="Perfil del nicho">
           <div className="p-4 space-y-3">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -830,6 +966,7 @@ export const CreadorSettings: React.FC<CreadorSettingsProps> = ({ t, btnPrimary,
             </div>
           </div>
         </Group>
+        </div>
       )}
 
       {/* TAB 3: TENDENCIAS Y APIS */}

@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { effortLabel } from '../hooks/useCodex';
-import { useClaudeCode, CLAUDE_CODE_EVENT, type ClaudeLimitRow } from '../hooks/useClaudeCode';
+import { useClaudeCode, CLAUDE_CODE_EVENT, type ClaudeLimitRow, type ClaudeVersion } from '../hooks/useClaudeCode';
 import { SkeletonCuenta } from './SkeletonCuenta';
 
 const API = 'http://localhost:4949';
@@ -18,6 +18,57 @@ const post = async (path: string, body?: unknown) => {
   return data;
 };
 const notify = () => window.dispatchEvent(new Event(CLAUDE_CODE_EVENT));
+
+const textoVersion = (v: ClaudeVersion) => {
+  if (v.fase === 'buscando') return 'Buscando una versión nueva…';
+  if (v.fase === 'descargando') return `Descargando la versión ${v.ultima}${v.progreso === null ? '…' : ` · ${v.progreso} %`}`;
+  if (v.fase === 'instalando') return `Comprobando la versión ${v.ultima}…`;
+  if (v.error) return v.error;
+  if (v.fijado) return 'Usas tu propio Claude Code; TRAMA no lo actualiza.';
+  if (v.requiereTrama) return 'Hay un Claude Code más nuevo que necesita una versión nueva de TRAMA Studio.';
+  if (v.hayNueva) return `Versión ${v.ultima} disponible.`;
+  return 'Se actualiza solo una vez al día para traer los modelos nuevos.';
+};
+
+/** Versión de Claude Code: se actualiza sola; el botón la busca e instala en el momento. */
+function VersionClaude({ inicial, cardCls, mutedCls, ghostCls, alCambiar }: { inicial: ClaudeVersion; cardCls: string; mutedCls: string; ghostCls: string; alCambiar: () => void }) {
+  const [v, setV] = useState(inicial);
+  const [aviso, setAviso] = useState('');
+  useEffect(() => { setV(inicial); }, [inicial]);
+  useEffect(() => {
+    if (!v.fase) return;
+    const timer = window.setInterval(async () => {
+      try {
+        const data = await (await fetch(`${API}/api/claude-code/version`)).json();
+        if (!data.success) return;
+        setV(data.version);
+        if (!data.version.fase) {
+          if (data.version.version !== v.version) { setAviso('Actualizado. Los modelos ya son los de esta versión.'); alCambiar(); }
+          else if (!data.version.error && !data.version.requiereTrama) setAviso('Ya tienes la última versión.');
+        }
+      } catch { /* the next poll retries */ }
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [v.fase, v.version, alCambiar]);
+  const actualizar = async () => {
+    setAviso('');
+    try { setV((await post('/api/claude-code/update')).version); }
+    catch (err) { setAviso(err instanceof Error ? err.message : 'No se pudo actualizar Claude Code.'); }
+  };
+  return (
+    <div className={`${cardCls} p-4 flex items-center justify-between gap-3`}>
+      <div className="min-w-0">
+        <p className="text-[13px] font-semibold tabular-nums">Motor de Claude{v.version ? ` ${v.version}` : ''}</p>
+        <p role="status" className={`text-xs mt-0.5 ${v.error && !v.fase ? 'text-rose-400' : mutedCls}`}>{!v.fase && !v.error && aviso ? aviso : textoVersion(v)}</p>
+      </div>
+      {!v.fijado && (
+        <button type="button" disabled={!!v.fase} onClick={() => void actualizar()} className={`${ghostCls} flex-shrink-0`}>
+          {v.fase ? 'Actualizando…' : v.hayNueva ? 'Actualizar ahora' : 'Buscar actualización'}
+        </button>
+      )}
+    </div>
+  );
+}
 
 function LimitBar({ row, darkMode }: { row: ClaudeLimitRow; darkMode: boolean }) {
   if (row.usedPercent === null || !Number.isFinite(row.usedPercent)) return null;
@@ -177,6 +228,8 @@ export function ClaudeCodeSettings({
           </p>
         )}
       </div>
+
+      {status?.version && <VersionClaude inicial={status.version} cardCls={cardCls} mutedCls={mutedCls} ghostCls={ghostCls} alCambiar={notify} />}
 
       {status?.account && (
         <>

@@ -97,7 +97,7 @@ Cada estilo es una tarjeta con su propio ritmo narrativo, lenguaje visual y dise
 
 ### Studio Director & Entrega
 
-Chat directo con el agente productor, barra de progreso por etapas (`Idea → Guion → Voz → Video → Entrega`), **Modo Creador** con radar de tendencias, reproductor integrado y **hoja de contactos** para auditar cada plano.
+Chat directo con el agente productor, barra de progreso por etapas (`Idea → Guion → Voz → Video → Entrega`), **Modo Creador** con radar de tendencias y varias cuentas de TikTok independientes (cada una con su nicho, sus referencias y su memoria), reproductor integrado y **hoja de contactos** para auditar cada plano.
 
 <p align="center">
   <img src="docs/assets/screenshots/entrega-director.webp" width="100%" alt="Studio Director mostrando un video exportado, chat con el director y controles de entrega" />

@@ -73,6 +73,9 @@ export function CompositionMonitor(props: Props) {
   const [rate, setRate] = useState(1);
   const [loop, setLoop] = useState(false);
   const [showFile, setShowFile] = useState(false);
+  // Videos assembled into a file have no composition: the monitor plays the export, or says it is still missing.
+  const [soloArchivo, setSoloArchivo] = useState(false);
+  const [aviso, setAviso] = useState('');
   const [externalChange, setExternalChange] = useState(false);
 
   // Controles de Timeline estilo DaVinci
@@ -154,8 +157,11 @@ export function CompositionMonitor(props: Props) {
       body: JSON.stringify({folder, projectId: latestProps.current.project.id}),
     }));
     if (token !== generation.current || signal.aborted) return;
-    const nextUrl = new URL(data.url, API); nextUrl.searchParams.set('refresh', String(Date.now()));
-    setUrl(nextUrl.toString());
+    setSoloArchivo(Boolean(data.archivo)); setAviso(data.aviso || '');
+    if (data.url) {
+      const nextUrl = new URL(data.url, API); nextUrl.searchParams.set('refresh', String(Date.now()));
+      setUrl(nextUrl.toString());
+    } else setUrl('');
     setShowFile(false); setPlaying(false); setTime(0); setDuration(0);
   };
 
@@ -187,7 +193,7 @@ export function CompositionMonitor(props: Props) {
     request.current?.abort();
     setManifest(null); setDraft(null); setHistory([]); setFuture([]); setDirty(false);
     setSelectedId(''); setUrl(''); setError(''); setBusy(''); setRendering(false);
-    setTime(0); setDuration(0); setPlaying(false); setExternalChange(false); setShowFile(false);
+    setTime(0); setDuration(0); setPlaying(false); setExternalChange(false); setShowFile(false); setSoloArchivo(false); setAviso('');
     setProgress({stage: '', progress: 0});
     // An export started before leaving this screen is still running (or ended meanwhile): show where it is.
     const mostrar = (e: EstadoExportacion) => { setRendering(e.activa); setProgress({stage: e.stage, progress: e.progress}); setError(e.error); };
@@ -195,7 +201,10 @@ export function CompositionMonitor(props: Props) {
     if (previa) mostrar(previa);
     const dejar = seguirExportacion(props.project.id, e => {
       mostrar(e);
-      if (e.resultado) latestProps.current.setProject(p => withRender({...p, videoRevision: e.resultado!.revision}, e.resultado));
+      if (!e.resultado) return;
+      latestProps.current.setProject(p => withRender({...p, videoRevision: e.resultado!.revision}, e.resultado));
+      // Nothing was playing yet: the file that was missing is here now.
+      if (!state.current.url && !state.current.dirty) void load();
     });
     void load();
     return () => { generation.current += 1; request.current?.abort(); dejar(); };
@@ -602,7 +611,7 @@ export function CompositionMonitor(props: Props) {
               </div>
             ) : (
               <div className="p-6 text-xs text-slate-400 text-center space-y-2">
-                <p>{busy || 'Previsualización cargando…'}</p>
+                <p>{busy || aviso || (error ? 'No se pudo abrir la previsualización.' : 'Previsualización cargando…')}</p>
                 <button onClick={() => void load()} className="px-3 py-1.5 rounded bg-slate-800 text-slate-200 hover:bg-slate-700 text-xs">
                   Recargar Monitor
                 </button>
@@ -610,7 +619,7 @@ export function CompositionMonitor(props: Props) {
             )}
 
             {/* Alternancia Composición / Video Exportado */}
-            {props.project.videoUrl && (
+            {props.project.videoUrl && !soloArchivo && (
               <div className="absolute top-3 right-3 z-10">
                 <button
                   onClick={() => { send({vivo: 'pausa'}); setShowFile(!showFile); }}

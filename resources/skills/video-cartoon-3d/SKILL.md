@@ -31,7 +31,8 @@ con `node <motor>/traer-referencias.mjs` y no viajan con la app).
 - Nunca se copian sus guiones, personajes ni planos. Historia, personajes y voz son SIEMPRE propios.
 - Nunca se dice el nombre del canal en la voz ni en la descripción.
 
-Reglas del corto: sin subtítulos ni rótulos dentro del video; la voz en un solo tono; los chistes son datos reales
+Reglas del corto: sin rótulos dentro de la escena; subtítulos solo si el usuario los pide (los pone el motor con
+`cartoon/subtitulos.json`, ver HISTORIA.md); la voz en un solo tono; los chistes son datos reales
 investigados; mezcla equilibrada con prioridad en la voz (música a −13,5/−16 LU con ducking de −6 dB bajo la voz,
 efectos −6 dB, voz sin tocar, verificada por `comprobar-sonido.py`); guarda después de cada paso.
 

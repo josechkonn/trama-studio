@@ -5,18 +5,39 @@ import { join, delimiter, extname } from 'node:path';
 import { promisify } from 'node:util';
 import { query } from '@anthropic-ai/claude-agent-sdk';
 import { crearCacheEstados } from './cache-estados.mjs';
-import { prepararAtajosAgente, fueraDelAsar } from './plataforma.mjs';
+import { crearActualizadorClaude } from './claude-actualizador.mjs';
+import { appDataDir, prepararAtajosAgente, fueraDelAsar } from './plataforma.mjs';
 
 const execFileAsync = promisify(execFile);
 const require = createRequire(import.meta.url);
 export const isClaudeCodeModel = model => typeof model === 'string' && model.startsWith('claude-code:');
 
+const PAQUETE_CLAUDE = `@anthropic-ai/claude-agent-sdk-${process.platform}-${process.arch}`;
+const versionIncluida = () => {
+  try { return JSON.parse(readFileSync(fueraDelAsar(require.resolve(`${PAQUETE_CLAUDE}/package.json`)), 'utf8')).version; } catch { return null; }
+};
+let alActivarClaude = () => {};
+const actualizador = crearActualizadorClaude({
+  dir: join(appDataDir(), 'claude'), paquete: PAQUETE_CLAUDE, versionIncluida: versionIncluida(),
+  fijado: () => !!process.env.TRAMA_CLAUDE_BIN || !versionIncluida(),
+  probar: binary => probarClaude(binary), alActivar: () => alActivarClaude()
+});
+/** A new binary is used only if it starts and, with an account connected, lists its models. */
+async function probarClaude(binary) {
+  const { stdout } = await execFileAsync(binary, ['--version'], { timeout: 60000 });
+  if (!/^\d+\.\d+\.\d+/.test(stdout.trim())) throw new Error('no respondió con su versión.');
+  if (!(await readAuthStatus(binary)).loggedIn) return;
+  if (!(await withControlSession(binary, session => session.supportedModels())).length) throw new Error('no devolvió modelos.');
+}
+
 // The official CLI owns credentials (keychain / ~/.claude); TRAMA never reads or forwards tokens.
 export function findClaudeBinary() {
   if (process.env.TRAMA_CLAUDE_BIN) return process.env.TRAMA_CLAUDE_BIN;
+  const descargado = actualizador.activa();
+  if (descargado) return descargado.binario;
   const executable = process.platform === 'win32' ? 'claude.exe' : 'claude';
   try {
-    const bundled = fueraDelAsar(require.resolve(`@anthropic-ai/claude-agent-sdk-${process.platform}-${process.arch}/${executable}`));
+    const bundled = fueraDelAsar(require.resolve(`${PAQUETE_CLAUDE}/${executable}`));
     if (existsSync(bundled)) return bundled;
   } catch {}
   return (process.env.PATH || '').split(delimiter).map(dir => join(dir, executable)).find(path => existsSync(path)) || null;
@@ -119,13 +140,23 @@ export function registerClaudeCodeRoutes(app) {
   app.get('/api/claude-code/status', route(async req => {
     if (req.query?.refresh === '1') estado.invalidar('cuenta');
     const cuenta = await estado.leer('cuenta');
-    return { ...cuenta, live: cuenta.account ? [...liveLimits.values()] : [], login: loginState(), loginError };
+    return { ...cuenta, live: cuenta.account ? [...liveLimits.values()] : [], login: loginState(), loginError, version: actualizador.estado() };
   }));
+  alActivarClaude = () => estado.invalidar('cuenta');
+  app.get('/api/claude-code/version', route(async () => ({ version: actualizador.estado() })));
+  // `aplicar: false` only looks. The download takes a while: it goes on in the background and /version tells how it is going.
+  app.post('/api/claude-code/update', route(async req => {
+    if (req.body?.aplicar === false) return { version: await actualizador.buscar() };
+    actualizador.actualizar().catch(() => {});
+    return { version: actualizador.estado() };
+  }));
+  if (!process.env.NODE_TEST_CONTEXT && process.env.TRAMA_CLAUDE_AUTO_UPDATE !== '0') actualizador.iniciar();
 
   app.post('/api/claude-code/login', route(async () => {
     stopLogin();
     loginError = null;
     const child = spawn(requireBinary(), ['auth', 'login', '--claudeai'], { stdio: ['pipe', 'pipe', 'pipe'] });
+    child.stdin.on('error', () => {}); // its exit reports the failure
     const current = { child, authUrl: null };
     login = current;
     let output = '';
@@ -159,7 +190,7 @@ export function registerClaudeCodeRoutes(app) {
   app.post('/api/claude-code/login/cancel', route(async () => { stopLogin(); return {}; }));
   // Logout is global to the user's Claude Code; TRAMA does not expose it.
   return {
-    close: stopLogin,
+    close: () => { actualizador.detener(); stopLogin(); },
     recordLimit: info => {
       if (!info?.rateLimitType) return;
       liveLimits.set(info.rateLimitType, {

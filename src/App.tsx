@@ -39,7 +39,11 @@ function precargarSecciones() {
 import { CLAVE_CONFIG_INICIAL, CLAVE_DEPENDENCIAS_OMITIDAS } from './primerArranque';
 import { esModoGrabacion } from './modoGrabacion';
 import { actualizacionDeRender } from './renderReciente';
-import { VideoProject, ChatMessage, Stage, RenderedVideo, GalleryImage, Model3DItem, ToolCall, WorkTimeEntry, CreadorRecomendacion, ProjectScene, ProjectGuion } from './types';
+import { VideoProject, ChatMessage, Stage, RenderedVideo, GalleryImage, Model3DItem, ToolCall, WorkTimeEntry, CreadorCuenta, CreadorRecomendacion, ProjectScene, ProjectGuion, EleccionEstilos, EstiloCatalogo } from './types';
+import { estilosDe } from '../resources/motor/estilos/proyecto.mjs';
+import { debeElegirEstilos, pideProducir } from '../resources/motor/estilos/conversacion.mjs';
+import { esAprobacionFase, esModoDirecto } from '../resources/motor/director-ordenes.mjs';
+import { aplicarEstilos } from './estilosProyecto';
 import { pideSintetizarVoz, pideGrabarVozPropia, proveedorPedido, opcionesFalloVoz } from '../resources/motor/director-voz.mjs';
 
 
@@ -144,6 +148,7 @@ export const App: React.FC = () => {
   useEffect(() => { if (isSettingsOpen) setOpcionesMontadas(true); }, [isSettingsOpen]);
   const [settingsInitialSection, setSettingsInitialSection] = useState<SettingsSection | undefined>(undefined);
   const [creadorPorDefecto, setCreadorPorDefecto] = useState(false);
+  const [cuentasCreador, setCuentasCreador] = useState<CreadorCuenta[]>([]);
   const [memoriaCount, setMemoriaCount] = useState<number>(0);
 
   const syncMemoriaCount = useCallback(() => {
@@ -171,13 +176,15 @@ export const App: React.FC = () => {
     const syncCreadorDefault = () => {
       fetch('http://localhost:4949/api/creador/config')
         .then(r => r.json())
-        .then(d => { if (d?.success) setCreadorPorDefecto(Boolean(d.activoPorDefecto)); })
+        .then(d => { if (d?.success) { setCreadorPorDefecto(Boolean(d.activoPorDefecto)); setCuentasCreador(d.cuentas || []); } })
         .catch(() => {});
     };
     syncCreadorDefault();
     const onUpdated = (e: any) => {
-      if (e?.detail && typeof e.detail.activoPorDefecto === 'boolean') setCreadorPorDefecto(e.detail.activoPorDefecto);
-      else syncCreadorDefault();
+      if (e?.detail && typeof e.detail.activoPorDefecto === 'boolean') {
+        setCreadorPorDefecto(e.detail.activoPorDefecto);
+        if (Array.isArray(e.detail.cuentas)) setCuentasCreador(e.detail.cuentas);
+      } else syncCreadorDefault();
     };
     window.addEventListener('trama_creador_updated', onUpdated);
     return () => window.removeEventListener('trama_creador_updated', onUpdated);
@@ -271,10 +278,11 @@ export const App: React.FC = () => {
     {
       id: 'proj_default',
       titulo: 'Nuevo Proyecto de Video',
-      estilo: 'explicativo-3d',
-      formato: 'horizontal',
-      duracionSegundos: 120,
-      palabras: 260,
+      estilo: 'libre',
+      estilos: [],
+      formato: 'vertical',
+      duracionSegundos: 60,
+      palabras: 150,
       etapaActual: 'idea', // Inicia limpiamente en IDEA
       vozModo: 'ai-studio',
       vozSeleccionada: 'Achird',
@@ -457,7 +465,8 @@ export const App: React.FC = () => {
       estilo:p.estilo,formato:p.formato === 'horizontal' ? '16:9' : '9:16',
       duracion:`${Math.floor(m.duration/60)}:${String(Math.round(m.duration%60)).padStart(2,'0')}`,
       duracionSegundos:m.duration,fecha:m.exportedAt ? new Date(m.exportedAt).toLocaleDateString() : '',
-      resolucion:`${m.width} × ${m.height}`,thumbnail:p.portadaPath ? `http://localhost:4949/api/workspace/file?path=${encodeURIComponent(p.portadaPath)}` : '',
+      resolucion:`${m.width} × ${m.height}`,thumbnail:p.portadaPath ? `http://localhost:4949/api/workspace/file?path=${encodeURIComponent(p.portadaPath)}`
+        : p.renderPath ? `http://localhost:4949/api/video/portada?path=${encodeURIComponent(p.renderPath)}` : '',
       fps:m.fps,tamanoMb:Math.round(m.sizeBytes/1048576*10)/10};
   });
 
@@ -467,10 +476,11 @@ export const App: React.FC = () => {
     const newProj: VideoProject = {
       id: newId,
       titulo: `Proyecto ${projects.length + 1}`,
-      estilo: 'explicativo-3d',
-      formato: 'horizontal',
-      duracionSegundos: 120,
-      palabras: 260,
+      estilo: 'libre',
+      estilos: [],
+      formato: 'vertical',
+      duracionSegundos: 60,
+      palabras: 150,
       etapaActual: 'idea',
       vozModo: 'ai-studio',
       vozSeleccionada: 'Achird',
@@ -479,7 +489,8 @@ export const App: React.FC = () => {
       imagenesAdjuntas: [],
       messages: [], // Chat limpio
       etapas: createInitialStages(),
-      modoCreador: creadorPorDefecto
+      modoCreador: creadorPorDefecto,
+      creadorCuentaId: cuentasCreador.find((c) => c.activa)?.id
     };
 
     setProjects(prev => [newProj, ...prev]);
@@ -1198,12 +1209,21 @@ export const App: React.FC = () => {
     setLiveThinkingFor(targetProjectId, '');
     setIsGeneratingFor(targetProjectId, true);
 
+    const hayIdea = Boolean(activeProject.ideaData?.titulo || activeProject.ideaData?.tema || activeProject.ideaData?.resumen || activeProject.ideaData?.premisa);
+    const elegirEstilosIA = !(activeProject.modoCreador && !creadorAprobado) && debeElegirEstilos({
+      texto: text, activos: estilosDe(activeProject), hayIdea, hayGuion: hasExistingGuion, hayVideo: hasExistingVideo, eleccion: activeProject.eleccionEstilos,
+      aprobado: creadorAprobado || esModoDirecto(text) || (hayIdea && esAprobacionFase(text, 'idea'))
+    });
     const workLabel = (activeProject.modoCreador && !creadorAprobado && !hasExistingGuion && !hasExistingVideo && !(isVideoPropioStyle && activeProject.videoPropio?.croquis?.length))
       ? 'Modo Creador · Análisis de tendencias y recomendación'
       : isVideoPropioStyle && !isChatOnlyFollowUp
         ? (activeProject.videoPropio?.grabaciones?.length || attachmentsToSave.some((a) => a.startsWith('video-path:') || a.startsWith('audio-path:'))
             ? 'Video Propio · Sincronización + Voz Estudio + Edición Dinámica'
             : 'Video Propio · Croquis B/N y Guía de Rodaje')
+        : estilosDe(activeProject).length === 0 && !hasExistingGuion && !hasExistingVideo && !pideProducir(text)
+          ? 'Conversación'
+        : elegirEstilosIA
+          ? 'Elección de estilos, idea y guion'
         : isLibreStyle && !isChatOnlyFollowUp
           ? (hasExistingVideo ? 'Modo Libre · Iteración de video por IA' : 'Modo Libre · Generación autónoma de video')
           : isChatOnlyFollowUp
@@ -1217,6 +1237,43 @@ export const App: React.FC = () => {
       const effortToUse = options?.capacity || 'medium';
       updateProjectById(targetProjectId, prev => ({ ...prev, aiModel: modelToUse, aiReasoningEffort: effortToUse }));
 
+      // No style was chosen and a video is wanted: the selected AI picks one, several to mix by scene, or creates a new one.
+      let proyecto = activeProject, paquetesCap = estilosUsuarioCap;
+      if (elegirEstilosIA) {
+        const eligiendo: ToolCall = { id: 't_estilos', name: 'Estilos', target: 'Elegir cómo se verá cada escena', input: {}, status: 'running' };
+        setLiveToolsFor(targetProjectId, [eligiendo]);
+        const [r, paquetes] = await Promise.all([
+          fetch('http://localhost:4949/api/estilos/elegir', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: controller.signal,
+            body: JSON.stringify({
+              projectId: targetProjectId, texto: text, model: modelToUse, effort: effortToUse, formato: activeProject.formato, duracion: activeProject.duracionObjetivo || activeProject.duracionSegundos,
+              historial: (activeProject.messages || []).slice(-12).map((m) => ({ sender: m.sender, text: String(m.text || '').slice(0, 900) })),
+              hayGrabacion: Boolean(activeProject.videoPropio?.grabaciones?.length) || attachmentsToSave.some((x) => x.startsWith('video-path:'))
+            })
+          }).then((x) => x.json()),
+          fetch('http://localhost:4949/api/estilos-usuario').then((x) => x.json()).then((d) => d.estilos || []).catch(() => estilosUsuarioCap)
+        ]);
+        if (!r?.success) throw new Error(r?.error || 'La IA no pudo elegir los estilos.');
+        const elegidos: (Pick<EstiloCatalogo, 'ref' | 'motor' | 'nombre' | 'version'> & { motivo: string })[] = r.estilos;
+        const eleccionEstilos: EleccionEstilos = { origen: 'ia', refs: elegidos.map((e) => e.ref), motivo: r.motivo, ...(r.nuevo ? { nuevo: r.nuevo } : {}) };
+        const conEstilos = (p: VideoProject): VideoProject => ({ ...aplicarEstilos(p, elegidos.map((e) => ({ id: e.ref, version: e.version })), elegidos, paquetes), eleccionEstilos });
+        const titulo = elegidos.length ? `Usaré ${elegidos.map((e) => `**${e.nombre}**`).join(elegidos.length === 2 ? ' y ' : ', ')}.` : r.nuevo ? `Crearé un estilo nuevo para este video: **${r.nuevo.nombre || 'sin nombre'}**.` : 'Lo haré en creación libre.';
+        const detalle = elegidos.length > 1 ? elegidos.map((e) => `- **${e.nombre}:** ${e.motivo}`).join('\n') : r.nuevo?.direccion || '';
+        proyecto = conEstilos(activeProject);
+        paquetesCap = paquetes;
+        setEstilosUsuarioCap(paquetes);
+        updateProjectById(targetProjectId, (prev) => {
+          const sig = conEstilos(prev);
+          return { ...sig, messages: [...(sig.messages || []), {
+            id: `msg_estilos_${Date.now()}`, sender: 'agent' as const, timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
+            text: [`${titulo} ${r.motivo || ''}`.trim(), detalle].filter(Boolean).join('\n\n')
+          }] };
+        });
+        setLiveToolsFor(targetProjectId, []);
+      }
+      const capEnvio = capacidadesDeProyecto(proyecto, paquetesCap);
+      const esLibreEnvio = capEnvio.modo === 'autonomo', esPropioEnvio = capEnvio.modo === 'edicion';
+
       const response = await fetch('http://localhost:4949/api/ai/generate-stream', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -1227,45 +1284,53 @@ export const App: React.FC = () => {
           attachments: attachmentsToSave,
           model: modelToUse,
           effort: effortToUse,
-          style: activeProject.estilo,
-          estiloPropioId: activeProject.estilo === 'motion-flujo' ? activeProject.estiloPropioId : undefined,
-          estiloUsuarioId: activeProject.estiloUsuarioId ?? null,
-          camposEstilo: activeProject.estiloUsuarioId ? activeProject.camposEstilo : undefined,
-          googleFlow: activeProject.estilo === 'libre' ? Boolean(activeProject.googleFlow) : undefined,
-          format: activeProject.formato,
-          durationSeconds: activeProject.duracionObjetivo || activeProject.duracionSegundos,
-          selectedVoice: activeProject.vozSeleccionada,
-          voiceProvider: activeProject.vozModo || 'ai-studio',
-          elevenLabsVoiceId: activeProject.elevenLabsVoiceId,
-          elevenLabsModel: activeProject.elevenLabsModel,
-          voiceStudioVoiceId: activeProject.voiceStudioVoiceId,
+          style: proyecto.estilo,
+          estilos: estilosDe(proyecto),
+          estiloPropioId: proyecto.estilo === 'motion-flujo' ? proyecto.estiloPropioId : undefined,
+          estiloUsuarioId: proyecto.estiloUsuarioId ?? null,
+          camposEstilo: proyecto.estiloUsuarioId ? proyecto.camposEstilo : undefined,
+          googleFlow: proyecto.estilo === 'libre' ? Boolean(proyecto.googleFlow) : undefined,
+          format: proyecto.formato,
+          durationSeconds: proyecto.duracionObjetivo || proyecto.duracionSegundos,
+          selectedVoice: proyecto.vozSeleccionada,
+          voiceProvider: proyecto.vozModo || 'ai-studio',
+          elevenLabsVoiceId: proyecto.elevenLabsVoiceId,
+          elevenLabsModel: proyecto.elevenLabsModel,
+          voiceStudioVoiceId: proyecto.voiceStudioVoiceId,
           hasExistingGuion,
-          historial: (activeProject.messages || []).slice(-8).map((m) => ({ sender: m.sender, text: String(m.text || '').slice(0, 500) })),
-          chatOnly: (isLibreStyle || isVideoPropioStyle) ? isChatOnlyFollowUp : (isChatOnlyFollowUp && pideCopyOPregunta),
-          modoCreador: Boolean(activeProject.modoCreador),
+          historial: (proyecto.messages || []).slice(-12).map((m) => ({ sender: m.sender, text: String(m.text || '').slice(0, 900) })),
+          chatOnly: (esLibreEnvio || esPropioEnvio) ? isChatOnlyFollowUp : (isChatOnlyFollowUp && pideCopyOPregunta),
+          modoCreador: Boolean(proyecto.modoCreador),
+          // Without any connected account there is nothing to choose: Modo Creador works with the niche alone.
+          creadorCuentaId: cuentasCreador.length && !cuentasCreador.some((c) => c.conectado)
+            ? undefined
+            : proyecto.creadorCuentaId || cuentasCreador.find((c) => c.principal)?.id,
           creadorAprobado,
-          creadorRecomendacion: activeProject.creadorRecomendacion || undefined,
-          grabacionesUsuario: isVideoPropioStyle ? (activeProject.videoPropio?.grabaciones || []) : undefined,
-          grabacionesExplicitas: isVideoPropioStyle ? Array.isArray(activeProject.videoPropio?.grabaciones) : undefined,
-          videoPropioAccion,
-          videoPropioEjemploVoz: isVideoPropioStyle ? Boolean(activeProject.videoPropioEjemploVoz) : undefined,
+          creadorRecomendacion: proyecto.creadorRecomendacion || undefined,
+          grabacionesUsuario: esPropioEnvio ? (proyecto.videoPropio?.grabaciones || []) : undefined,
+          grabacionesExplicitas: esPropioEnvio ? Array.isArray(proyecto.videoPropio?.grabaciones) : undefined,
+          videoPropioAccion: elegirEstilosIA && esPropioEnvio ? 'editar' : videoPropioAccion,
+          estiloNuevo: proyecto.estilo === 'libre' ? proyecto.eleccionEstilos?.nuevo : undefined,
+          videoPropioEjemploVoz: esPropioEnvio ? Boolean(proyecto.videoPropioEjemploVoz) : undefined,
           projectContext: {
-            etapaActual: activeProject.etapaActual,
-            seccionActiva: activeProject.seccionActiva,
-            estilo: activeProject.estilo,
-            hasIdea: Boolean(activeProject.ideaData?.titulo || activeProject.ideaData?.tema || activeProject.ideaData?.resumen || activeProject.ideaData?.premisa),
+            etapaActual: proyecto.etapaActual,
+            seccionActiva: proyecto.seccionActiva,
+            estilo: proyecto.estilo,
+            hasIdea: hayIdea,
             hasGuion: hasExistingGuion,
             hasVoz: hasExistingVoz,
             hasVideo: hasExistingVideo,
             videoPreparado: isVideoPrepared,
-            vozSeleccionada: activeProject.vozSeleccionada,
-            archivoVozPropio: activeProject.archivoVozPropio,
-            renderPath: activeProject.renderPath,
-            videoRevision: activeProject.videoRevision,
-            titulo: activeProject.titulo,
-            ideaData: activeProject.ideaData,
-            guionData: activeProject.guionData,
-            creadorRecomendacion: activeProject.creadorRecomendacion
+            vozSeleccionada: proyecto.vozSeleccionada,
+            archivoVozPropio: proyecto.archivoVozPropio,
+            vozOrigen: proyecto.vozOrigen,
+            vozEstudio: proyecto.vozEstudio,
+            renderPath: proyecto.renderPath,
+            videoRevision: proyecto.videoRevision,
+            titulo: proyecto.titulo,
+            ideaData: proyecto.ideaData,
+            guionData: proyecto.guionData,
+            creadorRecomendacion: proyecto.creadorRecomendacion
           }
         })
       });
@@ -1282,6 +1347,7 @@ export const App: React.FC = () => {
       let finalData: any = null;
       let finalChatOnly = false;
       let finalDirectorAction: any = null;
+      let finalReparto: VideoProject['repartoEstilos'];
       let finalFaseParada: string | undefined;
       let finalCreadorRecomendacion: CreadorRecomendacion | null = null;
       let finalLibreVideo: any = null;
@@ -1375,6 +1441,8 @@ export const App: React.FC = () => {
             } else if (ev.type === 'stopped') {
               wasStopped = true;
               break;
+            } else if (ev.type === 'reparto') {
+              finalReparto = ev.reparto;
             } else if (ev.type === 'tool_start') {
               const newTool: ToolCall = {
                 id: ev.tool.id,
@@ -1399,6 +1467,7 @@ export const App: React.FC = () => {
               setLiveToolsFor(targetProjectId, [...accumulatedTools]);
             } else if (ev.type === 'done') {
               finalData = ev.data;
+              finalReparto = ev.repartoEstilos || ev.data?.repartoEstilos || finalReparto;
               if (ev.chatOnly) finalChatOnly = true;
               if (ev.faseParada) finalFaseParada = ev.faseParada;
               if (ev.directorAction) finalDirectorAction = ev.directorAction;
@@ -1447,6 +1516,7 @@ export const App: React.FC = () => {
               streamError = ev.message || ev.error || 'El agente no pudo completar el guion';
             } else if (ev.type === 'done') {
               finalData = ev.data;
+              finalReparto = ev.repartoEstilos || ev.data?.repartoEstilos || finalReparto;
               if (ev.chatOnly) finalChatOnly = true;
               if (ev.faseParada) finalFaseParada = ev.faseParada;
               if (ev.directorAction) finalDirectorAction = ev.directorAction;
@@ -1607,6 +1677,7 @@ export const App: React.FC = () => {
           return {
             ...prev,
             ...(finalResearchPath ? { researchPath: finalResearchPath } : {}),
+            ...(finalReparto ? { repartoEstilos: finalReparto } : {}),
             ...(finalCreadorRecomendacion ? { creadorRecomendacion: finalCreadorRecomendacion, creadorRecomendacionAprobada: false } : {}),
             ...(nextVideoPropio ? { videoPropio: nextVideoPropio } : {}),
             ...(finalData?.guion ? {
@@ -1656,9 +1727,13 @@ export const App: React.FC = () => {
             handleStartPipeline(proyectoActual.vozSeleccionada, {
               regenerate: Boolean(finalDirectorAction.regenerate),
               visualNote: finalDirectorAction.visualNote,
+              mejorarVoz: finalDirectorAction.mejorarVoz,
+              soloVoz: Boolean(finalDirectorAction.soloVoz),
               projectId: targetProjectId
             });
           }, 150);
+        } else if (finalDirectorAction?.type === 'enhance_voice') {
+          setTimeout(() => handleMejorarVoz(targetProjectId, finalDirectorAction.mejorarVoz), 150);
         } else if (finalDirectorAction?.type === 'export_video') {
           updateProjectById(targetProjectId, prev => ({ ...prev, etapaActual: 'video', seccionActiva: 'video' }));
           setTimeout(() => {
@@ -1678,10 +1753,7 @@ export const App: React.FC = () => {
         id: `msg_${Date.now() + 1}`,
         sender: 'agent',
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
-        thinking: accumulatedThinking || thinking || `Resumen de razonamiento (${selectedModel}):
-1. Estructurado Hook de 3 segundos para el foco único.
-2. Generado guion con ${guion.escenas.length} escenas a 224 ppm (${guion.palabrasTotales} palabras).
-3. Pre-normalización fonética aplicada a cifras con cifras.py.`,
+        thinking: accumulatedThinking || thinking || undefined,
         tools: accumulatedTools,
         opciones: Array.from(new Set<string>(
           (finalOpciones || finalData.opciones || [
@@ -1694,16 +1766,7 @@ export const App: React.FC = () => {
             .filter((o: string) => Boolean(o) && !o.toLowerCase().includes('opciones') && !o.startsWith('<') && !o.endsWith('>'))
         )).slice(0, 4),
         turnEnd: { ...(finalTurnEnd || {}), ok: true, durationMs: Date.now() - work.startedAt },
-        text: finalChatText || `🎬 **¡Planteamiento y Guion Estructurados con Éxito!**
-
-**Hook de Retención (Primeros 3s):**
-> *«${idea.hook}»*
-
-- **Guion Maestro:** ${guion.escenas.length} escenas desglosadas (~${guion.palabrasTotales} palabras a 224 ppm).
-- **Duración Estimada:** ${Math.floor(guion.duracionEstimada / 60)}m ${guion.duracionEstimada % 60}s (${activeProject.formato === 'horizontal' ? '16:9' : '9:16'}).
-- **Voz Calibrada:** ${activeProject.vozSeleccionada} (Gemini 3.8 Flash TTS a −16.0 LUFS).
-
-Puedes revisar el desglose en el panel central o elegir una opción rápida para avanzar en secuencia a la **Etapa 3 (Voz)**.`
+        text: finalChatText || `Guion listo: ${guion.escenas.length} escenas. Revísalo y dime si lo apruebas o qué cambio.`
       };
 
       updateProjectById(targetProjectId, prev => {
@@ -1714,6 +1777,7 @@ Puedes revisar el desglose en el panel central o elegir una opción rápida para
           ...prev,
           ideaData: idea,
           guionData: guion,
+          ...(finalReparto ? { repartoEstilos: finalReparto } : {}),
           researchPath: finalData.researchPath,
           vozData: voz,
           guionMd: guion.textoCompletoMd,
@@ -1860,7 +1924,34 @@ Puedes revisar el desglose en el panel central o elegir una opción rápida para
     }
   };
 
-  const handleStartPipeline = async (_voiceName?: string, opts?: { resume?: boolean; auto?: boolean; regenerate?: boolean; visualNote?: string; projectId?: string }) => {
+  /** Studio voice before there is a video: the project's recording is replaced by its improved take. */
+  const handleMejorarVoz = async (projectId: string, modo?: string | boolean) => {
+    const proyecto = projectsRef.current.find((p) => p.id === projectId);
+    if (!proyecto?.archivoVozPropio) return;
+    setIsGeneratingFor(projectId, true);
+    const decir = (text: string, opciones?: string[]) => ({
+      id: `msg_voz_estudio_${Date.now()}`, sender: 'agent' as const, timestamp: new Date().toLocaleTimeString(), text, ...(opciones ? { opciones } : {})
+    });
+    try {
+      const res = await fetch('http://localhost:4949/api/voice/estudio', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ projectId, audioPath: proyecto.archivoVozPropio, modo: typeof modo === 'string' ? modo : undefined })
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) throw new Error(data.error || 'Error al mejorar la voz.');
+      updateProjectById(projectId, (p) => ({
+        ...p, archivoVozPropio: data.audioPath, audioLocucionUrl: data.audioUrl, vozDuracion: data.duration, vozEstudio: true, videoFase: undefined,
+        etapaActual: 'voz', seccionActiva: 'voz',
+        messages: [...p.messages, decir(`🎙️ **${data.resumenVoz}**\n\nEscúchala en la etapa **Voz**; tu grabación original se conserva.`, ['Aprobar voz y pasar al montaje del video'])]
+      }));
+    } catch (err) {
+      updateProjectById(projectId, (p) => ({ ...p, messages: [...p.messages, decir(`No pude mejorar tu voz: ${err instanceof Error ? err.message : String(err)}`)] }));
+    } finally {
+      setIsGeneratingFor(projectId, false);
+    }
+  };
+
+  const handleStartPipeline = async (_voiceName?: string, opts?: { resume?: boolean; auto?: boolean; regenerate?: boolean; visualNote?: string; mejorarVoz?: string | boolean; soloVoz?: boolean; projectId?: string }) => {
     const currentProjects = projectsRef.current;
     const requestedId = opts?.projectId || activeProjectId;
     const project = currentProjects.find(p => p.id === requestedId) || activeProject;
@@ -1919,10 +2010,15 @@ Puedes revisar el desglose en el panel central o elegir una opción rápida para
           title: project.titulo,
           format: project.formato,
           style: project.estilo,
+          estilos: estilosDe(project),
+          repartoEstilos: project.repartoEstilos,
           estiloUsuarioId: project.estiloUsuarioId ?? null,
           camposEstilo: project.estiloUsuarioId ? project.camposEstilo : undefined,
           regenerate: Boolean(opts?.regenerate),
-          reauthorVisuals: Boolean(opts?.regenerate),
+          reauthorVisuals: Boolean(opts?.regenerate) && !opts?.soloVoz,
+          mejorarVoz: opts?.mejorarVoz || undefined,
+          soloVoz: opts?.soloVoz || undefined,
+          vozEstudio: project.vozEstudio,
           steeredNotes: opts?.visualNote ? [opts.visualNote] : undefined,
           historial: opts?.visualNote ? project.messages.filter(m => m.sender === 'user').slice(-6).map(m => String(m.text || '').slice(0, 500)) : undefined,
           character: project.guionData?.character || (project as any).character,
@@ -1946,6 +2042,7 @@ Puedes revisar el desglose en el panel central o elegir una opción rápida para
           ideaData: project.ideaData,
           recursosInvestigacion: project.recursosInvestigacion,
           guionEscenas: project.guionData?.escenas,
+          subtitulos: project.guionData?.subtitulos,
           guionMd: project.guionMd || project.guionData?.textoCompletoMd,
           workspace: undefined
         })
@@ -2034,6 +2131,11 @@ Puedes revisar el desglose en el panel central o elegir una opción rápida para
         videoProjectPath: result.projectDir,
         videoRevision: result.manifest.revision,
         videoFase: 'preparado',
+        ...(result.vozEstudio ? {
+          archivoVozPropio: result.vozEstudio.audioPath,
+          audioLocucionUrl: new URL(result.vozEstudio.audioUrl, 'http://localhost:4949').toString(),
+          vozEstudio: true
+        } : {}),
         messages: [
           ...p.messages,
           {
@@ -2041,7 +2143,9 @@ Puedes revisar el desglose en el panel central o elegir una opción rápida para
             sender: 'agent',
             timestamp: new Date().toLocaleTimeString(),
             tools: [...accumulatedVideoTools],
-            text: project.estilo === 'cartoon-3d'
+            text: estilosDe(project).length > 1
+              ? 'Las tomas de cada estilo están escritas. Las renderizo y las uno sobre la voz.'
+              : project.estilo === 'cartoon-3d'
               ? `🎞️ **Historia cuadrada con la voz.** Renderizando el corto con three.js (tinta, lente, bloom, grade) y luego el sonido: efectos sintetizados y la banda bajo la voz…`
               : project.estilo === 'motion-flujo'
               ? `🌊 **Partitura anclada a la voz.** Renderizando el motion graphics: cada entrada, acción y transición cae en su palabra…`

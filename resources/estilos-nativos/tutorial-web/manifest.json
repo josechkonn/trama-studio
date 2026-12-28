@@ -1,0 +1,68 @@
+{
+  "schemaVersion": 2,
+  "id": "tutorial-web",
+  "version": "1.0.0",
+  "autor": "TRAMA Studio",
+  "estado": "verificado",
+  "origen": "fabrica",
+  "etapas": [
+    {
+      "nombre": "Idea",
+      "fase": "idea",
+      "listo": "investigacion.md"
+    },
+    {
+      "nombre": "Guion",
+      "fase": "guion",
+      "listo": "guiones/guion.md"
+    },
+    {
+      "nombre": "Voz",
+      "fase": "sonido",
+      "listo": "voz/*"
+    },
+    {
+      "nombre": "Video",
+      "fase": "video",
+      "listo": "video.mp4"
+    },
+    {
+      "nombre": "Entrega",
+      "fase": "entrega",
+      "listo": "entrega.json"
+    }
+  ],
+  "nombre": "Tutorial Web",
+  "descripcion": "Enseña a usar una web: graba el navegador y cada clic cae en la palabra que lo nombra.",
+  "motorBase": "tutorial-web",
+  "categoria": "tutorial",
+  "palabrasClave": [
+    "tutorial",
+    "web",
+    "pantalla",
+    "navegador",
+    "paso a paso"
+  ],
+  "identidad": {
+    "fondo": "#0f172a",
+    "texto": "#f8fafc",
+    "acento": "#38bdf8",
+    "tipografia": "Inter"
+  },
+  "ficha": {
+    "paraQue": "Mostrar una web o una aplicación real en uso.",
+    "domina": [
+      "grabación del navegador",
+      "zoom a la acción",
+      "cursor"
+    ],
+    "evita": "Ideas abstractas que no pasan en una pantalla."
+  },
+  "capacidades": [
+    "grabacion-web"
+  ],
+  "fusion": false,
+  "skills": [
+    "video-tutorial-web"
+  ]
+}

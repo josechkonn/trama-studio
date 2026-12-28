@@ -7,7 +7,7 @@ import { execFile } from 'node:child_process'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { ffmpegBin } from '../medicion.mjs'
-import { cuadro, cuadrosRotos, difCuadros, grisDeImagen, leerCuadros } from './comprobar-movimiento.mjs'
+import { cuadro, cuadrosRotos, difCuadros, esMosaico, grisDeImagen, leerCuadros } from './comprobar-movimiento.mjs'
 
 const exec = promisify(execFile)
 const INTENTOS = 3
@@ -27,21 +27,27 @@ export async function repararCuadrosRotos({ video, salida = video, trabajo, rend
   const parches = []
   const sinArreglo = []
   for (const tr of tramos.slice(0, MAXIMO)) {
-    const antes = cuadro(m, tr.antes), despues = cuadro(m, tr.despues)
+    const antes = tr.mosaico ? null : cuadro(m, tr.antes), despues = tr.mosaico ? null : cuadro(m, tr.despues)
     for (let f = tr.desde; f <= tr.hasta; f++) {
       const png = join(dir, `cuadro-${f}.png`)
-      let bueno = false
-      for (let i = 0; i < INTENTOS && !bueno; i++) {
+      let bueno = false, propio = false
+      for (let i = 0; i < INTENTOS && !bueno && !propio; i++) {
         await renderCuadro(f, png)
         const g = grisDeImagen(png)
-        // El cuadro sano cae entre sus vecinos sanos: ir de uno al otro pasando por él cuesta casi lo mismo que el salto
-        // directo. Uno roto (o un destello que sí está en la composición) se aleja de los dos.
-        bueno = difCuadros(g, cuadro(m, f)) >= 4 && difCuadros(g, antes) + difCuadros(g, despues) <= 1.3 * tr.puente + 8
+        // Un mosaico está arreglado cuando deja de serlo.
+        if (esMosaico(g)) continue
+        // Si sale igual que en el video, el destello está en la composición: no hay nada que arreglar.
+        propio = !tr.mosaico && difCuadros(g, cuadro(m, f)) < 4
+        // El cuadro sano cae entre sus vecinos sanos: ir de uno al otro pasando por él cuesta casi lo mismo que el salto directo.
+        bueno = tr.mosaico || !propio && difCuadros(g, antes) + difCuadros(g, despues) <= 1.3 * tr.puente + 8
       }
+      if (propio) continue
       if (bueno) parches.push({ f, png })
       else sinArreglo.push(f)
     }
   }
+  // Los que pasan del máximo tampoco se callan.
+  for (const tr of tramos.slice(MAXIMO)) for (let f = tr.desde; f <= tr.hasta; f++) sinArreglo.push(f)
   if (!parches.length) return { reparados: [], sinArreglo }
 
   // Cada PNG se convierte a yuv420p bt709 (como lo codifica Remotion) y se pone encima solo en su cuadro.

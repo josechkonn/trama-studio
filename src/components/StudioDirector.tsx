@@ -2,7 +2,17 @@ import { useCodex, useAntigravity, effortLabel, type CodexModel } from '../hooks
 import { useClaudeCode } from '../hooks/useClaudeCode';
 import { animateCanvas } from '../canvasAnimation';
 import React, { useState, useRef, useEffect } from 'react';
-import { EstiloPropioCreator, MuestraEstilo } from './EstiloPropioCreator';
+import { EstiloPropioCreator } from './EstiloPropioCreator';
+import { SelectorEstilos } from './estilos/SelectorEstilos';
+import { FichasEstilos } from './estilos/FichasEstilos';
+import { PermisosMcp } from './estilos/PermisosMcp';
+import { GuardarEstilo } from './estilos/GuardarEstilo';
+import { pedirEstilos, useTrabajosEstilo } from '../useTrabajosEstilo';
+import { MenuMenciones, mencionEnCurso, opcionesMencion } from './estilos/MenuMenciones';
+import { useCatalogoEstilos } from '../useCatalogoEstilos';
+import { aplicarEstilos } from '../estilosProyecto';
+import { eleccionTrasCambio } from '../../resources/motor/estilos/conversacion.mjs';
+import { alternarEstilo, estilosDe, hacerPrincipal, mencionesDe, refPaquete, refVisual } from '../../resources/motor/estilos/proyecto.mjs';
 import { 
   Sparkles, 
   MousePointerClick,
@@ -49,7 +59,7 @@ import {
   Video,
   Loader2
 } from 'lucide-react';
-import { ChatMessage, CreadorEstadoPublico, ElevenLabsStatus, VoiceStudioStatus, AIStudioVoiceItem, EstiloPropio, VideoProject, VideoStyleId, VoiceMode, AISpeed, TripoConfig, TripoTaskData, Model3DItem, StageFase, ToolCall } from '../types';
+import { ChatMessage, CreadorEstadoPublico, ElevenLabsStatus, VoiceStudioStatus, AIStudioVoiceItem, EstiloActivo, EstiloCatalogo, EstiloPropio, VideoProject, VideoStyleId, VoiceMode, AISpeed, TripoConfig, TripoTaskData, Model3DItem, StageFase, ToolCall } from '../types';
 import { FEATURE_FLAGS } from '../featureFlags';
 import { CompositionMonitor } from './CompositionMonitor';
 import { VoiceSelectorPopover } from './VoiceSelectorPopover';
@@ -58,6 +68,8 @@ import { ControlDuracion } from './produccion/ControlDuracion';
 import { ControlVoz } from './produccion/ControlVoz';
 import { ControlAdjuntos, tipoDeArchivo } from './produccion/ControlAdjuntos';
 import { ToggleModoCreador } from './produccion/ToggleModoCreador';
+import { SelectorCuentaTikTok } from './produccion/SelectorCuentaTikTok';
+import { pedirCreador } from './AsistenteCuentaTikTok';
 import { ControlTripo } from './produccion/ControlTripo';
 import { CamposEstilo } from './produccion/CamposEstilo';
 import { PanelConProceso } from './produccion/ProcesoEstilo';
@@ -442,7 +454,7 @@ interface StudioDirectorProps {
   onSteerMessage?: (text: string) => void;
   onStopGeneration?: () => void;
   onTriggerRender: () => void;
-  onStartPipeline?: (voice?: string, opts?: { resume?: boolean }) => void;
+  onStartPipeline?: (voice?: string, opts?: { resume?: boolean; regenerate?: boolean }) => void;
   onSynthesizeVoice?: (
     voice?: string,
     fromOptionClick?: boolean,
@@ -500,7 +512,6 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
   onOpenTallerEstilosConSesion,
   onProgresoProceso
 }) => {
-  const [copilotOpen, setCopilotOpen] = useState(false);
   const [inputText, setInputText] = useState('');
   const [expandedThinking, setExpandedThinking] = useState<Record<string, boolean>>({});
   const [aiSpeed, setAiSpeed] = useState<AISpeed>('fast');
@@ -721,51 +732,6 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  const styles: { id: VideoStyleId; title: string; desc: string; tag: string; icon: any }[] = [
-    { 
-      id: 'explicativo-3d', 
-      title: '3D Explicativo', 
-      desc: 'Modelos interactivos orbitales con estética premium y luz rasante.',
-      tag: 'HyperFrames 3D',
-      icon: Box
-    },
-    {
-      id: 'tutorial-web',
-      title: 'Tutorial Web',
-      desc: 'Cómo usar o cómo funciona una web: la IA maneja Chrome, graba la pantalla y cada clic cae en la palabra que lo nombra.',
-      tag: 'Screencast · hasta 15 min',
-      icon: MousePointerClick
-    },
-    {
-      id: 'motion-flujo',
-      title: 'Flujo · Motion graphics',
-      desc: 'Nada se queda quieto y las escenas se transforman una en otra: texto cinético, contadores, interfaces, recursos reales de internet y tu personaje, animado.',
-      tag: 'Motion graphics · sin cortes',
-      icon: Waves
-    },
-    {
-      id: 'cartoon-3d',
-      title: 'Cartoon 3D · Historias animadas',
-      desc: 'Una historia real contada con personajes 2D con tinta en un mundo 3D pintado: lente desenfocada, cámaras que se deslizan, banda y efectos propios. Dura lo que elijas.',
-      tag: 'three.js · personajes 2D en 3D',
-      icon: Clapperboard
-    },
-    {
-      id: 'video-propio',
-      title: 'Video Propio · Cámara Real',
-      desc: 'Croquis B/N y guía para grabarte tú (clonando virales si Modo Creador está ON), o sube directo tu video para limpiar voz a estudio pro y editarlo.',
-      tag: 'Cámara Real · Voz Estudio',
-      icon: Video
-    },
-    {
-      id: 'libre',
-      title: 'Libre · IA Autónoma',
-      desc: 'Sin skills ni pasos fijos: la IA que elijas (Gemini, Claude o Codex) diseña, produce y verifica el video completo con un prompt maestro. TRAMA actúa solo como intermediario.',
-      tag: 'IA directa · Sin skills',
-      icon: Wand2
-    }
-  ];
-
   // Estado en vivo de ElevenLabs (cuota de tokens y voces personalizadas/guardadas)
   const [elevenEstado, setElevenEstado] = useState<ElevenLabsStatus | null>(null);
   const [voiceStudioEstado, setVoiceStudioEstado] = useState<VoiceStudioStatus | null>(null);
@@ -893,21 +859,40 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
       setGenerandoEjemploVoz(false);
     }
   };
+  // Each project shows the niche, trends and results of its own TikTok account.
+  const creadorCuentaId = project.creadorCuentaId || 'principal';
   useEffect(() => {
-    const cargarCreador = () => {
-      fetch('http://localhost:4949/api/creador/config')
-        .then((r) => r.json())
-        .then((d) => { if (d?.success) setCreadorEstado(d); })
-        .catch(() => {});
+    let vigente = true;
+    const leer = (query: string) => fetch(`http://localhost:4949/api/creador/config${query}`).then((r) => r.json());
+    const cargarCreador = async () => {
+      try {
+        let d = await leer(`?creadorCuentaId=${encodeURIComponent(creadorCuentaId)}`);
+        // That account was removed: keep the list to choose another one, without showing data of a different account.
+        if (!d?.success) {
+          const activa = await leer('');
+          d = project.creadorCuentaId && activa.cuentas?.some((c: { conectado: boolean }) => c.conectado) ? { ...activa, nicho: null, tiktok: null, cuentaPropiaResumen: null, ultimoPulsoResumen: null } : activa;
+        }
+        if (vigente && d?.success) setCreadorEstado(d);
+      } catch {}
     };
-    cargarCreador();
+    void cargarCreador();
     const onUpdated = (e: any) => {
-      if (e?.detail) setCreadorEstado(e.detail);
-      else cargarCreador();
+      if (e?.detail?.cuentaId === creadorCuentaId) setCreadorEstado(e.detail);
+      else void cargarCreador();
     };
     window.addEventListener('trama_creador_updated', onUpdated);
-    return () => window.removeEventListener('trama_creador_updated', onUpdated);
-  }, []);
+    return () => { vigente = false; window.removeEventListener('trama_creador_updated', onUpdated); };
+  }, [project.id, creadorCuentaId]);
+
+  // The account chosen for a video is also the one Settings opens and new projects start with.
+  const activarCuentaTikTok = (id: string) => pedirCreador('/cuentas/activar', { method: 'POST', body: { id } })
+    .then((d) => window.dispatchEvent(new CustomEvent('trama_creador_updated', { detail: d })))
+    .catch(() => {});
+  const elegirCuentaTikTok = (id: string) => {
+    // A recommendation is made for one account: another one needs its own.
+    setProject((prev) => ({ ...prev, creadorCuentaId: id, creadorRecomendacion: null, creadorRecomendacionAprobada: false }));
+    void activarCuentaTikTok(id);
+  };
 
   const toggleModoCreador = () => {
     setProject((prev) => {
@@ -925,8 +910,6 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
   const [creadorEstilo, setCreadorEstilo] = useState<{ estilo: EstiloPropio | null } | null>(null);
   const [estilosUsuario, setEstilosUsuario] = useState<Array<{ id: string; nombre: string; descripcion: string; motorBase: string; containsCode?: boolean; activo?: boolean; etapas?: { nombre: string; fase: string; secciones?: { nombre: string; tipo?: string }[] }[]; capacidades?: Capacidades }>>([]);
   const cap = useCapacidades(project, estilosUsuario);
-  const [importError, setImportError] = useState('');
-  const importStyleRef = useRef<HTMLInputElement>(null);
   useEffect(() => {
     fetch('http://localhost:4949/api/estilos-propios').then((r) => r.json()).then((d) => { if (d.success) setEstilosPropios(d.estilos || []); }).catch(() => {});
     fetch('http://localhost:4949/api/estilos-usuario').then((r) => r.json()).then((d) => { if (d.success) setEstilosUsuario(d.estilos || []); }).catch(() => {});
@@ -938,22 +921,32 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
       setProject((prev) => ({ ...prev, etapasEstilo: actual.etapas }));
     }
   }, [estilosUsuario, project.estiloUsuarioId]);
-  const usarEstiloUsuario = (e: { id: string; motorBase: string; etapas?: VideoProject['etapasEstilo']; capacidades?: Capacidades }) => {
-    const estiloId = estiloDeMotor(e.motorBase) as VideoStyleId | null;
-    if (!estiloId) return;
-    setProject((prev) => {
-      const capEstilo = e.capacidades || capacidadesNativas(estiloId);
-      const duracion = ajustarDuracion(prev.duracionObjetivo || prev.duracionSegundos, capEstilo);
-      const formato = capEstilo.formatos.includes(prev.formato) ? prev.formato : capEstilo.formatos[0];
-      const modoVoz = capEstilo.voz.modos.includes(prev.vozModo || 'ai-studio') ? {} : { vozModo: capEstilo.voz.modos[0], vozOrigen: capEstilo.voz.modos[0] };
-      return { ...prev, estilo: estiloId, estiloPropioId: undefined, estiloUsuarioId: e.id, etapasEstilo: e.etapas, formato, ...modoVoz, camposEstilo: valoresCamposPorDefecto(capEstilo), duracionObjetivo: duracion, duracionSegundos: duracion, palabras: Math.round(duracion * capEstilo.palabrasPorSegundo) };
-    });
+  // The styles of the project. Everything that depends on the main one (format, duration, voice, stages) follows it.
+  const { catalogo, recargar: recargarEstilos } = useCatalogoEstilos();
+  const [selectorAbierto, setSelectorAbierto] = useState(false);
+  const activos = estilosDe(project);
+  const { trabajos: trabajosEstilo, de: trabajoDe, mirar: mirarTrabajos } = useTrabajosEstilo();
+  const [guardandoEstilo, setGuardandoEstilo] = useState(false);
+  const [errorEstilo, setErrorEstilo] = useState('');
+  const trabajoGuardar = trabajoDe(`proyecto:${project.id}`);
+  const pedirTrabajo = async (ruta: string, body: object) => {
+    setErrorEstilo('');
+    try { await pedirEstilos(ruta, 'POST', { model: selectedModel, effort: project.aiModel === selectedModel ? project.aiReasoningEffort : undefined, ...body }); await mirarTrabajos(); }
+    catch (e) { setErrorEstilo((e as Error).message); }
   };
-  const importarPaqueteEstilo = async (ev: React.ChangeEvent<HTMLInputElement>) => {
-    const file = ev.target.files?.[0];
-    ev.target.value = '';
-    if (!file) return;
-    setImportError('');
+  const empezarGuardado = () => pedirTrabajo('/guardar', { projectId: project.id, conversacion: project.messages.filter((m) => m.sender === 'user').map((m) => String(m.text || '')).slice(-12) });
+  const probarEstilo = (ref: string) => pedirTrabajo('/probar', { ref });
+  const cambiarEstilos = (cambio: (actuales: EstiloActivo[]) => EstiloActivo[]) => setProject((prev) => {
+    const antes = estilosDe(prev), estilos = cambio(antes);
+    const sig = aplicarEstilos(prev, estilos, catalogo, estilosUsuario);
+    return { ...sig, eleccionEstilos: eleccionTrasCambio(prev.eleccionEstilos, estilos) };
+  });
+  const alternar = (e: EstiloCatalogo) => cambiarEstilos((l) => {
+    const suma = !l.some((x) => x.id === e.ref);
+    const sola = suma && (!e.combinable || l.some((x) => catalogo.find((c) => c.ref === x.id)?.combinable === false));
+    return alternarEstilo(sola ? [] : l, e.ref, e.version);
+  });
+  const importarPaqueteEstilo = async (file: File): Promise<string | null> => {
     try {
       const bytes = new Uint8Array(await file.arrayBuffer());
       let bin = '';
@@ -966,7 +959,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
       let aceptarCodigo = false;
       if (insp.containsCode) {
         aceptarCodigo = window.confirm(`El estilo «${insp.manifest.nombre}» contiene código o plantillas ejecutables.\n\n¿Confías en su origen y deseas importarlo?`);
-        if (!aceptarCodigo) return;
+        if (!aceptarCodigo) return null;
       }
       const imp = await fetch('http://localhost:4949/api/estilos-usuario/importar', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -974,24 +967,39 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
       }).then((r) => r.json());
       if (!imp.success) throw new Error(imp.error || 'No se pudo importar');
       setEstilosUsuario(imp.estilos || []);
+      await recargarEstilos();
+      return null;
     } catch (err: any) {
-      setImportError(err.message || 'Error al importar estilo');
+      return err.message || 'No se pudo importar el estilo.';
     }
   };
-  const actualizarEstiloPropio = (e: EstiloPropio) => setEstilosPropios((lista) => [e, ...lista.filter((x) => x.id !== e.id)]);
-  const usarEstiloPropio = (e: EstiloPropio) => setProject((prev) => {
-    const actual = prev.duracionObjetivo || prev.duracionSegundos;
-    const duracion = ajustarDuracion(actual, capacidadesNativas('motion-flujo'));
-    return { ...prev, estilo: 'motion-flujo', estiloPropioId: e.id, estiloUsuarioId: undefined, camposEstilo: undefined, duracionObjetivo: duracion, duracionSegundos: duracion, palabras: Math.round(duracion * palabrasPorSegundo('motion-flujo')) };
-  });
+  const actualizarEstiloPropio = (e: EstiloPropio) => { setEstilosPropios((lista) => [e, ...lista.filter((x) => x.id !== e.id)]); recargarEstilos(); };
+  const usarEstiloPropio = (e: EstiloPropio) => cambiarEstilos((l) => (l.some((x) => x.id === refVisual(e.id)) ? l : [...l, { id: refVisual(e.id), version: String(e.version || 1) }]));
 
-  // Palabras por segundo de la locución de un estilo nativo (un tutorial va más pausado que un explicativo).
-  const palabrasPorSegundo = (estilo: VideoStyleId) => capacidadesNativas(estilo).palabrasPorSegundo;
   // La que eligió el usuario, no la que estimó el guion o midió la voz.
   const duracionElegida = project.duracionObjetivo || project.duracionSegundos;
 
+  // @ in the message: pick a style without leaving the sentence.
+  const [indiceMencion, setIndiceMencion] = useState(0);
+  const [mencionCerrada, setMencionCerrada] = useState(false);
+  const menciones = mencionCerrada ? [] : opcionesMencion(mencionEnCurso(inputText, catalogo), catalogo);
+  const elegirMencion = (e: EstiloCatalogo) => {
+    if (!activos.some((a) => a.id === e.ref)) alternar(e);
+    setInputText(inputText.replace(/@[^@\n]*$/, `@${e.nombre} `));
+    setIndiceMencion(0);
+  };
+  // A style named in the message joins the project before it is sent.
+  const [porEnviar, setPorEnviar] = useState<string | null>(null);
+  useEffect(() => { if (porEnviar !== null) { setPorEnviar(null); handleSend(porEnviar); } }, [porEnviar]);
+
   const handleSend = (textToSend?: string) => {
     const text = textToSend || inputText;
+    const nuevos = catalogo.filter((e) => e.combinable && mencionesDe(catalogo, text).includes(e.ref) && !activos.some((a) => a.id === e.ref));
+    if (nuevos.length && !isGenerating) {
+      cambiarEstilos((l) => [...l, ...nuevos.filter((e) => !l.some((x) => x.id === e.ref)).map((e) => ({ id: e.ref, version: e.version }))]);
+      setPorEnviar(text);
+      return;
+    }
     const currentAttachments = [...(project.imagenesAdjuntas || [])];
     if (!text.trim() && currentAttachments.length === 0) return;
 
@@ -1082,8 +1090,8 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
       sender: 'agent',
       timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
       text: useNanoBanana
-        ? `🎲 **Modelado 3D: Nano Banana + Tripo AI**\n\n1. Generando objeto de referencia fotorrealista con **Nano Banana** (Google Imagen 3)...\n2. Reconstruyendo malla volumétrica PBR con **Tripo 3D AI** (*"${promptToUse}"*)...`
-        : `🎲 **Generador 3D Tripo Activado**\nIniciando modelado volumétrico procedural PBR a partir de: *"${promptToUse}"*...`,
+        ? `**Modelado 3D: Nano Banana + Tripo AI**\n\n1. Generando objeto de referencia fotorrealista con **Nano Banana** (Google Imagen 3)...\n2. Reconstruyendo malla volumétrica PBR con **Tripo 3D AI** (*"${promptToUse}"*)...`
+        : `**Generador 3D Tripo Activado**\nIniciando modelado volumétrico procedural PBR a partir de: *"${promptToUse}"*...`,
       tripoTask: initialTaskData
     };
 
@@ -1506,19 +1514,10 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
   ];
   const currentModelObj = aiModelsDetailed.find(m => m.id === selectedModel) || { shortName: selectedModel.replace(/^(codex|claude-code):/, ''), capacities: [] };
 
-  const minimalistRecommendations = [
-    'Cómo funciona la computación cuántica explicada para programadores',
-    'El colapso de SVB en 2023 desglosado con datos reales y timeline',
-    'Orquestación orbital 3D continua sin cortes de cámara con React Three Fiber',
-    'Sátira tecnológica con dos presentadores en El Diff',
-    'Montaje documental vertiginoso a 120 fotos por minuto',
-    'Viral Reel Collage con recortes dinámicos y stickers',
-    'Comparativa de latencia: Gemini 3.8 Flash vs Claude 3.7 Sonnet',
-    'Explicación visual del protocolo MCP y herramientas locales',
-    'Creación de trailers cinematográficos con shaders procedimentales'
-  ];
 
   const hasMessages = Boolean(project.messages && project.messages.length > 0);
+  // While a free conversation has produced nothing yet there is no panel to show: the chat takes the whole width.
+  const soloChat = hasMessages && !project.ideaData && !project.guionData && !project.videoGenerado && !project.videoPropio?.croquis && !project.vozGenerada && project.estilo === 'libre';
 
   // Renderizador del Selector de Motor de IA con Capacidad (Independiente por ubicación: input, chat-header, stage-header)
   const renderAiSelector = (placement: 'input' | 'chat-header' | 'stage-header' = 'input') => {
@@ -1648,10 +1647,10 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
 
   // Renderizador unificado y reutilizable de la cápsula de prompt input
   const renderInputCapsule = (isSidebar: boolean = false) => (
-    <div className={`w-full rounded-2xl border transition-all shadow-2xl p-3 flex flex-col space-y-2.5 ${
+    <div className={`relative w-full rounded-xl border transition-colors p-3 flex flex-col space-y-2.5 ${
       darkMode 
-        ? 'bg-dark-base border-slate-700 focus-within:border-amber-400 focus-within:ring-1 focus-within:ring-amber-400/40' 
-        : 'bg-white border-zinc-300 focus-within:border-trama-400'
+        ? 'bg-dark-card border-dark-border focus-within:border-dark-border-strong' 
+        : 'bg-white border-zinc-300 focus-within:border-zinc-400'
     }`}>
       {/* Estado de subida de video / error */}
       {uploadingMedia && (
@@ -1785,6 +1784,17 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
         </div>
       )}
 
+      <MenuMenciones opciones={menciones} indice={indiceMencion} arriba={isSidebar} darkMode={darkMode} onElegir={elegirMencion} />
+      <FichasEstilos activos={activos} catalogo={catalogo} darkMode={darkMode} onPrincipal={(ref) => cambiarEstilos((l) => hacerPrincipal(l, ref))} onQuitar={(ref) => cambiarEstilos((l) => l.filter((x) => x.id !== ref))} onAbrir={() => setSelectorAbierto(true)} />
+      <PermisosMcp activos={activos} darkMode={darkMode} />
+      {!activos.length && project.videoGenerado && (
+        <div className={`flex items-center gap-2 pb-1 text-xs ${darkMode ? 'text-[#A1A1AA]' : 'text-[#575760]'}`}>
+          <button type="button" onClick={() => { setGuardandoEstilo(true); if (!trabajoGuardar) empezarGuardado(); }} className={`h-7 font-medium ${darkMode ? 'text-[#F4F1EC]' : 'text-[#141417]'}`}>
+            {trabajoGuardar?.fase === 'trabajando' ? 'Preparando el estilo…' : trabajoGuardar?.fase === 'propuesta' ? 'Revisar y guardar el estilo' : trabajoGuardar?.fase === 'listo' ? `${trabajoGuardar.resultado?.nombre} guardado` : 'Guardar como estilo'}
+          </button>
+          {errorEstilo && <span role="alert" className="text-amber-500 truncate">{errorEstilo}</span>}
+        </div>
+      )}
       {/* Fila Superior: Adjuntar + Input Texto (100% ancho) + Enviar/Detener */}
       <div className="flex items-center space-x-2 w-full">
         <ControlAdjuntos
@@ -1798,8 +1808,13 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
         <input
           type="text"
           value={inputText}
-          onChange={(e) => setInputText(e.target.value)}
+          onChange={(e) => { setInputText(e.target.value); setMencionCerrada(false); setIndiceMencion(0); }}
           onKeyDown={(e) => {
+            if (menciones.length) {
+              if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); setIndiceMencion((i) => (i + (e.key === 'ArrowDown' ? 1 : -1) + menciones.length) % menciones.length); return; }
+              if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); elegirMencion(menciones[indiceMencion] || menciones[0]); return; }
+              if (e.key === 'Escape') { setMencionCerrada(true); return; }
+            }
             if (e.key === 'Enter' && !e.shiftKey) {
               e.preventDefault();
               handleSend();
@@ -1808,25 +1823,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
           placeholder={
             isGenerating
               ? 'Enter le llega ya, en mitad del turno'
-              : cap.placeholder !== null
-                ? cap.placeholder
-                : isSidebar
-                ? (project.estilo === 'libre'
-                    ? 'Pide cambios directos sobre el video libre, o haz una pregunta…'
-                    : project.estilo === 'video-propio'
-                      ? 'Sube tu grabación (📎), pega un enlace de TikTok o pide ajustes…'
-                      : 'Responde, pide un cambio, pega una imagen o suelta un archivo…')
-                : project.estilo === 'video-propio'
-                  ? (project.modoCreador
-                      ? 'Escribe tu idea o pega un TikTok: buscaré un viral, haré croquis B/N y te pediré grabar…'
-                      : 'Adjunta tu video grabado (📎) para editarlo directo, o pega un enlace de TikTok para generar croquis B/N…')
-                  : project.modoCreador
-                    ? (project.estilo === 'libre'
-                        ? 'Escribe tu concepto: primero evaluaré tendencias y tu TikTok antes de producirlo en Modo Libre…'
-                        : 'Escribe tu concepto o tema: primero te daré recomendaciones según tendencias y tu TikTok…')
-                    : project.estilo === 'libre'
-                      ? 'Describe el video que quieres que la IA genere de principio a fin (sin skills)…'
-                      : 'Escribe la idea, premisa o tema para tu video...'
+              : cap.placeholder ?? (hasMessages ? 'Responde o pide un cambio' : 'Cuenta tu idea')
           }
           className="flex-1 bg-transparent border-none text-xs md:text-sm text-slate-100 placeholder-slate-400 focus:outline-none px-2 min-w-0"
         />
@@ -1871,9 +1868,16 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
         {/* Selector de IA ubicado en la barra inferior debajo del input */}
         {renderAiSelector('input')}
 
+        <button type="button" onClick={() => { recargarEstilos(); setSelectorAbierto(true); }} aria-haspopup="dialog" className="px-2 py-1 rounded-control inline-flex items-center gap-1.5 text-[#A1A1AA] hover:text-[#F4F1EC] hover:bg-dark-elevated transition-colors">
+          <Plus className="w-3.5 h-3.5" />Estilos
+        </button>
+
         {/* Botón Activar / Desactivar Modo Creador de Contenido */}
         {cap.controles.modoCreador && (
           <ToggleModoCreador activo={Boolean(project.modoCreador)} onToggle={toggleModoCreador} />
+        )}
+        {cap.controles.modoCreador && project.modoCreador && (
+          <SelectorCuentaTikTok cuentas={creadorEstado?.cuentas || []} valor={project.creadorCuentaId || creadorEstado?.cuentaId || ''} onChange={elegirCuentaTikTok} />
         )}
 
         {!isSidebar && (
@@ -1980,7 +1984,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
         /* ======================================================== */
         <div className="flex-1 flex overflow-hidden">
           {/* COLUMNA PRINCIPAL IZQUIERDA: La sección activa en la que está */}
-          <div className="flex-1 flex flex-col h-full overflow-hidden relative min-w-0">
+          {!soloChat && <div className="flex-1 flex flex-col h-full overflow-hidden relative min-w-0">
             {/* Sub-barra superior limpia sin cards duplicadas */}
             <div className={`px-4 sm:px-6 py-2.5 border-b flex items-center justify-between select-none ${
               darkMode ? 'bg-dark-surface border-dark-border-subtle' : 'bg-light-surface border-light-border-subtle'
@@ -1996,22 +2000,6 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
               </div>
 
               <div className="flex items-center space-x-2 sm:space-x-3 flex-shrink-0">
-                <button
-                  type="button"
-                  onClick={() => setCopilotOpen(!copilotOpen)}
-                  className={`p-1.5 rounded-control border transition-colors ${
-                    copilotOpen
-                      ? darkMode
-                        ? 'bg-trama-500 text-[#F4F1EC] border-trama-400'
-                        : 'bg-trama-600 text-white border-trama-700'
-                      : darkMode
-                        ? 'bg-dark-elevated border-dark-border text-[#A1A1AA] hover:text-[#F4F1EC]'
-                        : 'bg-light-card border-light-border text-[#575760] hover:text-[#141417]'
-                  }`}
-                  title="Detalles Técnicos"
-                >
-                  <Sliders className="w-3.5 h-3.5" />
-                </button>
 
                 {/* Si el chat está colapsado, botón para reabrirlo desde la sub-barra */}
                 {isChatCollapsed && (
@@ -2021,7 +2009,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                     className={`px-3 py-1 rounded-control text-xs font-medium flex items-center space-x-1.5 transition-colors ${
                       darkMode ? 'bg-trama-500 hover:bg-trama-400 text-[#F4F1EC]' : 'bg-trama-600 hover:bg-trama-700 text-white'
                     }`}
-                    title="Mostrar Chat Director"
+                    title="Mostrar chat"
                   >
                     <MessageSquare className="w-3.5 h-3.5" />
                     <span>Chat</span>
@@ -2056,6 +2044,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                   onNavigateToPanel={(s) => handleSelectSection(s as StageFase)} 
                   onNavigateToChat={() => setIsChatCollapsed(false)} 
                   onApproveGuion={onTriggerRender}
+                  onRehacerVideo={onStartPipeline && (() => onStartPipeline(project.vozSeleccionada, { regenerate: true }))}
                   onToggleEjemploVoz={handleToggleEjemploVoz}
                   onGenerarEjemploVoz={handleGenerarEjemploVoz}
                   generandoEjemploVoz={generandoEjemploVoz}
@@ -2121,10 +2110,10 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
               )}
             </div>
             </PanelConProceso>
-          </div>
+          </div>}
 
           {/* Divisor Arrastrable para Redimensionar el Chat */}
-          {!isChatCollapsed && (
+          {!isChatCollapsed && !soloChat && (
             <div
               onMouseDown={(e) => {
                 e.preventDefault();
@@ -2138,21 +2127,21 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
           )}
 
           {/* COLUMNA DERECHA: Chat Director Permanente y Redimensionable */}
-          {!isChatCollapsed && (
+          {(!isChatCollapsed || soloChat) && (
             <aside 
-              style={{ width: `${chatWidth}px` }}
-              className={`flex-shrink-0 flex flex-col h-full select-text z-30 transition-none border-l ${
+              style={soloChat ? undefined : { width: `${chatWidth}px` }}
+              className={`${soloChat ? 'flex-1 [&>div]:w-full [&>div]:max-w-3xl [&>div]:mx-auto [&>div]:border-0' : 'flex-shrink-0 border-l min-w-[300px] max-w-[720px]'} flex flex-col h-full select-text z-30 transition-none ${
                 darkMode ? 'bg-dark-surface border-dark-border-subtle' : 'bg-light-surface border-light-border-subtle'
-              } min-w-[300px] max-w-[720px]`}
+              }`}
             >
               {/* Header del Chat y botón de ocultar */}
-              <div className={`px-3 py-2 border-b flex items-center justify-between select-none ${
+              {!soloChat && <div className={`px-3 py-2 border-b flex items-center justify-between select-none ${
                 darkMode ? 'border-dark-border-subtle bg-dark-surface' : 'border-light-border-subtle bg-light-surface'
               }`}>
                 <div className="flex items-center space-x-2 flex-1 min-w-0 mr-2">
                   <span className={`w-2 h-2 rounded-full flex-shrink-0 ${isGenerating ? 'bg-trama-400 animate-ping' : 'bg-emerald-500'}`} />
                   <span className={`text-xs font-semibold truncate ${darkMode ? 'text-[#F4F1EC]' : 'text-[#141417]'}`}>
-                    Chat Director
+                    Chat
                   </span>
                 </div>
 
@@ -2168,7 +2157,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                     <ChevronRight className="w-4 h-4" />
                   </button>
                 </div>
-              </div>
+              </div>}
 
             {/* Historial de Mensajes y Operaciones (Flujo minimalista sin globos para el Director) */}
             <div className="flex-1 overflow-y-auto p-4 space-y-3.5">
@@ -2316,7 +2305,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                         <div className="p-3 bg-dark-card/90 border-b border-slate-800 flex items-center justify-between">
                           <span className="text-xs font-bold text-slate-200 flex items-center space-x-1.5">
                             <Box className="w-3.5 h-3.5 text-amber-400" />
-                            <span>Pipeline 3D: Nano Banana + Tripo AI</span>
+                            <span>Modelo 3D</span>
                           </span>
                           <span className={`text-[11px] font-mono font-bold px-2 py-0.5 rounded-full ${
                             msg.tripoTask.status === 'success'
@@ -2324,10 +2313,10 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                               : 'text-amber-400 animate-pulse'
                           }`}>
                             {msg.tripoTask.status === 'success' 
-                              ? 'Listo para Remotion' 
+                              ? 'Listo' 
                               : msg.tripoTask.stage === 'generating-image'
-                                ? 'Nano Banana (Gris Estudio)...'
-                                : `Tripo 3D (${msg.tripoTask.progress || 50}%)`}
+                                ? 'Creando referencia…'
+                                : (msg.tripoTask.progress ? `Modelando ${msg.tripoTask.progress} %` : 'Modelando…')}
                           </span>
                         </div>
                         
@@ -2340,8 +2329,8 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                                 alt="Nano Banana Reference" 
                                 className="w-24 h-24 object-cover rounded-xl border border-slate-700/80 shadow-md bg-[#808080]"
                               />
-                              <span className="absolute bottom-1 left-1 right-1 text-[11px] font-bold text-center bg-black/70 backdrop-blur-sm text-slate-300 py-0.5 rounded px-1 truncate">
-                                Objeto Fotorrealista
+                              <span className="absolute bottom-1 left-1 right-1 text-[11px] font-bold text-center bg-black/70 text-slate-300 py-0.5 rounded px-1 truncate">
+                                Referencia
                               </span>
                             </div>
                           )}
@@ -2353,12 +2342,6 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                               isSuccess={msg.tripoTask.status === 'success'}
                               color="#38BDF8"
                             />
-                            {msg.tripoTask.status === 'success' && (
-                              <div className="absolute top-2 right-2 flex items-center gap-1.5 bg-emerald-950/80 backdrop-blur-sm px-2 py-0.5 rounded-lg text-[11px] font-bold text-emerald-300">
-                                <Sparkles className="w-2.5 h-2.5" />
-                                <span>GLB PBR 2K</span>
-                              </div>
-                            )}
                           </div>
                         </div>
 
@@ -2400,7 +2383,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                               type="button"
                               onClick={() => setZoomedCroquis({ src: fullBoard, title: 'Storyboard monocromático de rodaje' })}
                               className="w-full rounded-xl overflow-hidden border border-slate-700 bg-white hover:opacity-95 transition-opacity block text-left cursor-zoom-in"
-                              title="Haz clic para ampliar el storyboard completo"
+                              title="Ampliar storyboard"
                             >
                               <img src={fullBoard} alt="Storyboard monocromático de rodaje" className="w-full max-h-72 object-contain block" />
                             </button>
@@ -2499,8 +2482,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                               onClick={() => handleSend('Ya subí mi grabación, edita el video ahora (Fase 4)')}
                               className="px-3.5 py-1.5 rounded-xl text-xs font-bold bg-emerald-500 hover:bg-emerald-400 text-slate-950 flex items-center space-x-1.5 transition-all shadow-md disabled:opacity-50"
                             >
-                              <Sparkles className="w-3.5 h-3.5" />
-                              <span>Editar video ahora (Voz Estudio + Montaje)</span>
+                              <span>Editar video</span>
                             </button>
                           )}
                         </div>
@@ -2575,7 +2557,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                     {msg.turnEnd && (
                       <div className="mt-1.5 flex items-center justify-between text-[11px] font-mono tabular-nums text-[#787882]">
                         <span>
-                          {msg.turnEnd.ok ? '✓ Turno completado' : `✕ ${msg.turnEnd.error || 'Turno detenido'}`}
+                          {msg.turnEnd.ok ? 'Turno completado' : `${msg.turnEnd.error || 'Turno detenido'}`}
                           {msg.turnEnd.durationMs ? ` · ${formatElapsed(msg.turnEnd.durationMs)}` : ''}
                         </span>
                         {/* No alucinar costo; solo mostrar tokens si están disponibles */}
@@ -2653,214 +2635,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
         /* ======================================================== */
         <div className="flex-1 flex flex-col justify-between h-full overflow-y-auto">
           <div className="flex-1 flex flex-col items-center justify-center p-6 max-w-5xl mx-auto w-full animate-fadeIn">
-            <div className="w-full flex items-end justify-between gap-4 mb-4 px-0.5">
-              <div>
-                <h2 className={`text-lg font-semibold tracking-tight ${darkMode ? 'text-[#F4F1EC]' : 'text-[#141417]'}`}>
-                  Selecciona el Estilo Audiovisual
-                </h2>
-                <p className={`text-xs font-medium mt-1 ${darkMode ? 'text-[#A1A1AA]' : 'text-[#575760]'}`}>
-                  Haz clic en el formato que deseas producir para comenzar
-                </p>
-              </div>
-              <span className={`flex-shrink-0 text-[11px] font-semibold font-mono tabular-nums ${darkMode ? 'text-[#63636E]' : 'text-[#8A8A94]'}`}>
-                {styles.length + estilosPropios.length} estilos
-              </span>
-            </div>
-
-            {/* Las cards de estilo: compactas y en grilla automática, caben 8+ sin crecer hacia abajo */}
-            <div className="grid gap-2.5 w-full [grid-template-columns:repeat(auto-fill,minmax(220px,1fr))]">
-              {styles.map((s) => {
-                const isSelected = project.estilo === s.id && !project.estiloPropioId && !project.estiloUsuarioId;
-                const Icon = s.icon;
-                return (
-                  <button
-                    key={s.id}
-                    type="button"
-                    title={s.desc}
-                    aria-pressed={isSelected}
-                    onClick={() => setProject(prev => {
-                      // Un tutorial web arranca en 8 minutos, un motion graphics en 45 s: lo decide el rango de duración del estilo.
-                      const duracion = ajustarDuracion(prev.duracionObjetivo || prev.duracionSegundos, capacidadesNativas(s.id));
-                      return { ...prev, estilo: s.id, estiloPropioId: undefined, estiloUsuarioId: undefined, camposEstilo: undefined, duracionObjetivo: duracion, duracionSegundos: duracion, palabras: Math.round(duracion * palabrasPorSegundo(s.id)) };
-                    })}
-                    className={`group relative flex items-start gap-3 p-3.5 rounded-panel text-left border transition-colors duration-150 ${
-                      isSelected
-                        ? darkMode
-                          ? 'bg-trama-500/15 '
-                          : 'bg-trama-600/10 '
-                        : darkMode
-                          ? 'bg-dark-card border-dark-border-subtle hover:border-dark-border-strong hover:bg-dark-elevated'
-                          : 'bg-light-card border-light-border hover:border-light-border-strong hover:bg-light-surface'
-                    }`}
-                  >
-                    <div className={`flex-shrink-0 p-2 rounded-control border transition-colors ${
-                      isSelected
-                        ? darkMode
-                          ? 'bg-trama-500 text-[#F4F1EC] border-white/10'
-                          : 'bg-trama-600 text-white border-black/10'
-                        : darkMode
-                          ? 'bg-dark-elevated text-trama-400 border-dark-border group-hover:border-dark-border-strong'
-                          : 'bg-light-elevated text-trama-600 border-light-border group-hover:border-light-border-strong'
-                    }`}>
-                      <Icon className="w-4 h-4" />
-                    </div>
-
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2">
-                        <h4 className={`text-[13px] font-semibold leading-tight truncate ${darkMode ? 'text-[#F4F1EC]' : 'text-[#141417]'}`}>
-                          {s.title}
-                        </h4>
-                        {isSelected && (
-                          <Check className={`w-3.5 h-3.5 flex-shrink-0 ml-auto ${darkMode ? 'text-trama-400' : 'text-trama-600'}`} />
-                        )}
-                      </div>
-                      <span className={`block text-[11px] font-semibold mt-0.5 truncate ${darkMode ? 'text-trama-400' : 'text-trama-600'}`}>
-                        {s.tag}
-                      </span>
-                      <p className={`text-[11px] leading-snug mt-1.5 line-clamp-2 ${darkMode ? 'text-[#A1A1AA]' : 'text-[#575760]'}`}>
-                        {s.desc}
-                      </p>
-                    </div>
-                  </button>
-                );
-              })}
-              {estilosPropios.map((e) => {
-                const isSelected = project.estiloPropioId === e.id;
-                return (
-                  <div key={e.id} role="button" tabIndex={0} title={e.descripcion} aria-pressed={isSelected}
-                    onClick={() => usarEstiloPropio(e)} onKeyDown={(ev) => { if (ev.key === 'Enter') usarEstiloPropio(e); }}
-                    className={`group relative flex items-start gap-3 p-3.5 rounded-panel text-left border cursor-pointer transition-colors duration-150 ${
-                      isSelected
-                        ? darkMode
-                          ? 'bg-trama-500/15 '
-                          : 'bg-trama-600/10 '
-                        : darkMode
-                          ? 'bg-dark-card border-dark-border-subtle hover:border-dark-border-strong hover:bg-dark-elevated'
-                          : 'bg-light-card border-light-border hover:border-light-border-strong hover:bg-light-surface'
-                    }`}>
-                    <MuestraEstilo estilo={e} alto={64} />
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2">
-                        <h4 className={`text-[13px] font-semibold leading-tight truncate ${darkMode ? 'text-[#F4F1EC]' : 'text-[#141417]'}`}>{e.nombre}</h4>
-                        {isSelected && <Check className={`w-3.5 h-3.5 flex-shrink-0 ml-auto ${darkMode ? 'text-trama-400' : 'text-trama-600'}`} />}
-                      </div>
-                      <span className={`block text-[11px] font-semibold mt-0.5 truncate ${darkMode ? 'text-trama-400' : 'text-trama-600'}`}>
-                        Tu estilo · {e.estado === 'guardado' ? `v${e.version}` : 'borrador'}
-                      </span>
-                      <p className={`text-[11px] leading-snug mt-1.5 line-clamp-2 ${darkMode ? 'text-[#A1A1AA]' : 'text-[#575760]'}`}>{e.descripcion}</p>
-                    </div>
-                    <button type="button" onClick={(ev) => { ev.stopPropagation(); setCreadorEstilo({ estilo: e }); }}
-                      className={`absolute bottom-2 right-2 text-[11px] font-semibold opacity-0 group-hover:opacity-100 transition-opacity ${darkMode ? 'text-[#A1A1AA] hover:text-trama-400' : 'text-[#575760] hover:text-trama-600'}`}>
-                      Editar
-                    </button>
-                  </div>
-                );
-              })}
-              {estilosUsuario.filter((eu) => eu.activo !== false || project.estiloUsuarioId === eu.id).map((eu) => {
-                const isSelected = project.estiloUsuarioId === eu.id;
-                const motorDesconocido = estiloDeMotor(eu.motorBase) === null;
-                return (
-                  <div key={eu.id} role="button" tabIndex={motorDesconocido ? -1 : 0} title={motorDesconocido ? 'Motor base desconocido' : eu.descripcion} aria-pressed={isSelected} aria-disabled={motorDesconocido}
-                    onClick={() => { if (!motorDesconocido) usarEstiloUsuario(eu); }} onKeyDown={(ev) => { if (ev.key === 'Enter' && !motorDesconocido) usarEstiloUsuario(eu); }}
-                    className={`group relative flex items-start gap-3 p-3.5 rounded-panel text-left border ${motorDesconocido ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'} transition-colors duration-150 ${
-                      isSelected
-                        ? darkMode ? 'bg-trama-500/15 ' : 'bg-trama-600/10 '
-                        : darkMode ? 'bg-dark-card border-dark-border-subtle hover:border-dark-border-strong hover:bg-dark-elevated' : 'bg-light-card border-light-border hover:border-light-border-strong hover:bg-light-surface'
-                    }`}>
-                    <div className={`flex-shrink-0 p-2 rounded-control border ${darkMode ? 'bg-dark-elevated text-amber-400 border-dark-border' : 'bg-light-elevated text-trama-600 border-light-border'}`}>
-                      <Palette className="w-4 h-4" />
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2">
-                        <h4 className={`text-[13px] font-semibold leading-tight truncate ${darkMode ? 'text-[#F4F1EC]' : 'text-[#141417]'}`}>{eu.nombre}</h4>
-                        {isSelected && <Check className={`w-3.5 h-3.5 flex-shrink-0 ml-auto ${darkMode ? 'text-trama-400' : 'text-trama-600'}`} />}
-                      </div>
-                      <span className={`block text-[11px] font-semibold mt-0.5 truncate ${darkMode ? 'text-amber-400' : 'text-trama-600'}`}>
-                        {motorDesconocido ? 'Motor base desconocido' : `Paquete · ${eu.motorBase}`}
-                      </span>
-                      <p className={`text-[11px] leading-snug mt-1.5 line-clamp-2 ${darkMode ? 'text-[#A1A1AA]' : 'text-[#575760]'}`}>{eu.descripcion}</p>
-                    </div>
-                    <button type="button" onClick={(ev) => { ev.stopPropagation(); window.open(`http://localhost:4949/api/estilos-usuario/${encodeURIComponent(eu.id)}/exportar`, '_blank'); }}
-                      title="Exportar .trama-style"
-                      className={`absolute bottom-2 right-2 inline-flex items-center gap-1 text-[11px] font-semibold opacity-0 group-hover:opacity-100 transition-opacity ${darkMode ? 'text-[#A1A1AA] hover:text-amber-300' : 'text-[#575760] hover:text-trama-600'}`}>
-                      <Download className="w-3 h-3" /> Exportar
-                    </button>
-                  </div>
-                );
-              })}
-              {onOpenTallerEstilos ? (
-                <button type="button" onClick={onOpenTallerEstilos}
-                  title="Abre el Taller de Creación de Estilos en el Laboratorio (con selector de modelo, intensidad y Council)."
-                  className={`group relative flex items-start gap-3 p-3.5 rounded-panel text-left border border-dashed transition-colors duration-150 ${
-                    darkMode
-                      ? ' hover:border-amber-400 bg-dark-card/40'
-                      : ' hover:border-trama-600 hover:bg-trama-600/5 bg-light-surface/60'
-                  }`}>
-                  <div className={`flex-shrink-0 p-2 rounded-control border transition-colors ${
-                    darkMode
-                      ? 'bg-dark-elevated text-amber-400 border-dark-border group-hover:border-amber-400/60'
-                      : 'bg-light-elevated text-trama-600 border-light-border group-hover:border-trama-600/60'
-                  }`}>
-                    <Sparkles className="w-4 h-4" />
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <h4 className={`text-[13px] font-semibold leading-tight flex items-center gap-1.5 ${darkMode ? 'text-[#F4F1EC]' : 'text-[#141417]'}`}>
-                      <span>Nuevo estilo en Laboratorio</span>
-                      <Plus className={`w-3.5 h-3.5 flex-shrink-0 ${darkMode ? 'text-amber-400' : 'text-trama-600'}`} />
-                    </h4>
-                    <p className={`text-[11px] leading-snug mt-1 ${darkMode ? 'text-[#A1A1AA]' : 'text-[#575760]'}`}>
-                      Diseña un estilo completo con IA, Council y verificación nativa.
-                    </p>
-                  </div>
-                </button>
-              ) : null}
-              <input ref={importStyleRef} type="file" accept=".trama-style,.zip" className="hidden" onChange={importarPaqueteEstilo} />
-              <button type="button" onClick={() => importStyleRef.current?.click()}
-                title="Importa un archivo .trama-style compartido por otro creador."
-                className={`group relative flex items-start gap-3 p-3.5 rounded-panel text-left border border-dashed transition-colors duration-150 ${
-                  darkMode
-                    ? 'border-slate-700 hover:border-amber-400/70 hover:bg-slate-800/50 bg-dark-card/30'
-                    : 'border-light-border hover:border-trama-600/60 hover:bg-light-surface bg-light-surface/50'
-                }`}>
-                <div className={`flex-shrink-0 p-2 rounded-control border ${darkMode ? 'bg-dark-elevated text-amber-400 border-dark-border' : 'bg-light-elevated text-trama-600 border-light-border'}`}>
-                  <Upload className="w-4 h-4" />
-                </div>
-                <div className="min-w-0 flex-1">
-                  <h4 className={`text-[13px] font-semibold leading-tight ${darkMode ? 'text-[#F4F1EC]' : 'text-[#141417]'}`}>Importar .trama-style</h4>
-                  <p className={`text-[11px] leading-snug mt-1 ${darkMode ? 'text-[#A1A1AA]' : 'text-[#575760]'}`}>
-                    {importError ? <span className="text-red-400">{importError}</span> : 'Carga en un clic un estilo exportado.'}
-                  </p>
-                </div>
-              </button>
-              <button type="button" onClick={() => setCreadorEstilo({ estilo: null })}
-                title="Cuéntale a la IA cómo quieres tus videos y crea tu propio estilo visual; se guarda y lo puedes seguir afinando o eliminar."
-                className={`group relative flex items-start gap-3 p-3.5 rounded-panel text-left border border-dashed transition-colors duration-150 ${
-                  darkMode
-                    ? ' hover:border-trama-400 hover:bg-trama-500/10 bg-dark-card/40'
-                    : ' hover:border-trama-600 hover:bg-trama-600/5 bg-light-surface/60'
-                }`}>
-                <div className={`flex-shrink-0 p-2 rounded-control border transition-colors ${
-                  darkMode
-                    ? 'bg-dark-elevated text-trama-400 border-dark-border group-hover:border-trama-400/60'
-                    : 'bg-light-elevated text-trama-600 border-light-border group-hover:border-trama-600/60'
-                }`}>
-                  <Palette className="w-4 h-4" />
-                </div>
-                <div className="min-w-0 flex-1">
-                  <h4 className={`text-[13px] font-semibold leading-tight flex items-center gap-1.5 ${darkMode ? 'text-[#F4F1EC]' : 'text-[#141417]'}`}>
-                    <span>Crea tu propio estilo visual</span>
-                    <Plus className={`w-3.5 h-3.5 flex-shrink-0 ${darkMode ? 'text-trama-400' : 'text-trama-600'}`} />
-                  </h4>
-                  <span className={`block text-[11px] font-semibold mt-0.5 truncate ${darkMode ? 'text-trama-400' : 'text-trama-600'}`}>Diseñado contigo y la IA</span>
-                  <p className={`text-[11px] leading-snug mt-1.5 line-clamp-2 ${darkMode ? 'text-[#A1A1AA]' : 'text-[#575760]'}`}>Dile cómo quieres tus videos y la IA arma tu estilo; lo afinas pidiendo cambios y queda guardado.</p>
-                </div>
-              </button>
-            </div>
-            {creadorEstilo ? (
-              <EstiloPropioCreator estilo={creadorEstilo.estilo} model={selectedModel}
-                onClose={() => setCreadorEstilo(null)} onChange={actualizarEstiloPropio} onUse={(e) => { usarEstiloPropio(e); setCreadorEstilo(null); }}
-                onDelete={(id) => { setEstilosPropios((l) => l.filter((x) => x.id !== id)); if (project.estiloPropioId === id) setProject((p) => ({ ...p, estiloPropioId: undefined })); }} />
-            ) : null}
+            <div className="w-full max-w-[680px]">{renderInputCapsule(false)}</div>
           </div>
 
           {/* Franja de estado del Modo Creador cuando está encendido */}
@@ -2914,7 +2689,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                   {onOpenCreadorSettings && (
                     <button
                       type="button"
-                      onClick={onOpenCreadorSettings}
+                      onClick={async () => { if (creadorEstado?.cuentaId) await activarCuentaTikTok(creadorEstado.cuentaId); onOpenCreadorSettings(); }}
                       className="px-2.5 py-1 rounded-lg bg-slate-800/90 hover:bg-slate-700 border border-slate-700 text-slate-200 text-[11px] font-semibold inline-flex items-center gap-1 transition-colors"
                     >
                       <Settings2 className="w-3 h-3 text-amber-400" />
@@ -2928,8 +2703,6 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
 
           {/* Sugerencias en Arrastre Horizontal (si Modo Creador está ON y hay tendencias detectadas, las prioriza) */}
           <div className="w-full max-w-5xl mx-auto px-6 mb-2 relative group">
-            <div className={`absolute left-6 top-0 bottom-0 w-8 bg-gradient-to-r to-transparent pointer-events-none z-10 ${darkMode ? 'from-dark-base' : 'from-light-base'}`} />
-            <div className={`absolute right-6 top-0 bottom-0 w-8 bg-gradient-to-l to-transparent pointer-events-none z-10 ${darkMode ? 'from-dark-base' : 'from-light-base'}`} />
 
             <div 
               ref={scrollContainerRef}
@@ -2950,17 +2723,17 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
               {(() => {
                 const tendenciasChips = project.modoCreador
                   ? [
-                      ...(creadorEstado?.ultimoPulsoResumen?.topClusters || []).map((c) => `🔥 Tendencia (${c.outlierMax}x): ${c.tema}`),
-                      ...(creadorEstado?.ultimoPulsoResumen?.topCisnes || []).map((c) => `⚡ Cisne negro (${c.outlierMax}x): ${c.tema}`),
-                      ...(creadorEstado?.ultimoPulsoResumen?.senalesExternas || []).slice(0, 3).map((s) => `🌐 ${s.titulo}`)
+                      ...(creadorEstado?.ultimoPulsoResumen?.topClusters || []).map((c) => `Tendencia (${c.outlierMax}x): ${c.tema}`),
+                      ...(creadorEstado?.ultimoPulsoResumen?.topCisnes || []).map((c) => `Cisne negro (${c.outlierMax}x): ${c.tema}`),
+                      ...(creadorEstado?.ultimoPulsoResumen?.senalesExternas || []).slice(0, 3).map((s) => `Noticia: ${s.titulo}`)
                     ]
                   : [];
-                const lista = tendenciasChips.length > 0 ? tendenciasChips : minimalistRecommendations;
+                const lista = tendenciasChips;
                 return lista.map((rec, idx) => (
                   <button
                     key={idx}
                     type="button"
-                    onClick={() => handleCardClick(rec.replace(/^(?:🔥 Tendencia \([^)]+\): |⚡ Cisne negro \([^)]+\): |🌐 )/, ''))}
+                    onClick={() => handleCardClick(rec.replace(/^(?:🔥 Tendencia \([^)]+\): |⚡ Cisne negro \([^)]+\): |Noticia: )/, ''))}
                     className={`flex-shrink-0 px-3.5 py-1.5 rounded-control text-xs font-medium border transition-colors active:scale-[0.98] ${
                       darkMode
                         ? 'text-[#A1A1AA] hover:text-[#F4F1EC] bg-dark-card hover:bg-dark-elevated border-dark-border hover:border-trama-500/50'
@@ -2974,56 +2747,29 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
             </div>
           </div>
 
-          {/* Barra de Entrada al Fondo en Hero */}
-          <div className={`w-full p-4 border-t z-20 ${
-            darkMode ? 'border-dark-border-subtle bg-dark-surface' : 'border-light-border-subtle bg-light-surface'
-          }`}>
-            <div className="w-full max-w-5xl mx-auto">
-              {renderInputCapsule(false)}
-            </div>
-          </div>
         </div>
       )}
 
-      {/* Drawer Lateral Copiloto */}
-      {copilotOpen && (
-        <aside className={`w-[380px] flex-shrink-0 flex flex-col h-full border-l select-text z-40 transition-colors ${
-          darkMode ? 'bg-dark-surface border-dark-border shadow-trama-modal' : 'bg-light-card border-light-border shadow-trama-light-float'
-        } absolute right-0 top-0 bottom-0`}>
-          <div className={`p-4 border-b flex items-center justify-between select-none ${darkMode ? 'border-dark-border-subtle' : 'border-light-border-subtle'}`}>
-            <div className="flex items-center space-x-2">
-              <Sparkles className={`w-4 h-4 ${darkMode ? 'text-trama-400' : 'text-trama-600'}`} />
-              <h3 className={`text-[11px] font-semibold ${darkMode ? 'text-[#F4F1EC]' : 'text-[#141417]'}`}>
-                Detalles Técnicos del Pipeline
-              </h3>
-            </div>
-            <button
-              onClick={() => setCopilotOpen(false)}
-              className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-
-          <div className="flex-1 overflow-y-auto p-4 space-y-3 text-xs">
-            <div className={`p-3 rounded-panel border space-y-1.5 ${darkMode ? 'bg-dark-card border-dark-border-subtle' : 'bg-light-surface border-light-border-subtle'}`}>
-              <span className={`font-semibold block ${darkMode ? 'text-trama-400' : 'text-trama-600'}`}>Configuración de Proyecto</span>
-              <p className={darkMode ? 'text-[#A1A1AA]' : 'text-[#575760]'}>Estilo: <strong className={darkMode ? 'text-[#F4F1EC]' : 'text-[#141417]'}>{project.estilo}</strong></p>
-              <p className={darkMode ? 'text-[#A1A1AA]' : 'text-[#575760]'}>Formato: <strong className={darkMode ? 'text-[#F4F1EC]' : 'text-[#141417]'}>{project.formato === 'horizontal' ? '16:9 YouTube' : '9:16 Shorts'}</strong></p>
-              <p className={darkMode ? 'text-[#A1A1AA]' : 'text-[#575760]'}>Duración: <strong className={`font-mono tabular-nums ${darkMode ? 'text-[#F4F1EC]' : 'text-[#141417]'}`}>{project.duracionSegundos}s ({project.palabras} palabras)</strong></p>
-              <p className={darkMode ? 'text-[#A1A1AA]' : 'text-[#575760]'}>Locución: <strong className={darkMode ? 'text-[#F4F1EC]' : 'text-[#141417]'}>{project.vozModo === 'elevenlabs' ? `ElevenLabs (${project.vozSeleccionada})` : project.vozModo === 'ai-studio' ? `Gemini Flash (${project.vozSeleccionada})` : 'Audio Propio'}</strong></p>
-              <p className={darkMode ? 'text-[#A1A1AA]' : 'text-[#575760]'}>Modelo IA: <strong className={darkMode ? 'text-[#F4F1EC]' : 'text-[#141417]'}>{selectedModel} ({aiSpeed})</strong></p>
-            </div>
-
-            <div className={`p-3 rounded-panel border space-y-1.5 ${darkMode ? 'bg-dark-card border-dark-border-subtle' : 'bg-light-surface border-light-border-subtle'}`}>
-              <span className={`font-semibold block ${darkMode ? 'text-emerald-400' : 'text-emerald-700'}`}>Hardware & Render</span>
-              <p className={darkMode ? 'text-[#A1A1AA]' : 'text-[#575760]'}>Engine: <strong className={darkMode ? 'text-[#F4F1EC]' : 'text-[#141417]'}>Remotion WebCodecs GPU Metal</strong></p>
-              <p className={darkMode ? 'text-[#A1A1AA]' : 'text-[#575760]'}>Target Audio: <strong className={`font-mono tabular-nums ${darkMode ? 'text-[#F4F1EC]' : 'text-[#141417]'}`}>-16.0 LUFS · -1.5 dBTP</strong></p>
-              <p className={darkMode ? 'text-[#A1A1AA]' : 'text-[#575760]'}>Subtítulos: <strong className={darkMode ? 'text-[#F4F1EC]' : 'text-[#141417]'}>Whisper Word-Level Alignment</strong></p>
-            </div>
-          </div>
-        </aside>
+      {guardandoEstilo && (
+        <GuardarEstilo trabajo={trabajoGuardar} videoUrl={project.videoUrl} darkMode={darkMode} onEmpezar={empezarGuardado} onCambio={() => { mirarTrabajos().catch(() => {}); }}
+          onGuardado={() => { recargarEstilos(); }} onProbar={probarEstilo} onCerrar={() => setGuardandoEstilo(false)} />
       )}
+      {selectorAbierto && (
+        <SelectorEstilos
+          catalogo={catalogo} activos={activos} texto={inputText || project.titulo} darkMode={darkMode}
+          onAlternar={alternar} onCerrar={() => setSelectorAbierto(false)}
+          onNuevo={() => { setSelectorAbierto(false); setCreadorEstilo({ estilo: null }); }}
+          onImportar={importarPaqueteEstilo}
+          onProbar={(e) => probarEstilo(e.ref)}
+          probando={trabajosEstilo.find((t) => t.tipo === 'probar' && t.fase === 'trabajando')?.clave.replace(/^estilo:/, '') || null}
+          onEditar={(e) => { const propio = estilosPropios.find((x) => x.id === e.id); if (propio) { setSelectorAbierto(false); setCreadorEstilo({ estilo: propio }); } }}
+        />
+      )}
+      {creadorEstilo ? (
+              <EstiloPropioCreator estilo={creadorEstilo.estilo} model={selectedModel}
+                onClose={() => setCreadorEstilo(null)} onChange={actualizarEstiloPropio} onUse={(e) => { usarEstiloPropio(e); setCreadorEstilo(null); }}
+                onDelete={(id) => { setEstilosPropios((l) => l.filter((x) => x.id !== id)); cambiarEstilos((l) => l.filter((x) => x.id !== refVisual(id))); recargarEstilos(); }} />
+            ) : null}
       {/* Lightbox de croquis B/N ampliado */}
       <CroquisLightboxModal item={zoomedCroquis} onClose={() => setZoomedCroquis(null)} />
     </div>

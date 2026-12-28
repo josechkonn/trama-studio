@@ -11,6 +11,8 @@ import {
 } from '../rea-video.mjs';
 import { analizarCuentaPropia } from '../creador/algoritmo.mjs';
 import { leerConfigCreador, leerCuentaPropia } from '../creador/config.mjs';
+import { bloqueAprendizaje } from '../creador/aprendizaje.mjs';
+import { cuentaUsaYouTube, filtroProyectosDeCuenta, usandoCuenta } from '../creador/cuentas.mjs';
 import { analizarCuentaYouTube, cruzarTikTokYYouTube, leerCuentaYouTube } from '../creador/youtube.mjs';
 import { mcpKit } from '../kit/kit-mcp.mjs';
 import { bloqueKitParaArquitecto, resumenAprendizajesParaIA } from '../kit/aprendizajes.mjs';
@@ -45,15 +47,18 @@ const normal = (s = '') => String(s || '').toLowerCase().normalize('NFD').replac
 const slugArchivo = (s) => normal(s).replace(/ /g, '-').slice(0, 40) || 'demo';
 const fmt = (n) => Number(n || 0).toLocaleString('es');
 
-/** Videos producidos en TRAMA con la voz y el estilo que usaron, cruzados con sus vistas en TikTok por título. */
-export function rendimientoPorProduccion(workspaceRoot, videosTikTok = []) {
+/**
+ * Videos producidos en TRAMA con la voz y el estilo que usaron, cruzados con sus vistas en TikTok por título.
+ * `esDeLaCuenta(id)` leaves out the videos made for another account.
+ */
+export function rendimientoPorProduccion(workspaceRoot, videosTikTok = [], esDeLaCuenta = () => true) {
   let proyectos = [];
   try {
     const parsed = JSON.parse(readFileSync(join(workspaceRoot, 'trama-proyectos.json'), 'utf8'));
     proyectos = Array.isArray(parsed) ? parsed : parsed?.proyectos || [];
   } catch {}
   const tik = videosTikTok.map((v) => ({ v, k: normal(`${v.titulo} ${v.descripcion || ''}`) }));
-  return proyectos.filter((p) => p?.titulo).slice(0, 40).map((p) => {
+  return proyectos.filter((p) => p?.titulo && esDeLaCuenta(p.id)).slice(0, 40).map((p) => {
     const k = normal(p.titulo);
     const palabras = k.split(' ').filter((w) => w.length > 3);
     const hit = tik.find((t) => k && (t.k.includes(k) || (palabras.length >= 3 && palabras.filter((w) => t.k.includes(w)).length / palabras.length >= 0.7)));
@@ -89,6 +94,34 @@ export function rendimientoPorVoz(filas = []) {
 export function registrarLaboratorio(app, deps) {
   const { raiz, appSupport, ejecutarAcp, extraerJson, sintetizarVoz, obtenerGeminiApiKey, estadoVoces, escucharAudio, procesosDir } = deps;
 
+  // ───── métricas al día antes de responder ─────
+  const FRESCAS_MS = 10 * 60 * 1000;
+  const ESPERA_LECTURA_MS = 3 * 60 * 1000;
+  const ultimaLectura = () => Date.parse(leerConfigCreador(appSupport).tiktok?.ultimaSincronizacion || '') || 0;
+
+  /**
+   * Reads TikTok again when the saved metrics are not recent, so the AI also sees what was just published. It waits
+   * for a reading already under way, and a failed or endless one never blocks the answer: it goes on with what is saved.
+   */
+  async function refrescarTikTok(convId) {
+    const motor = deps.motorCreador;
+    if (!motor?.sincronizarTodo || !leerConfigCreador(appSupport).tiktok?.conectado) return;
+    const { activo, terminado } = motor.estadoSync();
+    if (!activo) {
+      // A failed attempt also counts: it is not repeated in every message.
+      if (Date.now() - Math.max(ultimaLectura(), Date.parse(terminado || '') || 0) < FRESCAS_MS) return;
+      motor.sincronizarTodo({ onFin: () => deps.sincronizarGrafo?.() }).catch(() => {});
+    }
+    const trabajo = trabajos.get(convId);
+    const mensaje = trabajo?.mensaje;
+    const limite = Date.now() + ESPERA_LECTURA_MS;
+    for (let s = motor.estadoSync(); s.activo && Date.now() < limite; s = motor.estadoSync()) {
+      if (trabajo && s.fase) trabajo.mensaje = s.fase;
+      await new Promise((ok) => setTimeout(ok, 250));
+    }
+    if (trabajo) trabajo.mensaje = mensaje;
+  }
+
   // ───── contexto que ve la IA ─────
   async function contexto(ws) {
     const l = ['## Datos del creador'];
@@ -96,7 +129,13 @@ export function registrarLaboratorio(app, deps) {
     try { marca = JSON.parse(readFileSync(join(ws, 'marca.json'), 'utf8')); } catch {
       try { marca = JSON.parse(readFileSync(deps.marcaPorDefecto, 'utf8')); } catch {}
     }
-    if (marca.nicho || marca.habla) l.push(`- Nicho: ${marca.nicho || '?'} · Habla: ${marca.habla || '?'}${marca.voz_studio ? ` · Voz de la marca: ${marca.voz_studio}` : ''}${marca.personaje ? ` · Personaje: ${marca.personaje}` : ''}`);
+    // The niche of the account in use wins over the one of the shared brand file.
+    const { nicho } = leerConfigCreador(appSupport);
+    if (nicho.nombre) l.push(`- Nicho de esta cuenta: ${nicho.nombre}`);
+    if (nicho.nombre || marca.nicho || marca.habla) l.push(`- ${nicho.nombre ? 'Marca del estudio' : `Nicho: ${marca.nicho || '?'}`} · Habla: ${marca.habla || '?'}${marca.voz_studio ? ` · Voz de la marca: ${marca.voz_studio}` : ''}${marca.personaje ? ` · Personaje: ${marca.personaje}` : ''}`);
+
+    const aprendizaje = bloqueAprendizaje(appSupport);
+    if (aprendizaje) l.push(aprendizaje.trimEnd());
 
     const cuenta = leerCuentaPropia(appSupport);
     const videos = cuenta?.videos || [];
@@ -104,6 +143,9 @@ export function registrarLaboratorio(app, deps) {
       const a = analizarCuentaPropia(videos, []);
       l.push('', `## Métricas de su cuenta${cuenta.handle ? ` (@${cuenta.handle})` : ''}`);
       l.push(`- ${a.totalVideos} videos · mediana ${fmt(a.medianaVistas)} vistas · guardados ${a.tasaGuardadosMediaPct}% · compartidos ${a.tasaCompartidosMediaPct}%${a.duracionOptimaSeg ? ` · duración que mejor rinde ≈ ${a.duracionOptimaSeg}s` : ''}`);
+      const leido = ultimaLectura();
+      const fallo = deps.motorCreador?.estadoSync?.().error;
+      if (leido) l.push(`- Leídas de TikTok hace ${Math.round((Date.now() - leido) / 60000)} min.${fallo ? ` La última lectura falló (${fallo}): puede faltar algún video reciente; dilo si importa.` : ' Un video que no salga aquí no era público en ese momento o es de otra cuenta.'}`);
       if (a.resumenEjecutivo) l.push(`- Resumen: ${a.resumenEjecutivo}`);
       if (a.mejoresFormulas?.length) l.push(`- Fórmulas que mejor rinden: ${a.mejoresFormulas.slice(0, 3).map((f) => `${f.formula} (${f.ratioVsMediana}x)`).join(', ')}`);
       if (a.peoresFormulas?.length) l.push(`- Fórmulas que peor rinden: ${a.peoresFormulas.slice(0, 3).map((f) => `${f.formula} (${f.ratioVsMediana}x)`).join(', ')}`);
@@ -120,15 +162,17 @@ export function registrarLaboratorio(app, deps) {
     if (studio?.paneles || studio?.videos?.length) {
       l.push('', `## TikTok Studio Analytics (texto de sus paneles privados, leído el ${String(studio.actualizadoEn).slice(0, 16).replace('T', ' ')})`);
       l.push('- Aquí están la retención, el tiempo medio de visualización, el % que ve el video completo, las fuentes de tráfico y la audiencia. Úsalos: son la mejor señal de por qué un video se viraliza o no.');
+      // Pages TikTok did not show this time keep their last reading: say from when.
+      const deAntes = (iso) => (iso && Date.parse(studio.actualizadoEn) - Date.parse(iso) > 3600e3 ? ` · lectura anterior, del ${iso.slice(0, 10)}` : '');
       const titulos = { general: 'Resumen general', contenido: 'Contenido', espectadores: 'Espectadores', seguidores: 'Seguidores' };
-      for (const [k, t] of Object.entries(studio.paneles || {})) l.push('', `### ${titulos[k] || k}`, String(t).slice(0, 1800));
-      for (const v of studio.videos || []) l.push('', `### Analytics del video «${v.titulo}»${v.publicadoEn ? ` (${String(v.publicadoEn).slice(0, 10)})` : ''}`, String(v.texto).slice(0, 1500));
+      for (const [k, t] of Object.entries(studio.paneles || {})) l.push('', `### ${titulos[k] || k}${deAntes(studio.leidos?.[k])}`, String(t).slice(0, 1800));
+      for (const v of (studio.videos || []).slice(0, 8)) l.push('', `### Analytics del video «${v.titulo}»${v.publicadoEn ? ` (${String(v.publicadoEn).slice(0, 10)})` : ''}${deAntes(v.leidoEn)}`, String(v.texto).slice(0, 1500));
     } else if (videos.length) {
       l.push('- (Solo métricas públicas: aún no se leyó TikTok Studio Analytics, que trae retención y tiempo de visualización. Si hace falta para responder, pídele pulsar «Conectar TikTok Studio» arriba del chat.)');
     }
 
     // ───── Métricas oficiales de YouTube (Shorts + Largo + Retención + Cruce con TikTok) ─────
-    const ytCuenta = deps.motorYouTube?.leerCuenta?.() || leerCuentaYouTube(appSupport);
+    const ytCuenta = cuentaUsaYouTube(appSupport) ? deps.motorYouTube?.leerCuenta?.() || leerCuentaYouTube(appSupport) : null;
     if (ytCuenta?.videos?.length) {
       const ytAna = ytCuenta.analisis || analizarCuentaYouTube(ytCuenta.videos);
       const ch = ytCuenta.canal || {};
@@ -176,7 +220,7 @@ export function registrarLaboratorio(app, deps) {
       l.push('', '## Métricas de YouTube', '- YouTube está conectado pero aún sin videos sincronizados. Pídele pulsar «Sincronizar» en YouTube arriba del chat.');
     }
 
-    const filas = rendimientoPorProduccion(ws, videos);
+    const filas = rendimientoPorProduccion(ws, videos, filtroProyectosDeCuenta(appSupport));
     if (filas.length) {
       l.push('', '## Videos hechos en TRAMA (voz · estilo · vistas si se encontraron en TikTok)');
       for (const f of filas.slice(0, 12)) l.push(`- «${f.titulo.slice(0, 60)}» · voz ${f.voz || '?'} · ${f.estilo || '?'}${f.vistas != null ? ` · ${fmt(f.vistas)} vistas` : ''}`);
@@ -304,7 +348,8 @@ export function registrarLaboratorio(app, deps) {
 
   function lanzar(ws, convId, trabajo, fn) {
     trabajos.set(convId, nuevoTrabajo(trabajo));
-    Promise.resolve().then(fn).catch((e) => {
+    // The account cannot be removed while the AI works on its evaluation.
+    usandoCuenta(appSupport, fn).catch((e) => {
       console.error(`[laboratorio] ${trabajo.tipo} falló:`, e?.message || e);
       anotar(ws, convId, mensajeError(trabajo.tipo, e, trabajo.modelo, trabajo.reintento));
     }).finally(() => trabajos.delete(convId));
@@ -351,6 +396,7 @@ export function registrarLaboratorio(app, deps) {
       guardarConversacion(ws, conv);
     }
     lanzar(ws, conv.id, { tipo: 'mensaje', fase: 'pensando', mensaje: `Pensando con ${nombreModelo(model)}…`, modelo: model, reintento: { tipo: 'mensaje', texto: mensaje } }, async () => {
+      await refrescarTikTok(conv.id);
       const prompt = promptAnalista({ mensaje, historial, contexto: await contexto(ws), adjuntos: await adjuntosTexto(ws, vaultIds) });
       let json = null;
       let crudo = '';
@@ -390,6 +436,7 @@ export function registrarLaboratorio(app, deps) {
       guardarConversacion(ws, conv);
     }
     lanzar(ws, conv.id, { tipo: 'council', fase: 'asesores', mensaje: `Convocando al council con ${nombreModelo(model)}…`, modelo: model, reintento: { tipo: 'council', texto: pregunta } }, async () => {
+      await refrescarTikTok(conv.id);
       const preguntaEnmarcada = enmarcarPregunta({ pregunta, contexto: await contexto(ws), historial });
       const rapida = preguntarIA(ws, { model, effort: 'low' });
       const profunda = preguntarIA(ws, { model, effort: normalizarIntensidad(req.body?.effort) });
@@ -422,7 +469,7 @@ export function registrarLaboratorio(app, deps) {
   }));
 
   // ───── demos → vault ─────
-  app.post('/api/laboratorio/demos', (req, res) => responder(res, async () => {
+  app.post('/api/laboratorio/demos', (req, res) => responder(res, () => usandoCuenta(appSupport, async () => {
     const ws = raiz(req);
     const [demo] = normalizarDemos([req.body?.demo]);
     if (!demo) throw Object.assign(new Error('Demo inválida.'), { status: 400 });
@@ -474,7 +521,7 @@ export function registrarLaboratorio(app, deps) {
     }
     return { item: guardado };
     } finally { demosEnCurso.delete(claveDemo); }
-  }));
+  })));
 
   app.get('/api/laboratorio/vault', (req, res) => responder(res, () => ({ items: leerVault(raiz(req)) })));
   app.patch('/api/laboratorio/vault/:id', (req, res) => responder(res, () => ({ item: actualizarItemVault(raiz(req), req.params.id, req.body || {}) })));

@@ -38,7 +38,7 @@ export function movimiento(c0, c1, horizontal) {
 }
 
 /** Audita el módulo de la historia ya cargado. Devuelve { errores, avisos, metricas, tomas }. */
-export function auditarHistoria({ historia: h, voz }, { formato = 'vertical' } = {}) {
+export function auditarHistoria({ historia: h, voz }, { formato = 'vertical', cortes: cortesFijos = [] } = {}) {
   const errores = [], avisos = []
   const horizontal = formato === 'horizontal'
   const SHOTS = h.SHOTS ?? [], TOTAL = Number(h.TOTAL)
@@ -56,6 +56,13 @@ export function auditarHistoria({ historia: h, voz }, { formato = 'vertical' } =
     else if (s.b - s.a < 20) avisos.push(`La toma ${s.id} dura ${s.b - s.a} cuadros (< 0,7 s): se lee como un salto.`)
     if (!['day', 'golden'].includes(s.light)) avisos.push(`La toma ${s.id} tiene luz «${s.light}» (la plantilla trae day y golden).`)
   })
+  // Fused videos: here the finished video leaves to another style, so a shot starts exactly there and nothing crossfades.
+  for (const f of cortesFijos) {
+    if (!SHOTS.some((s) => s.a === f)) {
+      const w = (voz.PALABRAS ?? []).find((p) => Math.round(p.s * FPS) >= f)
+      errores.push(`Una toma tiene que empezar en el cuadro ${f}${w ? ` (la palabra «${w.w}»)` : ''}: ahí el video pasa a otro estilo.`)
+    } else if (typeof h.layersAt === 'function' && [f - 1, f].some((x) => h.layersAt(x).length > 1)) errores.push(`Quita el fundido (XFADE) del cuadro ${f}: ahí el video pasa a otro estilo.`)
+  }
   const ultima = SHOTS.at(-1)
   if (ultima.b !== TOTAL) errores.push(`La última toma acaba en ${ultima.b} y el corto en TOTAL = ${TOTAL}.`)
   const vozCuadros = Math.ceil(Number(voz.DURACION_VOZ) * FPS)

@@ -5,13 +5,25 @@
 // Nunca se envían enteras al navegador ni aparecen en un prompt: solo el servidor de TRAMA
 // y el MCP local `creador-trama` las leen desde aquí.
 import { existsSync, mkdirSync, readFileSync, writeFileSync, chmodSync } from 'node:fs'
-import { appDataDir } from '../plataforma.mjs'
 import { resolverBinario } from '../plataforma.mjs'
 import { execFileSync } from 'node:child_process'
 import { dirname, join } from 'node:path'
-import os from 'node:os'
+import {
+  CUENTA_PRINCIPAL,
+  DEFAULT_CREADOR_DIR,
+  conCuentaCreador,
+  crearCuentaCreador,
+  cuentaCreadorActual,
+  dirCreador,
+  dirCuentaCreador,
+  leerRegistroCuentas,
+  quitarCuentaCreador
+} from './cuentas.mjs'
 
-export const DEFAULT_CREADOR_DIR = join(appDataDir(), 'data', 'creador')
+export { DEFAULT_CREADOR_DIR, dirCreador }
+
+// Keys that identify one TikTok account; the other providers are shared by every account.
+const CLAVES_DE_CUENTA = ['tiktokToken']
 
 export const PROVEEDORES_CREADOR = [
   {
@@ -60,12 +72,16 @@ export const CONFIG_DEFECTO = {
     watchlist: [],
     watchlistFijos: [],
     umbralOutlier: 3.0,
-    cadenciaPulso: 'diario'
+    cadenciaPulso: 'diario',
+    relato: '', // what the creator says about the account, in their own words
+    estrategia: [], // rules learned from the account's results
+    evolucionAuto: true
   },
   tiktok: {
     conectado: false,
     metodo: null, // 'chrome' | 'handle' | 'api' | 'importado' | null
     handle: '',
+    handleAnterior: '', // whose data stays here after disconnecting
     nombrePerfil: '',
     seguidores: 0,
     ultimaSincronizacion: null,
@@ -75,13 +91,9 @@ export const CONFIG_DEFECTO = {
   claves: {}
 }
 
-export function dirCreador(appSupport) {
-  if (process.env.TRAMA_CREADOR_DIR) return process.env.TRAMA_CREADOR_DIR
-  return appSupport ? join(appSupport, 'data', 'creador') : DEFAULT_CREADOR_DIR
-}
-
+/** Files of the account in use (see cuentas.mjs). */
 export function rutasCreador(appSupport) {
-  const base = dirCreador(appSupport)
+  const base = dirCuentaCreador(appSupport)
   return {
     base,
     config: join(base, 'config.json'),
@@ -91,6 +103,9 @@ export function rutasCreador(appSupport) {
     auditoriasPropias: join(base, 'auditorias-propias.json'),
     dirAuditoriasPropias: join(base, 'auditorias-propias'),
     biblioteca: join(base, 'biblioteca-formulas.json'),
+    analyticsStudio: join(base, 'analytics-studio.json'),
+    grafo: join(base, 'grafo-memoria.json'),
+    aprendizaje: join(base, 'aprendizaje.json'),
     perfilChrome: join(base, 'tiktok-chrome')
   }
 }
@@ -155,9 +170,16 @@ function escribirJsonSeguro(ruta, datos, { privado = false } = {}) {
 
 export function leerConfigCreador(appSupport) {
   const { config } = rutasCreador(appSupport)
-  const raw = leerJsonSeguro(config, {})
-  const nichoRaw = raw.nicho || {}
-  const tiktokRaw = raw.tiktok || {}
+  // Preferences and provider keys are common; niche, TikTok connection and its own token belong to the account.
+  const raw = leerJsonSeguro(join(dirCreador(appSupport), 'config.json'), {})
+  const propio = cuentaCreadorActual(appSupport) === CUENTA_PRINCIPAL ? raw : leerJsonSeguro(config, {})
+  const nichoRaw = propio.nicho || {}
+  const tiktokRaw = propio.tiktok || {}
+  const claves = { ...(raw.claves || {}) }
+  for (const id of CLAVES_DE_CUENTA) {
+    delete claves[id]
+    if (propio.claves?.[id]) claves[id] = propio.claves[id]
+  }
   return {
     activoPorDefecto: Boolean(raw.activoPorDefecto),
     recomendarAntesDeGenerar: raw.recomendarAntesDeGenerar !== false,
@@ -176,19 +198,23 @@ export function leerConfigCreador(appSupport) {
       umbralOutlier: Number.isFinite(Number(nichoRaw.umbralOutlier))
         ? Math.min(20, Math.max(1.5, Number(nichoRaw.umbralOutlier)))
         : 3.0,
-      cadenciaPulso: nichoRaw.cadenciaPulso === 'manual' ? 'manual' : 'diario'
+      cadenciaPulso: nichoRaw.cadenciaPulso === 'manual' ? 'manual' : 'diario',
+      relato: String(nichoRaw.relato || '').trim(),
+      estrategia: Array.isArray(nichoRaw.estrategia) ? normalizarListaTexto(nichoRaw.estrategia) : [],
+      evolucionAuto: nichoRaw.evolucionAuto !== false
     },
     tiktok: {
       conectado: Boolean(tiktokRaw.conectado),
       metodo: tiktokRaw.metodo || null,
       handle: normalizarHandle(tiktokRaw.handle || ''),
+      handleAnterior: normalizarHandle(tiktokRaw.handleAnterior || ''),
       nombrePerfil: String(tiktokRaw.nombrePerfil || '').trim(),
       seguidores: Number.isFinite(Number(tiktokRaw.seguidores)) ? Number(tiktokRaw.seguidores) : 0,
       ultimaSincronizacion: tiktokRaw.ultimaSincronizacion || null,
       conectadoDesde: tiktokRaw.conectadoDesde || null,
       error: tiktokRaw.error || null
     },
-    claves: typeof raw.claves === 'object' && raw.claves ? { ...raw.claves } : {}
+    claves
   }
 }
 
@@ -220,7 +246,10 @@ export function guardarConfigCreador(parcial = {}, appSupport) {
           : {}),
         ...(parcial.nicho.cadenciaPulso !== undefined
           ? { cadenciaPulso: parcial.nicho.cadenciaPulso === 'manual' ? 'manual' : 'diario' }
-          : {})
+          : {}),
+        ...(parcial.nicho.relato !== undefined ? { relato: String(parcial.nicho.relato || '').trim().slice(0, 3000) } : {}),
+        ...(Array.isArray(parcial.nicho.estrategia) ? { estrategia: normalizarListaTexto(parcial.nicho.estrategia) } : {}),
+        ...(parcial.nicho.evolucionAuto !== undefined ? { evolucionAuto: Boolean(parcial.nicho.evolucionAuto) } : {})
       } : {})
     },
     tiktok: {
@@ -243,8 +272,94 @@ export function guardarConfigCreador(parcial = {}, appSupport) {
   }
 
   const { config } = rutasCreador(appSupport)
-  escribirJsonSeguro(config, next, { privado: true })
+  if (cuentaCreadorActual(appSupport) === CUENTA_PRINCIPAL) {
+    escribirJsonSeguro(config, next, { privado: true })
+    return next
+  }
+  const rutaComun = join(dirCreador(appSupport), 'config.json')
+  const comun = leerJsonSeguro(rutaComun, {})
+  const { nicho, tiktok, claves, ...preferencias } = next
+  const clavesComunes = { ...claves }
+  const clavesPropias = {}
+  for (const id of CLAVES_DE_CUENTA) {
+    delete clavesComunes[id]
+    if (comun.claves?.[id]) clavesComunes[id] = comun.claves[id]
+    if (claves[id]) clavesPropias[id] = claves[id]
+  }
+  escribirJsonSeguro(config, { nicho, tiktok, claves: clavesPropias }, { privado: true })
+  escribirJsonSeguro(rutaComun, { ...comun, ...preferencias, claves: clavesComunes }, { privado: true })
   return next
+}
+
+// ───────────────────────── Several TikTok accounts ─────────────────────────
+
+const mismoHandle = (a, b) => normalizarHandle(a).toLowerCase() === normalizarHandle(b).toLowerCase()
+
+/**
+ * Starts an empty account; it inherits only country and language. A slot that never had a TikTok account is
+ * reused, and one that was disconnected goes back only to its own @handle. `ocupada(id)` marks the slots that
+ * are already waiting for another connection.
+ */
+export function prepararCuentaNueva(appSupport, { handle = '', ocupada = () => false } = {}) {
+  const { nicho } = leerConfigCreador(appSupport)
+  const libre = listarCuentasCreador(appSupport)
+    .sort((a, b) => Number(b.activa) - Number(a.activa))
+    .find((c) => !c.conectado && !ocupada(c.id) && (!c.handleAnterior || mismoHandle(c.handleAnterior, handle)))
+  if (libre) return { id: libre.id, creada: false }
+  const id = crearCuentaCreador(appSupport)
+  conCuentaCreador(id, () => guardarConfigCreador({ nicho: { pais: nicho.pais, idioma: nicho.idioma } }, appSupport))
+  return { id, creada: true }
+}
+
+/**
+ * Refuses a @handle that would mix two TikTok accounts in the data of the one in use. `renombrar` accepts a
+ * different one because the user typed it for this same account (a typo or a new username).
+ */
+export function comprobarHandleDeCuenta(handle, appSupport, { renombrar = false } = {}) {
+  const nuevo = normalizarHandle(handle)
+  if (!nuevo) return
+  const actual = cuentaCreadorActual(appSupport)
+  const { tiktok } = leerConfigCreador(appSupport)
+  if (!renombrar && tiktok.conectado && tiktok.handle && !mismoHandle(tiktok.handle, nuevo)) {
+    throw new Error(`Esa sesión es de ${nuevo}, pero aquí está la cuenta ${tiktok.handle}. Usa «Agregar cuenta» para conectar ${nuevo} por separado.`)
+  }
+  for (const { id } of leerRegistroCuentas(appSupport).cuentas) {
+    if (id === actual) continue
+    const otra = conCuentaCreador(id, () => leerConfigCreador(appSupport)).tiktok
+    if (otra.conectado && mismoHandle(otra.handle, nuevo)) throw new Error(`${nuevo} ya está conectada: elígela en la lista de cuentas.`)
+  }
+}
+
+/** Deletes everything the account in use learned: metrics, niche, references, memory and its TikTok session. */
+export function eliminarCuentaCreador(appSupport) {
+  const id = cuentaCreadorActual(appSupport)
+  const { base, config, ...propios } = rutasCreador(appSupport)
+  quitarCuentaCreador(appSupport, id, Object.values(propios))
+  if (id !== CUENTA_PRINCIPAL) return
+  const comun = leerJsonSeguro(config, {})
+  delete comun.nicho
+  delete comun.tiktok
+  for (const clave of CLAVES_DE_CUENTA) if (comun.claves) delete comun.claves[clave]
+  escribirJsonSeguro(config, comun, { privado: true })
+}
+
+/** Accounts for the selectors of the interface. */
+export function listarCuentasCreador(appSupport) {
+  const { cuentas, activa } = leerRegistroCuentas(appSupport)
+  return cuentas.map(({ id }) => conCuentaCreador(id, () => {
+    const { tiktok, nicho } = leerConfigCreador(appSupport)
+    return {
+      id,
+      activa: id === activa,
+      principal: id === CUENTA_PRINCIPAL,
+      conectado: tiktok.conectado,
+      handle: tiktok.handle,
+      handleAnterior: tiktok.handleAnterior,
+      nombrePerfil: tiktok.nombrePerfil,
+      seguidores: tiktok.seguidores,
+      nicho: nicho.nombre
+    }
+  }))
 }
 
 export function detectarBinariosLocales() {
@@ -384,6 +499,8 @@ export function estadoPublicoCreador(appSupport) {
 
   return {
     listo,
+    cuentaId: cuentaCreadorActual(appSupport),
+    cuentas: listarCuentasCreador(appSupport),
     activoPorDefecto: cfg.activoPorDefecto,
     recomendarAntesDeGenerar: cfg.recomendarAntesDeGenerar,
     deconstruirRitmo: cfg.deconstruirRitmo,

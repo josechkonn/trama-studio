@@ -13,6 +13,8 @@ import { construirContextoMemoriaCompacto, construirMapaBoveda } from '../resour
 import { buildCreadorRecomendacionPrompt } from '../resources/motor/creador/prompt.mjs';
 
 const ws = () => mkdtempSync(join(tmpdir(), 'trama-lab-'));
+// Never the accounts of whoever runs the tests: their active one would decide whose decisions are read.
+process.env.TRAMA_CREADOR_DIR = ws();
 
 test('una decisión queda como nota .md enlazada a su ámbito y entra en el grafo', () => {
   const root = ws();

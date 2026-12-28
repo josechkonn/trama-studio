@@ -250,10 +250,20 @@ function normalizarElemento(el, j, n, ids, errores, avisos) {
  * Pone cada cosa en el segundo en que la voz la nombra. `words` son las palabras transcritas [{text, start, end}] y
  * `total` la duración de la voz. Devuelve la partitura resuelta (tiempos absolutos) y los avisos.
  */
-export function anclarPartitura(norm, words, total) {
+export function anclarPartitura(norm, words, total, { cortes = null } = {}) {
   const escenas = norm.escenas
   const textos = escenas.map((e) => e.locucion)
   const { cuts, coverage, interpolated } = alignScenes(textos, words, total, { minCoverage: 0.5, minScene: 0.6 })
+  // Fused videos: at these frames the finished video leaves to another style, so a scene must hard-cut exactly there.
+  const fijos = new Set()
+  for (const cuadro of cortes || []) {
+    const t = cuadro / FPS
+    let k = -1
+    for (let i = 1; i < cuts.length - 1; i++) if (!fijos.has(i) && (k < 0 || Math.abs(cuts[i] - t) < Math.abs(cuts[k] - t))) k = i
+    if (k < 0 || Math.abs(cuts[k] - t) > 0.75) throw Object.assign(new Error(`La partitura necesita cambiar de escena en ${t.toFixed(2)} s: ahí el video pasa a otro estilo.`), { status: 400 })
+    cuts[k] = t - 0.002 // just before the frame, so rounding never leaves one frame of the previous scene
+    fijos.add(k)
+  }
   const fichas = textos.map(tokenize)
   const guion = fichas.flat()
   const match = matchTokens(guion, words.map((w) => normalizeWord(w.text)))
@@ -300,7 +310,10 @@ export function anclarPartitura(norm, words, total) {
       return def
     }
     const resolverEl = (el, j) => {
-      const entraT = Math.max(inicio - 0.5, cuando(el.entra, inicio + 0.12 * j, `${el.id} (entra)`))
+      const pedido = cuando(el.entra, inicio + 0.12 * j, `${el.id} (entra)`)
+      // After a cut from another style the scene is already alive: what opens it is half way in on its first frame.
+      const abre = cortes && (k === 0 || fijos.has(k)) && pedido < inicio + 0.15
+      const entraT = abre ? inicio - 0.3 + 0.04 * j : Math.max(inicio - 0.5, pedido)
       const acciones = el.acciones.map((a, q) => {
         const t = cuando(a, entraT + 0.8 + q * 0.6, `${el.id} (${a.hace})`)
         return { ...a, t: redondear(Math.max(entraT, t)), en: undefined }
@@ -318,7 +331,7 @@ export function anclarPartitura(norm, words, total) {
       momentos: Object.fromEntries(Object.entries(e.lienzo.momentos || {}).map(([nombre, m]) => [nombre, redondear(cuando(typeof m === 'string' ? { en: m } : m, inicio, `lienzo (${nombre})`))])),
       palabras: fichas[k].map((p, q) => ({ p, t: redondear(tiempoFicha(desdeFicha + q, k)) }))
     } : undefined
-    return { ...e, inicio: redondear(inicio), fin: redondear(fin), elementos, hilo, lectura, transicion: e.transicion ? { ...e.transicion } : undefined, ...(lienzo ? { lienzo } : {}) }
+    return { ...e, inicio: redondear(inicio), fin: redondear(fin), elementos, hilo, lectura, transicion: fijos.has(k + 1) ? { tipo: 'corte', dura: TRANSICIONES.corte, fija: true, motivo: 'El video pasa a otro estilo.' } : e.transicion ? { ...e.transicion } : undefined, ...(lienzo ? { lienzo } : {}) }
   })
   // La transición no puede comerse más de la mitad de ninguna de sus dos escenas.
   resueltas.forEach((e, k) => {
@@ -638,7 +651,7 @@ export function auditarPartitura(part, { base = null, quietoMax = 1.0, quietoAvi
     if (!tr || !sig) return
     tipos[tr.tipo] = (tipos[tr.tipo] || 0) + 1
     if ((tr.tipo === 'corte' || tr.tipo === 'color') && !String(tr.motivo || '').trim()) errores.push(`Escena ${i + 1} → ${i + 2}: un «${tr.tipo}» necesita «motivo» (por qué un cambio seco cuenta mejor que uno orgánico).`)
-    if (tr.tipo === 'corte') cortes++
+    if (tr.tipo === 'corte' && !tr.fija) cortes++
     if (tr.tipo === 'morph' && (!e.elementos.some((x) => x.id === tr.de) || !sig.elementos.some((x) => x.id === tr.a))) errores.push(`Escena ${i + 1} → ${i + 2}: el morph va de «${tr.de}» (escena ${i + 1}) a «${tr.a}» (escena ${i + 2}) y alguno no existe.`)
     if (['zoom', 'forma', 'hilo'].includes(tr.tipo) && tr.de && !e.elementos.some((x) => x.id === tr.de)) errores.push(`Escena ${i + 1}: la transición ${tr.tipo} nace de «${tr.de}», que no está en la escena.`)
     if (['zoom', 'forma', 'hilo', 'giro'].includes(tr.tipo) && !tr.de && !tr.a) avisos.push(`Escena ${i + 1} → ${i + 2}: la transición ${tr.tipo} no nace de ningún elemento («de»); sale del centro.`)

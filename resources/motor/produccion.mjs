@@ -22,8 +22,11 @@ import {sanearSintaxisProyecto} from './saneador-sintaxis.mjs';
 import {normalizarFondo, fondoDesdeBgStyle} from './fondos-catalogo.mjs';
 import {firmaRender} from './dinamismo.mjs';
 import {crearTutorialWeb} from './tutorial-web/montaje.mjs';
+import {aplicarVozEstudio} from './voz-estudio.mjs';
 import {crearFlujo} from './flujo/montaje.mjs';
 import {crearCartoon} from './cartoon/montaje.mjs';
+import {crearFusion,esFusion} from './fusion/produccion.mjs';
+import {aplicarCambioCartoon} from './cartoon/edicion.mjs';
 import {crearMontajeMaterial, usaMontajeMaterial} from './montaje-material/montaje.mjs';
 import {estiloUsuarioParaManifest,conEstiloDelProyecto} from './estilo-usuario-runtime.mjs';
 import {cargarComposicionEstilo,hidratarComposicion} from './composicion/hidratar.mjs';
@@ -164,7 +167,7 @@ export function hidratarEscenasDesdePlanes({ scenes = [], researchPath = null, c
   });
 }
 
-export function registrarProduccion(app,{workspaceRoot,runtimeRoot,motorDir,generateVisuals,editarPartitura=null,planificar=null,aplicarPlanes=null,elegirTramos=null,elegirMusica=null,editarMontaje=null,estiloDeProyecto=null,transcribe,obtenerGeminiApiKey=()=>null}) {
+export function registrarProduccion(app,{workspaceRoot,runtimeRoot,motorDir,generateVisuals,editarPartitura=null,editarCartoon=null,planificar=null,aplicarPlanes=null,elegirTramos=null,elegirMusica=null,editarMontaje=null,estiloDeProyecto=null,varios=null,transcribe,mejorarVoz,obtenerGeminiApiKey=()=>null}) {
  const locks = new Set(); const colaRender = crearColaRender();
  const rootFor = workspace => resolve(workspace || workspaceRoot());
  const dirFor = (id,workspace) => {
@@ -276,6 +279,8 @@ export function registrarProduccion(app,{workspaceRoot,runtimeRoot,motorDir,gene
  const flujo=crearFlujo({dirFor,motorDir:resolvedMotorDir,runtime:resolveValidRuntime,transcribe:(path,options)=>(transcribe||crearTranscriptor({procesosDir}))(path,options)});
  // Cartoon 3D (skill claude-animated-shorts): historia anclada a la voz, three.js en Remotion, sonido sintetizado (cartoon/montaje.mjs).
  const cartoon=crearCartoon({dirFor,motorDir:resolvedMotorDir,runtime:resolveValidRuntime,transcribe:(path,options)=>(transcribe||crearTranscriptor({procesosDir}))(path,options)});
+ // Several styles in one video: each one makes only its takes with its own engine (fusion/produccion.mjs).
+ const fusion=varios&&crearFusion({dirFor,motorDir:resolvedMotorDir,runtime:resolveValidRuntime,...varios,transcribe:(path,options)=>(transcribe||crearTranscriptor({procesosDir}))(path,options)});
  // Styles that record material: the creator's takes cut shot by shot over the voice (montaje-material/montaje.mjs).
  const montajeMaterial=crearMontajeMaterial({dirFor,elegirTramos,elegirMusica,editarMontaje,
   // The creator style decides the transcriber (voz.transcripcion: whisper or automatic).
@@ -292,7 +297,15 @@ export function registrarProduccion(app,{workspaceRoot,runtimeRoot,motorDir,gene
    omitir:planes=>!debeAplicarPlanes({planes,archivoDestino:archivoObjetivo})});
  };
  const carpetaCon=(body,...partes)=>[body.researchPath,body.workspace].filter(Boolean).find(p=>existsSync(join(p,...partes)));
- async function prepare(body = {}, {onEvent=()=>{},signal} = {}) {if(estiloDeProyecto)body=conEstiloDelProyecto(body,estiloDeProyecto(body.projectId));if(usaMontajeMaterial(body))return montajeMaterial.prepare(body,{onEvent,signal});if(body.style==='tutorial-web'){const carpeta=carpetaCon(body,'guiones','tutorial.json');
+ // Every style goes through here: the creator's recorded voice becomes a studio one before anything is anchored to it.
+ async function prepare(body = {}, {onEvent=()=>{},signal} = {}) {
+  const previo=await read(dirFor(body.projectId,body.workspace||body.customWorkspacePath)).catch(()=>null);
+  const {body:conVoz,voz}=await aplicarVozEstudio(body,{onEvent,hayPrevio:previo?.production?.status==='ready',vozPrevia:previo?.audio?.sourcePath,mejorar:mejorarVoz});
+  const r=await prepararEstilo({...conVoz,avisosPrevios:previo?.render?.avisos||[]},{onEvent,signal});
+  return voz?{...r,vozEstudio:{audioPath:voz.ruta,audioUrl:`/api/workspace/file?path=${encodeURIComponent(voz.ruta)}&t=${Date.now()}`}}:r;
+ }
+ async function prepararEstilo(body = {}, {onEvent=()=>{},signal} = {}) {if(fusion&&esFusion(body))return fusion.prepare(body,{onEvent,signal});
+  if(estiloDeProyecto)body=conEstiloDelProyecto(body,estiloDeProyecto(body.projectId));if(usaMontajeMaterial(body))return montajeMaterial.prepare(body,{onEvent,signal});if(body.style==='tutorial-web'){const carpeta=carpetaCon(body,'guiones','tutorial.json');
   return conPlanes({body,onEvent,signal,carpeta,archivoObjetivo:carpeta&&join(carpeta,'guiones','tutorial.json'),preparar:()=>tutorialWeb.prepare(body,{onEvent,signal}),
    aplicar:aplicarPlanes&&(planes=>aplicarPlanes({motor:'tutorial-web',body,researchPath:carpeta,archivoObjetivo:join(carpeta,'guiones','tutorial.json'),planes,onEvent,signal}))});}
  if(body.style==='motion-flujo'){
@@ -302,6 +315,10 @@ export function registrarProduccion(app,{workspaceRoot,runtimeRoot,motorDir,gene
   return conPlanes({body,onEvent,signal,carpeta,archivoObjetivo:carpeta&&join(carpeta,'guiones','flujo.json'),preparar:()=>flujo.prepare(body,{onEvent,signal}),
    aplicar:editarPartitura&&(planes=>editarPartitura({body:{...body,steeredNotes:[NOTA_APLICAR_PLANES_FLUJO]},onEvent,signal,planes}))});}
  if(body.style==='cartoon-3d'){const carpeta=carpetaCon(body,'cartoon','story.ts');
+  // A change asked in the chat goes into the short's files first; cartoon.prepare alone rebuilds the same video.
+  const notas=body.regenerate&&Array.isArray(body.steeredNotes)?body.steeredNotes.filter(Boolean):[];
+  if(carpeta&&notas.length)return aplicarCambioCartoon({carpeta,notas,onEvent,
+   editar:editarCartoon&&(()=>editarCartoon({body,researchPath:carpeta,onEvent,signal})),preparar:()=>cartoon.prepare(body,{onEvent,signal})});
   return conPlanes({body,onEvent,signal,carpeta,archivoObjetivo:carpeta&&join(carpeta,'cartoon','story.ts'),preparar:()=>cartoon.prepare(body,{onEvent,signal}),
    aplicar:aplicarPlanes&&(planes=>aplicarPlanes({motor:'cartoon-3d',body,researchPath:carpeta,archivoObjetivo:join(carpeta,'cartoon','story.ts'),planes,onEvent,signal}))});}
  const dir=dirFor(body.projectId,body.workspace||body.customWorkspacePath);
@@ -315,6 +332,15 @@ export function registrarProduccion(app,{workspaceRoot,runtimeRoot,motorDir,gene
    let priorVisualIds=new Map();
    if(existsSync(join(dir,'manifest.json'))){
      prior=await read(dir);
+     // Only the voice sounds better and it lasts the same: the approved scenes stay, nothing is authored again.
+     if(body.soloVoz && prior.production?.status==='ready' && prior.audio?.path && Math.abs(prior.audio.duration-audio.duration)<0.06){
+       const nombre=`voz-${sourceSignature.slice(0,20)}${extname(body.audioPath).toLowerCase()||'.wav'}`;
+       await fs.copyFile(body.audioPath,join(dir,'public',nombre));
+       await fs.mkdir(join(dir,'history'),{recursive:true});await atomic(join(dir,'history',`manifest-r${prior.revision}-${Date.now()}.json`),prior);
+       const manifest={...prior,sourceSignature,revision:prior.revision+1,audio:{...prior.audio,path:nombre,sourcePath:body.audioPath,sha256:await digestFile(body.audioPath)}};
+       await writeProject(dir,manifest);
+       return result(manifest);
+     }
      if(!body.regenerate && prior.production?.status==='ready'){
        if(prior.sourceSignature!==sourceSignature)throw failure('La voz o el guion aprobados cambiaron. Regenera la composición para conservar la versión anterior en el historial.',409);
        return result(prior);
@@ -570,7 +596,7 @@ export function registrarProduccion(app,{workspaceRoot,runtimeRoot,motorDir,gene
   const dir=dirFor(req.params.id,req.body?.workspace);
   if(colaRender.tiene(dir))throw failure('Este proyecto ya tiene un render en curso o en cola.',409);
   let previo=null;try{previo=await read(dir);}catch{}
-  const esEspecial=previo?.style==='tutorial-web'||previo?.style==='motion-flujo'||previo?.style==='cartoon-3d'||previo?.style==='montaje-material';
+  const esEspecial=previo?.style==='fusion'||previo?.style==='tutorial-web'||previo?.style==='motion-flujo'||previo?.style==='cartoon-3d'||previo?.style==='montaje-material';
   if(esEspecial&&previo.production?.status!=='ready')throw failure('Composición incompleta: prepara el proyecto antes de renderizar.',409);
   if(!esEspecial&&locks.has(dir))throw failure('El proyecto está ocupado.',409);
   const send=data=>{if(!res.destroyed)res.write(`data: ${JSON.stringify(data)}\n\n`);};
@@ -609,6 +635,7 @@ export function registrarProduccion(app,{workspaceRoot,runtimeRoot,motorDir,gene
   if(esEspecial){
    const onCancel=(fn)=>{job.cancel=fn;};
    try{
+    if(previo?.style==='fusion')return await fusion.render(req,res,{manifest:previo,dir,onCancel});
     if(previo?.style==='tutorial-web')return await tutorialWeb.render(req,res,{manifest:previo,dir,onCancel});
     if(previo?.style==='motion-flujo')return await flujo.render(req,res,{manifest:previo,dir,onCancel});
     if(previo?.style==='cartoon-3d')return await cartoon.render(req,res,{manifest:previo,dir,onCancel});

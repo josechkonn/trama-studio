@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "mcps": [
+    {
+      "id": "navegador-trama",
+      "tipo": "trama",
+      "obligatorio": true
+    },
+    {
+      "id": "sonido-trama",
+      "tipo": "trama",
+      "obligatorio": false
+    }
+  ]
+}

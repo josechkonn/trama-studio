@@ -24,7 +24,11 @@ export type Outfit = {
   sombrero?: (p: Pen, g: Cabeza) => void;
   /** TRAMA: cualquier cosa sobre el cuerpo (delantal, herramienta, mochila…) en el lienzo de 600×1000, suelas en y = 975. */
   encima?: (p: Pen, g: { side: boolean; light: number }) => void;
+  /** TRAMA: la ropa del torso (solapas, chaleco, corbata, delantal…), recortada a él y girando con él, en lugar de los
+   *  botones lisos. Hechas en vestuario.ts. y0 = barbilla, y1 = bajo del torso, a = medio ancho, u = W/100. */
+  ropa?: (p: Pen, g: Torso) => void;
 };
+export type Torso = { cx: number; y0: number; y1: number; a: number; u: number; side: boolean; facing: number; light: number };
 export type Cabeza = { cx: number; crown: number; hc: number; W: number; HH: number; u: number; R: (pts: [number, number][]) => [number, number][]; light: number; ow: number; side: boolean };
 type P2 = [number, number];
 
@@ -568,7 +572,8 @@ export const bodyFront = (p: Pen, o: Outfit, opts: FrontOpts) => {
         p.poly([[xc - 3.5 * u, yc - 3.5 * u], [xc + 3.5 * u, yc - 3.5 * u], [xc + 3.5 * u, yc + 3.5 * u], [xc - 3.5 * u, yc + 3.5 * u]], "#d9dde0", 1.5 * u);
       }
       if (o.sash) p.band([[tcx - 1.3 * T.a, torsoBot - 0.32 * HH], [tcx + 1.3 * T.a, torsoBot - 0.32 * HH]], o.sash, 0.13 * HH, 1.8 * u);
-      for (let i = 0; i < 4; i++) {
+      if (o.ropa) o.ropa(p, { cx: tcx, y0: chin, y1: torsoBot, a: T.a, u, side: false, facing, light });
+      else for (let i = 0; i < 4; i++) {
         const y = chin + 0.12 * HH + i * 0.2 * HH;
         if (o.sash && Math.abs(y - (torsoBot - 0.32 * HH)) < 0.08 * HH) continue;
         p.dot(tcx + 2 * u * facing, y, 2.2 * u + 0.8 * u, INK); p.dot(tcx + 2 * u * facing, y, 2.2 * u, o.buttons ?? shade(o.jacket, 0.7));
@@ -715,7 +720,8 @@ export const bodySide = (p: Pen, o: Outfit, opts: SideOpts) => {
   p.clip(tp, () => {
     if (o.belt) p.band([[tcx - 0.65 * T.a, chin - 0.05 * HH], [tcx + 0.75 * T.a, torsoBot - 0.1 * HH]], o.belt!, 5.5 * u, 1.8 * u);
     if (o.sash) p.band([[tcx - 1.3 * T.a, torsoBot - 0.32 * HH], [tcx + 1.3 * T.a, torsoBot - 0.32 * HH]], o.sash, 0.13 * HH, 1.8 * u);
-    if (!o.dress) for (let i = 0; i < 3; i++) { const y = chin + 0.16 * HH + i * 0.24 * HH; p.dot(tcx + 0.8 * T.a, y, 3 * u, INK); p.dot(tcx + 0.8 * T.a, y, 2.2 * u, o.buttons ?? shade(o.jacket, 0.7)); }
+    if (o.ropa && !o.dress) o.ropa(p, { cx: tcx, y0: chin, y1: torsoBot, a: T.a, u, side: true, facing: 1, light });
+    else if (!o.dress) for (let i = 0; i < 3; i++) { const y = chin + 0.16 * HH + i * 0.24 * HH; p.dot(tcx + 0.8 * T.a, y, 3 * u, INK); p.dot(tcx + 0.8 * T.a, y, 2.2 * u, o.buttons ?? shade(o.jacket, 0.7)); }
   });
   p.inkRing(tp, ow, thick);
   if (rifle) {

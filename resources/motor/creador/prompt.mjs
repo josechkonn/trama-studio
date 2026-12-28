@@ -148,7 +148,7 @@ REGLAS OBLIGATORIAS PARA ESTE TURNO DE SEGUIMIENTO:
     return `${lineas.join('\n')}\n`
   })()
 
-  const seccionMemoria = memoriaContexto ? `\n${memoriaContexto.trim()}\n` : ''
+  const seccionMemoria = `${memoriaContexto ? `\n${memoriaContexto.trim()}\n` : ''}${estadoCreador?.bloqueAprendizaje || ''}`
 
   return `<focal>
 ${instrucciones}
@@ -272,6 +272,7 @@ export function seccionModoCreador({ estadoCreador, recomendacion = null, decisi
       lineas.push(`- ANTI-FATIGA OBLIGATORIO (fórmula en caída real): ${fatigasReales.map((a) => a.mensaje).join(' ')}`)
     }
   }
+  if (estadoCreador?.bloqueAprendizaje) lineas.push(estadoCreador.bloqueAprendizaje.trim())
   if (memoriaGrafo) {
     lineas.push(`- GRAFO DE MEMORIA ANTI-REPETICIÓN (${memoriaGrafo.totalVideosMemorizados || 0} videos memorizados): ${memoriaGrafo.resumen || ''}`)
     if (memoriaGrafo.temasEnEnfriamiento?.length) {

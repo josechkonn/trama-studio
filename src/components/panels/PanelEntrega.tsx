@@ -60,7 +60,7 @@ export const PanelEntrega: React.FC<PanelEntregaProps> = ({
             <h2 className={`text-lg font-semibold tracking-tight ${darkMode ? 'text-[#F4F1EC]' : 'text-[#141417]'}`}>Video exportado</h2>
           </div>
           <button onClick={onNavigateToChat} className={`h-8 px-2.5 rounded-control text-[13px] flex items-center gap-2 transition-colors ${ghostBtn}`}>
-            <MessageSquare className="w-3.5 h-3.5" /> Chat Director
+            <MessageSquare className="w-3.5 h-3.5" /> Chat
           </button>
         </div>
 

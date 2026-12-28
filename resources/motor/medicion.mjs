@@ -80,6 +80,8 @@ export function runProcess(bin, args, input, {cwd, env, timeout = 15 * 60 * 1000
         else reject(new Error(pareceError(last) ? last : `${last} (${salida})`));
       }
     });
+    // A process that dies before reading its input breaks the pipe; 'close' reports the reason.
+    child.stdin.on('error', () => {});
     child.stdin.end(input);
   });
 }

@@ -5,6 +5,8 @@
 // sombras de contacto (blob) y parpadeos (lidAt). La tinta, la lente y el grade los pone el post sin tocar nada.
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { Decorado } from "./decorado";
+import { delantal, estampado, overol } from "./vestuario";
 import { Batch, V, lam, prop, house, boxGeo, usarRayos } from "./build";
 import { ctex, grassHD, cobbleHD, stoneHD, roofHD } from "./paint";
 import { Stage, empezarReparto, person, blob, lidAt, hh } from "./cast";
@@ -71,14 +73,14 @@ const gorraTurista = (col: string): Outfit["sombrero"] => (p, g) => {
   p.poly([[x - 0.05 * g.W, y], [x + 0.62 * g.W, y + 0.02 * g.HH], [x + 0.6 * g.W, y + 0.07 * g.HH], [x - 0.05 * g.W, y + 0.06 * g.HH]], col, g.ow * 0.8);
 };
 const OBRERO: Outfit[] = [
-  { jacket: "#a0673a", pants: "#5b4a3e", boots: "#4a3020", hat: null, sombrero: boina("#7a2f2f"), belt: "#5a3b22" },
-  { jacket: "#6f7f4a", pants: "#4f4436", boots: "#4a3020", hat: null, sombrero: boina("#3f4f7a"), moustache: "#4a3020", build: "stout" },
-  { jacket: "#b88a52", pants: "#5b4a3e", boots: "#4a3020", hat: "hair", hair: "#3a2416" },
+  { ...delantal("#a0673a", "#b89468"), pants: "#5b4a3e", boots: "#4a3020", hat: null, sombrero: boina("#7a2f2f") },
+  { ...overol("#b88a52", "#5f6f42"), pants: "#4f4436", boots: "#4a3020", hat: null, sombrero: boina("#3f4f7a"), moustache: "#4a3020", build: "stout" },
+  { ...estampado("#b88a52", "#7a4f33", "rayas"), pants: "#5b4a3e", boots: "#4a3020", hat: "hair", hair: "#3a2416" },
 ];
 const TURISTA: Outfit[] = [
-  { jacket: "#e2574c", pants: "#3b5b9a", boots: "#f4f1ea", hat: null, sombrero: gorraTurista("#2f6fd6") },
+  { ...estampado("#e2574c", "#e8cfa0", "rayas"), pants: "#3b5b9a", boots: "#f4f1ea", hat: null, sombrero: gorraTurista("#2f6fd6") },
   { jacket: "#3fa37a", pants: "#2f3a52", boots: "#5a3b2a", hat: "hair", hair: "#2a1d14", dress: "#3fa37a" },
-  { jacket: "#e0a03a", pants: "#7a5a9a", boots: "#f4f1ea", hat: "cap", cap: "#c0353a", build: "kid" },
+  { ...overol("#e0a03a", "#7a5a9a"), pants: "#7a5a9a", boots: "#f4f1ea", hat: "cap", cap: "#c0353a", build: "kid" },
 ];
 const quien = (i: number, o: Outfit, clave: string): Who => ({ i, o, okey: clave });
 
@@ -112,6 +114,14 @@ class Pisa implements Escena {
     for (const [x, z, h] of [[34, -20, 9], [40, 6, 8], [-30, 30, 9.5], [-38, 52, 8], [42, 44, 9], [24, 90, 8], [-24, 96, 9]]) prop(b, kit, "tree_oak", x, 0, z, h, x);
     for (const z of [30, 44, 58]) { prop(b, kit, "lantern", -12, 0, z, 3.6); prop(b, kit, "lantern", 28, 0, z, 3.6); }
     prop(b, kit, "stall-green", -18, 0, 64, 2.8, 0.6); prop(b, kit, "stall-red", 32, 0, 50, 2.8, -0.7);
+    // «Escenas ricas»: la obra alrededor de los obreros, el prado y las colinas toscanas detrás del pueblo
+    const d = new Decorado(b, root, kit, rayos);
+    d.horizonte({ cx: 0, cz: 0, r: 120, tipo: "campo" });
+    d.monton(15.6, 0, 22.4, 1.3); d.monton(7.2, 0, 24.6, 1.1, 1.2); d.monton(17.6, 0, 27.2, 1.1, 2); d.escalera(9.8, 0, 21.6, 3.4, 0.2);
+    // detrás de los obreros sentados (toma 2): lo que se pone aquí se mira desde su encuadre, no al azar
+    d.monton(9.4, 0, 20.6, 1.5, 0.9); d.mesa(11.6, 0, 20.2, 2, 0.5); d.escalera(7.6, 0, 20.4, 3.6, 0.5); d.barril(12.9, 0, 21.4, 1.3); d.barril(8.3, 0, 22.4, 1.2);
+    d.salpicar(34, [4, 21, 17, 33], (x, z, a) => d.roca(x, 0, z, 0.12 + a * 0.26, "#d3bf9e"), 3);
+    d.guirnalda([-12, 4.4, 58], [28, 4.4, 58], 1.4); d.valla(-26, 16, -26, 60, "campo");
     b.build(root);
 
     // la torre: un grupo por piso encadenado, para inclinarla entera y echar atrás cada piso nuevo (la curva)

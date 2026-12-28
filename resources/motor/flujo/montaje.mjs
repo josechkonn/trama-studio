@@ -210,7 +210,7 @@ async function prepararCarpeta(dir, motorDir, runtime) {
  * Prepara un proyecto Flujo en `dir`. `partituraJson` es lo que escribió la IA; `investigacion` su carpeta (recursos/,
  * flujo/componentes/); `audio` la voz aprobada (o null para una prueba sin voz, con `words`/`total` estimados).
  */
-export async function prepararFlujo({ dir, partituraJson, investigacion = null, formato = 'vertical', audio = null, words = null, total = null, transcribe = null, motorDir, runtime, titulo = null, prior = null, estiloUsuario = null, send = () => {}, signal } = {}) {
+export async function prepararFlujo({ dir, partituraJson, investigacion = null, formato = 'vertical', audio = null, words = null, total = null, transcribe = null, cortes = null, motorDir, runtime, titulo = null, prior = null, estiloUsuario = null, send = () => {}, signal } = {}) {
   await fs.mkdir(join(dir, 'voz'), { recursive: true })
   const { partitura: norm, errores, avisos } = normalizarPartitura(partituraJson, { formato })
   if (errores.length) throw Object.assign(new Error(`La partitura no está completa:\n- ${errores.slice(0, 12).join('\n- ')}`), { status: 400 })
@@ -239,7 +239,7 @@ export async function prepararFlujo({ dir, partituraJson, investigacion = null, 
   if (!words || !total) throw new Error('Faltan las palabras con tiempo de la voz.')
 
   herramienta(send, 't_anclar', 'Partitura ↔ voz', 'cada entrada y acción en la palabra que la nombra')
-  const { partitura, avisos: avisosAncla, coverage } = anclarPartitura(norm, words, total)
+  const { partitura, avisos: avisosAncla, coverage } = anclarPartitura(norm, words, total, { cortes })
   terminada(send, 't_anclar', `${partitura.escenas.length} escenas y ${partitura.escenas.reduce((s, e) => s + e.elementos.length, 0)} elementos anclados a la voz (coincidencia ${Math.round(coverage * 100)} %).${avisosAncla.length ? `\n⚠ ${avisosAncla.slice(0, 6).join('\n⚠ ')}` : ''}`)
 
   herramienta(send, 't_recursos', 'Recursos visuales', 'recursos/ de la investigación, personaje y componentes → public/')
@@ -323,8 +323,29 @@ async function construirSegmentosFlujo(dir, partitura, composition) {
   return segmentos
 }
 
+/** The music bed: its own pulse when nobody chose a track, or the best starting point of the chosen one. */
+export async function camaConPulso({ eventos, plan, musicaLegada = null, investigacion, total, trabajo, motorDir }) {
+  const PESO = { 'transicion-organica': 2, corte: 2, color: 2, barrido: 2, llegada: 1, hilo: 1, pulso: 0.5, conteo: 0.5 }
+  const visuales = eventos.filter((e) => e.tipo !== 'conteo' || e.vol >= 0.45).map((e) => ({ t: e.ancla, peso: PESO[e.tipo] ?? 1 }))
+  const listaEv = join(trabajo, 'eventos-visuales.json')
+  await fs.writeFile(listaEv, JSON.stringify(visuales))
+  let pulso = null, inicioMusica = null
+  try {
+    const py = await pythonParaPulso()
+    if (!plan && !musicaLegada && py) {
+      const r = JSON.parse((await exec(py, [join(motorDir, 'flujo', 'pulso.py'), 'generar', listaEv, String(total), join(trabajo, 'pulso.wav')], { maxBuffer: 16 * 1024 * 1024 })).stdout)
+      pulso = r
+    } else if (plan?.musica?.usar && plan.musica.archivo && !plan.musica.inicio && py) {
+      const archivo = isAbsolute(plan.musica.archivo) ? plan.musica.archivo : join(investigacion, plan.musica.archivo)
+      const r = JSON.parse((await exec(py, [join(motorDir, 'flujo', 'pulso.py'), 'alinear', listaEv, archivo], { maxBuffer: 16 * 1024 * 1024 })).stdout)
+      inicioMusica = r.inicio; pulso = { alineada: true, ...r }
+    }
+  } catch (e) { console.warn('[flujo] pulso:', e.message) }
+  return { pulso, inicioMusica }
+}
+
 /** Renderiza un proyecto ya preparado. Devuelve los datos del video (ruta, portada, hoja, auditorías). */
-export async function renderizarFlujo({ dir, manifest, runtime, motorDir, send = () => {}, cancelado = () => false }) {
+export async function renderizarFlujo({ dir, manifest, runtime, motorDir, send = () => {}, cancelado = () => false, mudo = null }) {
   const req = createRequire(join(runtime, 'package.json'))
   const { bundle } = req('@remotion/bundler')
   const { renderMedia, renderStill, selectComposition, openBrowser } = req('@remotion/renderer')
@@ -413,6 +434,14 @@ export async function renderizarFlujo({ dir, manifest, runtime, motorDir, send =
       ...(rotos.sinArreglo.length ? [`⚠ No se pudieron rehacer: ${rotos.sinArreglo.map((f) => `${(f / composition.fps).toFixed(2)} s`).join(', ')}.`] : [])
     ].join('\n'))
     if (cancelado()) throw new Error('Render cancelado.')
+    // Fused videos only need the silent picture: subtitles, sound and cover belong to the whole video.
+    if (mudo) {
+      if (composition.durationInFrames < mudo.cuadros) throw new Error(`Flujo hizo ${composition.durationInFrames} cuadros y se necesitan ${mudo.cuadros}.`)
+      const video = join(dir, 'mudo.mp4')
+      await fs.rename(soloVideo, video)
+      await fs.rm(trabajo, { recursive: true, force: true }).catch(() => {})
+      return { video, cuadros: composition.durationInFrames, layout, rotos, cache: resInc.reutilizados === resInc.totalSegmentos }
+    }
 
     // Portada: el cuadro donde la primera escena ya terminó de entrar (o el que pida la partitura).
     const vertical = manifest.format === 'vertical'
@@ -432,23 +461,8 @@ export async function renderizarFlujo({ dir, manifest, runtime, motorDir, send =
     // Pulso (MEDIDAS.md: en las referencias los golpes visuales caen sobre los de la música): sin música elegida, una
     // cama propia con el tempo y la fase que ponen los eventos de la imagen sobre la rejilla; con música elegida y sin
     // punto de inicio, el inicio de la pista que mejor alinea sus golpes con la imagen.
-    const PESO = { 'transicion-organica': 2, corte: 2, color: 2, barrido: 2, llegada: 1, hilo: 1, pulso: 0.5, conteo: 0.5 }
-    const visuales = eventosFlujo(partitura).filter((e) => e.tipo !== 'conteo' || e.vol >= 0.45).map((e) => ({ t: e.ancla, peso: PESO[e.tipo] ?? 1 }))
-    const listaEv = join(trabajo, 'eventos-visuales.json')
-    await fs.writeFile(listaEv, JSON.stringify(visuales))
     const plan = manifest.researchPath ? await leerPlan(manifest.researchPath).catch(() => null) : null
-    let pulso = null, inicioMusica = null
-    try {
-      const py = await pythonParaPulso()
-      if (!plan && !musicaLegada && py) {
-        const r = JSON.parse((await exec(py, [join(motorDir, 'flujo', 'pulso.py'), 'generar', listaEv, String(total), join(trabajo, 'pulso.wav')], { maxBuffer: 16 * 1024 * 1024 })).stdout)
-        pulso = r
-      } else if (plan?.musica?.usar && plan.musica.archivo && !plan.musica.inicio && py) {
-        const archivo = isAbsolute(plan.musica.archivo) ? plan.musica.archivo : join(manifest.researchPath, plan.musica.archivo)
-        const r = JSON.parse((await exec(py, [join(motorDir, 'flujo', 'pulso.py'), 'alinear', listaEv, archivo], { maxBuffer: 16 * 1024 * 1024 })).stdout)
-        inicioMusica = r.inicio; pulso = { alineada: true, ...r }
-      }
-    } catch (e) { console.warn('[flujo] pulso:', e.message) }
+    const { pulso, inicioMusica } = await camaConPulso({ eventos: eventosFlujo(partitura), plan, musicaLegada, investigacion: manifest.researchPath, total, trabajo, motorDir })
     const sonido = await mezclarSonido({ estilo: 'motion-flujo', proyecto: manifest.researchPath, skillsDir: resolve(motorDir, '..', 'skills'), soloVideo, voz, eventos: eventosFlujo(partitura), total, trabajo, salida: crudo, musicaLegada: musicaLegada || pulso?.archivo || null, inicioMusica, fps: composition.fps })
     const videoPath = join(trabajo, 'video.mp4')
     // -2 dBTP en el limitador: el AAC sube el pico unas décimas y la auditoría pide ≤ -1,5.

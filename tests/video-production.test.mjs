@@ -192,6 +192,25 @@ test('changed approved input requires explicit regeneration and retains prior re
   assert.ok(existsSync(join(regenerated.value.projectDir, 'public', snapshot.audio.path)));
 });
 
+test('a better-sounding voice of the same length replaces the audio and keeps the approved scenes', async () => {
+  const prepared = await prepare('voice-only-project');
+  const before = prepared.value.manifest;
+  const mejor = join(temporary, 'voz-mejor.wav');
+  const bytes = await fs.readFile(audioPath);
+  bytes[bytes.length - 1] ^= 1; // same duration, other content
+  await fs.writeFile(mejor, bytes);
+  const escenarios = join(prepared.value.projectDir, 'src', 'Escenarios.tsx');
+  await fs.appendFile(escenarios, '\n// authored\n');
+  const r = await prepare('voice-only-project', {audioPath: mejor, regenerate: true, soloVoz: true});
+  assert.equal(r.statusCode, 200, r.value?.error);
+  assert.equal(r.value.manifest.revision, before.revision + 1);
+  assert.deepEqual(r.value.manifest.scenes, before.scenes);
+  assert.notEqual(r.value.manifest.audio.sha256, before.audio.sha256);
+  assert.deepEqual(await fs.readFile(join(r.value.projectDir, 'public', r.value.manifest.audio.path)), bytes);
+  assert.match(await fs.readFile(escenarios, 'utf8'), /authored/);
+  assert.equal((await prepare('voice-only-project', {audioPath: mejor})).statusCode, 200);
+});
+
 test('same project ID remains independent across workspaces and reloads after server restart', async () => {
   const otherWorkspace = join(temporary, 'second-workspace');
   const first = await prepare('workspace-project');

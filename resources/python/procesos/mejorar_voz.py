@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 """
 Mejora profesional de voz grabada (estilo micrófono de estudio) usando librerías open-source:
-  - Spotify Pedalboard (Highpass, NoiseGate, EQ vocal broadcast, Compressor, Limiter)
+  - EQ adaptativo: mide el timbre de la voz por tercios de octava y lo acerca al de una voz de estudio
+    (graves, caja, presencia y aire), sin subir bandas donde solo hay ruido
+  - Nivelador y expansor suaves propios (sin puerta de ruido: no corta finales de palabra)
+  - Spotify Pedalboard (Highpass, Compressor, Limiter)
   - Noisereduce (reducción espectral adaptativa de ruido de cuarto/ambiente)
   - Pyloudnorm (medición y normalización EBU R128 hacia -16 LUFS / <= -1.5 dBTP)
 
@@ -18,42 +21,24 @@ import numpy as np
 import pedalboard as pb
 import pyloudnorm as pyln
 import soundfile as sf
-from scipy.signal import resample_poly
+from scipy.ndimage import gaussian_filter1d, maximum_filter1d
+from scipy.signal import fftconvolve, firwin2, resample_poly, welch
 
 TARGET_SR = 48000
 
 MODOS = {
-    "suave": {
-        "prop_decrease": 0.55,
-        "gate_db": -44.0,
-        "low_shelf_db": 1.5,
-        "mud_cut_db": -2.2,
-        "presence_db": 2.0,
-        "air_db": 1.2,
-        "comp_thresh_db": -20.0,
-        "comp_ratio": 2.5,
-    },
-    "estudio": {
-        "prop_decrease": 0.78,
-        "gate_db": -40.0,
-        "low_shelf_db": 1.8,
-        "mud_cut_db": -2.8,
-        "presence_db": 2.6,
-        "air_db": 1.5,
-        "comp_thresh_db": -18.0,
-        "comp_ratio": 3.0,
-    },
-    "agresivo": {
-        "prop_decrease": 0.92,
-        "gate_db": -36.0,
-        "low_shelf_db": 2.0,
-        "mud_cut_db": -3.2,
-        "presence_db": 3.0,
-        "air_db": 1.8,
-        "comp_thresh_db": -16.0,
-        "comp_ratio": 3.5,
-    },
+    "suave": {"prop_decrease": 0.55, "eq": 0.5, "nivelar_db": 2.5, "expansor_db": 8.0, "comp_thresh_db": -20.0, "comp_ratio": 2.0},
+    "estudio": {"prop_decrease": 0.78, "eq": 0.75, "nivelar_db": 4.0, "expansor_db": 14.0, "comp_thresh_db": -20.0, "comp_ratio": 2.8},
+    "agresivo": {"prop_decrease": 0.92, "eq": 0.9, "nivelar_db": 6.0, "expansor_db": 22.0, "comp_thresh_db": -22.0, "comp_ratio": 3.5},
 }
+
+# Long-term average speech spectrum (Byrne et al. 1994, combined, dB per third of octave) and, on top of it, the
+# colour of a close studio microphone: a bit more body, less boxiness, more presence and air.
+TERCIOS = np.array([80, 100, 125, 160, 200, 250, 315, 400, 500, 630, 800, 1000, 1250, 1600, 2000, 2500, 3150, 4000, 5000, 6300, 8000, 10000, 12500, 16000], dtype=float)
+HABLA = np.array([43.5, 54.4, 57.7, 56.8, 60.2, 60.3, 59.0, 62.1, 62.1, 60.5, 56.8, 53.7, 53.0, 52.0, 48.7, 48.1, 46.8, 45.6, 44.5, 44.3, 43.7, 43.4, 41.3, 40.7])
+ESTUDIO = np.array([0, 1.0, 1.5, 1.5, 0.5, -1.0, -2.5, -3.5, -3.5, -2.0, -0.5, 0.5, 1.0, 2.0, 3.5, 4.5, 5.0, 4.5, 3.5, 2.0, 1.5, 1.5, 1.5, 1.0])
+SUBIDA_MAX_DB = 6.0
+BAJADA_MAX_DB = 6.0
 
 
 def to_mono_48k(audio: np.ndarray, sr: int) -> np.ndarray:
@@ -160,30 +145,100 @@ def reducir_ruido_espectral(mono: np.ndarray, sr: int, prop_decrease: float) -> 
     return np.nan_to_num(limpio, nan=0.0, posinf=0.0, neginf=0.0).astype(np.float32)
 
 
-def aplicar_cadena_estudio(mono: np.ndarray, sr: int, cfg: dict, pico_techo: float) -> np.ndarray:
-    """Aplica la cadena de micrófono broadcast usando Spotify Pedalboard."""
+def niveles(mono: np.ndarray, sr: int, ventana: float, salto: float) -> np.ndarray:
+    """RMS level in dB of centred windows, one value every `salto` seconds."""
+    n, h = max(1, int(sr * ventana)), max(1, int(sr * salto))
+    acum = np.concatenate([[0.0], np.cumsum(mono.astype(np.float64) ** 2)])
+    centros = np.arange(0, len(mono), h)
+    ini, fin = np.clip(centros - n // 2, 0, len(mono)), np.clip(centros + n // 2 + 1, 0, len(mono))
+    return 10.0 * np.log10(np.maximum((acum[fin] - acum[ini]) / np.maximum(1, fin - ini), 1e-12))
+
+
+def aplicar_ganancia(mono: np.ndarray, sr: int, ganancia_db: np.ndarray, salto: float) -> np.ndarray:
+    centros = np.arange(len(ganancia_db)) * max(1, int(sr * salto))
+    curva = np.interp(np.arange(len(mono)), centros, ganancia_db)
+    return (mono * 10.0 ** (curva / 20.0)).astype(np.float32)
+
+
+def espectro_tercios(muestras: np.ndarray, sr: int) -> np.ndarray:
+    f, p = welch(muestras, sr, nperseg=min(8192, len(muestras)))
+    r = 2 ** (1 / 6)
+    return np.array([10.0 * np.log10(p[(f >= c / r) & (f < c * r)].sum() + 1e-14) for c in TERCIOS])
+
+
+def curva_eq(mono: np.ndarray, sr: int, fuerza: float) -> np.ndarray:
+    """Gain per third of octave that brings this voice towards a studio one."""
+    win = int(sr * 0.05)
+    n = len(mono) // win
+    if n < 20:
+        return np.zeros(len(TERCIOS))
+    bloques = mono[: n * win].reshape(n, win)
+    db = 10.0 * np.log10(np.mean(bloques.astype(np.float64) ** 2, axis=1) + 1e-12)
+    voz = db > np.percentile(db, 95) - 25.0
+    ruido = db <= np.percentile(db, 10)
+    if voz.sum() < 20:
+        return np.zeros(len(TERCIOS))
+    espectro = espectro_tercios(bloques[voz].ravel(), sr)
+    fondo = espectro_tercios(bloques[ruido].ravel(), sr) if ruido.sum() >= 3 else np.full(len(TERCIOS), -140.0)
+    medio = (TERCIOS >= 200) & (TERCIOS <= 4000)
+    objetivo = HABLA + ESTUDIO
+    # Level by the loudness of the middle, so only the tone is compared.
+    dif = (objetivo - objetivo[medio].mean()) - (espectro - espectro[medio].mean())
+    ganancia = gaussian_filter1d(dif, 0.8, mode="nearest") * fuerza
+    ganancia = np.clip(ganancia, -BAJADA_MAX_DB, SUBIDA_MAX_DB)
+    # Nothing to raise where there is no voice (codec cut-off, low rumble) or where it barely clears the room noise.
+    ganancia = np.minimum(ganancia, np.clip(espectro - fondo - 12.0, 0.0, SUBIDA_MAX_DB))
+    ganancia[espectro < espectro.max() - 55.0] = np.minimum(ganancia[espectro < espectro.max() - 55.0], 0.0)
+    ganancia[TERCIOS <= 100] = np.minimum(ganancia[TERCIOS <= 100], 1.5)
+    return ganancia
+
+
+def ecualizar(mono: np.ndarray, sr: int, ganancia: np.ndarray) -> np.ndarray:
+    if not np.any(np.abs(ganancia) > 0.1):
+        return mono
+    f = np.concatenate([[0.0], TERCIOS, [sr / 2]])
+    g = np.concatenate([[min(0.0, ganancia[0])], ganancia, [min(0.0, ganancia[-1])]])
+    fir = firwin2(4097, f, 10.0 ** (g / 20.0), fs=sr)  # linear phase: `same` keeps the voice in sync
+    return fftconvolve(mono, fir, mode="same").astype(np.float32)
+
+
+def nivelar(mono: np.ndarray, sr: int, maximo_db: float) -> np.ndarray:
+    """Slow fader ride: brings quiet phrases up and loud ones down, holding its gain through the pauses."""
+    salto = 0.02
+    db = niveles(mono, sr, 0.4, salto)
+    activa = db > np.percentile(db, 95) - 18.0
+    if activa.sum() < 10:
+        return mono
+    x = np.arange(len(db))
+    ganancia = np.clip((np.median(db[activa]) - db) * 0.6, -maximo_db, maximo_db)
+    ganancia = np.interp(x, x[activa], ganancia[activa])
+    return aplicar_ganancia(mono, sr, gaussian_filter1d(ganancia, 0.25 / salto, mode="nearest"), salto)
+
+
+def expandir_pausas(mono: np.ndarray, sr: int, rango_db: float) -> np.ndarray:
+    """Lowers breaths and room between phrases by at most `rango_db`; opens before each word so none is clipped."""
+    salto = 0.005
+    db = niveles(mono, sr, 0.02, salto)
+    umbral = np.percentile(db, 95) - 36.0
+    ganancia = np.clip(db - umbral, -rango_db, 0.0)
+    ganancia = maximum_filter1d(ganancia, int(0.16 / salto), mode="nearest")
+    return aplicar_ganancia(mono, sr, gaussian_filter1d(ganancia, 0.025 / salto, mode="nearest"), salto)
+
+
+def aplicar_cadena_estudio(mono: np.ndarray, sr: int, cfg: dict, pico_techo: float) -> tuple[np.ndarray, np.ndarray]:
+    """Studio vocal chain; returns the voice and the EQ curve applied."""
+    y = pb.Pedalboard([pb.HighpassFilter(cutoff_frequency_hz=70.0), pb.HighpassFilter(cutoff_frequency_hz=70.0)])(mono.reshape(1, -1), sr)[0]
+    eq = curva_eq(y, sr, cfg["eq"])
+    y = nivelar(expandir_pausas(ecualizar(y, sr, eq), sr, cfg["expansor_db"]), sr, cfg["nivelar_db"])
+    # The compressor threshold is absolute: bring the voice to a known level first, whatever the recording level was.
+    lufs = medir_metricas(y, sr)["lufs"]
+    if lufs > -65.0:
+        y = y * float(10.0 ** ((-18.0 - lufs) / 20.0))
     board = pb.Pedalboard([
-        pb.HighpassFilter(cutoff_frequency_hz=80.0),
-        pb.NoiseGate(
-            threshold_db=cfg["gate_db"],
-            ratio=2.2,
-            attack_ms=6.0,
-            release_ms=130.0,
-        ),
-        pb.LowShelfFilter(cutoff_frequency_hz=150.0, gain_db=cfg["low_shelf_db"], q=0.7),
-        pb.PeakFilter(cutoff_frequency_hz=320.0, gain_db=cfg["mud_cut_db"], q=1.4),
-        pb.PeakFilter(cutoff_frequency_hz=3200.0, gain_db=cfg["presence_db"], q=1.1),
-        pb.HighShelfFilter(cutoff_frequency_hz=9500.0, gain_db=cfg["air_db"], q=0.7),
-        pb.Compressor(
-            threshold_db=cfg["comp_thresh_db"],
-            ratio=cfg["comp_ratio"],
-            attack_ms=10.0,
-            release_ms=110.0,
-        ),
+        pb.Compressor(threshold_db=cfg["comp_thresh_db"], ratio=cfg["comp_ratio"], attack_ms=8.0, release_ms=120.0),
         pb.BrickwallLimiter(ceiling_db=pico_techo, release_ms=80.0, true_peak=True),
     ])
-    out = board(mono.reshape(1, -1), sr)
-    return out[0].astype(np.float32)
+    return board(y.reshape(1, -1).astype(np.float32), sr)[0].astype(np.float32), eq
 
 
 def normalizar_ebu(mono: np.ndarray, sr: int, lufs_objetivo: float, pico_techo: float) -> np.ndarray:
@@ -243,7 +298,7 @@ def main():
     else:
         trabajo = mono
 
-    trabajo = aplicar_cadena_estudio(trabajo, TARGET_SR, cfg, args.pico)
+    trabajo, eq = aplicar_cadena_estudio(trabajo, TARGET_SR, cfg, args.pico)
     trabajo = normalizar_ebu(trabajo, TARGET_SR, args.lufs, args.pico)
     despues = medir_metricas(trabajo, TARGET_SR)
 
@@ -264,6 +319,10 @@ def main():
         "modo": args.modo,
         "motorDenoise": motor_denoise,
         "motorCadena": "spotify-pedalboard+pyloudnorm",
+        "tono": {
+            nombre: round(float(eq[(TERCIOS >= a) & (TERCIOS <= b)].mean()), 1)
+            for nombre, a, b in (("graves", 80, 200), ("caja", 250, 630), ("claridad", 2000, 5000), ("aire", 8000, 16000))
+        },
         "duracionSeg": round(len(trabajo) / TARGET_SR, 3),
         "sampleRate": TARGET_SR,
         "canales": 2,

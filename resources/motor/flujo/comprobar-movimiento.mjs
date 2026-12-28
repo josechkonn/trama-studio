@@ -130,29 +130,72 @@ export function grisDeImagen(ruta) {
 }
 
 /**
- * Cuadros rotos: uno o dos cuadros seguidos que no se parecen a sus vecinos mientras los vecinos sí se parecen entre
- * sí. Es lo que deja Chrome cuando captura un cuadro con la GPU a medio pintar (un mosaico de la escena en pequeño,
- * una capa con desenfoque a medias), sobre todo en las transiciones: no está en la composición y al volver a
- * renderizar ese cuadro sale bien. Ningún movimiento real hace esto: incluso un barrido rápido pasa por el cuadro de
- * en medio. Devuelve los tramos `{ desde, hasta }` (cuadros, ambos incluidos) con sus vecinos sanos `antes` y `despues`.
+ * ¿El cuadro es un mosaico: la misma franja de la escena repetida de arriba abajo? Es la firma del cuadro a medio
+ * pintar: desplazado un periodo coincide consigo mismo, y desplazado medio periodo no. Medido en renders reales sobre
+ * la desviación media: los rotos difieren hasta 0,35 (el periodo no cae en filas enteras) y los sanos más de 0,6. La
+ * condición del medio periodo descarta las pantallas partidas en dos tonos, que apenas cambian al moverlas un poco.
+ * Un cuadro casi liso (un destello) o de columnas no cuenta: no tiene nada que repetir en vertical.
+ */
+export function esMosaico(gris) {
+  const media = new Float32Array(LADO)
+  for (let i = 0; i < LADO * LADO; i++) media[i % LADO] += gris[i] / LADO
+  let desvio = 0
+  for (let i = 0; i < LADO * LADO; i++) desvio += Math.abs(gris[i] - media[i % LADO]) / (LADO * LADO)
+  if (desvio < 3) return false
+  const difiere = (alto) => {
+    const fin = (LADO - alto) * LADO
+    let s = 0
+    for (let i = 0; i < fin; i++) s += Math.abs(gris[i] - gris[i + alto * LADO])
+    return s / fin / desvio
+  }
+  for (let alto = Math.round(LADO / 8); alto <= LADO * 0.4; alto++) {
+    const r = difiere(alto)
+    if (r < 0.45 && r < 0.6 * difiere(Math.round(alto / 2))) return true
+  }
+  return false
+}
+
+/** Un mosaico que dura más que esto está en la composición (una pantalla partida, un patrón). */
+const MOSAICO_MAXIMO = 5
+
+/**
+ * Cuadros rotos: los mosaicos sueltos (`esMosaico`), también en el primer y el último cuadro, y uno o dos cuadros
+ * seguidos que no se parecen a sus vecinos mientras los vecinos sí se parecen entre sí. Es lo que deja Chrome cuando
+ * captura un cuadro con la GPU a medio pintar (un mosaico de la escena en pequeño, una capa con desenfoque a medias):
+ * no está en la composición y al volver a renderizar ese cuadro sale bien. Ningún movimiento real hace esto: incluso
+ * un barrido rápido pasa por el cuadro de en medio. Devuelve los tramos `{ desde, hasta }` (cuadros, ambos incluidos)
+ * con sus vecinos sanos `antes` y `despues` (null si el tramo toca el borde del video).
  */
 export function cuadrosRotos(m) {
   const { n } = m
   const d = (a, b) => difCuadros(cuadro(m, a), cuadro(m, b))
   const tramos = []
-  for (let f = 1; f + 1 < n; f++) {
+  const sanos = []
+  for (let f = 0; f < n;) {
+    let z = f
+    while (z < n && esMosaico(cuadro(m, z))) z++
+    const antes = f > 0 ? f - 1 : null, despues = z < n ? z : null
+    const puente = antes !== null && despues !== null ? d(antes, despues) : 0
+    if (z > f && z - f <= MOSAICO_MAXIMO) {
+      tramos.push({ desde: f, hasta: z - 1, antes, despues, puente, mosaico: true })
+    } else for (let i = f; i < z; i++) sanos.push(i)
+    if (z < n) sanos.push(z)
+    f = z + 1
+  }
+  for (let i = 1; i + 1 < sanos.length; i++) {
     for (const largo of [1, 2]) {
-      const z = f + largo
-      if (z >= n) break
-      const entra = d(f - 1, f), sale = d(z - 1, z), puente = d(f - 1, z)
+      const j = i + largo
+      if (j >= sanos.length) break
+      const antes = sanos[i - 1], desde = sanos[i], hasta = sanos[j - 1], despues = sanos[j]
+      const entra = d(antes, desde), sale = d(hasta, despues), puente = d(antes, despues)
       if (Math.min(entra, sale) >= 6 && Math.min(entra, sale) > 1.6 * (puente + 1)) {
-        tramos.push({ desde: f, hasta: z - 1, antes: f - 1, despues: z, puente })
-        f = z - 1
+        for (let k = i; k < j; k++) tramos.push({ desde: sanos[k], hasta: sanos[k], antes, despues, puente })
+        i = j - 1
         break
       }
     }
   }
-  return tramos
+  return tramos.sort((a, b) => a.desde - b.desde)
 }
 
 /** El informe: tramos quietos, cortes secos, negros, destellos y métricas. */

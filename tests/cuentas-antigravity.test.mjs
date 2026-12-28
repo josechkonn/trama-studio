@@ -1,3 +1,4 @@
+import { RpcLineas } from '../resources/motor/acp-engine.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -226,6 +227,20 @@ test('iniciarLoginAcpNativo rechaza con error si el proceso ACP falla al iniciar
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
+});
+
+test('a pipe that breaks before the process ends still reports why it ended', async () => {
+  const rpc = new RpcLineas('ACP-Prueba', process.execPath, ['-e', 'console.error("motivo real"); setTimeout(() => process.exit(3), 150)']);
+  const pedido = rpc.request('initialize', {}, 5000);
+  rpc.proc.stdin.emit('error', Object.assign(new Error('write EPIPE'), { code: 'EPIPE' }));
+  await assert.rejects(pedido, /se cerró \(código 3\): motivo real/);
+});
+
+test('a broken pipe with the process still alive is not left waiting', async () => {
+  const rpc = new RpcLineas('ACP-Prueba', process.execPath, ['-e', 'setTimeout(() => {}, 20000)']);
+  const pedido = rpc.request('initialize', {}, 15000);
+  rpc.proc.stdin.emit('error', new Error('write EPIPE'));
+  await assert.rejects(pedido, /EPIPE/);
 });
 
 test('lanzarAgyAcp encuentra el binario ACP en fallbackAppSupport aunque baseAppSupport sea un directorio temporal', () => {

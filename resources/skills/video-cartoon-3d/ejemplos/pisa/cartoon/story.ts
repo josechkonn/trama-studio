@@ -89,7 +89,7 @@ const S1a = (f: number) => dolly([17, 1.6, 36], [8, 5.5, 10], pushK(f, 0, 0.0025
 const S1b = (f: number) => dolly([13.2, 1.75, 32.5], [12.2, 1.95, 25.6], pushK(f, K1b, 0.0025, 0.006, 30), { fov: 36, roll: -0.04 });
 const S1c = (f: number) => zoom([13, 0.7, 30], [1, 11, 0], 48, pushK(f, K1c, 0.003), { roll: 0.05 });
 // toma 2 (cien años): los obreros sentados al atardecer; en «cien» se abre hasta la torre parada
-const S2a = (f: number) => dolly([16.8, 1.25, 33.5], [12.2, 0.9, 25.6], pushK(f, A2 - 4, 0.002), { fov: 38 });
+const S2a = (f: number) => dolly([16.8, 1.5, 33.5], [12.0, 1.25, 25.2], pushK(f, A2 - 4, 0.002), { fov: 31 });
 const S2b = (f: number) => dolly([26, 3.2, 46], [5, 9, 0], pushK(f, K2b, 0.0018), { fov: 46 });
 // toma 3: la torre crece piso a piso; la lente sube con ella y se acerca a los pisos torcidos
 const S3a = (f: number) => zoom([30, 5, 52], [3, 16, 0], 52, pushK(f, A3, 0.0022));
