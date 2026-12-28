@@ -162,9 +162,11 @@ export function registrarLaboratorio(app, deps) {
     if (studio?.paneles || studio?.videos?.length) {
       l.push('', `## TikTok Studio Analytics (texto de sus paneles privados, leído el ${String(studio.actualizadoEn).slice(0, 16).replace('T', ' ')})`);
       l.push('- Aquí están la retención, el tiempo medio de visualización, el % que ve el video completo, las fuentes de tráfico y la audiencia. Úsalos: son la mejor señal de por qué un video se viraliza o no.');
+      // Pages TikTok did not show this time keep their last reading: say from when.
+      const deAntes = (iso) => (iso && Date.parse(studio.actualizadoEn) - Date.parse(iso) > 3600e3 ? ` · lectura anterior, del ${iso.slice(0, 10)}` : '');
       const titulos = { general: 'Resumen general', contenido: 'Contenido', espectadores: 'Espectadores', seguidores: 'Seguidores' };
-      for (const [k, t] of Object.entries(studio.paneles || {})) l.push('', `### ${titulos[k] || k}`, String(t).slice(0, 1800));
-      for (const v of studio.videos || []) l.push('', `### Analytics del video «${v.titulo}»${v.publicadoEn ? ` (${String(v.publicadoEn).slice(0, 10)})` : ''}`, String(v.texto).slice(0, 1500));
+      for (const [k, t] of Object.entries(studio.paneles || {})) l.push('', `### ${titulos[k] || k}${deAntes(studio.leidos?.[k])}`, String(t).slice(0, 1800));
+      for (const v of (studio.videos || []).slice(0, 8)) l.push('', `### Analytics del video «${v.titulo}»${v.publicadoEn ? ` (${String(v.publicadoEn).slice(0, 10)})` : ''}${deAntes(v.leidoEn)}`, String(v.texto).slice(0, 1500));
     } else if (videos.length) {
       l.push('- (Solo métricas públicas: aún no se leyó TikTok Studio Analytics, que trae retención y tiempo de visualización. Si hace falta para responder, pídele pulsar «Conectar TikTok Studio» arriba del chat.)');
     }

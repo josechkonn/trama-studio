@@ -473,6 +473,18 @@ test('Laboratorio: TikTok is read again before answering, once, and a failed rea
   } finally { srv.close() }
 })
 
+test('a partial Analytics reading keeps what was already known, with its date', async () => {
+  const { unirAnalytics } = await import('../resources/motor/creador/tiktok.mjs')
+  const previo = { actualizadoEn: '2026-12-01T00:00:00.000Z', paneles: { general: 'g1', espectadores: 'e1' }, videos: [{ id: '1', titulo: 'Uno', publicadoEn: '2026-11-01', texto: 'viejo' }, { id: '9', titulo: 'Borrado', publicadoEn: '2026-10-01', texto: 'x' }] }
+  const nuevo = unirAnalytics(previo, { paneles: { general: 'g2' }, videos: [{ id: '2', titulo: 'Dos', publicadoEn: '2026-12-02', texto: 'nuevo' }], publicados: ['1', '2'] }, '2026-12-02T10:00:00.000Z')
+  assert.deepEqual(nuevo.paneles, { general: 'g2', espectadores: 'e1' })
+  assert.deepEqual(nuevo.leidos, { general: '2026-12-02T10:00:00.000Z', espectadores: '2026-12-01T00:00:00.000Z' })
+  assert.deepEqual(nuevo.videos.map((v) => [v.id, v.texto, v.leidoEn]), [['2', 'nuevo', '2026-12-02T10:00:00.000Z'], ['1', 'viejo', '2026-12-01T00:00:00.000Z']])
+  const otra = unirAnalytics(nuevo, { videos: [{ id: '1', titulo: 'Uno', publicadoEn: '2026-11-01', texto: 'al día' }], publicados: ['1', '2'] }, '2026-12-03T00:00:00.000Z')
+  assert.deepEqual(otra.videos.map((v) => v.texto), ['nuevo', 'al día'])
+  assert.deepEqual(unirAnalytics(null, { paneles: { general: 'g' } }, 'ya').videos, [])
+})
+
 test('gateway: requests use the named account, the one of the project, or the active one', async () => {
   const { app: servidor } = await import('../server.mjs')
   const { appDataDir } = await import('../resources/motor/plataforma.mjs')

@@ -417,6 +417,27 @@ async function fetchSenalesExternas(keywords = [], idioma = 'es', fetchImpl = gl
 
 // ───────────────────────── Conexión de TikTok vía Chrome persistente ─────────────────────────
 
+/**
+ * Adds what was just read of TikTok Studio to what was already saved. A page that did not load this time keeps its
+ * last text and the date it was read. `publicados`: ids still on the profile, to forget deleted videos.
+ */
+export function unirAnalytics(previo, { paneles = {}, videos = [], publicados = [] } = {}, ahora = new Date().toISOString()) {
+  const antes = previo?.actualizadoEn || null
+  const leidos = Object.fromEntries(Object.keys(previo?.paneles || {}).map((k) => [k, previo.leidos?.[k] || antes]))
+  for (const k of Object.keys(paneles)) leidos[k] = ahora
+  const nuevos = new Set(videos.map((v) => v.id))
+  const vigentes = new Set(publicados.map(String))
+  const guardados = (previo?.videos || []).filter((v) => !nuevos.has(v.id) && (!vigentes.size || vigentes.has(v.id)))
+  return {
+    actualizadoEn: ahora,
+    paneles: { ...(previo?.paneles || {}), ...paneles },
+    leidos,
+    videos: [...videos.map((v) => ({ ...v, leidoEn: ahora })), ...guardados.map((v) => ({ ...v, leidoEn: v.leidoEn || antes }))]
+      .sort((a, b) => String(b.publicadoEn || '').localeCompare(String(a.publicadoEn || '')))
+      .slice(0, 25)
+  }
+}
+
 export function crearMotorCreador(appSupport, { workspaceRoot = () => '' } = {}) {
   const rutas = () => rutasCreador(appSupport)
   const puertoCDP = () => PUERTO_CDP_TIKTOK + desplazamientoPuerto(appSupport)
@@ -1468,7 +1489,8 @@ export function crearMotorCreador(appSupport, { workspaceRoot = () => '' } = {})
 
   /** Texto visible del panel, esperando a que termine de cargar (deja de crecer). */
   async function textoDelPanel(page, url) {
-    await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 40000 })
+    // A slow page may still show its data although the load event is late.
+    await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 20000 }).catch((e) => { if (!/timeout/i.test(e.message)) throw e })
     let previo = -1
     let texto = ''
     for (let i = 0; i < 28; i++) {
@@ -1533,26 +1555,35 @@ export function crearMotorCreador(appSupport, { workspaceRoot = () => '' } = {})
       if (general.login) return { necesitaLogin: true }
       if (general.captcha) return { necesitaVerificacion: true }
       if (general.vacio || !general.texto) return { vacio: true, error: 'TikTok Studio no cargó los datos de Analytics a tiempo; vuelve a intentarlo.' }
-      const paneles = { general: general.texto }
-      for (const [clave, url] of [['contenido', 'https://www.tiktok.com/tiktokstudio/analytics/content'], ['espectadores', 'https://www.tiktok.com/tiktokstudio/analytics/viewers'], ['seguidores', 'https://www.tiktok.com/tiktokstudio/analytics/followers']]) {
-        await espera(550 + Math.round(Math.random() * 450))
-        const r = await textoDelPanel(page, url).catch(() => ({}))
-        if (r.texto && r.texto !== general.texto) paneles[clave] = r.texto
+      const publicados = (leerCuentaPropia(appSupport)?.videos || []).map((v) => String(v.id))
+      let datos = null
+      // Saved page by page: whoever is waiting already has the first ones, and a cut never loses them.
+      const guardar = (leido) => {
+        datos = unirAnalytics(leerAnalyticsStudio(), { ...leido, publicados })
+        writeFileSync(archivoAnalytics(), JSON.stringify(datos, null, 2))
       }
+      guardar({ paneles: { general: general.texto } })
       const propios = (leerCuentaPropia(appSupport)?.videos || [])
         .filter((v) => /^\d{8,}$/.test(String(v.id)))
         .sort((a, b) => String(b.publicadoEn || '').localeCompare(String(a.publicadoEn || '')))
         .slice(0, maxVideos)
-      const videos = []
-      for (const v of propios) {
+      let sinLeer = 0
+      for (const [i, v] of propios.entries()) {
+        const { sync } = estadoCuenta()
+        if (sync.activo) sync.fase = `Leyendo Analytics: video ${i + 1} de ${propios.length}…`
         await espera(550 + Math.round(Math.random() * 450))
         const r = await textoDelPanel(page, `https://www.tiktok.com/tiktokstudio/analytics/${v.id}`).catch((e) => ({ error: e.message }))
         if (r.login) return { necesitaLogin: true }
-        if (r.texto) videos.push({ id: String(v.id), titulo: String(v.titulo || '').slice(0, 110), publicadoEn: v.publicadoEn || null, texto: r.texto })
+        if (r.captcha) return { necesitaVerificacion: true }
+        if (r.texto) guardar({ videos: [{ id: String(v.id), titulo: String(v.titulo || '').slice(0, 110), publicadoEn: v.publicadoEn || null, texto: r.texto }] })
+        else sinLeer++
       }
-      const datos = { actualizadoEn: new Date().toISOString(), paneles, videos }
-      writeFileSync(archivoAnalytics(), JSON.stringify(datos, null, 2))
-      return { ok: true, ...datos }
+      for (const [clave, url] of [['contenido', 'https://www.tiktok.com/tiktokstudio/analytics/content'], ['espectadores', 'https://www.tiktok.com/tiktokstudio/analytics/viewers'], ['seguidores', 'https://www.tiktok.com/tiktokstudio/analytics/followers']]) {
+        await espera(550 + Math.round(Math.random() * 450))
+        const r = await textoDelPanel(page, url).catch(() => ({}))
+        if (r.texto && r.texto !== general.texto) guardar({ paneles: { [clave]: r.texto } })
+      }
+      return { ok: true, ...datos, sinLeer }
     } finally {
       await page.close().catch(() => {})
     }
@@ -1694,6 +1725,7 @@ export function crearMotorCreador(appSupport, { workspaceRoot = () => '' } = {})
           if (analyticsRes?.necesitaLogin) {
             syncEstado.aviso = [syncEstado.aviso, 'Para ver Analytics, conecta TikTok Studio (inicia sesión una vez).'].filter(Boolean).join(' ')
           }
+          if (analyticsRes?.sinLeer) syncEstado.aviso = [syncEstado.aviso, `TikTok no mostró Analytics de ${analyticsRes.sinLeer} ${analyticsRes.sinLeer === 1 ? 'video' : 'videos'}; se usa su última lectura, si la hay.`].filter(Boolean).join(' ')
           if (analyticsRes?.cuentaDistinta) syncEstado.aviso = [syncEstado.aviso, analyticsRes.error].filter(Boolean).join(' ')
           if (analyticsRes?.necesitaVerificacion) {
             syncEstado.aviso = [syncEstado.aviso, 'TikTok pidió una verificación: pulsa «Conectar TikTok Studio» y resuélvela en la ventana.'].filter(Boolean).join(' ')
