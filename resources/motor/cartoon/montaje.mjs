@@ -183,7 +183,8 @@ export async function renderizarCartoon({ dir, manifest, runtime, motorDir, send
     const soloVideo = join(trabajo, 'video-solo.mp4')
     const srcHash = await firmaDirectorio(join(dir, 'src'))
     const pubHash = await firmaDirectorio(join(dir, 'public'))
-    const baseCfg = { v: 1, srcHash, pubHash, width: composition.width, height: composition.height, fps: composition.fps, crf: 16 }
+    // v 2: los trozos guardados antes no se revisaban y pueden traer cuadros rotos.
+    const baseCfg = { v: 2, srcHash, pubHash, width: composition.width, height: composition.height, fps: composition.fps, crf: 16 }
     const tomasJson = join(dir, 'tomas.json')
     let rangos = []
     try {
@@ -210,6 +211,7 @@ export async function renderizarCartoon({ dir, manifest, runtime, motorDir, send
     }
     const cacheDir = join(dir, 'render-cache-cartoon')
     let ultimo = 0
+    const rotos = { reparados: [], sinArreglo: [] }
     const resInc = await renderIncremental({
       cacheDir,
       segmentos: rangos,
@@ -229,6 +231,19 @@ export async function renderizarCartoon({ dir, manifest, runtime, motorDir, send
           frameRange: [seg.start, seg.end],
           onProgress: ({ progress }) => { onSegProgress(progress); if (cancelado()) throw new Error('Render cancelado.') }
         })
+      },
+      verificarSegmento: async (seg, segPath) => {
+        const r = await repararCuadrosRotos({
+          video: segPath,
+          trabajo: join(trabajo, `rotos-${seg.id}`),
+          crf: 16,
+          renderCuadro: (localF, output) => {
+            if (cancelado()) throw new Error('Render cancelado.')
+            return renderStill({ serveUrl, composition, browserExecutable, chromiumOptions, puppeteerInstance: navegador, output, frame: seg.start + localF, imageFormat: 'png', overwrite: true })
+          }
+        })
+        rotos.reparados.push(...r.reparados.map((f) => seg.start + f))
+        rotos.sinArreglo.push(...r.sinArreglo.map((f) => seg.start + f))
       }
     })
     terminada(
@@ -238,6 +253,13 @@ export async function renderizarCartoon({ dir, manifest, runtime, motorDir, send
         ? `Render incremental: ${resInc.reutilizados}/${resInc.totalSegmentos} tomas reutilizadas del caché (${resInc.framesRenderizados} cuadros nuevos).`
         : `${composition.durationInFrames} cuadros renderizados.`
     )
+
+    const enSegundos = (lista) => lista.map((f) => `${(f / composition.fps).toFixed(2)} s`).join(', ')
+    herramienta(send, 't_rotos', 'Cuadros rotos', 'verificación en los trozos recién renderizados')
+    terminada(send, 't_rotos', [
+      rotos.reparados.length ? `${rotos.reparados.length} cuadro(s) roto(s) rehecho(s): ${enSegundos(rotos.reparados)}.` : 'Ningún cuadro roto.',
+      ...(rotos.sinArreglo.length ? [`⚠ No se pudieron rehacer: ${enSegundos(rotos.sinArreglo)}.`] : [])
+    ].join('\n'))
 
     // Portada: el cuadro que pida cartoon/portada.json ({"cuadro": n} o {"en": "palabra"}), si no el final del gancho.
     const total = composition.durationInFrames / composition.fps
