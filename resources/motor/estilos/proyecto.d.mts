@@ -1,0 +1,13 @@
+import type { EstiloActivo, EstiloCatalogo, VideoProject, VideoStyleId } from '../../../src/types';
+export function refPaquete(id: string): string;
+export function refVisual(id: string): string;
+export function partirRef(ref: string): { clase: 'fabrica' | 'paquete' | 'visual'; id: string };
+export function estilosDeLegado(p: Partial<VideoProject>): EstiloActivo[];
+export function estilosDe(p: Partial<VideoProject>): EstiloActivo[];
+export function derivarLegado(estilos: EstiloActivo[], motorDe?: (ref: string) => VideoStyleId | undefined): Pick<VideoProject, 'estilo' | 'estiloPropioId' | 'estiloUsuarioId'>;
+export function migrarProyecto(p: VideoProject): VideoProject;
+export function alternarEstilo(estilos: EstiloActivo[], ref: string, version?: string): EstiloActivo[];
+export function hacerPrincipal(estilos: EstiloActivo[], ref: string): EstiloActivo[];
+export function buscarEstilos(catalogo: EstiloCatalogo[], consulta: string): EstiloCatalogo[];
+export function sugerirEstilos(catalogo: EstiloCatalogo[], texto: string, n?: number): EstiloCatalogo[];
+export function mencionesDe(catalogo: EstiloCatalogo[], texto: string): string[];

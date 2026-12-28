@@ -666,10 +666,42 @@ export interface EstiloPropio {
   actualizado?: string;
 }
 
+/** A style active in a project. The first one of the list is the main style. */
+export interface EstiloActivo { id: string; version?: string }
+/** Which style makes a take, who decided it and why. */
+export interface RepartoEstilo { tomaId: string; escenaId?: string; estiloId: string; origen: 'usuario' | 'ia'; motivo?: string }
+/** A style as the catalogue lists it (GET /api/estilos/catalogo). */
+export interface EstiloCatalogo {
+  ref: string;
+  id: string;
+  clase: 'fabrica' | 'paquete' | 'visual';
+  motor: VideoStyleId;
+  motorBase: string;
+  nombre: string;
+  descripcion: string;
+  version: string;
+  categoria: string;
+  palabrasClave: string[];
+  estado: 'borrador' | 'verificado';
+  identidad: { fondo?: string; texto?: string; acento?: string; tipografia?: string };
+  ficha: { paraQue: string; domina: string[]; evita: string };
+  capacidades: string[];
+  skills: string[];
+  mcps: { id: string; tipo: 'trama' | 'externo'; obligatorio: boolean; comando?: string; args?: string[]; secretos?: string[]; herramientas?: string[]; paraQue?: string }[];
+  /** Clips to preview it: samples of the style first, then videos made with it. */
+  muestras: { url: string; titulo?: string }[];
+  /** False while its engine cannot make single takes for a video with several styles. */
+  combinable: boolean;
+  verificacion?: { fecha: string; tema: string; pasa: boolean; motivo?: string };
+}
+
 export interface VideoProject {
   id: string;
   titulo: string;
   estilo: VideoStyleId;
+  /** Active styles, main one first; empty = free creation. The three fields below are derived from it. */
+  estilos?: EstiloActivo[];
+  repartoEstilos?: RepartoEstilo[];
   /** Estilo visual propio del usuario (solo con el motor Flujo): el video usa su look fijo. */
   estiloPropioId?: string;
   /** Laboratorio style package (estilos-usuario/<id>) that directs the production. */

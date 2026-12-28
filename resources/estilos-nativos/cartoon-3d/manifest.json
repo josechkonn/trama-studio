@@ -1,0 +1,68 @@
+{
+  "schemaVersion": 2,
+  "id": "cartoon-3d",
+  "version": "1.0.0",
+  "autor": "TRAMA Studio",
+  "estado": "verificado",
+  "origen": "fabrica",
+  "etapas": [
+    {
+      "nombre": "Idea",
+      "fase": "idea",
+      "listo": "investigacion.md"
+    },
+    {
+      "nombre": "Guion",
+      "fase": "guion",
+      "listo": "guiones/guion.md"
+    },
+    {
+      "nombre": "Voz",
+      "fase": "sonido",
+      "listo": "voz/*"
+    },
+    {
+      "nombre": "Video",
+      "fase": "video",
+      "listo": "video.mp4"
+    },
+    {
+      "nombre": "Entrega",
+      "fase": "entrega",
+      "listo": "entrega.json"
+    }
+  ],
+  "nombre": "Cartoon 3D",
+  "descripcion": "Cuenta una historia con personajes 2D de tinta dentro de un mundo 3D pintado.",
+  "motorBase": "cartoon-3d",
+  "categoria": "animacion",
+  "palabrasClave": [
+    "historia",
+    "personajes",
+    "animado",
+    "cuento",
+    "dibujos"
+  ],
+  "identidad": {
+    "fondo": "#2b4a6b",
+    "texto": "#fff7e6",
+    "acento": "#ffd23f",
+    "tipografia": "Poppins"
+  },
+  "ficha": {
+    "paraQue": "Situaciones, metáforas y momentos con personajes que actúan.",
+    "domina": [
+      "personajes",
+      "mundo 3D pintado",
+      "cámara de cine"
+    ],
+    "evita": "Tablas, cifras largas y texto para leer."
+  },
+  "capacidades": [
+    "personajes"
+  ],
+  "fusion": true,
+  "skills": [
+    "video-cartoon-3d"
+  ]
+}

@@ -1,0 +1,69 @@
+{
+  "schemaVersion": 2,
+  "id": "explicativo-3d",
+  "version": "1.0.0",
+  "autor": "TRAMA Studio",
+  "estado": "verificado",
+  "origen": "fabrica",
+  "etapas": [
+    {
+      "nombre": "Idea",
+      "fase": "idea",
+      "listo": "investigacion.md"
+    },
+    {
+      "nombre": "Guion",
+      "fase": "guion",
+      "listo": "guiones/guion.md"
+    },
+    {
+      "nombre": "Voz",
+      "fase": "sonido",
+      "listo": "voz/*"
+    },
+    {
+      "nombre": "Video",
+      "fase": "video",
+      "listo": "video.mp4"
+    },
+    {
+      "nombre": "Entrega",
+      "fase": "entrega",
+      "listo": "entrega.json"
+    }
+  ],
+  "nombre": "3D Explicativo",
+  "descripcion": "Explica un tema recorriendo modelos 3D con cámara orbital y luz de estudio.",
+  "motorBase": "explicativo",
+  "categoria": "3d",
+  "palabrasClave": [
+    "3d",
+    "modelos",
+    "explicar",
+    "ciencia",
+    "producto"
+  ],
+  "identidad": {
+    "fondo": "#101318",
+    "texto": "#f2f4f7",
+    "acento": "#e5484d",
+    "tipografia": "Inter"
+  },
+  "ficha": {
+    "paraQue": "Objetos, mecanismos y espacios que se entienden mejor viéndolos por dentro o girándolos.",
+    "domina": [
+      "modelos 3D",
+      "cámara orbital",
+      "cortes de objetos"
+    ],
+    "evita": "Historias con personajes que actúan."
+  },
+  "capacidades": [
+    "modelos-3d"
+  ],
+  "fusion": true,
+  "skills": [
+    "video-explicativo",
+    "modelos-3d"
+  ]
+}

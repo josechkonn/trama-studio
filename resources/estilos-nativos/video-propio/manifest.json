@@ -1,0 +1,67 @@
+{
+  "schemaVersion": 2,
+  "id": "video-propio",
+  "version": "1.0.0",
+  "autor": "TRAMA Studio",
+  "estado": "verificado",
+  "origen": "fabrica",
+  "etapas": [
+    {
+      "nombre": "Idea",
+      "fase": "idea",
+      "listo": "investigacion.md"
+    },
+    {
+      "nombre": "Guion",
+      "fase": "guion",
+      "listo": "guiones/guion.md"
+    },
+    {
+      "nombre": "Voz",
+      "fase": "sonido",
+      "listo": "voz/*"
+    },
+    {
+      "nombre": "Video",
+      "fase": "video",
+      "listo": "video.mp4"
+    },
+    {
+      "nombre": "Entrega",
+      "fase": "entrega",
+      "listo": "entrega.json"
+    }
+  ],
+  "nombre": "Video Propio",
+  "descripcion": "Edita tus grabaciones: limpia la voz, corta silencios y añade gráficos y subtítulos.",
+  "motorBase": "video-propio",
+  "categoria": "camara",
+  "palabrasClave": [
+    "cámara",
+    "grabación",
+    "hablar",
+    "edición",
+    "vlog"
+  ],
+  "identidad": {
+    "fondo": "#16181d",
+    "texto": "#ffffff",
+    "acento": "#f59e0b",
+    "tipografia": "Poppins"
+  },
+  "ficha": {
+    "paraQue": "Momentos en que tú hablas a cámara o muestras algo real.",
+    "domina": [
+      "edición de grabaciones",
+      "croquis de tomas"
+    ],
+    "evita": "Tomas para las que no hay grabación."
+  },
+  "capacidades": [
+    "camara"
+  ],
+  "fusion": false,
+  "skills": [
+    "video-propio"
+  ]
+}

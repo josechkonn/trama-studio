@@ -1,0 +1,72 @@
+{
+  "schemaVersion": 2,
+  "id": "motion-flujo",
+  "version": "1.0.0",
+  "autor": "TRAMA Studio",
+  "estado": "verificado",
+  "origen": "fabrica",
+  "etapas": [
+    {
+      "nombre": "Idea",
+      "fase": "idea",
+      "listo": "investigacion.md"
+    },
+    {
+      "nombre": "Guion",
+      "fase": "guion",
+      "listo": "guiones/guion.md"
+    },
+    {
+      "nombre": "Voz",
+      "fase": "sonido",
+      "listo": "voz/*"
+    },
+    {
+      "nombre": "Video",
+      "fase": "video",
+      "listo": "video.mp4"
+    },
+    {
+      "nombre": "Entrega",
+      "fase": "entrega",
+      "listo": "entrega.json"
+    }
+  ],
+  "nombre": "Flujo",
+  "descripcion": "Motion graphics en movimiento continuo: texto cinético, contadores, interfaces y recursos reales.",
+  "motorBase": "flujo",
+  "categoria": "motion",
+  "palabrasClave": [
+    "motion",
+    "texto",
+    "datos",
+    "cifras",
+    "interfaces",
+    "marca"
+  ],
+  "identidad": {
+    "fondo": "#0a0b10",
+    "texto": "#f5f6f8",
+    "acento": "#3ee88a",
+    "tipografia": "Avenir Next"
+  },
+  "ficha": {
+    "paraQue": "Cifras, listas, conceptos, interfaces y frases que deben leerse.",
+    "domina": [
+      "texto cinético",
+      "contadores",
+      "gráficos",
+      "interfaces"
+    ],
+    "evita": "Acción física de personajes."
+  },
+  "capacidades": [
+    "texto",
+    "datos"
+  ],
+  "fusion": true,
+  "skills": [
+    "video-flujo",
+    "motion-video-director"
+  ]
+}

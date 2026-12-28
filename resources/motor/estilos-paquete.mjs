@@ -8,9 +8,12 @@ import { validarPlanificacion } from './plan-escenas/esquema.mjs';
 import { validarComposicion } from './composicion/esquema.mjs';
 import { validarHerramientasEstilo } from './herramientas-estilo.mjs';
 import { validarKit, presetsDeWorkspace } from './kit/catalogo.mjs';
+import { leerCamposV2, validarMcps } from './estilos/contrato.mjs';
 
 export const CARPETA_ESTILOS_USUARIO = 'estilos-usuario';
 export const SCHEMA_VERSION_ESTILO = 1;
+/** Version 2 adds the catalogue fields (estilos/contrato.mjs). A package keeps the version it was written with. */
+export const VERSIONES_ESQUEMA = [1, 2];
 export const MOTORES_BASE = [
   'flujo',
   'cartoon-3d',
@@ -76,8 +79,8 @@ export function validarManifiestoEstilo(entrada = {}) {
   const m = entrada && typeof entrada === 'object' ? entrada : {};
 
   const schemaVersion = Number(m.schemaVersion || SCHEMA_VERSION_ESTILO);
-  if (schemaVersion !== SCHEMA_VERSION_ESTILO) {
-    problemas.push(`Versión de esquema no soportada (${schemaVersion}); esperada ${SCHEMA_VERSION_ESTILO}.`);
+  if (!VERSIONES_ESQUEMA.includes(schemaVersion)) {
+    problemas.push(`Versión de esquema no soportada (${schemaVersion}); se admiten ${VERSIONES_ESQUEMA.join(' y ')}.`);
   }
 
   const id = String(m.id || '').trim();
@@ -136,7 +139,7 @@ export function validarManifiestoEstilo(entrada = {}) {
   };
 
   const manifest = {
-    schemaVersion: SCHEMA_VERSION_ESTILO,
+    schemaVersion: schemaVersion === 2 ? 2 : SCHEMA_VERSION_ESTILO,
     id,
     nombre,
     descripcion,
@@ -151,7 +154,8 @@ export function validarManifiestoEstilo(entrada = {}) {
     activo: typeof m.activo === 'boolean' ? m.activo : undefined,
     googleFlow: typeof m.googleFlow === 'boolean' ? m.googleFlow : undefined,
     creado: m.creado,
-    actualizado: m.actualizado
+    actualizado: m.actualizado,
+    ...(schemaVersion === 2 ? leerCamposV2(m, problemas) : {})
   };
 
   return { valido: problemas.length === 0, problemas, manifest };
@@ -196,7 +200,12 @@ export function leerKitDeSync(dir) {
 
 // `estricto`: styles being built in the Laboratorio must declare their interface and ship their own planning rules;
 // old and imported styles keep both files optional.
-export function verificarEstiloNativo({ manifest, skillMd = '', archivos = [], interfaz = null, planificacion = null, composicion = null, herramientas = null, kit = null, presetsKit = undefined, estricto = false } = {}) {
+export function leerMcpsDeSync(dir) {
+  const ruta = join(dir, 'mcps.json');
+  return existsSync(ruta) ? parsearInterfaz(readFileSync(ruta, 'utf8')) : null;
+}
+
+export function verificarEstiloNativo({ manifest, skillMd = '', archivos = [], interfaz = null, planificacion = null, composicion = null, herramientas = null, kit = null, presetsKit = undefined, mcps = null, estricto = false } = {}) {
   const errores = [];
   const avisos = [];
   const checks = [];
@@ -328,6 +337,12 @@ export function verificarEstiloNativo({ manifest, skillMd = '', archivos = [], i
     });
   }
 
+  if (mcps !== null && mcps !== undefined) {
+    const vm = mcps === INTERFAZ_INVALIDA ? { valido: false, problemas: ['no es un JSON válido.'], mcps: [] } : validarMcps(mcps);
+    if (!vm.valido) errores.push(...vm.problemas.map((p) => `mcps.json: ${p}`));
+    checks.push({ nombre: 'Servidores MCP', ok: vm.valido, detalle: vm.valido ? `${vm.mcps.length} declarados` : vm.problemas[0] });
+  }
+
   const containsCode = Boolean(manifest?.containsCode) || detectaCodigoEnRutas(rutas);
   if (containsCode) {
     avisos.push('Este estilo incluye código o plantillas personalizadas (containsCode: true). Al importarse pedirá confirmación explícita.');
@@ -410,7 +425,7 @@ export async function guardarEstiloUsuario(ws, { manifest, skillMd = '', archivo
   await fs.writeFile(join(dir, 'SKILL.md'), String(skillMd || ''), 'utf8');
   await fs.writeFile(join(dir, 'manifest.json'), JSON.stringify(finalManifest, null, 2), 'utf8');
 
-  const verificacion = verificarEstiloNativo({ manifest: finalManifest, skillMd, archivos: todasRutas, interfaz: await leerInterfazDe(dir), planificacion: leerPlanificacionDeSync(dir), composicion: leerComposicionDeSync(dir), herramientas: leerHerramientasDeSync(dir), kit: leerKitDeSync(dir) });
+  const verificacion = verificarEstiloNativo({ manifest: finalManifest, skillMd, archivos: todasRutas, interfaz: await leerInterfazDe(dir), planificacion: leerPlanificacionDeSync(dir), composicion: leerComposicionDeSync(dir), herramientas: leerHerramientasDeSync(dir), kit: leerKitDeSync(dir), mcps: leerMcpsDeSync(dir) });
   return { manifest: finalManifest, skillMd: String(skillMd || ''), archivos: todasRutas, verificacion };
 }
 
@@ -445,7 +460,7 @@ export async function leerEstiloUsuario(ws, id) {
   const herrCruda = leerHerramientasDeSync(dir);
   const kitCrudo = leerKitDeSync(dir);
   const presetsKit = kitCrudo && kitCrudo !== INTERFAZ_INVALIDA ? await presetsDeWorkspace(ws) : undefined;
-  const verificacion = verificarEstiloNativo({ manifest, skillMd, archivos, interfaz: leida, planificacion: planCruda, composicion: compCruda, herramientas: herrCruda, kit: kitCrudo, presetsKit });
+  const verificacion = verificarEstiloNativo({ manifest, skillMd, archivos, interfaz: leida, planificacion: planCruda, composicion: compCruda, herramientas: herrCruda, kit: kitCrudo, presetsKit, mcps: leerMcpsDeSync(dir) });
   const interfaz = leida === INTERFAZ_INVALIDA ? null : leida;
   const planificacion = planCruda && planCruda !== INTERFAZ_INVALIDA ? validarPlanificacion(planCruda, { archivos }).planificacion : null;
   const composicion = compCruda && compCruda !== INTERFAZ_INVALIDA ? validarComposicion(compCruda, { archivos }).composicion : null;
