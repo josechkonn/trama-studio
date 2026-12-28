@@ -99,8 +99,11 @@ export function crearFusion({ dirFor, motorDir, runtime, transcribe, resolver, e
       const titulo = String(body.title || 'Video').slice(0, 200)
       const nombres = Object.fromEntries(estilos.map((e) => [e.ref, e.nombre]))
       const notas = body.regenerate && Array.isArray(body.steeredNotes) ? body.steeredNotes.filter(Boolean) : []
-      const base = { motorDir, runtime: runtime(), formato, titulo, signal }
-      const hechos = await Promise.allSettled([...usados].map(async (id) => {
+      // One style that cannot finish means no video: the others stop instead of working for nothing.
+      const parar = new AbortController(), comunSignal = AbortSignal.any([signal, parar.signal].filter(Boolean))
+      let causa = null
+      const base = { motorDir, runtime: runtime(), formato, titulo, signal: comunSignal }
+      const hechos = await Promise.allSettled([...usados].map((id) => (async () => {
         const c = contextos.get(id), estilo = estilos.find((e) => e.ref === id)
         const local = lineaDeEstilo(linea, tramos, id)
         const encargo = crearEncargo({ estilo: c, local, tomas, reparto, formato, titulo, nombres, grabaciones: await materialDe({ estilo, body }) })
@@ -108,9 +111,9 @@ export function crearFusion({ dirFor, motorDir, runtime, transcribe, resolver, e
         await fs.mkdir(c.carpeta, { recursive: true })
         const suyas = notas.filter((n) => estilosDelCambio(n, { estilos, reparto, escenas }).has(id))
         const r = await autorarEstilo({
-          estilo, adaptador: c.adaptador, encargo, local, carpeta: c.carpeta, motorDir, notas: suyas, investigacion: body.researchPath || null, signal,
+          estilo, adaptador: c.adaptador, encargo, local, carpeta: c.carpeta, motorDir, notas: suyas, investigacion: body.researchPath || null, signal: comunSignal,
           promptBase: await promptBase({ estilo, body }),
-          escribir: ({ prompt, carpeta }) => escribir({ estilo, prompt, carpeta, body, signal, onEvent: (ev) => { registro.ver(ev); aviso(ev) } }),
+          escribir: ({ prompt, carpeta }) => escribir({ estilo, prompt, carpeta, body, signal: comunSignal, onEvent: (ev) => { registro.ver(ev); aviso(ev) } }),
           probar: () => c.adaptador.preparar({ dir: c.propio, carpeta: c.carpeta, local, send: aviso, ...base })
         })
         const archivo = join(c.propio, 'herramientas.json')
@@ -118,9 +121,8 @@ export function crearFusion({ dirFor, motorDir, runtime, transcribe, resolver, e
         await guardar(archivo, uso)
         if (r.avisos.length) onEvent({ type: 'tool_progress', toolId: 't_linea', message: `${c.nombre}: ${r.avisos.slice(0, 3).join(' · ')}` })
         return { id, uso, avisos: r.avisos }
-      }))
-      const roto = hechos.find((h) => h.status === 'rejected')
-      if (roto) throw roto.reason
+      })().catch((e) => { causa ??= e; parar.abort(); throw e })))
+      if (causa) throw causa
 
       const comun = resolverComun({ estilos: estilos.map((e) => ({ id: e.ref, comun: e.comun })), proyecto: body.subtitulos ? { subtitulos: { activo: true, ...(typeof body.subtitulos === 'object' ? body.subtitulos : {}) } } : {} })
       const manifest = {

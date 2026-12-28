@@ -87,6 +87,18 @@ test('a rejected delivery goes back with its reason and never becomes another st
   } finally { await m.fin() }
 })
 
+test('when one style cannot finish, the others stop and the reason is the one that failed', async () => {
+  let parado = false
+  const m = await mesa({ escribir: async ({ estilo, carpeta, signal }) => {
+    if (estilo.id === 'b') return fs.writeFile(join(carpeta, 'obra.json'), JSON.stringify({ rota: true }))
+    await new Promise((ok, mal) => { const t = setTimeout(ok, 8000); signal.addEventListener('abort', () => { clearTimeout(t); parado = true; mal(new Error('parado')) }) })
+  } })
+  try {
+    await assert.rejects(m.fusion.prepare(m.body), /Beta no pudo terminar/)
+    assert.ok(parado)
+  } finally { await m.fin() }
+})
+
 test('missing styles, missing voice and simultaneous runs are explained', async () => {
   const m = await mesa()
   try {

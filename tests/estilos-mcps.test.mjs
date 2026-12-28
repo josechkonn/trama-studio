@@ -5,6 +5,7 @@ import fs from 'node:fs/promises'
 import os from 'node:os'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
+import { crearFiltro } from '../resources/motor/estilos/mcp-externo.mjs'
 import { conectarMcps, crearAlmacenMcp, huellaMcp, pendientesMcp } from '../resources/motor/estilos/mcps.mjs'
 
 const SERVIDOR = `const {createInterface}=require('readline');createInterface({input:process.stdin}).on('line',l=>{const m=JSON.parse(l);const r=x=>console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:x}));
@@ -62,6 +63,29 @@ test('the AI only sees declared tools and never the key', () => conDir(async (d)
     const r = JSON.parse((await pedir(3, 'tools/call', { name: 'buscar' })).result.content[0].text)
     assert.deepEqual(r, { clave: '•••', otra: null, ajena: null })
   } finally { hijo.kill() }
+}))
+
+test('only declared tools get through, whatever way they are asked for', () => {
+  const f = crearFiltro({ herramientas: ['buscar'] })
+  for (const method of ['resources/read', 'resources/list', 'prompts/get', 'completion/complete']) assert.equal(f.alServidor({ id: 1, method }).responde?.error.code, -32601, method)
+  const lote = f.alServidor([{ id: 2, method: 'tools/call', params: { name: 'borrar_todo' } }])
+  assert.ok(lote.responde && !lote.pasa)
+  for (const m of [{ id: 3, method: 'initialize' }, { id: 4, method: 'ping' }, { method: 'notifications/initialized' }, { id: 5, result: {} }, { id: 6, method: 'tools/call', params: { name: 'buscar' } }]) assert.deepEqual(f.alServidor(m), { pasa: m })
+  assert.deepEqual(JSON.parse(f.aLaIA({ id: 3, result: { capabilities: { tools: {}, resources: {}, prompts: {} } } })).result.capabilities, { tools: {} })
+})
+
+test('the last answer arrives even if the server ends right after it', () => conDir(async (d) => {
+  const grande = `process.stdin.once('data',()=>{process.stdout.write(JSON.stringify({jsonrpc:'2.0',id:1,result:'x'.repeat(400000)})+'\\n',()=>process.exit(3))})`
+  const a = crearAlmacenMcp(d), m0 = mcp({ args: ['-e', grande], secretos: [] })
+  a.permitir('a', '1.0.0', m0)
+  const { mcpExtra: [m] } = conectarMcps([estilo('a', m0)], a)
+  const hijo = spawn(m.command, m.args, { env: { ...process.env, ...m.env } })
+  let salida = ''
+  hijo.stdout.on('data', (x) => { salida += x })
+  hijo.stdin.write('{"jsonrpc":"2.0","id":1,"method":"ping"}\n')
+  const codigo = await new Promise((ok) => hijo.on('close', ok))
+  assert.equal(codigo, 3)
+  assert.equal(JSON.parse(salida).result.length, 400000)
 }))
 
 test('the server refuses to start if the permission was removed', () => conDir(async (d) => {
