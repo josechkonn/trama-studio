@@ -8166,7 +8166,7 @@ ${(data.idea.cifrasClave || []).map(c => `- **${c.dato}**: ${c.valor} (${c.fuent
     const pythonBin = pythonCandidates.find(p => p && existsSync(p)) || TRAMA_PYTHON_BIN;
 
     // 1. Normalización fonética con cifras.py (Punto 6)
-    const cifrasScript = join(__dirname, 'scripts', 'cifras.py');
+    const cifrasScript = resolveExternalPath('scripts', 'cifras.py');
     if (existsSync(cifrasScript)) {
       try {
         await execFileAsync(pythonBin, ['-B', cifrasScript, guionPath, subtitulosPath]);
@@ -8177,7 +8177,7 @@ ${(data.idea.cifrasClave || []).map(c => `- **${c.dato}**: ${c.valor} (${c.fuent
     }
 
     // 2. Descarga de logos vectoriales / 256px y hoja de contactos con logos.py (Puntos 10 y 11)
-    const logosScript = join(__dirname, 'scripts', 'logos.py');
+    const logosScript = resolveExternalPath('scripts', 'logos.py');
     const marcas = Array.from(new Set(
       (data.guion.escenas || [])
         .map(e => e.logo)
