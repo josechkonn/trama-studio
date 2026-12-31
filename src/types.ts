@@ -91,6 +91,8 @@ export interface CreadorAnalisisEstado {
   resumen: string;
   aviso: string;
   conIA: boolean;
+  /** No AI was connected: the interface offers to connect one. */
+  sinIA?: boolean;
   terminado: string | null;
 }
 

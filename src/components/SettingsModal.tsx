@@ -58,6 +58,8 @@ interface SettingsModalProps {
   selectedModel: string;
   setSelectedModel: (m: string) => void;
   initialSection?: SettingsSection;
+  /** Changes each time a section is asked for, even the same one. */
+  pedido?: number;
   onOpenMemoria?: (fullscreen?: boolean) => void;
 }
 
@@ -336,6 +338,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   selectedModel,
   setSelectedModel,
   initialSection,
+  pedido,
   onOpenMemoria
 }) => {
   const safeInitialSection = (s?: Section): Section => {
@@ -363,7 +366,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   useEffect(() => {
     if (isOpen && initialSection) setSection(safeInitialSection(initialSection));
-  }, [isOpen, initialSection]);
+  }, [isOpen, initialSection, pedido]);
 
   const t = palette(darkMode);
 
@@ -435,6 +438,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   // ---------- Antigravity ----------
   const [agyCuentas, setAgyCuentas] = useState<AntigravityCuenta[]>([]);
+  const [agySesionCli, setAgySesionCli] = useState(false);
   const [agyCuentaActiva, setAgyCuentaActiva] = useState<string>('');
   const [agyModels, setAgyModels] = useState<CodexModel[]>([]);
   const [agyTier, setAgyTier] = useState<{ id: string; name: string } | null>(null);
@@ -468,6 +472,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       const data = await (await fetch(`${API}/api/antigravity/cuentas`)).json();
       if (data.success) {
         setAgyCuentas(data.cuentas || []);
+        setAgySesionCli(Boolean(data.sesionCli));
         setAgyCuentaActiva(data.activa || '');
         if (Array.isArray(data.models)) setAgyModels(data.models);
         if (data.tier !== undefined) setAgyTier(data.tier);
@@ -523,7 +528,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         if (Array.isArray(data.models)) setAgyModels(data.models);
         if (data.tier !== undefined) setAgyTier(data.tier);
         window.dispatchEvent(new Event('trama-antigravity-updated'));
-        flash('Sesión del IDE de Antigravity vinculada.');
+        setAgySesionCli(Boolean(data.sesionCli));
+        setOauthFeedback(data.cuentas?.length
+          ? { ok: true, text: 'Sesión vinculada.' }
+          : data.sesionCli
+            ? { ok: true, text: 'Encontramos la sesión de agy en este equipo. Ya puedes usarla.' }
+            : { ok: false, text: 'No encontramos ninguna sesión de Antigravity abierta. Pulsa «Conectar cuenta de Google».' });
+      } else {
+        setOauthFeedback({ ok: false, text: data.error || 'No se pudo buscar la sesión.' });
       }
     } catch (e) {
       console.error('Error vinculando IDE:', e);
@@ -879,7 +891,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     <Icon className="w-4 h-4 flex-shrink-0" />
                     <span className="flex-1 text-left truncate">{label}</span>
                     {badge && <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />}
-                    {id === 'antigravity' && agyCuentas.length > 0 && <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />}
+                    {id === 'antigravity' && (agyCuentas.length > 0 || agySesionCli) && <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />}
                     {id === 'codex' && codexConectado && <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />}
                     {id === 'claude' && claudeConectado && <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />}
                     {id === 'tripo3d' && tripoConfig.enabled && <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />}
@@ -1156,7 +1168,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   {agyCuentas.length === 0 && (
                     <div className="px-4 py-6 text-center space-y-3">
                       <p className={`text-[13px] ${t.muted}`}>
-                        {cargandoAgyCuentas ? 'Buscando cuentas…' : 'Sin cuenta conectada.'}
+                        {cargandoAgyCuentas ? 'Buscando cuentas…' : agySesionCli ? 'En uso: la sesión de agy en este equipo. Conecta una cuenta si quieres ver su cuota o usar varias.' : 'Sin cuenta conectada.'}
                       </p>
                       <div className="flex flex-wrap items-center justify-center gap-2">
                         <button type="button" onClick={handleIniciarOAuth} disabled={conectandoOAuth || cargandoAgyCuentas} className={btnPrimary}>
@@ -2124,7 +2136,7 @@ const ComponentesOpcionalesCard: React.FC<{ t: Theme; btnGhost: string; darkMode
     return () => window.clearInterval(id);
   }, []);
 
-  const instalar = async (id: 'reaVideo' | 'voiceStudio') => {
+  const instalar = async (id: 'transcripcion' | 'reaVideo' | 'voiceStudio') => {
     setCargando(true);
     try {
       await fetch(`${API}/api/piezas/${id}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
@@ -2136,9 +2148,36 @@ const ComponentesOpcionalesCard: React.FC<{ t: Theme; btnGhost: string; darkMode
 
   const rea = piezas?.reaVideo;
   const vs = piezas?.voiceStudio;
+  const voz = piezas?.transcripcion;
+  const avance = voz?.instalacion?.progreso;
 
   return (
-    <Group t={t} title="Componentes opcionales" footer="Se instalan bajo demanda fuera del instalador base para mantener la app ligera.">
+    <Group t={t} title="Componentes" footer="Se instalan bajo demanda fuera del instalador base para mantener la app ligera.">
+      <Row
+        t={t}
+        title="Transcripción de voz (Parakeet)"
+        hint={
+          voz?.instalacion?.activa
+            ? avance?.total ? `Descargando ${Math.round(avance.bajados / 1048576)} de ${Math.round(avance.total / 1048576)} MB…` : 'Comprobando los archivos…'
+            : voz?.estado?.disponible === false
+              ? 'No está disponible en este equipo.'
+              : voz?.instalacion?.error
+                ? `Error: ${voz.instalacion.error}`
+                : voz?.estado?.listo
+                  ? 'Sincroniza la voz con las escenas. Si falla, repárala aquí.'
+                  : 'Falta o quedó a medias (~640 MB).'
+        }
+      >
+        {voz?.instalacion?.activa ? (
+          <span className={`inline-flex items-center gap-1.5 text-xs ${t.muted}`}>
+            <Loader2 className="w-3.5 h-3.5 animate-spin" /> Reparando
+          </span>
+        ) : voz?.estado && voz.estado.disponible !== false && (
+          <button type="button" onClick={() => instalar('transcripcion')} disabled={cargando} className={btnGhost}>
+            <Download className="w-3.5 h-3.5 inline mr-1" /> {voz.estado.listo ? 'Reparar' : 'Instalar'}
+          </button>
+        )}
+      </Row>
       <Row
         t={t}
         title="Análisis de video (rea-video)"

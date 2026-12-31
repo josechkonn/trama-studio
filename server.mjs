@@ -87,6 +87,7 @@ import { conTikTok, mcpCreador } from './resources/motor/creador/creador-mcp.mjs
 import { conImagenesWeb } from './resources/motor/imagenes-web.mjs';
 import { mcpVoz } from './resources/motor/voz-mcp.mjs';
 import { proveedoresIA } from './resources/motor/proveedores-ia.mjs';
+import { crearRegistroSinIA, errorSinIA, esSinIA, primeraIAQueResponda } from './resources/motor/falta-ia.mjs';
 import { crearConsumo } from './resources/motor/consumo.mjs';
 import { registrarPublicacion } from './resources/motor/publicar/rutas.mjs';
 import { buildCreadorRecomendacionPrompt, evaluarAprobacionCreador, parseRecomendacionCreador, seccionModoCreador } from './resources/motor/creador/prompt.mjs';
@@ -777,6 +778,9 @@ const motorCreador = crearMotorCreador(APP_SUPPORT, {
 });
 
 proveedoresIA.registrarRutas(app);
+// Something the user asked for needed an AI that is not connected: the interface offers to connect it.
+const registroSinIA = crearRegistroSinIA();
+app.get('/api/ia/falta', (_req, res) => res.json({ success: true, ...registroSinIA.leer() }));
 const consumo = crearConsumo({ dir: join(APP_SUPPORT, 'data') });
 app.get('/api/consumo/:id', (req, res) => res.json({ success: true, consumo: consumo.resumen(req.params.id) }));
 registrarPublicacion(app, {
@@ -924,7 +928,7 @@ async function pedirIACreador(texto, { modelo = '', etiqueta = 'nicho' } = {}) {
     const r = await ejecutarAcp({
       projectId: `creador-${etiqueta}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       model: resolveAgyModel(model).baseModel, effort: 'medium', text: texto,
-      customWorkspacePath: carpeta, promptTimeoutMs: 4 * 60 * 1000
+      customWorkspacePath: carpeta, promptTimeoutMs: 4 * 60 * 1000, sinAvisoIA: true
     });
     const json = extractJsonFromText(r?.chatText || '');
     if (!json) throw new Error('La IA no devolvió una respuesta válida.');
@@ -933,22 +937,13 @@ async function pedirIACreador(texto, { modelo = '', etiqueta = 'nicho' } = {}) {
   const carpeta = carpetaAnalisisNicho(workspaceConfig.rootPath || getDefaultWorkspace());
   await fs.mkdir(carpeta, { recursive: true });
   const codex = async () => (await (await fetch(`http://127.0.0.1:${PORT}/api/codex/status`)).json()).models?.[0]?.id;
-  let primerError = null;
-  const probados = new Set();
-  for (const opcion of [modelo || null, 'gemini-3.8-flash', 'claude-code:default', codex]) {
-    try {
-      const model = typeof opcion === 'function' ? await opcion() : opcion;
-      if (!model || probados.has(model)) continue;
-      probados.add(model);
-      // Antigravity without a session waits minutes for a login nobody asked for.
-      if (!isCodexModel(model) && !isClaudeCodeModel(model)) {
-        const listado = await gestorCuentas.listarCuentas().catch(() => null);
-        if (listado && !listado.cuentas?.length) throw new Error('Antigravity no tiene ninguna cuenta conectada.');
-      }
-      return await intentar(model);
-    } catch (e) { primerError ||= e; }
+  try {
+    return await primeraIAQueResponda([modelo, 'gemini-3.8-flash', 'claude-code:default', codex], intentar);
+  } catch (error) {
+    // The weekly learning runs on its own: only what the user asked for offers to connect an AI.
+    if (etiqueta !== 'mejora') registroSinIA.anotar(error);
+    throw error;
   }
-  throw primerError || new Error('No hay ninguna IA conectada.');
 }
 
 const analisisCuentas = crearAnalisisCuentas({
@@ -1444,7 +1439,7 @@ app.post('/api/antigravity/comprobar-cuota', async (req, res) => {
 
 app.post('/api/antigravity/vincular-ide', async (req, res) => {
   try {
-    await gestorCuentas.sincronizarCuentasLocales();
+    await gestorCuentas.conectada();
     const listado = await gestorCuentas.listarCuentas({ refrescar: true });
     res.json({ success: true, ...listado });
   } catch (err) {
@@ -4090,7 +4085,16 @@ app.get('/api/tripo/task/:taskId', async (req, res) => {
 });
 
 // Resolver modelos 3D volumétricos para escenas de Remotion durante la etapa de video
-async function ejecutarAcp(body,onEvent=()=>{},res=null,validateResponse=null,{keepOpen=false,reanudar=null,onSession=null}={}) {
+async function ejecutarAcp(body,...resto) {
+  try { return await ejecutarTurnoIA(body,...resto); }
+  catch(error) {
+    // Antigravity says it this way when the saved session no longer works.
+    if(!esSinIA(error)&&/^Authentication required/i.test(String(error?.message)))error=Object.assign(errorSinIA('antigravity','Tu sesión de Google caducó. Conéctala de nuevo en Opciones → Antigravity.'),{cause:error});
+    if(!body.sinAvisoIA)registroSinIA.anotar(error);
+    throw error;
+  }
+}
+async function ejecutarTurnoIA(body,onEvent=()=>{},res=null,validateResponse=null,{keepOpen=false,reanudar=null,onSession=null}={}) {
   const projectId=body.projectId || 'default';
   // Un emoji partido al recortar un título (medio par sustituto) hace que Antigravity responda «Internal error».
   if(typeof body.text==='string')body={...body,text:body.text.toWellFormed()};
@@ -4144,6 +4148,8 @@ async function ejecutarAcp(body,onEvent=()=>{},res=null,validateResponse=null,{k
   try {
     await fs.mkdir(cwd,{recursive:true});
     const runSession = isClaudeCodeModel(body.model) ? runClaudeCodeSession : isCodexModel(body.model) ? runCodexSession : runAcpSession;
+    // Without a session Antigravity waits minutes for a login nobody asked for.
+    if(runSession===runAcpSession&&!process.env.TRAMA_ACP_BIN&&!(await gestorCuentas.conectada().catch(()=>true)))throw errorSinIA('antigravity','Conecta tu cuenta de Google en Opciones → Antigravity.');
     const correr = async () => { const inicio=Date.now(); let r; try { r=await runSession({cwd,onRateLimit:claudeCode.recordLimit,binary:TRAMA_ACP_BIN,model:body.model,effort:body.effort,
       userPrompt:body.text,instructions:TRAMA_INSTRUCCIONES,images:body.images||[],signal:body.signal ? AbortSignal.any([controller.signal,body.signal]) : controller.signal,
       promptTimeoutMs:body.promptTimeoutMs,maxTurns:body.maxTurns,mcpExtra:body.mcpExtra||[],keepOpen,reanudar,

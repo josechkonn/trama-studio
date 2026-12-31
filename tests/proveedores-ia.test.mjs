@@ -72,3 +72,8 @@ test('el entorno va al proveedor y aparta la sesión de Claude del usuario', con
   assert.equal(buildClaudeQueryOptions({ ...base, env }).env, env);
   assert.ok(!('env' in buildClaudeQueryOptions(base)), 'con Claude nada cambia');
 }));
+
+test('un programa de este equipo no tiene clave: su error no habla de ella', conCarpeta(async (dir) => {
+  const ia = crearProveedoresIA({ dir, fetchImpl: async () => respuesta({ error: 'modelo no cargado' }) });
+  await assert.rejects(ia.conectar('ollama', ''), (e) => /Ollama/.test(e.message) && !/clave/.test(e.message));
+}));

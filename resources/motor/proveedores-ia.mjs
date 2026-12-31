@@ -7,6 +7,7 @@ import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { appDataDir } from './plataforma.mjs';
 import { escribirPrivado, leerJson } from './json-privado.mjs';
+import { errorSinIA } from './falta-ia.mjs';
 
 const PREFIJO = 'claude-code:@';
 const bearer = (clave) => ({ Authorization: `Bearer ${clave}` });
@@ -67,7 +68,7 @@ const crearPedir = (fetchImpl, { nombre, local }) => async (url, headers = {}) =
   const datos = await r.json().catch(() => null);
   if (!r.ok) throw new Error(MOTIVOS[r.status] || `${nombre} contestó con el código ${r.status}.`);
   // Some answer 200 with the error inside.
-  if (!datos || datos.success === false || datos.error) throw new Error(datos ? MOTIVOS[401] : `${nombre} no dio una respuesta válida.`);
+  if (!datos || datos.success === false || datos.error) throw new Error(datos && !local ? MOTIVOS[401] : `${nombre} no dio una respuesta válida.`);
   return datos;
 };
 
@@ -130,7 +131,7 @@ export function crearProveedoresIA({ dir = join(appDataDir(), 'data'), fetchImpl
   function entorno(model, env = process.env) {
     const { proveedor, modelo } = leerModeloExterno(model);
     const p = definicion(proveedor), c = leer()[proveedor];
-    if (!c) throw new Error(`Conecta ${p.nombre} en Ajustes → Más IA.`);
+    if (!c) throw errorSinIA('otras-ia', `Conecta ${p.nombre} en Opciones → Más IA.`);
     const { CLAUDE_CODE_OAUTH_TOKEN, CLAUDE_CODE_USE_BEDROCK, CLAUDE_CODE_USE_VERTEX, ...limpio } = env;
     return {
       ...limpio,

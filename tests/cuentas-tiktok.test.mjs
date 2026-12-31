@@ -1,3 +1,4 @@
+import { errorSinIA } from '../resources/motor/falta-ia.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -200,7 +201,21 @@ test('without AI the niche comes from the creator text and hashtags, and it says
   assert.deepEqual(nicho.hashtags, ['#cocina'])
   assert.ok(nicho.keywords.length)
   assert.equal(nicho.descripcion, 'Recetas baratas')
-  assert.match(analisis.estado().aviso, /conecta una IA/)
+  assert.match(analisis.estado().aviso, /sin conexión.*Vuelve a analizar/)
+  assert.equal(analisis.estado().sinIA, false, 'there is an AI, it only failed')
+})
+
+test('with no AI connected the analysis finishes, says so and lets the interface offer to connect one', async () => {
+  const { app } = dosCuentas()
+  config.guardarConfigCreador({ nicho: { nombre: 'Mío', keywords: [], hashtags: [], descripcion: '' } }, app)
+  const pedirIA = async () => { throw errorSinIA('', 'No hay ninguna IA conectada.') }
+  const analisis = crearAnalisisCuentas({ appSupport: app, motor: motorFalso(app, { videos: SEIS }), pedirIA })
+  await analisis.analizar({ relato: 'Recetas baratas' })
+  assert.equal(analisis.estado().sinIA, true)
+  assert.match(analisis.estado().aviso, /Conecta una y vuelve a analizar/)
+  assert.ok(config.leerConfigCreador(app).nicho.keywords.length)
+  await analisis.analizar({ correccion: 'para principiantes' })
+  assert.match(analisis.estado().pasos.find((p) => p.clave === 'nicho').detalle, /Conecta una IA/)
 })
 
 test('answers of the AI are cut down to known fields', () => {

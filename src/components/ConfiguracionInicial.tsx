@@ -124,7 +124,7 @@ export const ConfiguracionInicial: React.FC<Props> = ({ darkMode, onTerminar }) 
       setCuentas({
         claude: Boolean(cl?.success && cl.account),
         codex: Boolean(cx?.success && cx.account),
-        antigravity: ag?.success && Array.isArray(ag.cuentas) ? ag.cuentas.map((c: any) => c.email).filter(Boolean) : []
+        antigravity: ag?.sesionCli ? ['Sesión de agy en este equipo'] : ag?.success && Array.isArray(ag.cuentas) ? ag.cuentas.map((c: any) => c.email).filter(Boolean) : []
       });
       enCurso = false;
     };
@@ -395,7 +395,7 @@ export const ConfiguracionInicial: React.FC<Props> = ({ darkMode, onTerminar }) 
             </li>
           ))}
         </ul>
-        {sinCuentas && <p style={{ ...parrafo, fontSize: 12, color: TRAMA_THEME.semantic.warning, marginTop: 10 }}>Conecta al menos una cuenta de IA en Opciones para que el Director pueda trabajar.</p>}
+        {sinCuentas && <p style={{ ...parrafo, fontSize: 12, color: TRAMA_THEME.semantic.warning, marginTop: 10 }}>El Director necesita una IA para trabajar. <button type="button" onClick={() => setPaso(4)} style={{ fontWeight: 600, textDecoration: 'underline' }}>Conectar una IA</button></p>}
         {avisoServidor}
         <p style={{ ...etiqueta, marginTop: 16 }}>Cómo empezar</p>
         <ul style={{ ...parrafo, marginTop: 6, paddingLeft: 18, listStyle: 'disc' }}>

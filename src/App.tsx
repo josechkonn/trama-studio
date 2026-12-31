@@ -1,5 +1,6 @@
 import { AvisoActualizacion } from './components/Actualizaciones';
 import { AvisoPublicar } from './components/AvisoPublicar';
+import { ConectarIA } from './components/ConectarIA';
 import React, { useState, useEffect, useCallback } from 'react';
 import {
   extraerAvances,
@@ -147,6 +148,8 @@ export const App: React.FC = () => {
   // Opciones mounts the first time it opens (its status requests no longer run at every start) and then stays.
   const [opcionesMontadas, setOpcionesMontadas] = useState(false);
   useEffect(() => { if (isSettingsOpen) setOpcionesMontadas(true); }, [isSettingsOpen]);
+  /** Counts the requests, so asking for the same section again also goes to it. */
+  const [pedidoAjustes, setPedidoAjustes] = useState(0);
   const [settingsInitialSection, setSettingsInitialSection] = useState<SettingsSection | undefined>(undefined);
   const [creadorPorDefecto, setCreadorPorDefecto] = useState(false);
   const [cuentasCreador, setCuentasCreador] = useState<CreadorCuenta[]>([]);
@@ -193,6 +196,7 @@ export const App: React.FC = () => {
 
   const openSettingsAt = (sec?: SettingsSection) => {
     setSettingsInitialSection(sec);
+    setPedidoAjustes((n) => n + 1);
     setIsSettingsOpen(true);
   };
   // Control por proyecto para permitir múltiples chats/generaciones simultáneas y navegar libremente por la app.
@@ -2633,6 +2637,7 @@ export const App: React.FC = () => {
 
       <AvisoActualizacion />
       <AvisoPublicar />
+      <ConectarIA onAbrir={openSettingsAt} />
 
       {/* Modal Completo de Opciones & Configuración de Conexiones (se monta al abrirlo la primera vez) */}
       {opcionesMontadas && (
@@ -2644,6 +2649,7 @@ export const App: React.FC = () => {
         selectedModel={selectedModel}
         setSelectedModel={handleSetSelectedModel}
         initialSection={settingsInitialSection}
+        pedido={pedidoAjustes}
         onOpenMemoria={() => {
           setIsSettingsOpen(false);
           setActiveTab('memoria');

@@ -1,4 +1,5 @@
 import { useCodex, useAntigravity, effortLabel, type CodexModel } from '../hooks/useCodex';
+import { motorDeError, pedirConectarIA } from './ConectarIA';
 import { useClaudeCode } from '../hooks/useClaudeCode';
 import { useOtrasIA, nombreCortoModelo } from '../hooks/useOtrasIA';
 import { animateCanvas } from '../canvasAnimation';
@@ -2518,6 +2519,10 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                             {msg.turnEnd?.error || 'Se produjo un fallo o corte en la generación.'}
                           </span>
                         </div>
+                        {/Opciones → (Antigravity|Claude|Codex|Más IA)/.test(msg.turnEnd?.error || '') && (
+                          <button type="button" onClick={() => pedirConectarIA(motorDeError(msg.turnEnd?.error))}
+                            className="flex-shrink-0 px-3 py-1.5 rounded-lg text-xs font-semibold bg-white/10 hover:bg-white/15 text-red-50 transition-colors">Conectar</button>
+                        )}
                         <button
                           type="button"
                           disabled={isGenerating}

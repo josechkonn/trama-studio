@@ -8,6 +8,7 @@ import { crearCacheEstados } from './cache-estados.mjs';
 import { crearActualizadorClaude } from './claude-actualizador.mjs';
 import { appDataDir, prepararAtajosAgente, fueraDelAsar } from './plataforma.mjs';
 import { leerModeloExterno, proveedoresIA } from './proveedores-ia.mjs';
+import { errorSinIA } from './falta-ia.mjs';
 
 const execFileAsync = promisify(execFile);
 const require = createRequire(import.meta.url);
@@ -45,7 +46,7 @@ export function findClaudeBinary() {
 }
 const requireBinary = () => {
   const binary = findClaudeBinary();
-  if (!binary) throw new Error('No se encontró Claude Code. Reinstala las dependencias o configura TRAMA_CLAUDE_BIN.');
+  if (!binary) throw errorSinIA('claude', 'No se encontró Claude Code. Reinstala las dependencias o configura TRAMA_CLAUDE_BIN.');
   return binary;
 };
 
@@ -266,7 +267,7 @@ export async function runClaudeCodeSession({ cwd, model, effort, userPrompt, ima
   // Another provider brings its own key: the user's Claude account is neither needed nor touched.
   const externo = leerModeloExterno(model);
   const env = externo ? proveedoresIA.entorno(model) : null;
-  if (!externo && !(await readAuthStatus(binary)).loggedIn) throw new Error('Conecta tu cuenta de Claude en Ajustes → Claude Code.');
+  if (!externo && !(await readAuthStatus(binary)).loggedIn) throw errorSinIA('claude', 'Conecta tu cuenta de Claude en Opciones → Claude Code.');
   const input = inputQueue();
   const controller = new AbortController();
   const abort = () => controller.abort();
