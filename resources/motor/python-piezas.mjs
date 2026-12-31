@@ -216,10 +216,12 @@ for nombre in os.environ["TRAMA_MODELOS_BAJAR"].split(","):
     modelo = MODELOS[nombre]
     if modelo.listo(carpeta):
         continue
+    if os.environ.get("TRAMA_BORRAR_PARCIALES"):
+        modelo.borrar_parciales(carpeta)
     hilo = threading.Thread(target=bajar, args=(modelo,), daemon=True)
     hilo.start()
     while hilo.is_alive():
-        print("PROGRESO", modelo.bajados(carpeta), modelo.tamano(), flush=True)
+        print("PROGRESO", modelo.bajados(carpeta), modelo.tamano(), modelo.en_disco(carpeta), flush=True)
         hilo.join(1)
     if fallos:
         raise fallos[0]
@@ -227,9 +229,9 @@ for nombre in os.environ["TRAMA_MODELOS_BAJAR"].split(","):
 `;
 
 /** Runs a process, handing each stdout line to `onLinea`; rejects with the stderr tail on failure. */
-function ejecutarConLineas(bin, args, { cwd, env, onLinea = () => {}, timeout = 60 * 60 * 1000 } = {}) {
+function ejecutarConLineas(bin, args, { cwd, env, onLinea = () => {}, timeout = 60 * 60 * 1000, signal } = {}) {
   return new Promise((ok, mal) => {
-    const hijo = spawn(bin, args, { cwd, env, stdio: ['ignore', 'pipe', 'pipe'] });
+    const hijo = spawn(bin, args, { cwd, env, signal, stdio: ['ignore', 'pipe', 'pipe'] });
     const limite = setTimeout(() => hijo.kill(), timeout);
     let resto = '', stdout = '', stderr = '';
     hijo.stdout.on('data', (trozo) => {
@@ -247,6 +249,38 @@ function ejecutarConLineas(bin, args, { cwd, env, onLinea = () => {}, timeout = 
       codigo === 0 ? ok({ stdout }) : mal(new Error(stderr.trim().split('\n').pop() || `código ${codigo}`));
     });
   });
+}
+
+/**
+ * Downloads the voice models. When the connection drops, Hugging Face's fast downloader (xet) can wait forever: with no
+ * new bytes for `sinAvance` ms it is stopped and the download goes on over plain HTTP. That one is not watched: it has
+ * its own timeouts and writes every 10 MB, so a slow connection would look stopped. The partial files are dropped in
+ * between, because the fast downloader does not write them in order.
+ */
+export async function bajarModelos({ python, procesosDir, carpeta, nombres, onProgreso = () => {}, ejecutar = ejecutarConLineas, sinAvance = 120_000 }) {
+  const corte = new AbortController();
+  let enDisco = -1, reloj;
+  const vigilar = () => { clearTimeout(reloj); reloj = setTimeout(() => corte.abort(), sinAvance); };
+  const bajar = (extra, signal) => ejecutar(python, ['-E', '-s', '-c', SCRIPT_MODELOS], {
+    cwd: procesosDir,
+    signal,
+    timeout: 6 * 60 * 60 * 1000,
+    env: { ...process.env, TRAMA_MODELOS: carpeta, TRAMA_MODELOS_BAJAR: nombres.join(','), HF_HUB_DISABLE_TELEMETRY: '1', ...extra },
+    onLinea: (linea) => {
+      const m = linea.match(/^PROGRESO (\d+) (\d+)(?: (\d+))?$/);
+      if (!m) return;
+      const ahora = Number(m[3] ?? m[1]);
+      if (signal && ahora !== enDisco) { enDisco = ahora; vigilar(); }
+      onProgreso({ fase: 'modelos', bajados: Number(m[1]), total: Number(m[2]) });
+    }
+  });
+  vigilar();
+  try {
+    return await bajar({}, corte.signal);
+  } catch (e) {
+    if (!corte.signal.aborted) throw e;
+    return await bajar({ HF_HUB_DISABLE_XET: '1', TRAMA_BORRAR_PARCIALES: '1' });
+  } finally { clearTimeout(reloj); }
 }
 
 /**
@@ -273,14 +307,7 @@ export async function asegurarTranscripcion({
 
   const carpeta = modelos || medicion.findModelsDir() || join(appDataDir(), 'modelos');
   onProgreso({ fase: 'modelos', modelo: 'parakeet' });
-  await ejecutar(python, ['-E', '-s', '-c', SCRIPT_MODELOS], {
-    cwd: procesosDir,
-    env: { ...process.env, TRAMA_MODELOS: carpeta, TRAMA_MODELOS_BAJAR: 'parakeet', HF_HUB_DISABLE_TELEMETRY: '1' },
-    onLinea: (linea) => {
-      const m = linea.match(/^PROGRESO (\d+) (\d+)$/);
-      if (m) onProgreso({ fase: 'modelos', bajados: Number(m[1]), total: Number(m[2]) });
-    }
-  });
+  await bajarModelos({ python, procesosDir, carpeta, nombres: ['parakeet'], onProgreso, ejecutar });
   return { python, modelos: carpeta };
 }
 
@@ -299,14 +326,7 @@ export async function asegurarWhisper({
   const medicion = await import('./medicion.mjs');
   const carpeta = modelos || medicion.findModelsDir() || join(appDataDir(), 'modelos');
   onProgreso({ fase: 'modelos', modelo: 'whisper' });
-  await ejecutar(python, ['-E', '-s', '-c', SCRIPT_MODELOS], {
-    cwd: procesosDir,
-    env: { ...process.env, TRAMA_MODELOS: carpeta, TRAMA_MODELOS_BAJAR: 'whisper,voxpopuli-es', HF_HUB_DISABLE_TELEMETRY: '1' },
-    onLinea: (linea) => {
-      const m = linea.match(/^PROGRESO (\d+) (\d+)$/);
-      if (m) onProgreso({ fase: 'modelos', bajados: Number(m[1]), total: Number(m[2]) });
-    }
-  });
+  await bajarModelos({ python, procesosDir, carpeta, nombres: ['whisper', 'voxpopuli-es'], onProgreso, ejecutar });
   return { python, modelos: carpeta };
 }
 

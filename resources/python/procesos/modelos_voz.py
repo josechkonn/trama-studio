@@ -29,9 +29,16 @@ class Modelo:
     def tamano(self):
         return sum(self.archivos.values())
 
+    def en_disco(self, modelos):
+        """Bytes on disk so far, partial files included. A damaged file being replaced also counts: it can exceed the size."""
+        return sum(f.stat().st_size for f in self.carpeta(modelos).rglob("*") if f.is_file())
+
     def bajados(self, modelos):
-        """Bytes on disk so far, partial files included."""
-        return min(self.tamano(), sum(f.stat().st_size for f in self.carpeta(modelos).rglob("*") if f.is_file()))
+        return min(self.tamano(), self.en_disco(modelos))
+
+    def borrar_parciales(self, modelos):
+        for parcial in self.carpeta(modelos).rglob("*.incomplete"):
+            parcial.unlink(missing_ok=True)
 
     def bajar(self, modelos):
         destino = self.carpeta(modelos)
