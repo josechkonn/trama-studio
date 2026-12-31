@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { dibujarGuia, pintarClave, pintarConCodex } from '../resources/motor/cine/claves.mjs'
 import { crearManejadorCine } from '../resources/motor/cine/mcp.mjs'
 import { buscarNavegador, resolverBinario } from '../resources/motor/plataforma.mjs'
@@ -70,7 +70,7 @@ test('the original of a known character goes in every painting, before the keys 
   let pedido
   const conCodex = async (p) => { pedido = p; const f = join(p.dir, 'clave.png'); pintura(f); return f }
   await pintarClave({ carpeta: dir, clave: 'k1', codex: 'codex', conCodex, referencias: ['otra.png', 'original.png'] })
-  assert.deepEqual(pedido.imagenes.map((f) => f.split('/').at(-1)), ['k1.png', 'original.png', 'otra.png'])
+  assert.deepEqual(pedido.imagenes.map((f) => basename(f)), ['k1.png', 'original.png', 'otra.png'])
   assert.match(pedido.prompt, /Picture 2 is the ORIGINAL design of the blue penguin[\s\S]*The last picture shows the same film/)
   writeFileSync(join(dir, 'cine', 'secuencia.json'), JSON.stringify({ ...plan, originales: [{ quien: 'x', imagen: '../../etc/hosts' }] }))
   await assert.rejects(pintarClave({ carpeta: dir, clave: 'k1', codex: 'codex', conCodex }), /no es una imagen del proyecto/)
@@ -91,13 +91,13 @@ test('a known place has its own original: it goes after the characters and is co
   let pedido
   const conCodex = async (p) => { pedido = p; const f = join(p.dir, 'clave.png'); pintura(f); return f }
   await pintarClave({ carpeta: dir, clave: 'k1', codex: 'codex', conCodex, referencias: ['otra.png'] })
-  assert.deepEqual(pedido.imagenes.map((f) => f.split('/').at(-1)), ['k1.png', 'original.png', 'iglu.png', 'otra.png'])
+  assert.deepEqual(pedido.imagenes.map((f) => basename(f)), ['k1.png', 'original.png', 'iglu.png', 'otra.png'])
   assert.match(pedido.prompt, /Picture 2 is the ORIGINAL design of the blue penguin/)
   const lugar = pedido.prompt.split('\n').find((l) => l.startsWith('Picture 3'))
   assert.match(lugar, /REAL LOOK of the classic igloo[\s\S]*architecture/); assert.doesNotMatch(lugar, /beak/)
 })
 
-test('when Codex leaves no picture, its own words say why', async (t) => {
+test('when Codex leaves no picture, its own words say why', { skip: process.platform === 'win32' && 'the fake Codex is a shell script' }, async (t) => {
   const dir = proyecto(t), bin = join(dir, 'codex-falso'); writeFileSync(bin, '#!/bin/sh\ncat > /dev/null\necho "I hit the image limit of your plan."\necho "tokens used" >&2\necho "57,810" >&2\n', { mode: 0o755 })
   await assert.rejects(pintarConCodex({ bin, prompt: 'x', imagenes: [], dir }), /no dejó la imagen\. I hit the image limit/)
 })

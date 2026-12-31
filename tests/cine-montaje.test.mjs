@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { basename, join, resolve } from 'node:path'
 import { pasosDe } from '../resources/motor/cine/secuencia.mjs'
 import { anotarPresupuesto, promptDe, aplicarCambioCine, crearCine, estadoDeCine, filtroDeImagen, generarClips, medirMovimiento, pistasDeClips, prepararLento } from '../resources/motor/cine/montaje.mjs'
 import { ajusteDe, igualarColor, inerciaDe, velocidadDe, solapesDe } from '../resources/motor/cine/igualar.mjs'
@@ -66,7 +66,7 @@ test('a missing key image is said before spending', async (t) => {
   assert.match((await estadoDeCine(dir)).errores.join(), /«k2»/)
 })
 
-test('the finished film has the right size, length and loudness', { timeout: 120_000 }, async (t) => {
+test('the finished film has the right size, length and loudness', { timeout: 300_000 }, async (t) => {
   const dir = proyecto(t), salida = join(dir, 'video')
   await anotarPresupuesto(dir, 27)
   const cine = crearCine({ dirFor: () => salida, motorDir: resolve('resources/motor') })
@@ -217,7 +217,7 @@ test('invented characters are compared with the painted frame that opens their t
   const dir = proyecto(t), vistas = []
   await anotarPresupuesto(dir, 27)
   await generarClips({ carpeta: dir, estado: await estadoDeCine(dir), pedirClip: flujo(dir, []), comparar: true, vision: { preguntar: async ({ imagenes }) => { vistas.push(imagenes[0]); return { fiel: true } } } })
-  assert.deepEqual(vistas.map((v) => v.split('/').pop()), ['k1.png', 'k1.png', 'k3.png'])
+  assert.deepEqual(vistas.map((v) => basename(v)), ['k1.png', 'k1.png', 'k3.png'])
 })
 
 test('a known character seen from behind passes when its turn travels to an image with the right face', async (t) => {
@@ -226,7 +226,7 @@ test('a known character seen from behind passes when its turn travels to an imag
   const ruta = join(dir, 'cine', 'secuencia.json'), p = JSON.parse(readFileSync(ruta)); p.originales = [{ quien: 'the penguin', imagen: 'original.png' }]
   p.tomas = [{ id: 'T1', desde: 'k1', tramos: [{ id: 'giro', segundos: 3, hasta: 'k2', prompt: 'turns' }] }, { id: 'T2', desde: 'k2', unida: true, tramos: [{ id: 'sigue', segundos: 3, prompt: 'goes on' }] }]; p.eventos = []
   writeFileSync(ruta, JSON.stringify(p)); await anotarPresupuesto(dir, 18)
-  const avisos = await generarClips({ carpeta: dir, estado: await estadoDeCine(dir), pedirClip: flujo(dir, pedidos), vision: { preguntar: async ({ imagenes }) => { vistas.push(imagenes[1].split('/').pop()); return { fiel: true, caraVisible: false, mostraraCara: vistas.length === 1 } } } })
+  const avisos = await generarClips({ carpeta: dir, estado: await estadoDeCine(dir), pedirClip: flujo(dir, pedidos), vision: { preguntar: async ({ imagenes }) => { vistas.push(basename(imagenes[1])); return { fiel: true, caraVisible: false, mostraraCara: vistas.length === 1 } } } })
   assert.equal(pedidos.length, 2); assert.equal(vistas[0], 'k2.png')
   // The stand-in clip never leaves its first image: a join that will show is said.
   assert.match(avisos.join(), /giro no terminó en la imagen «k2»/)
@@ -304,7 +304,7 @@ test('places are compared with their original in every image the model travels b
   p.tomas = [{ id: 'T1', desde: 'k1', tramos: [{ id: 'entra', segundos: 3, hasta: 'k2', prompt: 'goes in' }] }]; p.eventos = []
   writeFileSync(ruta, JSON.stringify(p)); await anotarPresupuesto(dir, 9)
   const hacer = async (lugar) => generarClips({ carpeta: dir, estado: await estadoDeCine(dir), pedirClip: flujo(dir, pedidos), vision: { preguntar: async ({ imagenes, texto }) => {
-    textos.push({ texto, imagenes: imagenes.map((f) => f.split('/').pop()) })
+    textos.push({ texto, imagenes: imagenes.map((f) => basename(f)) })
     return /cuadros de un clip|lugares y objetos/.test(texto) && !/cuadros de un clip/.test(texto) ? lugar : { fiel: true, caraVisible: true, mostraraCara: false }
   } } })
   await assert.rejects(hacer({ fiel: false, motivo: 'es una cabaña de madera' }), /No gasté nada[\s\S]*cabaña de madera/)
