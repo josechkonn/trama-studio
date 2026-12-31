@@ -8,7 +8,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import {dirname, join, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {ffmpegBin, ffprobeBin, findModelsDir, findTranscriptionPython, measureLoudness, runProcess} from './medicion.mjs';
+import {correrTranscripcion, ffmpegBin, ffprobeBin, measureLoudness} from './medicion.mjs';
 
 const exec = promisify(execFile);
 
@@ -37,23 +37,7 @@ async function silencios(path, duracion) {
 }
 
 async function transcribir(wav, procesosDir, signal) {
-  let pythons = findTranscriptionPython();
-  let modelos = findModelsDir();
-  if (!pythons.length || !modelos) {
-    // First use on this PC: install Python + onnx_asr and the Parakeet model (once).
-    const {asegurarTranscripcion} = await import('./python-piezas.mjs');
-    const listo = await asegurarTranscripcion({procesosDir});
-    pythons = [listo.python];
-    modelos = listo.modelos;
-  }
-  const peticion = JSON.stringify({files: [wav], options: {modelos, frases: true}});
-  let ultimo;
-  for (const bin of pythons) {
-    try {
-      return JSON.parse(await runProcess(bin, ['-E', '-s', '-B', '-X', 'utf8', 'transcribir.py'], peticion, {cwd: procesosDir, signal, timeout: 10 * 60 * 1000}));
-    } catch (e) { ultimo = e; }
-  }
-  throw ultimo;
+  return correrTranscripcion((modelos) => ({files: [wav], options: {modelos, frases: true}}), {procesosDir, signal, timeout: 10 * 60 * 1000});
 }
 
 /**

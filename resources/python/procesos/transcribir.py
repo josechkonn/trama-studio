@@ -10,7 +10,8 @@ The voice arrives as 16 kHz, mono, 16 bit WAV. Options:
 - frases: somebody else's audio, in any language. Answers {"idioma", "segmentos": [{"start", "end", "text"}]}.
 
 Without `frases` it answers {"words": [{"text", "start", "end"}]}. Progress goes to stderr as "@progreso 0.42".
-Parakeet transcribes unless there is an NVIDIA card or TRAMA_MOTOR says "whisper".
+Parakeet transcribes unless there is an NVIDIA card or TRAMA_MOTOR says "whisper". An engine is only used with its
+package and its model complete; without any, it ends with FaltaTranscripcionError and the caller installs it.
 """
 import json
 import os
@@ -54,11 +55,21 @@ def tiene_nvidia():
         return False
 
 
+class FaltaTranscripcionError(Exception):
+    """No transcriber is complete in this Python. medicion.mjs looks for this name to repair the installation."""
+
+
 def elegir_motor(modelos):
+    completo = lambda paquete, modelo: bool(util.find_spec(paquete)) and MODELOS[modelo].listo(modelos)
+    whisper = completo("whisperx", "whisper")
     if pedido := os.environ.get("TRAMA_MOTOR"):
-        return "whisper" if pedido == "whisper" else "parakeet"
-    puede = util.find_spec("onnx_asr") and MODELOS["parakeet"].listo(modelos)
-    return "parakeet" if puede and not tiene_nvidia() else "whisper"
+        orden = [pedido]
+    else:
+        orden = ["whisper", "parakeet"] if whisper and tiene_nvidia() else ["parakeet", "whisper"]
+    for motor in orden:
+        if whisper if motor == "whisper" else completo("onnx_asr", "parakeet"):
+            return motor
+    raise FaltaTranscripcionError(f"Falta instalar {orden[0].capitalize()} o su descarga quedó a medias.")
 
 
 def cortar(voz):

@@ -11,10 +11,13 @@ from pathlib import Path
 
 
 class Modelo:
-    """`archivos` maps each file name to its exact size in bytes, which is how a complete download is recognised."""
+    """`archivos` maps each file name to its exact size in bytes, which is how a complete download is recognised.
 
-    def __init__(self, carpeta, archivos, repositorio=None, revision=None, url=None, sha256=None):
-        self.nombre, self.archivos, self.repositorio, self.revision, self.url, self.sha256 = carpeta, archivos, repositorio, revision, url, sha256
+    `revisiones` hold the same files: an author can rewrite the history of a repository and one of them disappears.
+    """
+
+    def __init__(self, carpeta, archivos, repositorio=None, revisiones=(), url=None, sha256=None):
+        self.nombre, self.archivos, self.repositorio, self.revisiones, self.url, self.sha256 = carpeta, archivos, repositorio, revisiones, url, sha256
 
     def carpeta(self, modelos):
         return Path(modelos) / self.nombre
@@ -36,8 +39,18 @@ class Modelo:
         if self.repositorio:
             os.environ.update(HF_HUB_DISABLE_TELEMETRY="1", HF_HUB_DISABLE_SYMLINKS_WARNING="1")
             from huggingface_hub import snapshot_download
+            from huggingface_hub.errors import RevisionNotFoundError
 
-            snapshot_download(self.repositorio, revision=self.revision, allow_patterns=list(self.archivos), local_dir=destino)
+            for revision in self.revisiones:
+                try:
+                    snapshot_download(self.repositorio, revision=revision, allow_patterns=list(self.archivos), local_dir=destino)
+                    break
+                except RevisionNotFoundError as error:
+                    falta = error
+            else:
+                raise falta
+            if not self.listo(modelos):
+                raise ValueError(f"{self.nombre} llegó incompleto: vuelve a intentarlo.")
             return
         [nombre] = self.archivos
         parcial = destino / f"{nombre}.partial"
@@ -53,12 +66,14 @@ class Modelo:
 MODELOS = {
     # Transcribes without a graphics card. CC BY 4.0.
     "parakeet": Modelo(
-        "parakeet-tdt-0.6b-v3-8f23f0c0", repositorio="istupakov/parakeet-tdt-0.6b-v3-onnx", revision="8f23f0c03c8761650bdb5b40aaf3e40d2c15f1ce",
+        # The folder keeps the name of the first version pinned, removed by its author in December 2026: same files.
+        "parakeet-tdt-0.6b-v3-8f23f0c0", repositorio="istupakov/parakeet-tdt-0.6b-v3-onnx",
+        revisiones=("96a516af41686ac16739edcdf3f3292d8cab5789", "58ad42ca7cd6be27495249391ac7ad53db30d16e"),
         archivos={"config.json": 97, "vocab.txt": 93939, "decoder_joint-model.int8.onnx": 18202004, "encoder-model.int8.onnx": 652183999},
     ),
     # Transcribes with an NVIDIA card, or when a style asks for it. MIT.
     "whisper": Modelo(
-        "whisper-large-v3-turbo-0a363e91", repositorio="mobiuslabsgmbh/faster-whisper-large-v3-turbo", revision="0a363e9161cbc7ed1431c9597a8ceaf0c4f78fcf",
+        "whisper-large-v3-turbo-0a363e91", repositorio="mobiuslabsgmbh/faster-whisper-large-v3-turbo", revisiones=("0a363e9161cbc7ed1431c9597a8ceaf0c4f78fcf",),
         archivos={"config.json": 2263, "preprocessor_config.json": 340, "vocabulary.json": 1068114, "tokenizer.json": 2710337, "model.bin": 1617884929},
     ),
     # Places each Spanish word in time. CC BY-NC 4.0: not for commercial use.

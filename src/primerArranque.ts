@@ -57,7 +57,7 @@ const ORDEN: {
   {
     id: 'transcripcion',
     titulo: 'Transcripción de voz',
-    descripcion: 'Parakeet, para sincronizar la voz con las escenas y los subtítulos.',
+    descripcion: 'Solo Parakeet, para sincronizar la voz. Whisper se instala si un estilo lo pide.',
     opcional: false,
     pesoEstimadoMb: 640,
     lista: (e) => Boolean(e?.listo),
