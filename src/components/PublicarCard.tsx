@@ -41,6 +41,8 @@ export const PublicarCard: React.FC<{ project: VideoProject; darkMode: boolean }
   const agendar = () => hacer('agenda', async () => {
     const fecha = new Date(cuando);
     if (Number.isNaN(fecha.getTime())) throw new Error('Elige la fecha y la hora.');
+    // The browser only allows notices after asking, and asks when the user has just pressed something.
+    if ('Notification' in window && Notification.permission === 'default') await Notification.requestPermission().catch(() => {});
     await pedirPublicar('/agenda', 'POST', { ...datos(), cuando: fecha.toISOString() });
     return `Agendado. TRAMA te avisará el ${fechaCorta(fecha.toISOString())} para publicarlo.`;
   });

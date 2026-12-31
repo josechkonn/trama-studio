@@ -35,7 +35,9 @@ export function registrarPublicacion(app, { dir, raiz, abrirNavegador, cuenta, e
   app.get('/api/publicar', ruta(() => ({})));
   app.post('/api/publicar/texto', ruta(async (req) => {
     const r = await escribir(pedirTextos(req.body || {}), req.body?.modelo);
-    return { textos: Object.fromEntries(Object.keys(REDES).map((red) => [red, String(r?.[red] || '').slice(0, REDES[red].maximo)])) };
+    const textos = Object.fromEntries(Object.keys(REDES).map((red) => [red, typeof r?.[red] === 'string' ? r[red].trim().slice(0, REDES[red].maximo) : '']));
+    if (!Object.values(textos).some(Boolean)) throw new Error('La IA no escribió los textos. Vuelve a intentarlo o elige otro modelo.');
+    return { textos };
   }));
   app.post('/api/publicar/preparar', ruta(async (req) => {
     const guardada = req.body?.id ? agenda.obtener(req.body.id) : null;

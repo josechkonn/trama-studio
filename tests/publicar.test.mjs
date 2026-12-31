@@ -11,7 +11,7 @@ import { crearAgenda } from '../resources/motor/publicar/agenda.mjs';
 import { prepararPublicacion } from '../resources/motor/publicar/asistente.mjs';
 import { registrarPublicacion } from '../resources/motor/publicar/rutas.mjs';
 
-import { NAVEGADORES } from '../resources/motor/creador/tiktok.mjs';
+import { NAVEGADORES, paginaLibre, publicandoAhora } from '../resources/motor/creador/tiktok.mjs';
 const CHROME = NAVEGADORES.find((p) => existsSync(p));
 const carpeta = () => mkdtempSync(join(tmpdir(), 'trama-publicar-'));
 
@@ -103,4 +103,35 @@ test('deja el video y el texto puestos, no publica y no cierra la ventana', { sk
     navegador.kill(); await once(navegador, 'exit'); s.closeAllConnections(); s.close();
     rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
   }
+});
+
+test('la ventana de una publicación se respeta media hora, y luego se cierra como las demás', () => {
+  const ahora = Date.now(), min = 60000, subida = ['https://www.tiktok.com/tiktokstudio/upload?lang=es'];
+  assert.equal(publicandoAhora(subida, ahora - 5 * min, ahora), true);
+  assert.equal(publicandoAhora(['about:blank', 'https://www.instagram.com/'], ahora - 5 * min, ahora), true);
+  assert.equal(publicandoAhora(subida, ahora - 31 * min, ahora), false);
+  assert.equal(publicandoAhora(subida, undefined, ahora), false, 'nadie pidió publicar');
+  assert.equal(publicandoAhora(['https://www.tiktok.com/@yo'], ahora, ahora), false);
+});
+
+test('si la IA contesta sin textos lo dice', async () => {
+  const dir = carpeta(), app = express(); app.use(express.json());
+  let r = {};
+  registrarPublicacion(app, { dir, raiz: () => dir, cuenta: () => 'p', enCuenta: (_i, fn) => fn(), abrirNavegador: async () => null, escribir: async () => r });
+  const s = app.listen(0, '127.0.0.1'); await once(s, 'listening');
+  const pedir = async () => (await fetch(`http://127.0.0.1:${s.address().port}/api/publicar/texto`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })).json();
+  try {
+    for (r of [{}, { otra: 'x' }, 'hola', { tiktok: '  ' }, { tiktok: { a: 1 } }]) assert.match((await pedir()).error, /no escribió los textos/);
+    r = { instagram: 'b' }; assert.deepEqual((await pedir()).textos, { tiktok: '', instagram: 'b' });
+  } finally { s.close(); rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('leer la cuenta nunca usa la pestaña de una publicación a medias', async () => {
+  const p = (url) => ({ url: () => url }), nueva = p('nueva');
+  const ctx = (...urls) => { const pages = urls.map(p); return { pages: () => pages, newPage: async () => nueva }; };
+  const subida = 'https://www.tiktok.com/tiktokstudio/upload', insta = 'https://www.instagram.com/';
+  assert.equal(await paginaLibre(ctx(subida)), nueva);
+  assert.equal(await paginaLibre(ctx(insta, subida)), nueva);
+  assert.equal((await paginaLibre(ctx(subida, 'about:blank'))).url(), 'about:blank');
+  assert.equal((await paginaLibre(ctx('about:blank', 'https://www.tiktok.com/@yo'))).url(), 'https://www.tiktok.com/@yo');
 });

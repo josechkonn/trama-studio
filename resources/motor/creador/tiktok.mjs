@@ -457,6 +457,16 @@ async function fetchSenalesExternas(keywords = [], idioma = 'es', fetchImpl = gl
 
 // ───────────────────────── Conexión de TikTok vía Chrome persistente ─────────────────────────
 
+const PUBLICANDO = /tiktokstudio\/upload|instagram\.com/
+const MEDIA_HORA = 30 * 60 * 1000
+/** Whether the user may still be finishing a post in the window: one of its pages is open and it was prepared a short time ago. */
+export const publicandoAhora = (urls, desde, ahora = Date.now()) => Boolean(desde) && ahora - desde < MEDIA_HORA && urls.some((u) => PUBLICANDO.test(u))
+/** A page to read the account with, never the one of a post. */
+export async function paginaLibre(ctx) {
+  const libres = ctx.pages().filter((p) => !PUBLICANDO.test(p.url()))
+  return libres.find((p) => p.url().includes('tiktok.com')) || libres[0] || await ctx.newPage()
+}
+
 /**
  * Adds what was just read of TikTok Studio to what was already saved. A page that did not load this time keeps its
  * last text and the date it was read. `publicados`: ids still on the profile, to forget deleted videos.
@@ -552,6 +562,7 @@ export function crearMotorCreador(appSupport, { workspaceRoot = () => '' } = {})
   async function abrirNavegador(url) {
     const e = estadoCuenta()
     if (e.enCurso || e.conectandoChrome || e.conectandoStudio) throw new Error('TRAMA está leyendo tu cuenta de TikTok. Espera a que termine y vuelve a intentarlo.')
+    e.publicandoDesde = Date.now()
     return abrirChromeTikTok(url, true)
   }
 
@@ -559,7 +570,7 @@ export function crearMotorCreador(appSupport, { workspaceRoot = () => '' } = {})
   async function cerrarChromeTikTok(browser) {
     if (!browser) return
     // The user may be finishing a post in the same window: then only let go of it.
-    if (browser.contexts()[0]?.pages().some((p) => /tiktokstudio\/upload|instagram\.com/.test(p.url()))) {
+    if (publicandoAhora((browser.contexts()[0]?.pages() || []).map((p) => p.url()), estadoCuenta().publicandoDesde)) {
       await browser.close().catch(() => {})
       return
     }
@@ -585,7 +596,7 @@ export function crearMotorCreador(appSupport, { workspaceRoot = () => '' } = {})
     await cerrarChromeTikTok(browserOculto)
     const browserVisible = await abrirChromeTikTok(urlObjetivo, true)
     const ctx = browserVisible.contexts()[0]
-    const page = ctx.pages().find((p) => p.url().includes('tiktok.com')) || ctx.pages()[0] || await ctx.newPage()
+    const page = await paginaLibre(ctx)
     const capturados = []
     const onResp = async (res) => {
       if (!res.url().includes('/api/post/item_list')) return
@@ -722,7 +733,7 @@ export function crearMotorCreador(appSupport, { workspaceRoot = () => '' } = {})
     const limpio = normalizarHandle(handle)
     if (!limpio) return { handle: '', nombrePerfil: '', seguidores: 0, videos: [] }
     const ctx = browser.contexts()[0]
-    const page = ctx.pages().find((p) => p.url().includes('tiktok.com')) || await ctx.newPage()
+    const page = await paginaLibre(ctx)
     const capturados = []
     const onResp = async (res) => {
       if (!res.url().includes('/api/post/item_list')) return
@@ -775,7 +786,7 @@ export function crearMotorCreador(appSupport, { workspaceRoot = () => '' } = {})
       try {
         browser = await abrirChromeTikTok(urlInicio, true)
         const ctx = browser.contexts()[0]
-        const page = ctx.pages().find((p) => p.url().includes('tiktok.com')) || ctx.pages()[0] || await ctx.newPage()
+        const page = await paginaLibre(ctx)
 
         // Esperar hasta 4 minutos a que el usuario inicie sesión y aparezca cookie sessionid + @handle real
         let handleFinal = handleLimpio
@@ -916,7 +927,7 @@ export function crearMotorCreador(appSupport, { workspaceRoot = () => '' } = {})
       try {
         browser = await abrirChromeTikTok(handle ? `https://www.tiktok.com/${handle}` : 'https://www.tiktok.com/foryou', false)
         const ctx = browser.contexts()[0]
-        const page = ctx.pages().find((p) => p.url().includes('tiktok.com')) || ctx.pages()[0] || await ctx.newPage()
+        const page = await paginaLibre(ctx)
         let handleDetectado = handle
         if (!handleDetectado) {
           if (!page.url().includes('tiktok.com')) {
