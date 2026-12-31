@@ -86,6 +86,9 @@ import { crearMotorYouTube, leerCuentaYouTube } from './resources/motor/creador/
 import { conTikTok, mcpCreador } from './resources/motor/creador/creador-mcp.mjs';
 import { conImagenesWeb } from './resources/motor/imagenes-web.mjs';
 import { mcpVoz } from './resources/motor/voz-mcp.mjs';
+import { proveedoresIA } from './resources/motor/proveedores-ia.mjs';
+import { crearConsumo } from './resources/motor/consumo.mjs';
+import { registrarPublicacion } from './resources/motor/publicar/rutas.mjs';
 import { buildCreadorRecomendacionPrompt, evaluarAprobacionCreador, parseRecomendacionCreador, seccionModoCreador } from './resources/motor/creador/prompt.mjs';
 import {
   consultarGrafoAntiRepeticion,
@@ -771,6 +774,15 @@ motorTripoWeb.registrarRutasExpress(app);
 // Modo Creador de Contenido: tendencias por nicho, cuenta propia de TikTok, algoritmo outlier/fatiga y MCP creador-trama.
 const motorCreador = crearMotorCreador(APP_SUPPORT, {
   workspaceRoot: () => workspaceConfig.rootPath || getDefaultWorkspace()
+});
+
+proveedoresIA.registrarRutas(app);
+const consumo = crearConsumo({ dir: join(APP_SUPPORT, 'data') });
+app.get('/api/consumo/:id', (req, res) => res.json({ success: true, consumo: consumo.resumen(req.params.id) }));
+registrarPublicacion(app, {
+  dir: join(APP_SUPPORT, 'data'), raiz: () => workspaceConfig.rootPath || getDefaultWorkspace(),
+  abrirNavegador: (url) => motorCreador.abrirNavegador(url), cuenta: () => cuentaCreadorActual(APP_SUPPORT), enCuenta: (id, fn) => conCuentaCreador(id, fn),
+  escribir: (prompt, modelo) => pedirIACreador(prompt, { modelo, etiqueta: 'publicar' })
 });
 
 // Integración oficial con YouTube (OAuth 2.0 Desktop + YouTube Data API v3 + YouTube Analytics API v2).
@@ -4132,11 +4144,16 @@ async function ejecutarAcp(body,onEvent=()=>{},res=null,validateResponse=null,{k
   try {
     await fs.mkdir(cwd,{recursive:true});
     const runSession = isClaudeCodeModel(body.model) ? runClaudeCodeSession : isCodexModel(body.model) ? runCodexSession : runAcpSession;
-    const correr = () => runSession({cwd,onRateLimit:claudeCode.recordLimit,binary:TRAMA_ACP_BIN,model:body.model,effort:body.effort,
+    const correr = async () => { const inicio=Date.now(); let r; try { r=await runSession({cwd,onRateLimit:claudeCode.recordLimit,binary:TRAMA_ACP_BIN,model:body.model,effort:body.effort,
       userPrompt:body.text,instructions:TRAMA_INSTRUCCIONES,images:body.images||[],signal:body.signal ? AbortSignal.any([controller.signal,body.signal]) : controller.signal,
       promptTimeoutMs:body.promptTimeoutMs,maxTurns:body.maxTurns,mcpExtra:body.mcpExtra||[],keepOpen,reanudar,
       onEvent,onReady:session=>{Object.assign(run,{rpc:session.rpc,acpSessionId:session.sessionId,steer:session.steer});onSession?.(session.sessionId);},
       validateResponse});
+      return r; } finally {
+        // A turn that failed also spent, though nobody says how much. One that never started did not.
+        const ms=Date.now()-inicio;
+        if(r||ms>15000)try{consumo.anotar({proyecto:projectId,modelo:body.model||'predeterminado',tokens:r?.tokens,costoUsd:r?.costoUsd,ms});}catch(e){console.warn('[consumo]',e.message);}
+      } };
     const esErrorTransitorio = (error) => {
       const texto = String(error?.message || '');
       return error?.code === -32603 || /\binternal error\b|\b50[0234]\b|temporarily unavailable|service unavailable|overloaded|econnreset|socket hang up/i.test(texto);

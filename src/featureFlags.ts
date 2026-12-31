@@ -5,7 +5,7 @@ export interface FeatureFlags {
 
 const DEFAULTS: FeatureFlags = {
   tripoAi: false,
-  youtube: false,
+  youtube: true,
 };
 
 function readFlagOverride(envKey: string, storageKey: string): boolean | null {

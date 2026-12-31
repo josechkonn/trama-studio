@@ -2,6 +2,8 @@ import React, { useState } from 'react';
 import { CheckCircle2, Film, Folder, Download, ArrowRight, MessageSquare, AlertCircle } from 'lucide-react';
 import { VideoProject, StudioPanelId } from '../../types';
 import { YouTubePublisherCard } from '../YouTubePanel';
+import { PublicarCard } from '../PublicarCard';
+import { ConsumoIA } from '../ConsumoIA';
 import { FEATURE_FLAGS } from '../../featureFlags';
 
 interface PanelEntregaProps {
@@ -137,6 +139,8 @@ export const PanelEntrega: React.FC<PanelEntregaProps> = ({
               </form>
             </section>
             {FEATURE_FLAGS.youtube && <YouTubePublisherCard project={project} darkMode={darkMode} />}
+            <PublicarCard project={project} darkMode={darkMode} />
+            <ConsumoIA projectId={project.id} darkMode={darkMode} />
             <dl className="grid grid-cols-2 md:grid-cols-4 gap-x-6 gap-y-3">
               {[
                 ['Resolución', metadata?.width && metadata?.height ? `${metadata.width} × ${metadata.height}` : 'Sin medir'],

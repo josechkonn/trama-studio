@@ -56,7 +56,7 @@ import {
 
 const PUERTO_CDP_TIKTOK = Number(process.env.TRAMA_TIKTOK_CDP_PORT || 9355)
 
-const NAVEGADORES = navegadoresSistema()
+export const NAVEGADORES = navegadoresSistema()
 
 const espera = (ms) => new Promise((r) => setTimeout(r, ms))
 
@@ -548,9 +548,21 @@ export function crearMotorCreador(appSupport, { workspaceRoot = () => '' } = {})
     throw new Error('No se pudo establecer conexión con Chrome para TikTok.')
   }
 
+  /** The visible browser with the sessions of the current account, to publish. */
+  async function abrirNavegador(url) {
+    const e = estadoCuenta()
+    if (e.enCurso || e.conectandoChrome || e.conectandoStudio) throw new Error('TRAMA está leyendo tu cuenta de TikTok. Espera a que termine y vuelve a intentarlo.')
+    return abrirChromeTikTok(url, true)
+  }
+
   /** Cierra limpiamente el Chrome dedicado de TikTok (tanto oculto como visible) y espera a liberar el perfil. */
   async function cerrarChromeTikTok(browser) {
     if (!browser) return
+    // The user may be finishing a post in the same window: then only let go of it.
+    if (browser.contexts()[0]?.pages().some((p) => /tiktokstudio\/upload|instagram\.com/.test(p.url()))) {
+      await browser.close().catch(() => {})
+      return
+    }
     try {
       const cdp = await browser.newBrowserCDPSession().catch(() => null)
       if (cdp) await cdp.send('Browser.close').catch(() => {})
@@ -1784,6 +1796,7 @@ export function crearMotorCreador(appSupport, { workspaceRoot = () => '' } = {})
   }
 
   return {
+    abrirNavegador,
     conectarConChrome: enSuCuenta(conectarConChrome),
     conectarHandle: enSuCuenta(conectarHandle),
     sincronizarCuentaPropia: enSuCuenta(sincronizarCuentaPropia),

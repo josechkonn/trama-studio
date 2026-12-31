@@ -1,6 +1,7 @@
 import { ActualizacionesCard } from './Actualizaciones';
 import { CodexSettings } from './CodexSettings';
 import { ClaudeCodeSettings } from './ClaudeCodeSettings';
+import { OtrasIASettings } from './OtrasIASettings';
 import { CreadorSettings } from './CreadorSettings';
 import { YouTubeSettings } from './YouTubePanel';
 import { OmniSettings } from './OmniSettings';
@@ -48,7 +49,7 @@ import { FEATURE_FLAGS } from '../featureFlags';
 
 const API = 'http://localhost:4949';
 
-export type SettingsSection = 'almacenamiento' | 'creador' | 'youtube' | 'codex' | 'claude' | 'antigravity' | 'voz' | 'sonido' | 'apis' | 'omni' | 'tripo3d';
+export type SettingsSection = 'almacenamiento' | 'creador' | 'youtube' | 'codex' | 'claude' | 'otras-ia' | 'antigravity' | 'voz' | 'sonido' | 'apis' | 'omni' | 'tripo3d';
 
 interface SettingsModalProps {
   isOpen: boolean;
@@ -811,7 +812,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       items: [
         { id: 'antigravity', label: 'Antigravity', icon: Cpu },
         { id: 'codex', label: 'ChatGPT · Codex', icon: Bot },
-        { id: 'claude', label: 'Claude Code', icon: Bot }
+        { id: 'claude', label: 'Claude Code', icon: Bot },
+        { id: 'otras-ia', label: 'Más IA', icon: Bot }
       ]
     },
     {
@@ -1054,6 +1056,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             {section === 'claude' && <ClaudeCodeSettings selectedModel={selectedModel} setSelectedModel={setSelectedModel} darkMode={darkMode} />}
 
             {/* ============ ANTIGRAVITY ============ */}
+            {section === 'otras-ia' && <OtrasIASettings t={t} btnPrimary={btnPrimary} btnGhost={btnGhost} inputCls={inputCls} />}
             {section === 'antigravity' && (
               <>
                 <div className="flex items-center justify-between gap-3 flex-wrap">

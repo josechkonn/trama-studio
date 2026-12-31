@@ -1,5 +1,6 @@
 import { useCodex, useAntigravity, effortLabel, type CodexModel } from '../hooks/useCodex';
 import { useClaudeCode } from '../hooks/useClaudeCode';
+import { useOtrasIA, nombreCortoModelo } from '../hooks/useOtrasIA';
 import { animateCanvas } from '../canvasAnimation';
 import React, { useState, useRef, useEffect, useLayoutEffect } from 'react';
 import { EstiloPropioCreator } from './EstiloPropioCreator';
@@ -1399,17 +1400,18 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
   const { status: codexStatus } = useCodex();
   const { status: claudeStatus } = useClaudeCode();
   const { status: agyStatus } = useAntigravity();
+  const { modelos: otrasIA } = useOtrasIA();
   const agyDynamicModels = agyStatus?.models || [];
-  const accountModels: CodexModel[] = [...(codexStatus?.models || []), ...(claudeStatus?.models || []), ...agyDynamicModels];
+  const accountModels: CodexModel[] = [...(codexStatus?.models || []), ...(claudeStatus?.models || []), ...otrasIA, ...agyDynamicModels];
   const toDetailedModel = (model: CodexModel) => ({
     id: model.id, name: model.name, shortName: model.name,
     capacities: model.efforts.length ? model.efforts.map(option => ({ id: option.id, label: effortLabel(option.id), desc: option.description })) : [{ id: model.defaultEffort || '', label: 'Predeterminado', desc: '' }]
   });
-  const codexModels = [...(codexStatus?.models || []), ...(claudeStatus?.models || [])].map(toDetailedModel);
+  const codexModels = [...(codexStatus?.models || []), ...(claudeStatus?.models || []), ...otrasIA].map(toDetailedModel);
   useEffect(() => {
     const model = accountModels.find(entry => entry.id === selectedModel);
     if (model && !model.efforts.some(option => option.id === aiCapacity)) setAiCapacity(model.defaultEffort || (model.efforts.some(option => option.id === 'high') ? 'high' : model.efforts[0]?.id) || '');
-  }, [codexStatus, claudeStatus, agyStatus, selectedModel, aiCapacity]);
+  }, [codexStatus, claudeStatus, agyStatus, otrasIA, selectedModel, aiCapacity]);
 
   const fallbackAgyModels = [
     { 
@@ -1491,15 +1493,17 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
     }
     return new Set([...mejor.values()].map((x) => x.id));
   };
-  const deClaude = aiModelsDetailed.filter((m) => m.id.startsWith('claude-code:'));
+  const deClaude = aiModelsDetailed.filter((m) => m.id.startsWith('claude-code:') && !m.id.startsWith('claude-code:@'));
+  const deOtras = aiModelsDetailed.filter((m) => m.id.startsWith('claude-code:@'));
   const deCodex = aiModelsDetailed.filter((m) => m.id.startsWith('codex:'));
   const deAntigravity = aiModelsDetailed.filter((m) => !m.id.startsWith('claude-code:') && !m.id.startsWith('codex:'));
   const gruposModelos = [
     { id: 'claude', titulo: 'Claude', sub: 'tu suscripción', modelos: deClaude, principales: principalesDe(deClaude) },
     { id: 'codex', titulo: 'ChatGPT · Codex', sub: 'tu plan', modelos: deCodex, principales: principalesDe(deCodex) },
-    { id: 'antigravity', titulo: 'Antigravity', sub: agyStatus?.tier?.name || 'Gemini y otros', modelos: deAntigravity, principales: new Set(deAntigravity.map((m) => m.id)) }
+    { id: 'antigravity', titulo: 'Antigravity', sub: agyStatus?.tier?.name || 'Gemini y otros', modelos: deAntigravity, principales: new Set(deAntigravity.map((m) => m.id)) },
+    ...(deOtras.length ? [{ id: 'otras', titulo: 'Más IA', sub: 'tus claves y modelos locales', modelos: deOtras, principales: new Set(deOtras.map((m) => m.id)) }] : [])
   ];
-  const currentModelObj = aiModelsDetailed.find(m => m.id === selectedModel) || { shortName: selectedModel.replace(/^(codex|claude-code):/, ''), capacities: [] };
+  const currentModelObj = aiModelsDetailed.find(m => m.id === selectedModel) || { shortName: nombreCortoModelo(selectedModel), capacities: [] };
 
 
   const hasMessages = Boolean(project.messages && project.messages.length > 0);

@@ -1,4 +1,5 @@
 import { AvisoActualizacion } from './components/Actualizaciones';
+import { AvisoPublicar } from './components/AvisoPublicar';
 import React, { useState, useEffect, useCallback } from 'react';
 import {
   extraerAvances,
@@ -2631,6 +2632,7 @@ export const App: React.FC = () => {
       </div>
 
       <AvisoActualizacion />
+      <AvisoPublicar />
 
       {/* Modal Completo de Opciones & Configuración de Conexiones (se monta al abrirlo la primera vez) */}
       {opcionesMontadas && (

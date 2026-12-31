@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Check, ChevronDown, Cpu } from 'lucide-react';
 import { useCodex, useAntigravity, effortLabel, type CodexModel } from '../../hooks/useCodex';
 import { useClaudeCode } from '../../hooks/useClaudeCode';
+import { useOtrasIA, nombreCortoModelo } from '../../hooks/useOtrasIA';
 
 /** Nivel de razonamiento: el que soporta el modelo elegido en la cuenta (low, medium, high, xhigh, max…). */
 export type Intensidad = string;
@@ -11,10 +12,12 @@ export function useModelosCuenta() {
   const { status: codex } = useCodex();
   const { status: claude } = useClaudeCode();
   const { status: agy } = useAntigravity();
+  const { modelos: otras } = useOtrasIA();
   const grupos: { titulo: string; modelos: CodexModel[] }[] = [
     { titulo: 'Claude', modelos: claude?.models || [] },
     { titulo: 'ChatGPT · Codex', modelos: codex?.models || [] },
-    { titulo: 'Antigravity', modelos: agy?.models || [] }
+    { titulo: 'Antigravity', modelos: agy?.models || [] },
+    { titulo: 'Más IA', modelos: otras }
   ].filter((g) => g.modelos.length);
   return { grupos, todos: grupos.flatMap((g) => g.modelos) };
 }
@@ -50,7 +53,7 @@ export const MotorIA: React.FC<Props> = ({ modelo, intensidad, onCambiarModelo, 
 
   const actual = todos.find((m) => m.id === modelo);
   const niveles = actual?.efforts || [];
-  const nombre = actual?.name || modelo.replace(/^(claude-code|codex):/, '') || 'Elegir modelo';
+  const nombre = actual?.name || nombreCortoModelo(modelo) || 'Elegir modelo';
 
   const elegirModelo = (m: CodexModel) => {
     onCambiarModelo(m.id);
