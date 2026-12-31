@@ -62,8 +62,12 @@ test('las rutas solo aceptan videos de la carpeta de TRAMA y usan la cuenta de l
   } finally { s.close(); rmSync(dir, { recursive: true, force: true }); }
 });
 
-const TIKTOK = `<input type="file" hidden><div id="f"></div><button onclick="window.publicado=1">Publicar</button><script>
-document.querySelector('input').onchange=e=>{window.archivo=e.target.files[0].name;document.querySelector('#f').innerHTML='<div contenteditable="true">v</div>'}</script>`;
+const TIKTOK = `<input type="file" hidden><button onclick="window.cancelado=1">Cancel</button><div id="f"></div><button onclick="window.publicado=1">Publicar</button><script>
+// Behind it, a tour of new features covers the page too. The "Cancel" of the page itself stops the upload.
+window.tour=()=>document.body.insertAdjacentHTML('beforeend','<div id="t" class="react-joyride__overlay" style="position:fixed;inset:0"></div><button id="g" style="position:fixed;bottom:0" onclick="t.remove();g.remove()">Got it</button>');
+document.querySelector('input').onchange=e=>{window.archivo=e.target.files[0].name;document.querySelector('#f').innerHTML='<div contenteditable="true">v</div>';
+// The real page offers a setting of the account on top of the form, some time later.
+setTimeout(()=>document.body.insertAdjacentHTML('beforeend','<div id="m" class="TUXModal-overlay" style="position:fixed;inset:0;background:#0008"><div role="dialog">Turn on automatic content checks?<button onclick="window.rechazado=1;m.remove();tour()">Cancel</button><button onclick="window.activado=1;m.remove()">Turn on</button></div></div>'),1000)}</script>`;
 const INSTAGRAM = `<div role="button" onclick="d.hidden=false"><svg aria-label="Nueva publicación" width="20" height="20"></svg></div>
 <div id="d" role="dialog" hidden><input type="file" hidden><div id="p"></div></div><script>
 const d=document.querySelector('#d'),p=document.querySelector('#p');let paso=0;
@@ -89,10 +93,11 @@ test('deja el video y el texto puestos, no publica y no cierra la ventana', { sk
       browser = await conectar();
       const pagina = browser.contexts()[0].pages().find((p) => p.url().endsWith(red));
       assert.ok(pagina, 'la ventana sigue abierta');
-      const v = await pagina.evaluate(() => ({ archivo: window.archivo, publicado: window.publicado, recorte: window.recorte, texto: document.querySelector('[contenteditable]').innerText }));
+      const v = await pagina.evaluate(() => ({ archivo: window.archivo, publicado: window.publicado, recorte: window.recorte, activado: window.activado, rechazado: window.rechazado, cancelado: window.cancelado, texto: document.querySelector('[contenteditable]').innerText }));
       assert.equal(v.archivo, 'mi video.mp4');
       assert.equal(v.publicado, undefined);
       if (red === 'instagram') assert.equal(v.recorte, 1);
+      else assert.deepEqual([v.rechazado, v.activado, v.cancelado], [1, undefined, undefined], 'no cambia los ajustes de la cuenta');
       assert.match(v.texto, /^Hola\n+#uno$/);
       await browser.close();
     }

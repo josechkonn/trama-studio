@@ -16,7 +16,7 @@ async function cargarArchivo(page, campo, ruta) {
 }
 
 async function escribirTexto(page, editor, texto) {
-  await editor.click();
+  await editor.click({ timeout: 5000 });
   await page.keyboard.press('ControlOrMeta+A');
   await page.keyboard.press('Backspace');
   await page.keyboard.insertText(texto);
@@ -36,6 +36,22 @@ const primero = async (page, listo, sesion, timeout) => {
 const boton = (page, es, en) => page.getByRole('button', { name: new RegExp(`^(${es}|${en})$`, 'i') }).first();
 const icono = (page, ...nombres) => page.locator(nombres.map((n) => `svg[aria-label="${n}"]`).join(', ')).first();
 
+/**
+ * TikTok covers the form with offers to change settings of the account, always declined because they are the user's
+ * decision, and with tours of new features. The "Cancel" outside a dialog would stop the upload: never pressed.
+ */
+async function escribirTrasAvisos(page, editor, texto) {
+  const rechazar = page.locator('[role="dialog"], [class*="TUXModal"]').getByRole('button', { name: /^(Cancel|Cancelar|Not now|Ahora no)$/i }).first();
+  const cerrar = boton(page, 'Entendido', 'Got it');
+  for (let intento = 0; intento < 5; intento++) {
+    for (const aviso of [rechazar, cerrar]) {
+      if (await aviso.isVisible()) { await aviso.click({ timeout: 3000 }).catch(() => {}); await page.waitForTimeout(500); }
+    }
+    if (await escribirTexto(page, editor, texto).then(() => true, () => false)) return true;
+  }
+  return false;
+}
+
 async function tiktok(page, { video, texto, espera }) {
   const campo = page.locator('input[type="file"]').first();
   const llego = await primero(page, () => campo.count(), async () => /\/login/.test(page.url()), espera);
@@ -45,7 +61,7 @@ async function tiktok(page, { video, texto, espera }) {
   if (!(await visible(editor, espera * 2))) return { estado: 'parcial', mensaje: 'El video se está cargando. Pega el texto cuando aparezca el formulario.' };
   // TikTok fills the text with the name of the file a moment after showing the form.
   await page.waitForTimeout(1500);
-  await escribirTexto(page, editor, texto);
+  if (!(await escribirTrasAvisos(page, editor, texto))) return { estado: 'parcial', mensaje: 'El video está cargado, pero TikTok muestra un aviso encima. Ciérralo y pega el texto.' };
   return { estado: 'lista', mensaje: LISTA };
 }
 
