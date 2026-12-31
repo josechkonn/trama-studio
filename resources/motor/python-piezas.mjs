@@ -198,37 +198,33 @@ export async function estadoPython({
   return { python, propio: python === pythonStandalone(), grupos: Object.fromEntries(entradas) };
 }
 
-// Runs in the processes folder so `modelos_transcripcion` (pinned repo + revision + file sizes) is importable.
-// Downloads in a thread and prints `PROGRESO <bytes on disk> <expected total>` every second.
-// Downloads the models named in TRAMA_MODELOS_BAJAR («PARAKEET», «WHISPER», «aligner:voxpopuli-es»), one after another.
-const SCRIPT_MODELOS = [
-  'import os, threading',
-  'from pathlib import Path',
-  'import modelos_transcripcion as m',
-  "d = Path(os.environ['TRAMA_MODELOS'])",
-  "pedidos = [n for n in os.environ.get('TRAMA_MODELOS_BAJAR', 'PARAKEET').split(',') if n]",
-  'def bajar(p, errores):',
-  '    try:',
-  '        p.download(d)',
-  '    except BaseException as e:',
-  '        errores.append(e)',
-  'for nombre in pedidos:',
-  "    p = m.aligner(nombre.split(':', 1)[1]) if nombre.startswith('aligner:') else getattr(m, nombre)",
-  '    if p.installed(d):',
-  '        continue',
-  '    d.mkdir(parents=True, exist_ok=True)',
-  '    errores = []',
-  '    hilo = threading.Thread(target=bajar, args=(p, errores), daemon=True)',
-  '    hilo.start()',
-  '    total = p.size()',
-  '    while hilo.is_alive():',
-  "        print(f'PROGRESO {min(m.downloaded_bytes(d, p), total)} {total}', flush=True)",
-  '        hilo.join(1)',
-  '    if errores:',
-  '        raise errores[0]',
-  "    print(f'PROGRESO {total} {total}', flush=True)",
-  "print('listo', flush=True)"
-].join('\n');
+// Runs in the processes folder, where `modelos_voz` (versions, addresses and sizes) can be imported.
+// Downloads the models named in TRAMA_MODELOS_BAJAR one after another, printing `PROGRESO <bytes> <total>` every second.
+const SCRIPT_MODELOS = `
+import os, threading
+from modelos_voz import MODELOS
+
+carpeta, fallos = os.environ["TRAMA_MODELOS"], []
+
+def bajar(modelo):
+    try:
+        modelo.bajar(carpeta)
+    except BaseException as error:
+        fallos.append(error)
+
+for nombre in os.environ["TRAMA_MODELOS_BAJAR"].split(","):
+    modelo = MODELOS[nombre]
+    if modelo.listo(carpeta):
+        continue
+    hilo = threading.Thread(target=bajar, args=(modelo,), daemon=True)
+    hilo.start()
+    while hilo.is_alive():
+        print("PROGRESO", modelo.bajados(carpeta), modelo.tamano(), flush=True)
+        hilo.join(1)
+    if fallos:
+        raise fallos[0]
+    print("PROGRESO", modelo.tamano(), modelo.tamano(), flush=True)
+`;
 
 /** Runs a process, handing each stdout line to `onLinea`; rejects with the stderr tail on failure. */
 function ejecutarConLineas(bin, args, { cwd, env, onLinea = () => {}, timeout = 60 * 60 * 1000 } = {}) {
@@ -279,7 +275,7 @@ export async function asegurarTranscripcion({
   onProgreso({ fase: 'modelos', modelo: 'parakeet' });
   await ejecutar(python, ['-E', '-s', '-c', SCRIPT_MODELOS], {
     cwd: procesosDir,
-    env: { ...process.env, TRAMA_MODELOS: carpeta, TRAMA_MODELOS_BAJAR: 'PARAKEET', HF_HUB_DISABLE_TELEMETRY: '1' },
+    env: { ...process.env, TRAMA_MODELOS: carpeta, TRAMA_MODELOS_BAJAR: 'parakeet', HF_HUB_DISABLE_TELEMETRY: '1' },
     onLinea: (linea) => {
       const m = linea.match(/^PROGRESO (\d+) (\d+)$/);
       if (m) onProgreso({ fase: 'modelos', bajados: Number(m[1]), total: Number(m[2]) });
@@ -305,7 +301,7 @@ export async function asegurarWhisper({
   onProgreso({ fase: 'modelos', modelo: 'whisper' });
   await ejecutar(python, ['-E', '-s', '-c', SCRIPT_MODELOS], {
     cwd: procesosDir,
-    env: { ...process.env, TRAMA_MODELOS: carpeta, TRAMA_MODELOS_BAJAR: 'WHISPER,aligner:voxpopuli-es', HF_HUB_DISABLE_TELEMETRY: '1' },
+    env: { ...process.env, TRAMA_MODELOS: carpeta, TRAMA_MODELOS_BAJAR: 'whisper,voxpopuli-es', HF_HUB_DISABLE_TELEMETRY: '1' },
     onLinea: (linea) => {
       const m = linea.match(/^PROGRESO (\d+) (\d+)$/);
       if (m) onProgreso({ fase: 'modelos', bajados: Number(m[1]), total: Number(m[2]) });

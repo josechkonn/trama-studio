@@ -28,6 +28,7 @@ import {
   verificarAlineacionNicho
 } from './algoritmo.mjs'
 import {
+  buscarEnTikTok,
   crearMotorCreador,
   leerHistorialTrama
 } from './tiktok.mjs'
@@ -80,7 +81,22 @@ function resumirCreadoresReferencia(urls = []) {
     .map(([creador, usos]) => ({ creador, usos }))
 }
 
+/** Tools that need neither the niche nor the connected account: the only ones offered outside Creator Mode. */
+const SOLO_TIKTOK = ['buscar_en_tiktok', 'descargar_y_diseccionar_video']
+
 export const HERRAMIENTAS_CREADOR = [
+  {
+    name: 'buscar_en_tiktok',
+    description: 'Busca en TikTok en vivo. Con `cuentas` lista los videos recientes de cualquier canal público (gratis, sin clave): enlace, texto, vistas, likes, duración y música usada. Con `palabras` busca por tema (necesita clave de Scrape Creators o Apify; si no hay, explica la alternativa). Úsala siempre que el usuario nombre un canal, un video o una tendencia de TikTok, en vez de abrir tiktok.com con WebFetch.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        cuentas: { type: 'array', items: { type: 'string' }, description: 'Canales (@usuario o enlace del perfil), hasta 5.' },
+        palabras: { type: 'string', description: 'Tema o frase que buscar.' },
+        maximo: { type: 'number', description: 'Videos por canal o búsqueda (12 por defecto, máximo 30).' }
+      }
+    }
+  },
   {
     name: 'perfil_creador',
     description: 'Lee la configuración actual del Modo Creador: perfil del nicho (keywords, hashtags, watchlist, umbral de outlier), estado de la cuenta propia de TikTok, resumen de rendimiento propio, alertas de fatiga de fórmula, último pulso de tendencias y biblioteca de fórmulas guardadas.',
@@ -237,6 +253,10 @@ export const HERRAMIENTAS_CREADOR = [
 ]
 
 const LLAMADAS = {
+  async buscar_en_tiktok({ cuentas = [], palabras = '', maximo = 12 } = {}) {
+    return texto(await buscarEnTikTok({ cuentas, palabras, maximo }, { claves: leerConfigCreador(APP_SUPPORT).claves || {} }))
+  },
+
   async perfil_creador() {
     const estado = estadoPublicoCreador(APP_SUPPORT)
     const bib = leerBibliotecaFormulas(APP_SUPPORT)
@@ -509,7 +529,7 @@ const LLAMADAS = {
 }
 
 /** Construye la entrada mcpExtra para Claude Code, Codex y Antigravity ACP. */
-export function mcpCreador({ proyecto, appSupport, workspace = '' }) {
+export function mcpCreador({ proyecto, appSupport, workspace = '', soloTikTok = false }) {
   const script = fueraDelAsar(fileURLToPath(new URL('./creador-mcp.mjs', import.meta.url)))
   if (!existsSync(script)) return []
   const env = {
@@ -518,15 +538,32 @@ export function mcpCreador({ proyecto, appSupport, workspace = '' }) {
     TRAMA_WORKSPACE: String(workspace || ''),
     TRAMA_CREADOR_CUENTA: cuentaCreadorActual(appSupport)
   }
+  if (soloTikTok) env.TRAMA_SOLO_TIKTOK = '1'
   if (appSupport) env.TRAMA_APP_SUPPORT = String(appSupport)
   if (process.env.TRAMA_CREADOR_DIR) env.TRAMA_CREADOR_DIR = process.env.TRAMA_CREADOR_DIR
   return [{ name: 'creador-trama', command: process.execPath, args: [script], env }]
+}
+
+/**
+ * Lets every project chat search TikTok, also with Creator Mode off. Internal jobs (cuts, niche, styles) and turns
+ * that already carry the full server are returned untouched.
+ */
+export function conTikTok(body, { proyecto, appSupport, workspace = '' }) {
+  if (!/^proj_/.test(String(body.projectId || '')) || (body.mcpExtra || []).some((m) => m.name === 'creador-trama')) return body
+  const mcp = mcpCreador({ proyecto, appSupport, workspace, soloTikTok: true })
+  if (!mcp.length) return body
+  return {
+    ...body,
+    text: `${body.text || ''}\n\nTIKTOK: si el usuario menciona un canal, video o tendencia de TikTok, usa el MCP \`creador-trama\`: \`buscar_en_tiktok\` para ver canales y videos, y \`descargar_y_diseccionar_video\` para analizar uno. No digas que no puedes entrar en TikTok sin haberlo intentado.\n`,
+    mcpExtra: [...(body.mcpExtra || []), ...mcp]
+  }
 }
 
 // ───────────────────────── Bucle JSON-RPC por stdio (cuando se ejecuta como proceso MCP) ─────────────────────────
 const esMain = process.argv[1] && resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url))
 
 if (esMain) {
+  const ofrecida = (nombre) => process.env.TRAMA_SOLO_TIKTOK !== '1' || SOLO_TIKTOK.includes(nombre)
   const enviar = (msg) => process.stdout.write(`${JSON.stringify(msg)}\n`)
   const rl = createInterface({ input: process.stdin, crlfDelay: Infinity })
 
@@ -551,12 +588,12 @@ if (esMain) {
         return
       }
       if (method === 'tools/list') {
-        enviar({ jsonrpc: '2.0', id, result: { tools: HERRAMIENTAS_CREADOR } })
+        enviar({ jsonrpc: '2.0', id, result: { tools: HERRAMIENTAS_CREADOR.filter((h) => ofrecida(h.name)) } })
         return
       }
       if (method === 'tools/call') {
         const nombre = params?.name
-        const fn = LLAMADAS[nombre]
+        const fn = ofrecida(nombre) && LLAMADAS[nombre]
         if (!fn) {
           enviar({ jsonrpc: '2.0', id, result: { isError: true, content: texto(`Herramienta desconocida: ${nombre}`) } })
           return

@@ -367,7 +367,7 @@ test('el prompt de Cine no manda a la biblioteca de música cuando está en paus
 
 test('PERFILES solo expone estilos activos de TRAMA Studio', () => {
   const ids = Object.keys(PERFILES).sort()
-  assert.deepEqual(ids, ['cine-director', 'explicativo-3d', 'motion-flujo', 'tutorial-web', 'video-propio'])
+  assert.deepEqual(ids, ['cine-director', 'cine-secuencia', 'explicativo-3d', 'motion-flujo', 'tutorial-web', 'video-propio'])
 })
 
 test('montage music follows narrative beats, yields to dialogue and returns smoothly', async () => {
@@ -389,3 +389,15 @@ test('montage music follows narrative beats, yields to dialogue and returns smoo
   assert.ok(lineal.every((x,i) => !i || Math.abs(x-lineal[i-1]) < 0.08))
   assert.equal(envolvente(opciones).lineal[500], 1)
 })
+
+test('every built-in sound named by a profile ships with the app', async () => {
+  const { existsSync } = await import('node:fs');
+  const { PERFILES: perfiles } = await import('../resources/motor/sonido/perfiles.mjs');
+  for (const [id, perfil] of Object.entries(perfiles)) {
+    for (const [nombre, e] of Object.entries(perfil.efectos || {})) {
+      for (const k of [e.kit, ...(e.tomas || [])].filter(Boolean)) {
+        assert.ok(existsSync(new URL(`../resources/skills/${k.estilo}/sfx/${k.archivo}`, import.meta.url)), `${id}.${nombre}: ${k.estilo}/${k.archivo}`);
+      }
+    }
+  }
+});

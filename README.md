@@ -84,6 +84,7 @@ También puedes decirlo en el chat. Escribe `@` para nombrar un estilo: «la ape
 | **3D Explicativo** | Explicar un tema en un mundo 3D que la cámara recorre sin cortes. |
 | **Flujo** | Cifras, listas, conceptos y frases en *motion graphics*, donde cada escena se transforma en la siguiente. |
 | **Cartoon 3D** | Historias con personajes 2D dentro de escenarios 3D pintados. |
+| **Realista** | Escenas de película, mudas o con voz según la historia: clips de Google Flow que se continúan, con color, efectos y música sincronizada. |
 | **Tutorial Web** | Grabar un tutorial guiado de tu web o app, con cursor y voz sincronizados. |
 | **Video Propio** | Grabarte a cámara con una guía plano a plano y recibir el montaje. |
 

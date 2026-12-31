@@ -13,28 +13,20 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
 
 test('PUNTO 1.1: Verificación de existencia de scripts de render y masterización', async () => {
-  // 1. scripts/render.cjs y recursos
-  const renderCjsPath = path.join(ROOT, 'scripts', 'render.cjs');
-  const skillRenderCjsPath = path.join(ROOT, 'resources', 'skills', 'video-explicativo', 'scripts', 'render.cjs');
-  assert.ok(fs.existsSync(renderCjsPath), 'scripts/render.cjs debe existir en el proyecto');
-  assert.ok(fs.existsSync(skillRenderCjsPath), 'render.cjs de video-explicativo debe existir en resources');
-
-  // 2. scripts/remotion.cjs y video-runtime
-  const remotionCjsPath = path.join(ROOT, 'scripts', 'remotion.cjs');
+  // 1. video-runtime
   const videoRuntimeDir = path.join(ROOT, 'resources', 'video-runtime');
-  assert.ok(fs.existsSync(remotionCjsPath), 'scripts/remotion.cjs debe existir');
   assert.ok(fs.existsSync(videoRuntimeDir), 'resources/video-runtime debe existir');
   assert.ok(fs.existsSync(path.join(videoRuntimeDir, 'package.json')), 'package.json de video-runtime debe existir');
   assert.ok(fs.existsSync(path.join(videoRuntimeDir, 'node_modules', 'remotion', 'package.json')), 'remotion debe estar instalado en video-runtime');
 
-  // 3. scripts/hoja.mjs y scripts/masterizar.mjs
+  // 2. scripts/hoja.mjs y scripts/masterizar.mjs
   const hojaPath = path.join(ROOT, 'scripts', 'hoja.mjs');
   const masterizarPath = path.join(ROOT, 'scripts', 'masterizar.mjs');
   assert.ok(fs.existsSync(hojaPath), 'scripts/hoja.mjs debe existir');
   assert.ok(fs.existsSync(masterizarPath), 'scripts/masterizar.mjs debe existir');
 
-  // 4. Sintaxis correcta (node --check)
-  const scriptsToCheck = [renderCjsPath, remotionCjsPath, hojaPath, masterizarPath];
+  // 3. Sintaxis correcta (node --check)
+  const scriptsToCheck = [hojaPath, masterizarPath];
   for (const script of scriptsToCheck) {
     const res = spawnSync('node', ['--check', script], { encoding: 'utf8' });
     assert.equal(res.status, 0, `Sintaxis inválida en ${script}: ${res.stderr}`);
@@ -64,7 +56,7 @@ test('PUNTO 1.2: Ejecución real de masterizar.mjs con audio y calibración LUFS
     assert.match(stdout, /-14\.0 LUFS/, 'El output debe indicar que alcanzó -14.0 LUFS');
 
     // Medición independiente con ffprobe/ffmpeg ebur128
-    const { ffmpeg, sonoridad } = await import(pathToFileURL(path.join(ROOT, 'scripts', 'ffmpeg.mjs')).href);
+    const { ffmpeg, sonoridad } = await import(pathToFileURL(path.join(ROOT, 'resources', 'motor', 'ffmpeg.mjs')).href);
     const medicion = sonoridad(outputWav);
     assert.ok(Math.abs(medicion.lufs - (-14.0)) <= 0.5, `LUFS medido (${medicion.lufs}) debe ser ~ -14.0`);
     assert.ok(medicion.pico <= -1.0 + 0.05, `True peak (${medicion.pico}) debe ser <= -1.0 dBTP`);
@@ -104,7 +96,7 @@ test('PUNTO 1.3: Ejecución real de hoja.mjs generando hoja de contactos visual'
   }
 });
 
-test('PUNTO 1.4: buildTramaPrompt aplica fielmente GUION.md y MUNDO.md para explicativo-3d', async () => {
+test('PUNTO 1.4: buildTramaPrompt lleva el estándar de guion para explicativo-3d', async () => {
   const { buildTramaPrompt, resolveTramaSkillForStyle } = await import('../server.mjs');
 
   const skill = resolveTramaSkillForStyle('explicativo-3d');
@@ -121,7 +113,7 @@ test('PUNTO 1.4: buildTramaPrompt aplica fielmente GUION.md y MUNDO.md para expl
 
   // 1. Skill asignada y ruta
   assert.match(prompt, /Usa la skill video-explicativo/);
-  assert.match(prompt, /estándares de GUION\.md y MUNDO\.md de video-explicativo/);
+  assert.match(prompt, /video-explicativo[\/\\]GUION\.md/);
 
   // 2. Mundo 3D físico continuo y tangible (cero torus-knot abstracto)
   assert.match(prompt, /Un solo mundo 3D tangible, NADA de fondos abstractos ni torus-knots genéricos/i);

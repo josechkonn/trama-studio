@@ -337,7 +337,7 @@ export function paginaInexistente(escena, estado, fallos) {
 
 export function crearTutorialWeb({ dirFor, transcribe, motorDir }) {
   const ocupados = new Set()
-  const comprobarScript = resolve(motorDir, '..', 'skills', 'video-base', 'scripts', 'comprobar.mjs')
+  const comprobarScript = resolve(motorDir, 'comprobar.mjs')
   const portadaScript = join(motorDir, 'portada.mjs')
   const hojaScript = join(motorDir, 'hoja.mjs')
 

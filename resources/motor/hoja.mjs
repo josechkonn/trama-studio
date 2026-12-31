@@ -1,130 +1,102 @@
-import { spawnSync } from 'node:child_process'
-// Hoja de contacto: muchos cuadros en una sola imagen, con su tiempo encima. Es lo que se mira (y lo que mira el
-// revisor) en vez de abrir cuadros sueltos: cuesta unas seis veces menos y se ve el ritmo.
-const USO = `
-Uso:
-  node hoja.mjs <video.mp4> <hoja.png> [--n 16 | --cada 0.5 | --t 1,2.5,4] [--desde 0 --hasta 10]
-  node hoja.mjs <carpeta | imagen...> <hoja.png>          los PNG o JPG de una carpeta
+// Contact sheet: frames of a video, or images of a folder, in one picture with the time written on each.
+import { existsSync, mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, parse, resolve } from 'node:path';
+import { ffmpeg, ffmpegAsync, herramienta, pista, probar } from './ffmpeg.mjs';
 
-  --columnas n       por defecto 6 en vertical y 4 en horizontal
-  --ancho px         el ancho de cada celda (por defecto 360: el de un móvil)
-  --rotulos "a|b|c"  un texto por cuadro, junto a su tiempo (la frase o el momento)
-  --recorte x,y,w,h  solo esa zona de cada cuadro, en píxeles del original (un detalle, un reproductor dentro del vídeo)
-  --vecino           reduce con vecino más cercano (que no se emborrone un borde duro)
-  --zonas            pinta encima lo que tapa la interfaz de TikTok y Shorts (vertical) o el margen del 5 % (horizontal)
-  --recomprimir 3M   antes de sacar los cuadros, recodifica a ese bitrate y a 720 px de ancho, como hacen las
-                     plataformas: así se ve si el grano y los detalles finos sobreviven
-`
-import { existsSync, mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { basename, extname, join, resolve } from 'node:path'
-import { FUENTE, ffmpeg, opciones, probar, uso } from './ffmpeg.mjs'
+const AYUDA = `
+Hoja de contactos de un video o de unas imágenes.
 
-/** Zonas seguras de TikTok y Shorts sobre 1080×1920: arriba, abajo, derecha (botones) e izquierda. */
-export const ZONAS = { arriba: 220, abajo: 480, derecha: 160, izquierda: 80 }
+  node hoja.mjs <video> <hoja.png> [--n 16 | --cada <segundos> | --t 1,2.5,4] [--desde s] [--hasta s]
+  node hoja.mjs <carpeta o imágenes...> <hoja.png>
 
-const texto = (s) => s.replace(/\\/g, '\\\\\\\\').replace(/'/g, "\u2019").replace(/:/g, '\\:').replace(/%/g, '\\%')
+  --columnas <n>         6 en vertical y 4 en horizontal si no se dice
+  --ancho <px>           ancho de cada cuadro (360)
+  --rotulos "a|b|c"      texto que acompaña al tiempo de cada cuadro
+  --recorte x,y,an,al    solo esa parte de la imagen, en píxeles del original
+  --zonas                marca lo que tapan los botones de TikTok y Shorts, o el margen del 5 % en horizontal
+`;
 
-function capaZonas(ancho, alto) {
-  if (alto > ancho) {
-    const k = ancho / 1080
-    const r = (x, y, w, h) => `drawbox=x=${x}:y=${y}:w=${w}:h=${h}:color=red@0.28:t=fill`
-    return [
-      r(0, 0, 'iw', Math.round(ZONAS.arriba * k)),
-      r(0, `ih-${Math.round(ZONAS.abajo * k)}`, 'iw', Math.round(ZONAS.abajo * k)),
-      r(`iw-${Math.round(ZONAS.derecha * k)}`, 0, Math.round(ZONAS.derecha * k), 'ih'),
-      r(0, 0, Math.round(ZONAS.izquierda * k), 'ih')
-    ].join(',')
-  }
-  return `drawbox=x=iw*0.05:y=ih*0.05:w=iw*0.9:h=ih*0.9:color=yellow@0.9:t=${Math.max(2, Math.round(ancho / 480))}`
+const IMAGEN = /\.(png|jpe?g|webp)$/i;
+const VIDEO = /\.(mp4|mov|webm|mkv|m4v)$/i;
+const A_LA_VEZ = 4;
+const HUECO = 4;
+
+const LETRAS = [
+  '/System/Library/Fonts/Supplemental/Arial.ttf', 'C:/Windows/Fonts/arial.ttf',
+  '/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf', '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf'
+];
+
+/** Seconds to look at. By number they fall in the middle of equal stretches, so neither end is over-represented. */
+export function momentos({ t, cada, n = 16, desde = 0, hasta = Infinity }, duracion) {
+  if (t) return String(t).split(',').map(Number);
+  const fin = Math.min(duracion, Number(hasta)), inicio = Number(desde);
+  const paso = cada ? Number(cada) : (fin - inicio) / Number(n);
+  if (!(paso > 0)) throw new Error('No hay tramo de video que mirar con esas opciones.');
+  const cuantos = cada ? Math.ceil((fin - inicio) / paso - 1e-6) : Number(n);
+  return Array.from({ length: cuantos }, (_, i) => inicio + (cada ? i : i + 0.5) * paso);
 }
 
-function main() {
-  const o = opciones()
-  uso(o, 2, USO)
-  const salida = resolve(o._.at(-1))
-  const entradas = o._.slice(0, -1).map((p) => resolve(p))
-  const tmp = mkdtempSync(join(tmpdir(), 'hoja-'))
+/** Filter that tints the parts of the picture covered by the apps where it will be watched. */
+function filtroZonas(vertical) {
+  if (!vertical) return ['drawbox=x=iw*0.05:y=ih*0.05:w=iw*0.9:h=ih*0.9:color=yellow@0.9:t=4'];
+  // x, y, width and height as a share of a 1080x1920 screen: header, caption, side buttons and left margin.
+  return [[0, 0, 1, 220 / 1920], [0, 1440 / 1920, 1, 480 / 1920], [920 / 1080, 0, 160 / 1080, 1], [0, 0, 80 / 1080, 1]]
+    .map(([x, y, an, al]) => `drawbox=x=iw*${x.toFixed(4)}:y=ih*${y.toFixed(4)}:w=iw*${an.toFixed(4)}:h=ih*${al.toFixed(4)}:color=red@0.28:t=fill`);
+}
+
+/** Black strip with the label. An FFmpeg built without text support leaves only the strip. */
+function filtroRotulo(texto, tamano, conTexto) {
+  const franja = `drawbox=x=0:y=0:w=iw:h=${tamano + 10}:color=black@0.85:t=fill`;
+  const letra = LETRAS.find((f) => existsSync(f));
+  if (!conTexto || !letra) return [franja];
+  const limpio = texto.replace(/['’]/g, '’').replace(/[\\:%,;[\]]/g, (c) => `\\${c === '\\' ? '\\\\\\' : c}`);
+  return [franja, `drawtext=fontfile='${letra.replace(':', '\\:')}':text='${limpio}':expansion=none:x=6:y=5:fontsize=${tamano}:fontcolor=yellow`];
+}
+
+const sabeEscribir = () => {
+  try { ffmpeg(['-v', 'error', '-f', 'lavfi', '-i', 'color=s=16x16', '-frames:v', '1', '-vf', 'drawtext=text=a', '-f', 'null', '-']); return true; } catch { return false; }
+};
+
+function reunir(entradas, o) {
+  const notas = o.rotulos ? o.rotulos.split('|') : [];
+  const conNota = (texto, i) => [texto, notas[i]].filter(Boolean).join(' ');
+  if (entradas.length === 1 && VIDEO.test(entradas[0]) && statSync(entradas[0]).isFile()) {
+    const info = probar(entradas[0]);
+    return { medida: pista(info, 'video'), cuadros: momentos(o, Number(info.format.duration)).map((t, i) => ({ archivo: entradas[0], t, texto: conNota(`${t.toFixed(2)} s`, i) })) };
+  }
+  const archivos = entradas.flatMap((e) => (statSync(e).isDirectory() ? readdirSync(e).filter((f) => IMAGEN.test(f)).sort().map((f) => join(e, f)) : [e]));
+  if (!archivos.length) throw new Error('No hay imágenes que poner en la hoja.');
+  return { medida: pista(probar(archivos[0]), 'video'), cuadros: archivos.map((archivo, i) => ({ archivo, texto: conNota(parse(archivo).name, i) })) };
+}
+
+await herramienta({ ayuda: AYUDA, minimo: 2, valores: ['n', 'cada', 't', 'desde', 'hasta', 'columnas', 'ancho', 'rotulos', 'recorte'], marcas: ['zonas'] }, async (rutas, o) => {
+  const salida = resolve(rutas.at(-1));
+  const { medida, cuadros } = reunir(rutas.slice(0, -1).map((r) => resolve(r)), o);
+  let { width: anchoReal, height: altoReal } = medida;
+  const filtros = o.zonas ? filtroZonas(altoReal > anchoReal) : [];
+  if (o.recorte) {
+    const [x, y, an, al] = o.recorte.split(',').map(Number);
+    filtros.push(`crop=${an}:${al}:${x}:${y}`);
+    [anchoReal, altoReal] = [an, al];
+  }
+  const ancho = Number(o.ancho ?? 360), alto = 2 * Math.round((ancho * altoReal) / anchoReal / 2);
+  const columnas = Number(o.columnas ?? (altoReal > anchoReal ? 6 : 4)), filas = Math.ceil(cuadros.length / columnas);
+  filtros.push(`scale=${ancho}:${alto}:force_original_aspect_ratio=decrease`, `pad=${ancho}:${alto}:-1:-1`, 'setsar=1');
+  const tamano = Math.max(14, Math.round(ancho / 20)), conTexto = sabeEscribir();
+
+  const temporal = mkdtempSync(join(tmpdir(), 'trama-hoja-'));
   try {
-    let celdas // [{ archivo, t?, etiqueta }]
-    let ancho, alto
-    const primera = entradas[0]
-    const esVideo = entradas.length === 1 && statSync(primera).isFile() && ['.mp4', '.mov', '.webm', '.mkv'].includes(extname(primera).toLowerCase())
-    if (esVideo) {
-      let video = primera
-      if (o.recomprimir) {
-        video = join(tmp, 'recomprimido.mp4')
-        const b = String(o.recomprimir)
-        ffmpeg(['-v', 'error', '-i', primera, '-an', '-vf', 'scale=720:-2', '-c:v', 'libx264', '-b:v', b, '-maxrate', b, '-bufsize', b.replace(/(\d+)/, (n) => 2 * n), video])
+    const pendientes = [...cuadros.entries()];
+    const trabajador = async () => {
+      for (let turno = pendientes.shift(); turno; turno = pendientes.shift()) {
+        const [i, c] = turno;
+        await ffmpegAsync(['-v', 'error', ...(c.t === undefined ? [] : ['-ss', String(c.t)]), '-i', c.archivo, '-frames:v', '1', '-update', '1',
+          '-vf', [...filtros, ...filtroRotulo(c.texto, tamano, conTexto)].join(','), join(temporal, `${i + 1}.png`)]);
       }
-      const info = probar(video)
-      const v = info.streams.find((s) => s.codec_type === 'video')
-      ;[ancho, alto] = [v.width, v.height]
-      const dur = Number(info.format.duration)
-      const desde = Number(o.desde ?? 0)
-      const hasta = Math.min(dur, Number(o.hasta ?? dur))
-      let tiempos
-      if (o.t) tiempos = String(o.t).split(',').map(Number)
-      else if (o.cada) {
-        tiempos = []
-        for (let t = desde; t < hasta - 1e-6; t += Number(o.cada)) tiempos.push(t)
-      } else {
-        const n = Number(o.n ?? 16)
-        tiempos = Array.from({ length: n }, (_, i) => desde + ((i + 0.5) * (hasta - desde)) / n)
-      }
-      const rotulos = o.rotulos ? String(o.rotulos).split('|') : []
-      celdas = tiempos.map((t, i) => ({ archivo: video, t, etiqueta: `${t.toFixed(2)} s${rotulos[i] ? ` ${rotulos[i]}` : ''}` }))
-    } else {
-      const archivos = entradas.flatMap((p) =>
-        statSync(p).isDirectory()
-          ? readdirSync(p).filter((f) => /\.(png|jpe?g|webp)$/i.test(f)).sort().map((f) => join(p, f))
-          : [p]
-      )
-      if (!archivos.length) throw new Error('No hay imágenes')
-      const v = probar(archivos[0]).streams[0]
-      ;[ancho, alto] = [v.width, v.height]
-      const rotulos = o.rotulos ? String(o.rotulos).split('|') : []
-      celdas = archivos.map((archivo, i) => ({ archivo, etiqueta: `${basename(archivo, extname(archivo))}${rotulos[i] ? ` ${rotulos[i]}` : ''}` }))
-    }
-
-    // Las zonas se pintan sobre el cuadro entero; el recorte va después, y desde ahí se mide la celda.
-    const zonas = o.zonas ? [capaZonas(ancho, alto)] : []
-    let recorte = []
-    if (o.recorte) {
-      const [x, y, rw, rh] = String(o.recorte).split(',').map(Number)
-      recorte = [`crop=${rw}:${rh}:${x}:${y}`]
-      ;[ancho, alto] = [rw, rh]
-    }
-    const vertical = alto > ancho
-    const w = Number(o.ancho ?? 360)
-    const h = Math.round((w * alto) / ancho / 2) * 2
-    const columnas = Number(o.columnas ?? (vertical ? 6 : 4))
-    const letra = Math.max(14, Math.round(w / 20))
-    const filtros = [
-      ...zonas,
-      ...recorte,
-      `scale=${w}:${h}:force_original_aspect_ratio=decrease:flags=${o.vecino ? 'neighbor' : 'bicubic'}`,
-      `pad=${w}:${h}:(ow-iw)/2:(oh-ih)/2`
-    ]
-    celdas.forEach((c, i) => {
-      const tieneDrawtext = spawnSync('ffmpeg', ['-filters']).stdout.toString().includes('drawtext')
-      const rotulo = tieneDrawtext
-        ? `drawbox=x=0:y=0:w=iw:h=${letra + 10}:color=black@0.85:t=fill,drawtext=fontfile='${FUENTE}':text='${texto(c.etiqueta)}':x=6:y=5:fontsize=${letra}:fontcolor=yellow`
-        : `drawbox=x=0:y=0:w=iw:h=${letra + 10}:color=black@0.85:t=fill`
-      ffmpeg(['-v', 'error', ...(c.t !== undefined ? ['-ss', String(c.t)] : []), '-i', c.archivo, '-frames:v', '1', '-update', '1',
-        '-vf', [...filtros, rotulo].join(','), join(tmp, `c${String(i).padStart(4, '0')}.png`)])
-    })
-    const filas = Math.ceil(celdas.length / columnas)
-    ffmpeg(['-v', 'error', '-framerate', '1', '-i', join(tmp, 'c%04d.png'), '-vf', `tile=${columnas}x${filas}:padding=4:color=black`, '-frames:v', '1', '-update', '1', salida])
-    console.log(`${salida} · ${celdas.length} cuadros en ${columnas}×${filas}${o.recomprimir ? ` · recomprimido a ${o.recomprimir}` : ''}`)
-  } finally {
-    rmSync(tmp, { recursive: true, force: true })
-  }
-}
-
-try {
-  main()
-} catch (e) {
-  console.error(e.message)
-  process.exit(1)
-}
+    };
+    await Promise.all(Array.from({ length: A_LA_VEZ }, trabajador));
+    ffmpeg(['-v', 'error', '-start_number', '1', '-i', join(temporal, '%d.png'), '-vf', `tile=${columnas}x${filas}:padding=${HUECO}`, '-frames:v', '1', '-update', '1', salida]);
+  } finally { rmSync(temporal, { recursive: true, force: true }); }
+  console.log(`${salida} · ${cuadros.length} cuadros en ${columnas}×${filas}`);
+});

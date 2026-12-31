@@ -17,10 +17,8 @@ export const VERSIONES_ESQUEMA = [1, 2];
 export const MOTORES_BASE = [
   'flujo',
   'cartoon-3d',
+  'cine-secuencia',
   'explicativo',
-  'documental',
-  'el-diff',
-  'reel-collage',
   'tutorial-web',
   'video-propio',
   'personalizado',

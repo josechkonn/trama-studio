@@ -170,6 +170,10 @@ export const PanelGuion: React.FC<PanelGuionProps> = ({
             ) : (
               <button
                 onClick={() => {
+                  if (cap.voz.requerida === 'no') {
+                    if (onApproveGuion) onApproveGuion();
+                    return;
+                  }
                   if (setProject) {
                     setProject(prev => ({
                       ...prev,
@@ -186,7 +190,7 @@ export const PanelGuion: React.FC<PanelGuionProps> = ({
                 }}
                 className="px-4 py-1.5 rounded-xl text-xs font-bold bg-trama-500 hover:bg-trama-400 text-[#F4F1EC] flex items-center space-x-1.5 shadow-md shadow-amber-500/20 active:scale-95 transition-all"
               >
-                <span>Avanzar a Voz</span>
+                <span>{cap.voz.requerida === 'no' ? 'Avanzar a Video' : 'Avanzar a Voz'}</span>
                 <ArrowRight className="w-3.5 h-3.5" />
               </button>
             )}
@@ -259,7 +263,7 @@ export const PanelGuion: React.FC<PanelGuionProps> = ({
                   <div>
                     <h3 className="text-sm font-bold text-slate-100">Guion completo</h3>
                     <span className="text-[11px] text-slate-400">
-                      {guion.escenas.length} escenas · ~{guion.palabrasTotales} palabras
+                      {guion.escenas.length} escenas{(cap.voz.requerida !== 'no' || guion.palabrasTotales > 0) && ` · ~${guion.palabrasTotales} palabras`}
                     </span>
                   </div>
                 </div>
@@ -446,6 +450,7 @@ export const PanelGuion: React.FC<PanelGuionProps> = ({
                     })()}
                     <div className={escena.croquisUrl ? 'min-w-0 space-y-4' : 'contents'}>
                       {/* Locución */}
+                      {(cap.voz.requerida !== 'no' || escena.locucion) && (
                       <div className="min-w-0 space-y-2">
                         <div className="flex items-center justify-between text-xs font-bold text-slate-400 ">
                           <span className="flex items-center space-x-1.5">
@@ -479,6 +484,7 @@ export const PanelGuion: React.FC<PanelGuionProps> = ({
                           );
                         })()}
                       </div>
+                      )}
 
                       {/* Dirección Visual */}
                       <div className={`min-w-0 space-y-1.5 ${escena.croquisUrl ? 'pt-3 border-t border-slate-800/60' : ''}`}>

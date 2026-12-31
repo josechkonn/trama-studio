@@ -62,3 +62,19 @@ test('no marca falso positivo en fondo sutil de puntos con tarjeta encima', asyn
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test('a scene that is fading to black is not taken for repeated bands', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'focal-fundido-'));
+  try {
+    const w = 108, h = 192, frame = Buffer.alloc(w * h);
+    // One object over a dark background with fine texture, at 12% of its light: every band differs, but only a little.
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const objeto = Math.hypot(x - 54, (y - 80) * 0.8) < 30;
+      frame[y * w + x] = 16 + Math.round((objeto ? 90 + ((x * 7 + y * 3) % 5) * 28 : ((x * 5 + y * 11) % 7) * 6) * 0.12);
+    }
+    const out = join(dir, 'fundido.mp4');
+    const r = spawnSync('ffmpeg', ['-nostdin', '-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'gray', '-s', `${w}x${h}`, '-r', '10', '-i', '-', '-frames:v', '1', '-c:v', 'libx264', '-qp', '0', '-pix_fmt', 'yuv420p', out], { input: frame });
+    assert.equal(r.status, 0, r.stderr?.toString());
+    assert.deepEqual(await findTiledFrames(out), []);
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});

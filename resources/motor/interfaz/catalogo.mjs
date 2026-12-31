@@ -12,10 +12,8 @@ export const CATALOGO_INTERFAZ = {
   motorAEstilo: {
     flujo: 'motion-flujo',
     'cartoon-3d': 'cartoon-3d',
+    'cine-secuencia': 'cine-secuencia',
     explicativo: 'explicativo-3d',
-    documental: 'documental-ev1',
-    'el-diff': 'el-diff',
-    'reel-collage': 'reel-collage',
     'tutorial-web': 'tutorial-web',
     'video-propio': 'video-propio',
     personalizado: 'libre',
@@ -72,12 +70,10 @@ export const CATALOGO_INTERFAZ = {
   },
   nativos: {
     'explicativo-3d': {},
-    'el-diff': {},
-    'reel-collage': {},
-    'documental-ev1': {},
     'tutorial-web': { palabrasPorSegundo: 2.35, duracion: { min: 300, defecto: 480 }, controles: { tripo3d: false, personaje: false } },
     'motion-flujo': { palabrasPorSegundo: 2.75, duracion: { max: 180, defecto: 45 }, controles: { tripo3d: false, personaje: false } },
     'cartoon-3d': { palabrasPorSegundo: 3.0, duracion: { max: 180, defecto: 60 }, controles: { tripo3d: false, personaje: false } },
+    'cine-secuencia': { duracion: { opciones: [10, 15, 20, 30, 45], min: 5, max: 45, defecto: 15 }, voz: { requerida: 'no' }, controles: { tripo3d: false, personaje: false } },
     'video-propio': {
       modo: 'edicion',
       palabrasPorSegundo: 2.6,

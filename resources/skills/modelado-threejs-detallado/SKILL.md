@@ -169,4 +169,4 @@ Nunca marques PASS por compilar. Nunca declares PASS sobre una imagen que no has
 - [ ] Silueta reconocible a 200 px.
 - [ ] Animación determinista basada en `frame`, con golpes de coreografía al ritmo de la voz (`src/coreografia.tsx`).
 - [ ] Compila con el esbuild local.
-- [ ] Modelo reutilizable guardado en la biblioteca con la skill `modelos-3d` (`modelos.py guardar`).
+- [ ] Cada objeto en su archivo de `src/modelos/`, con comentario inicial y `Muestra`, como dice la skill `modelos-3d`.

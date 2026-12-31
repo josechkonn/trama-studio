@@ -1,4 +1,4 @@
-export type VideoStyleId = 'el-diff' | 'explicativo-3d' | 'reel-collage' | 'documental-ev1' | 'tutorial-web' | 'motion-flujo' | 'cartoon-3d' | 'video-propio' | 'libre';
+export type VideoStyleId = 'explicativo-3d' | 'tutorial-web' | 'motion-flujo' | 'cartoon-3d' | 'cine-secuencia' | 'video-propio' | 'libre';
 
 export interface GrabacionUsuario {
   id?: string;
@@ -750,6 +750,8 @@ export interface VideoProject {
   imagenesAdjuntas: string[];
   renderPath?: string;
   portadaPath?: string;
+  /** Thumbnail painted for YouTube; `video` is the export it belongs to. */
+  miniatura?: { video: string; horizontal: string; vertical?: string; titular: string; aviso?: string; creada: number };
   hojaPath?: string;
   hojaUrl?: string;
   videoProjectPath?: string;

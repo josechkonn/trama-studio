@@ -177,3 +177,12 @@ test('the follow-up chat prompt for tutorial-web requires editing guiones/tutori
   assert.match(prompt, /"type":"prepare_video","regenerate":true\}/);
   assert.doesNotMatch(prompt, /"type":"prepare_video","regenerate":true,"visualNote"/);
 });
+
+test('cine-secuencia goes from the script to the video without asking for a voice', async () => {
+  const { clasificarIntencionDirector } = await import('../server.mjs');
+  const guion = { hasIdea: true, hasGuion: true, hasVoz: false, hasVideo: false, etapaActual: 'guion', checkpointFlow: true };
+  assert.equal(clasificarIntencionDirector('Continuar a video', { ...guion, style: 'cine-secuencia' }).directorAction?.type, 'prepare_video');
+  assert.equal(clasificarIntencionDirector('Continuar a video', { ...guion, style: 'cartoon-3d' }).reason, 'falta_voz_para_video');
+  assert.notEqual(clasificarIntencionDirector('Continuar a video', { ...guion, hasGuion: false, style: 'cine-secuencia' }).directorAction?.type, 'prepare_video');
+  assert.equal(clasificarIntencionDirector('ponle más grano y otra música', { ...guion, hasVideo: true, style: 'cine-secuencia' }).directorAction?.regenerate, true);
+});

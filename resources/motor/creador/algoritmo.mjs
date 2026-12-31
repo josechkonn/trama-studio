@@ -492,15 +492,41 @@ export function analizarCuentaPropia(videosPropios = [], historialTrama = []) {
   }
 }
 
-const VOCABULARIO_TECH_AMPLIADO = new Set([
-  'ia', 'ai', 'llm', 'gpt', 'claude', 'gemini', 'openai', 'anthropic', 'nvidia', 'google', 'deepseek', 'meta', 'qwen', 'llama',
-  'codigo', 'code', 'coding', 'programacion', 'programar', 'programador', 'software', 'dev', 'developer', 'frontend', 'backend', 'fullstack',
-  'javascript', 'typescript', 'python', 'rust', 'golang', 'java', 'php', 'html', 'css', 'sql', 'bash', 'shell', 'powershell', 'terminal',
-  'git', 'github', 'gitlab', 'docker', 'kubernetes', 'linux', 'cloud', 'nube', 'aws', 'azure', 'gcp', 'vercel', 'cloudflare', 'supabase',
-  'api', 'apis', 'sdk', 'cli', 'mcp', 'ide', 'vscode', 'cursor', 'copilot', 'codex', 'antigravity', 'replit', 'remotion', 'react', 'nextjs', 'node',
-  'ciberseguridad', 'seguridad', 'hacking', 'hacker', 'phishing', 'malware', 'vulnerabilidad', 'token', 'apikey', 'oauth', 'vpn', 'ssh', 'firewall',
-  'agente', 'agentes', 'prompt', 'prompts', 'modelo', 'modelos', 'gpu', 'gpus', 'servidor', 'servidores', 'deploy', 'bug', 'debug', 'devtools', 'web', 'app', 'apps', 'opensource', 'vibe', 'seedance', 'openclaw', 'jev', 'jujutsu', 'flexbox', 'dialog', 'modal', 'accesibilidad', 'automatizacion'
-])
+const palabras = (t) => t.split(' ')
+/**
+ * Technology split into areas. A niche opens only the areas it names, so two tech accounts (one about
+ * cybersecurity and cloud, another about building apps in public) do not accept each other's topics.
+ */
+const AREAS_TECH = [
+  { // Artificial intelligence
+    activan: palabras('ia ai llm artificial'),
+    vocabulario: palabras('ia ai llm gpt chatgpt claude gemini openai anthropic google meta deepseek qwen llama copilot codex cursor antigravity agente agentes prompt prompts modelo modelos mcp seedance openclaw jev vibe remotion automatizacion')
+  },
+  { // Programming
+    activan: palabras('programacion programar programador codigo desarrollo desarrolloweb desarrollador'),
+    vocabulario: palabras('codigo programacion programar programador programadores dev developer frontend backend fullstack javascript typescript python html css sql react nextjs node api apis web app apps bug debug opensource replit')
+  },
+  { // Software engineering and developer tools
+    activan: palabras('software devops git github linux terminal'),
+    vocabulario: palabras('software code coding git github gitlab jujutsu jj linux terminal bash shell powershell vscode ide cli sdk devtools rust golang java php flexbox dialog modal accesibilidad')
+  },
+  { // Cloud and servers
+    activan: palabras('cloud nube aws azure gcp servidores devops'),
+    vocabulario: palabras('cloud nube aws azure gcp vercel cloudflare supabase docker kubernetes servidor servidores deploy')
+  },
+  { // Security
+    activan: palabras('ciberseguridad hacking hacker'),
+    vocabulario: palabras('ciberseguridad seguridad hacking hacker phishing malware vulnerabilidad token apikey oauth vpn ssh firewall')
+  },
+  { // Hardware
+    activan: palabras('nvidia gpu gpus hardware'),
+    vocabulario: palabras('nvidia gpu gpus cuda hardware')
+  }
+]
+/** Words and hashtags that almost any tech video carries: alone they do not prove a topic belongs to the niche. */
+const TECH_GENERICAS = new Set(palabras('ia ai inteligencia artificial inteligenciaartificial tecnologia tech programacion programar programador programadores aprendeaprogramar desarrolloweb codigo google'))
+/** Filler of niche descriptions ("each step", "from zero", "real projects") that says nothing about the topic. */
+const RELLENO_NICHO = new Set(palabras('cada paso pasos cero primera primer persona real reales forma manera quieren hice proceso aprender aprendi honesta mostrando actual clara practica'))
 
 /**
  * Comprueba si un concepto o tema concreto pertenece realmente al nicho configurado del creador.
@@ -528,7 +554,7 @@ export function verificarAlineacionNicho(concepto = '', nicho = null) {
     .replace(/https?:\/\/\S+/g, ' ')
     .replace(/\bcodigo\s+(?:postal|de\s+barras|de\s+descuento|promocional)\b/g, ' ')
     .split(/[^a-z0-9ñ]+/)
-    .filter((w) => (SHORT_TECH.has(w) || w.length >= 4) && !STOPWORDS_ES_EN.has(w))
+    .filter((w) => (SHORT_TECH.has(w) || w.length >= 4) && !STOPWORDS_ES_EN.has(w) && !RELLENO_NICHO.has(w))
 
   const fuenteNicho = [
     nicho.nombre || '',
@@ -537,19 +563,39 @@ export function verificarAlineacionNicho(concepto = '', nicho = null) {
     ...(nicho.hashtags || [])
   ].join(' ')
   const tokensNicho = new Set(normalizarTokens(fuenteNicho))
-  const esNichoTech = [...tokensNicho].some((t) => ['tech', 'programacion', 'software', 'ciberseguridad', 'cloud', 'nube', 'inteligencia', 'artificial', 'ia', 'ai', 'desarrollo', 'nvidia', 'google'].includes(t))
-  if (esNichoTech) {
-    for (const t of VOCABULARIO_TECH_AMPLIADO) tokensNicho.add(t)
-  }
+  // A niche called just "Tech" covers every area.
+  const todas = normalizarTokens(nicho.nombre).some((t) => t === 'tech' || t === 'tecnologia')
+  const abiertas = AREAS_TECH.filter((a) => todas || a.activan.some((t) => tokensNicho.has(t)))
+  for (const a of abiertas) for (const t of a.vocabulario) tokensNicho.add(t)
 
   const tokensConcepto = normalizarTokens(texto)
   const coincidencias = [...new Set(tokensConcepto.filter((t) => tokensNicho.has(t)))]
-  const alineado = coincidencias.length > 0
+  // "NVIDIA dominates AI" shares only "AI" with a niche that never names hardware: when the areas the niche
+  // does not name weigh more than what is specific of it, the topic is another account's.
+  const deOtrasAreas = abiertas.length ? new Set(tokensConcepto.filter((t) => !tokensNicho.has(t) && AREAS_TECH.some((a) => a.vocabulario.includes(t)))).size : 0
+  const propias = coincidencias.filter((t) => !TECH_GENERICAS.has(t)).length
+  const deOtraArea = deOtrasAreas > propias
+  const alineado = coincidencias.length > 0 && !deOtraArea
   return {
     alineado,
     esPedidoAbierto: false,
+    deOtraArea,
     coincidencias,
     pilaresNicho: nicho.nombre || (nicho.keywords || []).slice(0, 5).join(', ')
+  }
+}
+
+/** Whether a creator fits the niche: some video does and most of them are not about tech areas the niche does not name. */
+export function creadorAlineado(videos = [], nicho = null) {
+  const textos = videos.map((v) => `${v.titulo || ''} ${v.descripcion || ''}`.trim()).filter(Boolean)
+  const juicios = textos.map((t) => verificarAlineacionNicho(t, nicho))
+  const encajan = juicios.filter((j) => j.alineado).length
+  const ajenos = juicios.filter((j) => j.deOtraArea).length
+  return {
+    alineado: !textos.length || (encajan > 0 && ajenos * 2 <= textos.length),
+    encajan,
+    total: textos.length,
+    pilaresNicho: nicho?.nombre || (nicho?.keywords || []).slice(0, 5).join(', ')
   }
 }
 

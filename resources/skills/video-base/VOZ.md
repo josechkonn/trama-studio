@@ -1,41 +1,23 @@
-# La voz: la línea `Voz:`
+# La voz de la narración
 
-El usuario elige en el compositor de TRAMA si manda él la voz o si la generas tú con una voz de Google AI Studio
-(Gemini 3.8 Flash TTS, en su cuenta de Google). Lo elegido llega en el primer mensaje:
+El usuario elige quién narra: él mismo, con su grabación, o una de sus voces (VoiceStudio, ElevenLabs o Google AI Studio). Respeta esa elección siempre. No cambies de voz ni de proveedor por tu cuenta.
 
-- `Voz: genérala tú en AI Studio con la voz <Nombre> …`: la generas tú, como se dice abajo. **No se la pidas.**
-- `Voz: la manda el usuario; no la generes …`: pídesela como diga tu skill, aunque la marca o la skill traigan una
-  voz de AI Studio.
-- Sin la línea: lo que diga tu skill.
+## Si la graba el usuario
 
-## Generarla
+Entrégale el guion y espera su audio. No generes una voz provisional.
 
-Con la herramienta `generar_voz` del MCP `voz` (en Claude, `mcp__voz__generar_voz`), en cuanto el guion esté listo:
+## Si la genera TRAMA
 
-- `voz`: el nombre que trae la línea.
-- `texto`: lo que se narra, tal como lo leería el usuario: el guion que le darías para grabar, sin títulos,
-  encabezados, notas ni indicaciones. O `archivo`: la ruta absoluta de ese guion (un `.md` se narra sin títulos ni
-  encabezados).
-- `salida`: `<carpeta del video>/fuentes/voz/ai-studio.wav`, en ruta absoluta.
+En la aplicación, la etapa «Voz» la genera después de que el usuario aprueba el guion. Si trabajas con el MCP `voz-trama`, usa `generar_voz`:
 
-Una frase tarda unos 5 s y un guion de 6 minutos unos 100 s. Si no acabó en 40 s, la herramienta te da un id: sigue con
-lo que no necesita la voz y espérala con `estado_voz`. Cuando llega, **ese WAV es la voz del usuario**: sigue el paso
-de tu skill para cuando llega su voz, con ese archivo. Si después corriges el guion, vuelve a pedirla; si no cambió,
-sale al momento.
+- `proveedor`, `voz` y `voiceId`: los que asignó el usuario. Con `voces` ves los que tiene.
+- `texto`: solo lo que se dice en voz alta, sin títulos, acotaciones ni nombres de escena. Las cifras van con letra.
+- `salida`: la ruta absoluta del WAV.
 
-AI Studio a veces lee un párrafo dos veces o se salta una frase. Si al transcribir o alinear falta o sobra un tramo,
-pídela otra vez una sola vez; si se repite, díselo al usuario.
+Una voz larga de AI Studio puede tardar. Si te da un id, sigue con otra cosa y pregunta después con `estado_voz`.
+
+Antes de montar, compara la transcripción con el guion. Si falta o se repite una frase, genera la voz otra vez. Si vuelve a pasar, cuéntaselo al usuario.
 
 ## Si falla
 
-- **Sin cuenta conectada, o se fue la sesión:** dile al usuario que conecte su cuenta de Google en Opciones → Voz (o en
-  el menú «Voz» al pedir un video). Mientras, pídele su voz como siempre.
-- **La cuota del día u otro error de AI Studio:** dile el error tal cual y pídele su voz.
-- **Una voz que AI Studio no tiene:** `voces` dice las que hay. Usa la más parecida y díselo.
-
-Si el usuario eligió AI Studio, no la generes de otra forma (edge-tts u otra): o sale de AI Studio o la manda él.
-
-## En un estilo nuevo
-
-Todo estilo con voz narrada sigue esta guía: su skill solo dice en qué paso está el guion y qué hace con la voz cuando
-llega. Así lo tienen también los estilos que hace cada quien con «Nuevo estilo».
+Dile al usuario qué pasó, con el mensaje de la herramienta, y qué puede hacer: conectar la cuenta en Opciones → Voz, esperar a que se renueve su cuota, elegir otra voz o mandar su grabación.

@@ -5,7 +5,7 @@ import { spawn } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
-import { basename, join } from 'node:path';
+import { basename, extname, join } from 'node:path';
 import { navegadoresSistema } from '../plataforma.mjs';
 import { modeloConocido } from './costos.mjs';
 import { ErrorOmni } from './errores.mjs';
@@ -27,6 +27,8 @@ const UI = {
   cerrarCuenta: conIcono('close', '[role=dialog] '),
   proyectos: '[role=tab]:has(mat-icon:text-is("grid_view"))',
   nuevoProyecto: '.projects-grid-new-project-button',
+  cerrarAgente: conIcono('right_panel_close', 'flow-agent-panel '),
+  agenteEncendido: 'flow-agent-mode-switch button[aria-pressed="true"]:visible',
   texto: `${CAJA}[role=textbox]`,
   ajustes: `${CAJA}button:has(mat-icon:text-matches("^crop_"))`,
   opcion: (icono) => `[role=radio]:has(mat-icon:text-is("${icono}"))`,
@@ -36,7 +38,8 @@ const UI = {
   huecos: `${CAJA}button.empty-chip`,
   puestos: conIcono('cancel', CAJA), // one per attached file; pressing it takes the file out
   subir: `.cdk-overlay-pane ${conIcono('upload')}`,
-  subido: (nombre) => `.cdk-overlay-pane [role=option]:has-text("${nombre}")`,
+  // Flow lists a video without its extension and an image with it: the name alone, unique in each upload, finds both.
+  subido: (nombre) => `.cdk-overlay-pane [role=option]:has-text("${basename(nombre, extname(nombre))}")`,
   enviar: conIcono('arrow_forward'),
   tarjeta: 'flow-tile-container',
   avisos: '[role=alert], [role=status], mat-snack-bar-container',
@@ -50,7 +53,8 @@ const DESPACIO = /demasiad|too many|too quickly|m[aá]s tarde|try again later/i;
 const NEGADO = /pol[ií]tica|polic(y|ies)|violat|infring|no se pud|no pud|couldn.t|could not|\bfailed\b|falló|\berror\b/i;
 
 const numero = (s) => Number(s.replace(/[.,\s]/g, ''));
-const creditosEn = (texto) => { const m = String(texto).match(/(\d[\d.,]*)\s*(?:cr[eé]ditos?|credits?)\b/i); return m ? numero(m[1]) : null; };
+// In English Flow writes its name in the middle: «1,050 Google Flow credits».
+const creditosEn = (texto) => { const m = String(texto).match(/(\d[\d.,]*)\s*(?:(?:google\s+)?(?:flow|ai)\s+)?(?:cr[eé]ditos?|credits?)\b/i); return m ? numero(m[1]) : null; };
 
 const MESES = ['ene|jan', 'feb', 'mar', 'abr|apr', 'may', 'jun', 'jul', 'ago|aug', 'sep|set', 'oct', 'nov', 'dic|dec'];
 // «el 19 ene» or «on Jan 19» → { mes, dia }; null when the text only gives an hour.
@@ -214,7 +218,20 @@ async function abrirProyecto(page, proyecto) {
     await clic(page, UI.nuevoProyecto, 'el botón de proyecto nuevo');
     await page.waitForURL(/\/project\//, { timeout: 30_000 }).catch(() => { throw new ErrorOmni('interfaz', 'Flow no abrió un proyecto. Si es la primera vez con esta cuenta, usa «Abrir Flow» y acepta su aviso. No se gastó nada.'); });
   }
-  await page.locator(UI.texto).first().waitFor({ timeout: 30_000 }).catch(() => { throw cambio('la caja de texto'); });
+  const caja = () => page.locator(UI.texto).first().waitFor({ timeout: 30_000 }).catch(() => { throw cambio('la caja de texto'); });
+  await caja();
+  // Some accounts open a project with Flow's agent, whose box has no video settings: without it the usual box comes back.
+  // It has a side panel and, in the box, a switch; neither sends nor spends anything.
+  const ajustes = page.locator(`${UI.ajustes}:visible`).first();
+  const interruptor = page.locator(UI.agenteEncendido).first();
+  const quitar = async (control, que) => {
+    await control.click({ timeout: TIEMPOS.control }).catch(() => { throw cambio(que); });
+    await control.waitFor({ state: 'hidden', timeout: TIEMPOS.control }).catch(() => { throw cambio(que); });
+  };
+  const panel = page.locator(UI.cerrarAgente).first();
+  if (await panel.isVisible()) { await quitar(panel, 'cómo cerrar el panel del agente'); await caja(); }
+  await ajustes.or(interruptor).first().waitFor({ timeout: 5000 }).catch(() => {}); // without either, the next step says what is missing
+  if (await interruptor.isVisible()) await quitar(interruptor, 'cómo apagar el agente');
   return page.url().split('?')[0];
 }
 
@@ -314,7 +331,7 @@ async function vaciar(page, t) {
 }
 
 async function adjuntar(page, p, opciones) {
-  const archivos = p.primerCuadro ? [p.primerCuadro, p.ultimoCuadro].filter(Boolean) : p.video ? [p.video] : p.referencias || [];
+  const archivos = p.primerCuadro ? [p.primerCuadro, p.ultimoCuadro].filter(Boolean) : [p.video, ...(p.referencias || [])].filter(Boolean);
   if (!archivos.length) return;
   // Flow keeps every file ever uploaded: with a name of its own, an older version of the take is never the one picked.
   const copias = mkdtempSync(join(tmpdir(), 'trama-flow-'));

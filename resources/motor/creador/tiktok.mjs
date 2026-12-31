@@ -46,6 +46,7 @@ import {
   analizarCuentaPropia,
   coincidenciaTexto,
   compararGanchosPropios,
+  creadorAlineado,
   verificarAlineacionNicho
 } from './algoritmo.mjs'
 import {
@@ -327,11 +328,50 @@ async function fetchYtDlpPerfil(handle, { maxVideos = 15 } = {}) {
         likes: Number(d.like_count || 0),
         comentarios: Number(d.comment_count || 0),
         compartidos: Number(d.repost_count || 0),
-        guardados: Number(d.save_count || 0)
+        guardados: Number(d.save_count || 0),
+        audioNombre: d.track || ''
       }, 'yt-dlp'))
     } catch {}
   }
   return out
+}
+
+/**
+ * Looks at any TikTok channel (free, yt-dlp) or searches by words (needs a Scrape Creators or Apify key).
+ * Independent of the niche and the connected account, so it also serves chats outside Creator Mode.
+ */
+export async function buscarEnTikTok({ cuentas = [], palabras = '', maximo = 12 } = {}, { claves = {}, fetchImpl = globalThis.fetch, leerPerfil = fetchYtDlpPerfil } = {}) {
+  const handles = [...new Set([].concat(cuentas || []).map(normalizarHandle).filter(Boolean))].slice(0, 5)
+  const consulta = String(palabras || '').trim()
+  if (!handles.length && !consulta) throw new Error('Indica cuentas o palabras para buscar en TikTok.')
+  const tope = Math.min(30, Math.max(1, Math.round(Number(maximo)) || 12))
+  const videos = [], avisos = []
+  const motivo = (e) => String(e?.stderr || e?.message || e).trim().split('\n').pop().slice(0, 200)
+
+  await Promise.all(handles.map(async (h) => {
+    try {
+      const items = await leerPerfil(h, { maxVideos: tope })
+      if (items.length) videos.push(...items)
+      else avisos.push(`${h}: sin videos públicos (o falta yt-dlp en este equipo).`)
+    } catch (e) { avisos.push(`${h}: ${motivo(e)}`) }
+  }))
+
+  if (consulta) {
+    let encontrados = []
+    if (claves.scrapeCreators) {
+      try { encontrados = await fetchScrapeCreatorsKeyword(consulta, claves.scrapeCreators, fetchImpl) }
+      catch (e) { avisos.push(motivo(e)) }
+    }
+    if (!encontrados.length && claves.apify) {
+      try {
+        encontrados = (await fetchApifyActorSync('clockworks/tiktok-scraper', { searchQueries: [consulta], resultsPerPage: tope }, claves.apify, fetchImpl))
+          .map((v) => normalizarVideoTikTok(v, 'apify'))
+      } catch (e) { avisos.push(motivo(e)) }
+    }
+    videos.push(...encontrados.slice(0, tope))
+    if (!encontrados.length) avisos.push(`La búsqueda por palabras no devolvió videos (necesita una clave de Scrape Creators o Apify). Busca en la web «site:tiktok.com ${consulta}» y vuelve a llamar con las cuentas que encuentres.`)
+  }
+  return { videos: videos.map(({ comentariosLista, ...v }) => v), avisos }
 }
 
 async function fetchTikTokApiPropia(accessToken, fetchImpl = globalThis.fetch) {
@@ -1173,7 +1213,10 @@ export function crearMotorCreador(appSupport, { workspaceRoot = () => '' } = {})
       snapshotsPrevios: snaps.porVideo || {},
       umbralOutlier: cfg.nicho.umbralOutlier || 3.0
     })
-    const tendencias = agruparTendencias(puntuados, { umbralOutlier: cfg.nicho.umbralOutlier || 3.0 })
+    // A creator shared with another account also posts for that other niche: those videos count for the creator's
+    // median above, but are not shown as trends of this one.
+    const delNicho = puntuados.filter((v) => !verificarAlineacionNicho(`${v.titulo || ''} ${v.descripcion || ''}`, cfg.nicho).deOtraArea)
+    const tendencias = agruparTendencias(delNicho, { umbralOutlier: cfg.nicho.umbralOutlier || 3.0 })
 
     // Persistir nuevos snapshots (máximo 1500 entradas recientes)
     const nextPorVideo = { ...(snaps.porVideo || {}) }
@@ -1243,7 +1286,7 @@ export function crearMotorCreador(appSupport, { workspaceRoot = () => '' } = {})
       cambiosWatchlist,
       totalAnalizados: puntuados.length,
       tendencias,
-      topOutliers: puntuados.filter((v) => v.esOutlier).slice(0, 10),
+      topOutliers: delNicho.filter((v) => v.esOutlier).slice(0, 10),
       senalesExternas
     }
     guardarUltimoPulso(pulso, appSupport)
@@ -1294,8 +1337,7 @@ export function crearMotorCreador(appSupport, { workspaceRoot = () => '' } = {})
           rechazados.push({ handle: h, motivo: 'Sin videos públicos en TikTok' })
           continue
         }
-        const muestraTexto = items.slice(0, 6).map((v) => `${v.titulo || ''} ${v.descripcion || ''}`).join(' ')
-        const alin = verificarAlineacionNicho(muestraTexto, cfg.nicho)
+        const alin = creadorAlineado(items, cfg.nicho)
         if (!alin.alineado) {
           rechazados.push({ handle: h, motivo: `Fuera del nicho (${alin.pilaresNicho})` })
           continue
@@ -1329,7 +1371,7 @@ export function crearMotorCreador(appSupport, { workspaceRoot = () => '' } = {})
       agregados,
       eliminados,
       rechazados,
-      topVideosNuevos: puntuadosNuevos.slice(0, 8).map((v) => ({
+      topVideosNuevos: puntuadosNuevos.filter((v) => !verificarAlineacionNicho(`${v.titulo || ''} ${v.descripcion || ''}`, cfg.nicho).deOtraArea).slice(0, 8).map((v) => ({
         autor: v.autor,
         titulo: v.titulo,
         url: v.url,

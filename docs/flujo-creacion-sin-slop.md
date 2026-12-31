@@ -23,7 +23,7 @@ No existe una norma oficial de «AI slop» en interfaces. Las reglas de abajo so
 |---|---|---|---|
 | Q1 | Estados falsos | `PanelIdea.tsx`: «CUADRA» en todas las cifras (881-915), «PRIMARIA» en todas las fuentes (719), «Prueba Verificada» cuando falta el tamaño (668) y «Comunicado Oficial Primario» si no hay fuente (904) | Mostrar el resultado real de la comprobación. Sin resultado, «Sin comprobar»; sin fuente, «Sin fuente» |
 | Q2 | Métricas fijas que parecen medidas | «~224 PPM (3.7 p/s)» (`PanelGuion.tsx` 300), «Sincronizado» (`PanelVoz.tsx` 1179), «24 kHz mono · −16.0 LUFS» (1060, 1543-1549) | Quitarlas o calcularlas del archivo |
-| Q3 | Notas del desarrollador a la vista | «extraídos con leer.mjs y cruzados por TF-IDF con citas.py», «Auditado con verificar.py», «Normalizado con cifras.py», «Chromium headless con metadatos DOM/OCR» | Quitar. El usuario ve el resultado, no el script |
+| Q3 | Notas del desarrollador a la vista | «extraídos con leer.mjs y cruzados con citas.py», «Auditado con verificar.py», «Normalizado con cifras.py», «Chromium headless con metadatos DOM/OCR» | Quitar. El usuario ve el resultado, no el script |
 | Q4 | Panel técnico decorativo | «Detalles Técnicos del Pipeline» (`StudioDirector.tsx` 3021-3046), con textos fijos como «Remotion WebCodecs GPU Metal» | Sustituir por la trazabilidad real por escena (R10) |
 | Q5 | Explicar lo evidente | «Selecciona el Estilo Audiovisual» + «Haz clic en el formato…», «Haz clic para seleccionar o escuchar» | Quitar |
 | Q6 | Descripción y etiqueta en cada tarjeta | Rejilla de estilos: icono, nombre, etiqueta y descripción (`StudioDirector.tsx` 2680-2880) | Sustituir por el modal: nombre y video real |

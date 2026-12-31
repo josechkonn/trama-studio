@@ -6,7 +6,7 @@
 //   renderizar 4. Remotion pinta el corto con three.js (tinta → lente → bloom → tono NEUTRAL → grade, MSAA 4), en paralelo
 //              5. sonido de la skill: tabla de eventos (flash, golpes y cartoon/sonido.json) → efectos sintetizados + banda
 //                 original bajo la voz → mezcla a -15 LUFS / -1 dBTP; mux con -map 0:v:0 -map 1:a:0
-//              6. portada, hoja de 16 cuadros, comprobar.mjs de video-base y el QA cuadro a cuadro (comprobar-video.py)
+//              6. portada, hoja de 16 cuadros, comprobar.mjs y el QA cuadro a cuadro (comprobar-video.py)
 import fs from 'node:fs/promises'
 import { existsSync, statSync } from 'node:fs'
 import { perfilActual } from '../hardware.mjs'
@@ -307,7 +307,7 @@ export async function renderizarCartoon({ dir, manifest, runtime, motorDir, send
     const hoja = join(trabajo, 'hoja.png')
     if (motorDir) await exec(process.execPath, [join(motorDir, 'hoja.mjs'), videoPath, hoja, '--n', '16'], { env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } }).catch(() => {})
     let tecnica = ''
-    const comprobar = motorDir && join(motorDir, '..', 'skills', 'video-base', 'scripts', 'comprobar.mjs')
+    const comprobar = motorDir && join(motorDir, 'comprobar.mjs')
     if (comprobar && existsSync(comprobar)) {
       try {
         const frames = composition.durationInFrames + (vertical ? 1 : 0)

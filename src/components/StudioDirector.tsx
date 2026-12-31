@@ -450,6 +450,8 @@ interface StudioDirectorProps {
   darkMode: boolean;
   project: VideoProject;
   setProject: React.Dispatch<React.SetStateAction<VideoProject>>;
+  onCrearMiniatura: (cambios?: string) => void;
+  creandoMiniatura: boolean;
   onSendMessage: (text: string, options?: { model?: string; capacity?: string; attachments?: string[] }) => void;
   onSteerMessage?: (text: string) => void;
   onStopGeneration?: () => void;
@@ -493,6 +495,8 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
   darkMode,
   project,
   setProject,
+  onCrearMiniatura,
+  creandoMiniatura,
   onSendMessage,
   onSteerMessage,
   onStopGeneration,
@@ -624,14 +628,6 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
   const activeSection: StageFase = project.seccionActiva || project.etapaActual || 'idea';
   const handleSelectSection = (s: StageFase) => {
     setProject(prev => ({ ...prev, seccionActiva: s }));
-  };
-
-  const sectionTitles: Record<StageFase, string> = {
-    idea: 'Etapa 1 · Idea',
-    guion: 'Etapa 2 · Guion',
-    voz: 'Etapa 3 · Voces',
-    video: 'Etapa 4 · Video',
-    entrega: 'Etapa 5 · Entrega'
   };
 
   // Ancho y Estado Colapsable del Chat Director
@@ -910,6 +906,15 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
   const [creadorEstilo, setCreadorEstilo] = useState<{ estilo: EstiloPropio | null } | null>(null);
   const [estilosUsuario, setEstilosUsuario] = useState<Array<{ id: string; nombre: string; descripcion: string; motorBase: string; containsCode?: boolean; activo?: boolean; etapas?: { nombre: string; fase: string; secciones?: { nombre: string; tipo?: string }[] }[]; capacidades?: Capacidades }>>([]);
   const cap = useCapacidades(project, estilosUsuario);
+
+  const sinVoz = cap.voz.requerida === 'no';
+  const sectionTitles: Record<StageFase, string> = {
+    idea: 'Etapa 1 · Idea',
+    guion: 'Etapa 2 · Guion',
+    voz: 'Etapa 3 · Voces',
+    video: `Etapa ${sinVoz ? 3 : 4} · Video`,
+    entrega: `Etapa ${sinVoz ? 4 : 5} · Entrega`
+  };
   useEffect(() => {
     fetch('http://localhost:4949/api/estilos-propios').then((r) => r.json()).then((d) => { if (d.success) setEstilosPropios(d.estilos || []); }).catch(() => {});
     fetch('http://localhost:4949/api/estilos-usuario').then((r) => r.json()).then((d) => { if (d.success) setEstilosUsuario(d.estilos || []); }).catch(() => {});
@@ -1877,6 +1882,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
         />
 
         {/* Voz (con voz grabada, usa tu voz real en edición + toggle opcional de ejemplo de voz guía por escena en Idea/Croquis) */}
+        {(cap.voz.requerida !== 'no' || project.estilo === 'cine-secuencia') && (
         <ControlVoz
           origen={cap.voz.origen}
           modos={cap.voz.modos}
@@ -1893,6 +1899,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
             onOpenVozSettings
           }}
         />
+        )}
         </>
         )}
         {/* Duración */}
@@ -2032,7 +2039,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
               )}
               {activeSection === 'video' && (
                 <div className="flex-1 flex flex-col h-full overflow-hidden">
-                  {project.estilo === 'libre' ? (
+                  {project.estilo === 'libre' || cap.voz.requerida === 'no' ? (
                     <div className="flex-1 flex flex-col items-center justify-center gap-4 p-6 overflow-auto">
                       {project.videoUrl ? (
                         <>
@@ -2066,6 +2073,8 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                 <PanelEntrega 
                   darkMode={darkMode} 
                   project={project} 
+                  onCrearMiniatura={onCrearMiniatura}
+                  creandoMiniatura={creandoMiniatura}
                   onNavigateToPanel={(s) => handleSelectSection(s as StageFase)} 
                   onNavigateToGallery={() => {}} 
                   onNewProject={() => {}} 

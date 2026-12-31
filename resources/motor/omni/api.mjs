@@ -17,11 +17,12 @@ export const mimeDe = (ruta) => MIME[extname(ruta).toLowerCase()] || null;
 /** Body of POST /v1beta/interactions. An edit keeps the length and frame of the take, so it sends neither. */
 export function cuerpoInteraccion({ prompt, segundos, resolucion = '720p', formato = 'vertical', imagenes = [], modo = 'referencias', videoUri = null }) {
   const texto = { type: 'text', text: prompt };
+  const fotos = imagenes.map((i) => ({ type: 'image', ...i }));
   const tarea = (task) => ({ generation_config: { video_config: { task } } });
-  if (videoUri) return { model: MODELO_API, input: [{ type: 'video', uri: videoUri }, texto], response_format: { type: 'video', delivery: 'uri' }, ...tarea('edit') };
+  if (videoUri) return { model: MODELO_API, input: [{ type: 'video', uri: videoUri }, ...fotos, texto], response_format: { type: 'video', delivery: 'uri' }, ...tarea('edit') };
   const response_format = { type: 'video', delivery: 'uri', aspect_ratio: FORMATOS[formato] || FORMATOS.vertical, resolution: resolucion, duration: `${Math.ceil(segundos)}s` };
   if (!imagenes.length) return { model: MODELO_API, input: prompt, response_format };
-  return { model: MODELO_API, input: [...imagenes.map((i) => ({ type: 'image', ...i })), texto], response_format, ...tarea(modo === 'cuadros' ? 'image_to_video' : 'reference_to_video') };
+  return { model: MODELO_API, input: [...fotos, texto], response_format, ...tarea(modo === 'cuadros' ? 'image_to_video' : 'reference_to_video') };
 }
 
 /** Next midnight in California, when Google renews the daily limits. */
@@ -84,6 +85,7 @@ export async function generarConApi({ clave, pedido, destino, fetchImpl = fetch,
   };
 
   const cuerpo = await antes(async () => {
+    const leerImagenes = (rutas) => rutas.map((r) => ({ data: readFileSync(r).toString('base64'), mime_type: mimeDe(r) }));
     if (pedido.video) {
       const mime = mimeDe(pedido.video);
       const inicio = await pedir(`${RAIZ}/upload/v1beta/files`, {
@@ -95,10 +97,10 @@ export async function generarConApi({ clave, pedido, destino, fetchImpl = fetch,
       if (!subida) throw new ErrorOmni('red', 'Google no abrió la subida de la toma. No se gastó nada.');
       const { file } = await leer(await pedir(subida, { method: 'POST', body: readFileSync(pedido.video), headers: { 'X-Goog-Upload-Offset': '0', 'X-Goog-Upload-Command': 'upload, finalize' } }));
       if (file?.state !== 'ACTIVE') await listo(file.name);
-      return cuerpoInteraccion({ ...pedido, videoUri: file.uri });
+      return cuerpoInteraccion({ ...pedido, videoUri: file.uri, imagenes: leerImagenes(pedido.referencias || []) });
     }
     const cuadros = [pedido.primerCuadro, pedido.ultimoCuadro].filter(Boolean);
-    const imagenes = (cuadros.length ? cuadros : pedido.referencias || []).map((r) => ({ data: readFileSync(r).toString('base64'), mime_type: mimeDe(r) }));
+    const imagenes = leerImagenes(cuadros.length ? cuadros : pedido.referencias || []);
     return cuerpoInteraccion({ ...pedido, imagenes, modo: cuadros.length ? 'cuadros' : 'referencias' });
   });
 

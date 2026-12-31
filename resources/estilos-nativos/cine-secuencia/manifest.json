@@ -1,0 +1,70 @@
+{
+  "schemaVersion": 2,
+  "id": "cine-secuencia",
+  "version": "1.0.0",
+  "autor": "TRAMA Studio",
+  "estado": "verificado",
+  "origen": "fabrica",
+  "etapas": [
+    {
+      "nombre": "Idea",
+      "fase": "idea",
+      "listo": "investigacion.md"
+    },
+    {
+      "nombre": "Secuencia",
+      "fase": "guion",
+      "listo": "cine/secuencia.json"
+    },
+    {
+      "nombre": "Imágenes clave",
+      "fase": "guion",
+      "listo": "cine/claves/*"
+    },
+    {
+      "nombre": "Video",
+      "fase": "video",
+      "listo": "video.mp4"
+    },
+    {
+      "nombre": "Entrega",
+      "fase": "entrega",
+      "listo": "entrega.json"
+    }
+  ],
+  "nombre": "Realista",
+  "descripcion": "Dirige una escena realista con acabado de película, en 9:16 o 16:9, con voz o muda: cada clip continúa al anterior y solo corta cuando cambia la toma.",
+  "motorBase": "cine-secuencia",
+  "categoria": "mixto",
+  "palabrasClave": [
+    "realista",
+    "fotorrealista",
+    "cinematográfico",
+    "película",
+    "tráiler",
+    "cortometraje",
+    "acción",
+    "escena de cine"
+  ],
+  "identidad": {
+    "fondo": "#101820",
+    "texto": "#eef2f3",
+    "acento": "#e8743b",
+    "tipografia": "Inter"
+  },
+  "ficha": {
+    "paraQue": "Escenas de acción, tráilers, reencuentros y cortos, mudos o con voz, realistas, generados en Google Flow.",
+    "domina": [
+      "tomas continuas",
+      "guías 3D y reparto constante",
+      "música y golpes sincronizados"
+    ],
+    "evita": "Explicaciones, datos y texto para leer."
+  },
+  "capacidades": [],
+  "fusion": false,
+  "skills": [
+    "video-cine-secuencia",
+    "direccion-cine"
+  ]
+}

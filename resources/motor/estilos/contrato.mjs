@@ -5,7 +5,7 @@ export const ESTADOS = ['borrador', 'verificado']
 /** MCP servers that ship with TRAMA. */
 export const MCPS_TRAMA = ['sonido-trama', 'voz-trama', 'navegador-trama', 'compositor-trama', 'kit-trama', 'mesa-trama', 'creador-trama']
 
-const CATEGORIA_DE_MOTOR = { flujo: 'motion', 'cartoon-3d': 'animacion', explicativo: '3d', documental: 'documental', 'tutorial-web': 'tutorial', 'video-propio': 'camara', 'reel-collage': 'camara', 'el-diff': 'documental' }
+const CATEGORIA_DE_MOTOR = { flujo: 'motion', 'cartoon-3d': 'animacion', 'cine-secuencia': 'mixto', explicativo: '3d', 'tutorial-web': 'tutorial', 'video-propio': 'camara' }
 const HEX = /^#[0-9a-f]{6}$/i
 const ID = /^[a-z0-9][a-z0-9-]{0,40}$/
 const CLAVE = /^[A-Z][A-Z0-9_]{1,60}$/

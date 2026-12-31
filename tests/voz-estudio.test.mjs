@@ -36,7 +36,7 @@ test('the whole request (music, movement and voice) is applied and rebuilt, neve
 
 test('improving only the voice rebuilds without touching the scenes, in every style', async () => {
   const { clasificarIntencionDirector: c } = await import('../server.mjs');
-  for (const style of ['motion-flujo', 'cartoon-3d', 'explicativo-3d', 'tutorial-web', 'el-diff']) {
+  for (const style of ['motion-flujo', 'cartoon-3d', 'explicativo-3d', 'tutorial-web', 'libre']) {
     for (const t of ['mejora mi voz', 'quita el ruido de fondo y sube el volumen de mi voz', '¿puedes hacer que mi voz suene de estudio?', 'ajusta la voz', 'mejora el audio']) {
       const r = c(t, { ...entregado, style });
       assert.equal(r.directorAction?.mejorarVoz, 'estudio', `${style}: ${t}`);

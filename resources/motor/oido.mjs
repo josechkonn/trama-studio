@@ -46,11 +46,11 @@ async function transcribir(wav, procesosDir, signal) {
     pythons = [listo.python];
     modelos = listo.modelos;
   }
-  const peticion = JSON.stringify({files: [wav], options: {modelos}});
+  const peticion = JSON.stringify({files: [wav], options: {modelos, frases: true}});
   let ultimo;
   for (const bin of pythons) {
     try {
-      return JSON.parse(await runProcess(bin, ['-E', '-s', '-B', '-X', 'utf8', 'transcribir-ajeno.py'], peticion, {cwd: procesosDir, signal, timeout: 10 * 60 * 1000}));
+      return JSON.parse(await runProcess(bin, ['-E', '-s', '-B', '-X', 'utf8', 'transcribir.py'], peticion, {cwd: procesosDir, signal, timeout: 10 * 60 * 1000}));
     } catch (e) { ultimo = e; }
   }
   throw ultimo;

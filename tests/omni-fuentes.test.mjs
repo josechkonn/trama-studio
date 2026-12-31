@@ -68,6 +68,23 @@ test('a retouch uploads the take first and the key is never sent to another host
   await assert.rejects(generarConApi({clave: 'K', pedido: {prompt: 'x', segundos: 3}, destino, fetchImpl: ajena, pausa: async () => {}}), /dirección/);
 });
 
+test('a retouch can carry images of the look: the take goes first, then the images, then the text', async () => {
+  const edicion = cuerpoInteraccion({prompt: 'Follow the guide', videoUri: ARCHIVO, imagenes: [{data: 'QQ==', mime_type: 'image/png'}]});
+  assert.deepEqual(edicion.input.map((x) => x.type), ['video', 'image', 'text']);
+  assert.equal(edicion.generation_config.video_config.task, 'edit');
+  assert.deepEqual(cuerpoInteraccion({prompt: 'x', videoUri: ARCHIVO}).input.map((x) => x.type), ['video', 'text']);
+  let enviado;
+  const fetchImpl = async (url, init = {}) => {
+    if (url.endsWith('/upload/v1beta/files')) return json(200, {}, {'x-goog-upload-url': 'https://generativelanguage.googleapis.com/upload/sesion'});
+    if (url.endsWith('/upload/sesion')) return json(200, {file: {name: 'files/abc', uri: ARCHIVO, state: 'ACTIVE'}});
+    enviado = JSON.parse(init.body);
+    return json(200, {status: 'completed', steps: [{type: 'model_output', content: [{type: 'video', data: Buffer.from('N').toString('base64')}]}]});
+  };
+  await generarConApi({clave: 'K', pedido: {prompt: 'x', video: mp4, referencias: [png]}, destino: join(dir, 'guiada.mp4'), fetchImpl, pausa: async () => {}});
+  assert.deepEqual(enviado.input.map((x) => x.type), ['video', 'image', 'text']);
+  assert.equal(enviado.input[1].mime_type, 'image/png');
+});
+
 test('each API error says whether to change account, wait or stop', async () => {
   const t = Date.UTC(2026, 11, 21, 12);
   assert.equal(errorDeApi(402, {error: {code: 'payment_required', message: 'Your Prepay credit balance is depleted.'}}, t).motivo, 'saldo');
@@ -90,6 +107,7 @@ test('the balance is read from the text of the Flow menu, in Spanish and English
   assert.deepEqual(saldoDeTexto('Google AI Pro\n1,050 credits\nDaily credits refresh at 3:30 PM', t), {creditos: 1050, renueva: new Date(2026, 11, 21, 15, 30).getTime()});
   assert.deepEqual(saldoDeTexto('26 créditos\nLos créditos diarios se renuevan a las 09:15', t), {creditos: 26, renueva: new Date(2026, 11, 22, 9, 15).getTime()});
   assert.deepEqual(saldoDeTexto('970 créditos de Google Flow\nSe restablece el 19 ene a la(s) 12:39 p.m.', t), {creditos: 970, renueva: new Date(2027, 0, 19, 12, 39).getTime()});
+  assert.deepEqual(saldoDeTexto('movie_filter_auto\n1,050 Google Flow credits\nResets Jan 15 at 9:56 PM\nUpgrade', t), {creditos: 1050, renueva: new Date(2027, 0, 15, 21, 56).getTime()}, 'Flow in English puts its name before «credits»');
   assert.deepEqual(saldoDeTexto('970 credits\nResets on Dec 28 at 9:05 AM', t), {creditos: 970, renueva: new Date(2026, 11, 28, 9, 5).getTime()});
   assert.deepEqual(saldoDeTexto('0 créditos', t), {creditos: 0, renueva: null});
   const fin = new Date(2026, 11, 31, 10, 0).getTime();
@@ -118,7 +136,7 @@ const PAGINA = (extra = '') => `<!doctype html><meta charset=utf-8><style>mat-ic
 <div id=deOmni><button role=radio onclick="r=1;pon()">360p <mat-icon>info</mat-icon></button><button role=radio onclick="r=3;pon()">720p</button>
 <div id=largo><span id=dice>8 s</span><input id=barra type=range min=0 max=12 value=5 oninput="s=+this.value+3;pon()"></div></div>
 <div id=conLargos hidden><button role=radio onclick="s=4;pon()">4s</button><button role=radio onclick="s=6;pon()">6s</button><button role=radio aria-checked=true onclick="s=8;pon()">8s</button></div><p id=coste>48 créditos</p></div>
-<div id=subir hidden class="cdk-overlay-pane"><button role=option onclick="window.vieja=1;pone();subir.hidden=true">${png.split(/[\\/]/).pop()} ${mp4.split(/[\\/]/).pop()}</button><button onclick="entrada.click()"><mat-icon>upload</mat-icon></button><input type=file id=entrada style="display:none" onchange="const b=document.createElement('button');b.setAttribute('role','option');const v=/mp4$/.test(this.files[0].name);b.textContent=this.files[0].name;let sube=true;setTimeout(()=>sube=false,400);b.onclick=()=>{if(sube)return;pone();subir.hidden=true;if(v){s=4;pon()}};subir.append(b)"></div>
+<div id=subir hidden class="cdk-overlay-pane"><button role=option onclick="window.vieja=1;pone();subir.hidden=true">${png.split(/[\\/]/).pop()} ${mp4.split(/[\\/]/).pop()}</button><button onclick="entrada.click()"><mat-icon>upload</mat-icon></button><input type=file id=entrada style="display:none" onchange="const b=document.createElement('button');b.setAttribute('role','option');const v=/mp4$/.test(this.files[0].name);b.textContent=this.files[0].name.replace(/[.]mp4$/,'');let sube=true;setTimeout(()=>sube=false,400);b.onclick=()=>{if(sube)return;pone();subir.hidden=true;if(v){s=4;pon()}};subir.append(b)"></div>
 <div id=ctx hidden><button role=menuitem><mat-icon>play_movies</mat-icon>Agregar a escena</button><button role=menuitem aria-haspopup=menu onclick="sub.hidden=false"><mat-icon>download</mat-icon>Descargar</button></div>
 <div id=sub hidden><button role=menuitem onclick="baja('GIF')">270p<span>GIF animado</span></button><button role=menuitem onclick="baja()">720p<span>Tamaño original</span></button><button role=menuitem onclick="baja('BIG')">1080p<span>Reescalado</span></button></div>
 <script>const baja=(x)=>{const a=document.createElement('a');a.download='x.mp4';a.href=window.URL.createObjectURL(new Blob([cual.dataset.vieja?'OLD':x||'CLIP '+caja.innerText+' '+f+' '+s+' '+fila.children.length+(m==='omni'?'':' '+m)]));a.click()};
@@ -170,6 +188,19 @@ test('a clip menu that does not open the first time is asked again: the clip is 
     await generarEnPagina(page, {prompt: 'again', formato: 'horizontal', segundos: 5, resolucion: '720p', modelo: 'Omni 1.2 Flash', topeCreditos: 15}, {destino, tiempos: rapido});
     assert.match(readFileSync(destino, 'utf8'), /^CLIP again/);
     assert.equal(await page.evaluate(() => window.enviados), 1, 'the clip is not made twice');
+  });
+});
+
+test('a project that opens with the agent on is put back on the box with the video settings', {skip: !exe, timeout: 60_000}, async () => {
+  // A new account on 2026-12-31: the agent has a side panel and, once closed, a switch that hides the video settings.
+  const agente = '<flow-agent-panel><button onclick="this.parentElement.remove();normal.hidden=false"><mat-icon>right_panel_close</mat-icon></button><div class=base-prompt-box><div role=textbox contenteditable>&nbsp;</div><button><mat-icon>arrow_forward</mat-icon></button></div></flow-agent-panel>';
+  const html = PAGINA().replace('<div class="base-prompt-box"><div class="prompt-top-row"', `${agente}<div id=normal hidden><div class="base-prompt-box"><div class="prompt-top-row"`).replace('<div id=panel hidden>', '</div><div id=panel hidden>')
+    .replace('<button id=ajustes ', '<flow-agent-mode-switch><button aria-pressed=true onclick="const v=this.getAttribute(\'aria-pressed\')===\'true\';this.setAttribute(\'aria-pressed\',!v);ajustes.hidden=!v"><mat-icon>spark</mat-icon></button></flow-agent-mode-switch><button hidden id=ajustes ');
+  await conPagina(html, async (page) => {
+    const {modelos} = await leerModelosEnPagina(page, {tiempos: rapido});
+    assert.ok(modelos.some((m) => m.nombre === 'Omni 1.2 Flash'));
+    await leerModelosEnPagina(page, {proyecto: `${URL_FLOW}project/p1`, tiempos: rapido}); // the agent is on again in a page just loaded
+    assert.equal(await page.evaluate(() => window.enviados || 0), 0);
   });
 });
 
@@ -257,6 +288,8 @@ test('a retouch is priced with the take already in place, and accepting the righ
   await conPagina(PAGINA(), async (page) => {
     assert.equal((await generarEnPagina(page, pedido, {destino, tiempos: rapido})).creditos, 12, 'before the take is there, Flow shows the price of 8 s');
     assert.equal(readFileSync(destino, 'utf8').trim(), 'CLIP Remove the cable 9:16 4 1');
+    await generarEnPagina(page, {...pedido, referencias: [png, png]}, {destino, tiempos: rapido});
+    assert.equal(readFileSync(destino, 'utf8').trim(), 'CLIP Remove the cable 9:16 4 3', 'the take and the two images of the look go together');
     await assert.rejects(generarEnPagina(page, {...pedido, topeCreditos: 11}, {destino, tiempos: rapido}), (e) => e.motivo === 'pedido' && /12/.test(e.message));
   });
   const aviso = (alAceptar = '') => `document.body.insertAdjacentHTML('beforeend','<mat-dialog-container onclick=this.remove() style=position:fixed;inset:0;z-index:20>Derechos para usar este video</mat-dialog-container>')${alAceptar}`;

@@ -11,6 +11,9 @@ export async function findTiledFrames(videoPath,{ffmpeg='ffmpeg',fps=10,width=10
   while(data.length>=size){
    const frame=data.subarray(0,size);
    let best=Infinity,period=0;
+   // Contrast of the frame: in a fade to black every difference shrinks, so "nearly equal" is relative to it.
+   let suma=0;for(const v of frame)suma+=v;
+   const media=suma/size;let contraste=0;for(const v of frame)contraste+=Math.abs(v-media);contraste/=size;
    // Compare three consecutive bands; genuine animated layouts rarely repeat pixel-for-pixel.
    for(let shift=28;shift<=Math.floor(height/3);shift++){
     let diff=0,detail=0,count=0;
@@ -21,7 +24,7 @@ export async function findTiledFrames(videoPath,{ffmpeg='ffmpeg',fps=10,width=10
     }
     if(count && detail/count>0.8 && diff/count<best){best=diff/count;period=shift;}
    }
-   if(best<5.5)hits.push({second:index/fps,period,score:best});
+   if(best<Math.min(5.5,contraste*.5))hits.push({second:index/fps,period,score:best});
    index++;data=data.subarray(size);
   }
  }

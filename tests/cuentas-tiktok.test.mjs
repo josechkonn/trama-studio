@@ -15,6 +15,7 @@ const config = await import('../resources/motor/creador/config.mjs')
 const ap = await import('../resources/motor/creador/aprendizaje.mjs')
 const { crearAnalisisCuentas, limpiarPropuesta, promptNicho } = await import('../resources/motor/creador/analisis-cuenta.mjs')
 const { crearMotorCreador } = await import('../resources/motor/creador/tiktok.mjs')
+const { creadorAlineado, verificarAlineacionNicho } = await import('../resources/motor/creador/algoritmo.mjs')
 const grafo = await import('../resources/motor/creador/grafo-memoria.mjs')
 const { construirContextoMemoriaCompacto, rutaBovedaMemoria } = await import('../resources/motor/memoria-vault.mjs')
 const decisiones = await import('../resources/motor/laboratorio/decisiones.mjs')
@@ -534,4 +535,95 @@ test('gateway: requests use the named account, the one of the project, or the ac
     assert.deepEqual(tras.cuentas.map((c) => c.handle), ['@primera'])
     assert.equal(tras.tiktok.handle, '@primera')
   } finally { srv.close() }
+})
+
+const NICHO_ACADEMIA = {
+  nombre: 'Educación Tech: Programación, Software, Nube, IA y Ciberseguridad',
+  descripcion: 'Educación práctica sobre programación, desarrollo de software, cloud computing, inteligencia artificial, ciberseguridad, Google y NVIDIA.',
+  keywords: ['inteligencia artificial', 'desarrollo de software', 'ciberseguridad', 'cloud computing', 'nvidia'],
+  hashtags: ['#programacion', '#software', '#cloud']
+}
+const NICHO_CREADOR = {
+  nombre: 'Build in public: proyectos de programación e IA',
+  descripcion: 'Cómo construyo mis proyectos de tecnología, desde automatizar la creación de videos con IA hasta cómo hice mi primera app.',
+  keywords: ['como crear una app desde cero', 'programar con ia', 'crear videos con ia', 'build in public'],
+  hashtags: ['#buildinpublic', '#programacion', '#videosconia', '#desarrolloweb']
+}
+const TEMAS_DE_LA_ACADEMIA = [
+  'Códigos por SMS y passkeys: ciberseguridad para tus cuentas',
+  '¿Crees que NVIDIA domina la IA solo por sus tarjetas gráficas?',
+  '¿Cansado de sudar frío cada vez que haces git rebase? Jujutsu es compatible con Git',
+  'Tres atajos nativos de VS Code',
+  // As published: filler words and generic hashtags made these pass for any tech niche.
+  'Cada vez que haces git rebase sudas frío. Paso a paso con Jujutsu #programacion #git',
+  'Deja de editar línea por línea en VS Code, tres atajos #vscode #programacion #desarrolloweb'
+]
+
+test('two tech accounts do not share topics: each niche opens only the areas it names', () => {
+  for (const tema of TEMAS_DE_LA_ACADEMIA) {
+    assert.equal(verificarAlineacionNicho(tema, NICHO_ACADEMIA).alineado, true, `academia: ${tema}`)
+    assert.equal(verificarAlineacionNicho(tema, NICHO_CREADOR).alineado, false, `creador: ${tema}`)
+  }
+  for (const tema of ['Cómo hice mi primera app con Claude', 'Este cartoon 3D no lo animé a mano: es código', 'Cómo subí mi app a la nube']) {
+    assert.equal(verificarAlineacionNicho(tema, NICHO_CREADOR).alineado, true, `creador: ${tema}`)
+  }
+  const conSeguridad = { ...NICHO_CREADOR, keywords: [...NICHO_CREADOR.keywords, 'ciberseguridad'] }
+  assert.equal(verificarAlineacionNicho(TEMAS_DE_LA_ACADEMIA[0], conSeguridad).alineado, true, 'the user can open an area with a keyword')
+})
+
+test('trends leave out what a shared creator posts for the other niche', async () => {
+  const app = nuevoApp()
+  config.guardarConfigCreador({ cruzarSenalesExternas: false, nicho: NICHO_CREADOR, claves: { scrapeCreators: 'k' } }, app)
+  const video = (id, desc, play_count) => ({ aweme_id: id, desc, statistics: { play_count, digg_count: 10 }, stats: { playCount: play_count }, author: { uniqueId: 'compartido' } })
+  const videos = [video('1', 'Cómo hice mi primera app con IA', 90000), video('2', 'git rebase con Jujutsu #programacion', 95000), ...[3, 4, 5, 6].map((n) => video(String(n), `Mi proyecto con IA ${n}`, 100))]
+  const fetchImpl = async () => new Response(JSON.stringify({ aweme_list: videos, videos, search_item_list: videos.map((aweme_info) => ({ aweme_info })) }), { headers: { 'content-type': 'application/json' } })
+  const pulso = await crearMotorCreador(app).ejecutarPulsoTendencias({ fetchImpl })
+  const texto = JSON.stringify([pulso.tendencias, pulso.topOutliers])
+  assert.match(texto, /primera app/)
+  assert.doesNotMatch(texto, /rebase/)
+})
+
+test('a niche outside technology keeps accepting its creators and topics', () => {
+  const cocina = { nombre: 'Cocina casera', keywords: ['recetas de cocina'] }
+  assert.equal(creadorAlineado([{ titulo: 'Recetas de cocina rápidas' }, { titulo: 'Pasta carbonara' }, { titulo: 'Pan en 5 minutos' }], cocina).alineado, true)
+  assert.equal(verificarAlineacionNicho('Cocina con esta app web de modelos de menú', cocina).alineado, true)
+})
+
+test('a reference is judged by most of its videos, not by one shared word', () => {
+  const titulos = (...t) => t.map((titulo) => ({ titulo }))
+  const academia = titulos(...TEMAS_DE_LA_ACADEMIA, 'Crear una app con IA')
+  assert.equal(creadorAlineado(academia, NICHO_CREADOR).alineado, false)
+  assert.equal(creadorAlineado(academia, NICHO_ACADEMIA).alineado, true)
+  assert.equal(creadorAlineado(titulos('Crear una app con IA', 'Programar con IA mi proyecto', 'git rebase'), NICHO_CREADOR).alineado, true)
+  assert.equal(creadorAlineado(titulos('', ''), NICHO_CREADOR).alineado, true, 'videos without text prove nothing')
+})
+
+test('brand niche, previous topics and the folder of the niche AI belong to the account of the video', async () => {
+  const { getRecentWorkspaceTopics, carpetaAnalisisNicho } = await import('../server.mjs')
+  const { appDataDir } = await import('../resources/motor/plataforma.mjs')
+  const datos = appDataDir()
+  const id = cuentas.crearCuentaCreador(datos)
+  const ws = mkdtempSync(join(HOGAR, 'ws-'))
+  const proyecto = (nombre, tema) => {
+    mkdirSync(join(ws, 'research-projects', nombre, 'fuentes'), { recursive: true })
+    writeFileSync(join(ws, 'research-projects', nombre, 'fuentes', 'investigacion_resumen.md'), `# Investigación y Enfoque: ${tema}\n`)
+  }
+  proyecto('antiguo', 'Ciberseguridad en casa')
+  proyecto('propio', 'Mi primera app')
+  cuentas.asignarProyectoACuenta(datos, 'propio', id)
+  assert.deepEqual(como(id, () => getRecentWorkspaceTopics(ws)), ['Mi primera app'])
+  assert.deepEqual(como('principal', () => getRecentWorkspaceTopics(ws)), ['Ciberseguridad en casa'])
+
+  const marca = { nicho: 'Centros de datos', tema: 'Centros de datos', habla: 'neutro' }
+  como(id, () => {
+    assert.equal(config.marcaDeCuenta(marca, datos).nicho, 'Centros de datos', 'without a niche the brand stays as it is')
+    config.guardarConfigCreador({ nicho: { nombre: 'Build in public' } }, datos)
+    assert.deepEqual(config.marcaDeCuenta(marca, datos), { nicho: 'Build in public', tema: 'Build in public', habla: 'neutro' })
+    assert.equal(config.marcaDeCuenta(null, datos), null)
+  })
+
+  const carpeta = (c) => como(c, () => carpetaAnalisisNicho(ws))
+  assert.notEqual(carpeta(id), carpeta('principal'))
+  assert.notEqual(carpeta('principal'), join(ws, 'laboratorio'), 'never where the evaluations of the first account are')
+  assert.ok(carpeta(id).startsWith(como(id, () => rutasLaboratorio(ws).raiz)), 'removed together with its account')
 })

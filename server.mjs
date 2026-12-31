@@ -1,6 +1,7 @@
 import {createHash} from 'node:crypto';
 import zlib from 'node:zlib';
 import {authorVisuals} from './resources/motor/autor-visual.mjs';
+import {authorPlan,usaPlan} from './resources/motor/explicativo/autor.mjs';
 import {crearRunAutoria} from './resources/motor/sesion-autoria.mjs';
 import express from 'express';
 import { isCodexModel, registerCodexRoutes, runCodexSession } from './resources/motor/codex-engine.mjs';
@@ -51,6 +52,13 @@ import {
 import { crearConfigSonidoLibre, mcpSonido, OPENVERSE_WEB_URL, ClienteAudioLibre } from './resources/motor/sonido/catalogo-libre.mjs';
 import { buscarMusicaYoutube } from './resources/motor/sonido/youtube-musica.mjs';
 import { elegirMusicaLibre } from './resources/motor/montaje-material/musica-auto.mjs';
+import { capacidadesNativas } from './resources/motor/interfaz/capacidades.mjs';
+import { registrarCine } from './resources/motor/cine/claves.mjs';
+import { registrarMiniatura } from './resources/motor/miniatura-youtube.mjs';
+import { mcpCine } from './resources/motor/cine/mcp.mjs';
+import { estadoDeCine } from './resources/motor/cine/montaje.mjs';
+import { buildCinePrompt, buildEdicionCinePrompt } from './resources/motor/cine/prompt.mjs';
+import { vocesEnGuion } from './resources/motor/cine/voz.mjs';
 import { PERFILES, perfilDe, instruccionesSonido } from './resources/motor/sonido/perfiles.mjs';
 import { crearAvanceVoz } from './resources/motor/avance-voz.mjs';
 import { leerCredenciales, sanearCredenciales, sanearTexto } from './resources/motor/tutorial-web/credenciales.mjs';
@@ -66,6 +74,7 @@ import {
   detectarBinariosLocales,
   comprobarHandleDeCuenta,
   eliminarCuentaCreador,
+  marcaDeCuenta,
   prepararCuentaNueva
 } from './resources/motor/creador/config.mjs';
 import { CUENTA_PRINCIPAL, activarCuentaCreador, asignarProyectoACuenta, conCuentaCreador, cuentaAsignadaAProyecto, cuentaCreadorActual, cuentaEnUso, cuentaUsaYouTube, usandoCuenta, existeCuenta, filtroProyectosDeCuenta } from './resources/motor/creador/cuentas.mjs';
@@ -74,7 +83,8 @@ import { bloqueAprendizaje, deshacerUltimoAjuste, feedbackDeVideo, registrarVide
 import { evaluarConceptoYRecomendar, analizarCuentaPropia } from './resources/motor/creador/algoritmo.mjs';
 import { crearMotorCreador, leerHistorialTrama } from './resources/motor/creador/tiktok.mjs';
 import { crearMotorYouTube, leerCuentaYouTube } from './resources/motor/creador/youtube.mjs';
-import { mcpCreador } from './resources/motor/creador/creador-mcp.mjs';
+import { conTikTok, mcpCreador } from './resources/motor/creador/creador-mcp.mjs';
+import { conImagenesWeb } from './resources/motor/imagenes-web.mjs';
 import { mcpVoz } from './resources/motor/voz-mcp.mjs';
 import { buildCreadorRecomendacionPrompt, evaluarAprobacionCreador, parseRecomendacionCreador, seccionModoCreador } from './resources/motor/creador/prompt.mjs';
 import {
@@ -434,6 +444,8 @@ const variosEstilos = {
     }, onEvent);
   }
 };
+/** Google Flow accounts and queue; registered at the end of this file. */
+let omni = null;
 const produccion = registrarProduccion(app, {
   varios: variosEstilos,
   planificar: ({ dirProyecto, manifest, body, onEvent, signal }) => planificarProduccion({ dirProyecto, escenas: escenasParaPlan(manifest), estiloUsuario: manifest.estiloUsuario, body, onEvent, signal }),
@@ -518,6 +530,21 @@ const produccion = registrarProduccion(app, {
     await ejecutarAcp({ ...body, model: baseModel, effort: validEffort, text: prompt, images: [], signal, customWorkspacePath: body.researchPath, promptTimeoutMs: 30 * 60 * 1000 }, onEvent);
   },
   // Cartoon 3D: a visual change asked in the chat on a delivered short is written into cartoon/ by the AI.
+  flow: () => omni,
+  sintetizarVoz: (pedido) => sintetizarEjemploVozVideoPropio({ ...pedido, selectedVoice: pedido.selectedVoice || 'Achird' }),
+  editarCine: async ({ body, researchPath, onEvent, signal }) => {
+    const { baseModel, validEffort } = resolveAgyModel(body.model, body.effort);
+    onEvent({ type: 'thinking_delta', delta: `Aplicando tu cambio a la secuencia: ${body.steeredNotes.join(' · ')}\n` });
+    const libreActivo = configSonidoLibre.activo();
+    const prompt = `${await reglasEficiencia({ model: body.model, rol: 'codigo' }) || ''}\n\n` + buildEdicionCinePrompt({
+      instrucciones: TRAMA_INSTRUCCIONES, skillPath: resolveTramaSkillForStyle('cine-secuencia').skillPath, notas: body.steeredNotes,
+      historial: Array.isArray(body.historial) ? body.historial.slice(-8).map((t) => String(t).slice(0, 500)) : [], avisos: body.avisosPrevios || []
+    }) + instruccionesSonido('cine-secuencia', { catalogoLibre: libreActivo });
+    await ejecutarAcp({
+      ...body, model: baseModel, effort: validEffort, text: prompt, images: [], signal, customWorkspacePath: researchPath, promptTimeoutMs: 45 * 60 * 1000,
+      mcpExtra: [...mcpCine({ proyecto: researchPath, formato: body.format, serverUrl: `http://127.0.0.1:${PORT}` }), ...mcpSonido({ proyecto: researchPath, estilo: 'cine-secuencia', libreActivo, licencia: configSonidoLibre.licenciaActual() })]
+    }, onEvent);
+  },
   editarCartoon: async ({ body, researchPath, onEvent, signal }) => {
     const { baseModel, validEffort } = resolveAgyModel(body.model, body.effort);
     onEvent({ type: 'thinking_delta', delta: `Aplicando tu cambio sobre el corto: ${body.steeredNotes.join(' · ')}\n` });
@@ -548,7 +575,11 @@ const produccion = registrarProduccion(app, {
       }
     };
     if(args.body?.reauthorVisuals)await autoria.olvidar();
-    try {return await authorVisuals({...args,run,estiloSeccion:(await seccionRenderDelProyecto(args.body,args.manifest))+(args.planes?.dirPlanes?seccionPlanEscenas(args.planes.dirPlanes):'')});}
+    // The built-in explainer is planned in JSON and drawn by the engine; everything else is still written as code.
+    try {
+     if(usaPlan(args))return await authorPlan({...args,run});
+     return await authorVisuals({...args,run,estiloSeccion:(await seccionRenderDelProyecto(args.body,args.manifest))+(args.planes?.dirPlanes?seccionPlanEscenas(args.planes.dirPlanes):'')});
+    }
     finally {autoria.cerrar();}
   }
 });
@@ -872,6 +903,9 @@ const estadoCreadorCompleto = () => {
 
 const sincronizarMemoriaCreador = () => sincronizarGrafoMemoria({ appSupportDir: APP_SUPPORT, workspaceRoot: workspaceConfig.rootPath || getDefaultWorkspace() });
 
+// Empty working folder of the AI that defines the niche: the Laboratorio folder itself holds the evaluations of the first account.
+const carpetaAnalisisNicho = (workspace) => join(rutasLaboratorio(workspace).raiz, 'analisis-nicho');
+
 // Asks the chosen AI and, if it is not available, the other connected ones.
 async function pedirIACreador(texto, { modelo = '', etiqueta = 'nicho' } = {}) {
   const intentar = async (model) => {
@@ -884,7 +918,7 @@ async function pedirIACreador(texto, { modelo = '', etiqueta = 'nicho' } = {}) {
     if (!json) throw new Error('La IA no devolvió una respuesta válida.');
     return json;
   };
-  const carpeta = join(workspaceConfig.rootPath || getDefaultWorkspace(), 'laboratorio');
+  const carpeta = carpetaAnalisisNicho(workspaceConfig.rootPath || getDefaultWorkspace());
   await fs.mkdir(carpeta, { recursive: true });
   const codex = async () => (await (await fetch(`http://127.0.0.1:${PORT}/api/codex/status`)).json()).models?.[0]?.id;
   let primerError = null;
@@ -4083,6 +4117,8 @@ async function ejecutarAcp(body,onEvent=()=>{},res=null,validateResponse=null,{k
     if(externos.mcpExtra.length)body={...body,mcpExtra:[...(body.mcpExtra||[]),...externos.mcpExtra]};
     for(const aviso of externos.avisos)onEvent({type:'thinking_delta',delta:`\n${aviso}\n`});
   }
+  body=conTikTok(body,{proyecto:cwd,appSupport:APP_SUPPORT,workspace:workspaceConfig.rootPath||getDefaultWorkspace()});
+  body=conImagenesWeb(body,{proyecto:cwd});
   // Every engine can look into the user's computer (projects, what changed, text), not only Antigravity.
   if(!(body.mcpExtra||[]).some(m=>m.name==='archivos-pc'))body={...body,mcpExtra:[...mcpArchivos({proyecto:cwd}),...(body.mcpExtra||[])]};
   // What this turn really uses, kept next to the project: «Por qué» and «Guardar como estilo» read it.
@@ -5098,13 +5134,11 @@ function parseMarkdownGuionToData(text, defaults = {}) {
 
 function resolveTramaSkillForStyle(style) {
   const map = {
-    'el-diff': 'video-el-diff',
     'explicativo-3d': 'video-explicativo',
-    'reel-collage': 'reel-collage',
-    'documental-ev1': 'video-documental',
     'tutorial-web': 'video-tutorial-web',
     'motion-flujo': 'video-flujo',
     'cartoon-3d': 'video-cartoon-3d',
+    'cine-secuencia': 'video-cine-secuencia',
     'video-propio': 'video-propio'
   };
   const skillName = map[style] || 'video-explicativo';
@@ -5117,7 +5151,9 @@ function getRecentWorkspaceTopics(workspaceRoot, actual = '') {
   const base = join(workspaceRoot, 'research-projects');
   const vistos = [];
   try {
+    const esDeEstaCuenta = filtroProyectosDeCuenta(APP_SUPPORT);
     for (const nombre of readdirSync(base)) {
+      if (!esDeEstaCuenta(nombre)) continue;
       const carpeta = join(base, nombre);
       if (carpeta === actual) continue;
       const ruta = join(carpeta, 'fuentes', 'investigacion_resumen.md');
@@ -5164,7 +5200,7 @@ function buildTramaPrompt({ topic, style, format, durationSeconds, selectedVoice
     const localMarca = join(process.cwd(), 'marca.json');
     const marcaPath = existsSync(rootMarca) ? rootMarca : (existsSync(localMarca) ? localMarca : null);
     if (marcaPath) {
-      marca = JSON.parse(readFileSync(marcaPath, 'utf8'));
+      marca = marcaDeCuenta(JSON.parse(readFileSync(marcaPath, 'utf8')), APP_SUPPORT);
     }
   } catch {}
 
@@ -5203,7 +5239,7 @@ function buildTramaPrompt({ topic, style, format, durationSeconds, selectedVoice
 ${TRAMA_INSTRUCCIONES}
 </focal>
 
-Usa la skill ${skillName} (${skillPath}), junto con los estándares de GUION.md y MUNDO.md de video-explicativo.
+Usa la skill ${skillName} (${skillPath}), junto con el estándar de guion ${join(TRAMA_SKILLS_DIR, 'video-explicativo', 'GUION.md')}.
 El usuario te ha dado este tema o instrucción para producir un video en TRAMA Studio:
 "${topic}"
 ${steeredSection}
@@ -5219,7 +5255,7 @@ ESPECIFICACIONES TÉCNICAS Y CINEMATOGRÁFICAS:
 ${characterDesc}
 ${tripoPipelineRule}
 
-REGLAS DE INVESTIGACIÓN Y GUION (Estándar GUION.md de TRAMA):
+REGLAS DE INVESTIGACIÓN Y GUION (estándar de TRAMA):
 1. **Gancho implacable (Primeros 3 segundos)**: Arranca directo con el dato que sorprende y un giro inmediato relacionado al tema. NADA de saludos vacíos ("hola a todos"), ni rodeos ("en este video vamos a ver").
 2. **No anuncies lo que vas a decir: dilo directo**: NADA de etiquetas verbales ("El problema:...", "Dato curioso:...", "Ahora la parte buena:..."). Son relleno. Dilo directo.
 3. **Cifras reales de fuentes primarias**: Investiga datos duros, contratos, fechas y cantidades exactas verificadas en fuentes primarias del tema investigado. NUNCA inventes números genéricos.
@@ -5229,7 +5265,7 @@ ${reglaCierrePrompt}
 7. **Subtítulos cinéticos con marcado de oro**: En las frases de locución y subtítulos, envuelve las palabras de mayor impacto dramático entre asteriscos (*oro*) para que el motor de video las ilumine en dorado.
 ${REGLAS_COHERENCIA_GUION_COMPACTAS}
 
-REGLAS DEL MUNDO 3D Y PUESTA EN ESCENA (Estándar MUNDO.md de TRAMA):
+REGLAS DEL MUNDO 3D Y PUESTA EN ESCENA (estándar de TRAMA):
 1. **Un solo mundo 3D tangible, NADA de fondos abstractos ni torus-knots genéricos**: El escenario debe ser el entorno físico real del tema (ej: centro de datos con racks de servidores y cables con pulsos de luz, planta industrial de energía con torres de enfriamiento y vapor volumétrico, sala de control con pantallas táctiles, microchip con pistas superconductoras en relieve).
 2. **Cámara que se mueve de verdad**: Recorre el mundo continuo sin cortes. Un plano cada 3 a 4 segundos. En los giros de la historia, movimientos rápidos de barrido, planos cenitales o acercamientos macro.
 3. **Protagonista 3D que evoluciona**: Un objeto central 3D tangible propio del tema que cambia de estado (se ilumina, se calienta, se abre, emite partículas o se fragmenta en cubos).
@@ -5254,39 +5290,36 @@ FASE 1: INVESTIGACIÓN PERIODÍSTICA, RECURSOS Y GUION MAESTRO (TURNO ACTUAL)
 Eres el Director y Productor Principal de TRAMA Studio. Ejecuta con tus herramientas los pasos fundamentales de inspección, investigación, preparación de recursos y redacción para garantizar la máxima calidad periodística:
 
 1. **Identidad del Canal y Marca**:
-   - Usa run_command para ejecutar: python3 -B scripts/marca.py ver (o read_file sobre marca.json).
+   - Usa run_command para ejecutar: cat marca.json (o read_file sobre marca.json).
    - Adapta el tono al nicho del canal, el estilo de habla y el remate de despedida definido en marca.json (si existe).
    - Los campos de marca vacíos significan que el video no tiene nombre ni despedida de canal. En ese caso, no inventes ni recuperes nombres de canal o despedidas de videos anteriores.
 
-2. **Andamiaje e Inspección de Herramientas**:
-   - Usa run_command con: python3 -B scripts/nuevo.py --help (o cat scripts/nuevo.py) para comprender las opciones de formato (--formato vertical|horizontal) y estructura.
-
-3. **Descubrimiento y Preparación Autónoma de Recursos**:
+2. **Descubrimiento y Preparación Autónoma de Recursos**:
 ${personajeMarca ? `   - El canal tiene personaje: ${personajeMarca}. Usa run_command con find o mdfind para localizar sus poses y prepáralas en public/recortes/ o public/character/; verifica con ls -la public/recortes/. Usa solo poses que existan; si una escena necesita otra pose, nómbrala igual: el motor la generará con Nano Banana a partir de las existentes.` : `   - Este canal NO tiene personaje ni mascota: no busques, no copies ni uses personajes, mascotas o poses del disco (tampoco de proyectos antiguos ni de otros canales). Deja "character": null salvo que el usuario pida un personaje en su mensaje: si nombra uno existente (p. ej. Bity), localiza sus imágenes en el computador del usuario con la herramienta «buscar_archivos» del MCP archivos-pc (usa el nombre de carpeta que él diga, p. ej. «gifrey cat mascot», o el del personaje; revisa con «listar_carpeta») y pon "character": {"name": "Bity", "sourcePath": "<ruta absoluta de la carpeta con sus imágenes>"}; si no la encuentras, deja solo el nombre; si pide uno inventado, pon "character": {"name": "<nombre>", "description": "<aspecto en una o dos frases>"} y el motor lo crea con Nano Banana.`}
 
-4. **Calibración con Guías y Episodios Previos**:
-   - Consulta las guías de estilo con read_file sobre "${skillPath}" (o GUION.md / MUNDO.md) para refrescar las reglas de 0-3s, ritmo de 224 ppm y mundo 3D continuo.
+3. **Calibración con Guías y Episodios Previos**:
+   - Consulta las guías de estilo con read_file sobre "${skillPath}" (o GUION.md) para refrescar las reglas del gancho, el ritmo y lo que se ve en cada frase.
    - Si existen guiones anteriores en guiones/, puedes inspeccionar uno brevemente solo para calibrar el ritmo y la estructura técnica, pero NUNCA reutilices su historia, tema ni gancho. Crea una entrega completamente original.
 
-5. **Investigación Periodística y Extracción de Fuentes Primarias**:
+4. **Investigación Periodística y Extracción de Fuentes Primarias**:
    - Formula búsquedas web (search_web) con términos precisos para contrastar métricas primarias, fechas reales e hitos verificados de corte actual (${corteLabel}).
-   - Si obtienes URLs oficiales, descárgalas y conviértelas a texto limpio con run_command: node scripts/leer.mjs <url1> <url2>...
+   - Si obtienes URLs oficiales, descárgalas y conviértelas a texto limpio con run_command: node scripts/fuentes.mjs leer <url1> <url2>...
    - Si una fuente falla (ej. error 401/403 en medios con paywall), busca y lee de inmediato una fuente abierta alternativa.
 
-6. **Dossier de Investigación y Verificación Cruzada**:
+5. **Dossier de Investigación y Verificación Cruzada**:
    - Usa write_file para guardar fuentes/investigacion.md con las cifras clave, premisa y fuentes primarias oficiales. Sigue la estructura periodística: Ficha técnica, Historia con fechas, Tabla de Cifras con marcas [PRIMARIA]/[SECUNDARIA], y Citas textuales.
-   - Si requieres verificar que las cifras del guion coincidan con lo dicho en las páginas descargadas, usa: python3 -B scripts/citas.py y python3 -B scripts/verificar.py.
+   - Si requieres verificar que las cifras del guion coincidan con lo dicho en las páginas descargadas, escribe fuentes/datos.json (una lista de { dato, claves }) y usa: node scripts/fuentes.mjs comprobar. Lee cada cita propuesta antes de darla por buena.
 
-7. **Redacción del Guion Maestro**:
+6. **Redacción del Guion Maestro**:
    - Usa write_file para guardar guiones/guion.md con gancho implacable de 0-3 segundos, planos visuales cada 3-4 segundos, frases cortas y contundentes, **TODOS los números obligatoriamente escritos en letras**, y el remate final acorde a la marca del canal.
 
-8. **Normalización Fonética Estricta**:
+7. **Normalización Fonética Estricta**:
    - Usa run_command con: python3 -B scripts/cifras.py guiones/guion.md para verificar que ningún dígito suelto llegue a la voz.
 
-9. **Descarga de Marcas Vectoriales**:
+8. **Descarga de Marcas Vectoriales**:
    - Usa run_command con: python3 -B scripts/logos.py <marcas...> para preparar los logos oficiales a 256px en public/logos/.
 
-10. **Escaleta Técnica, Glosario, Subtítulos e Inspección Visual**:
+9. **Escaleta Técnica, Glosario, Subtítulos e Inspección Visual**:
     - Usa write_file para guardar guiones/segments.json con duraciones, poses y cámara 3D.
     - Usa write_file para guardar guiones/terminos.txt con el glosario para el transcriptor.
     - Usa write_file para guardar guiones/subtitulos.txt con una frase por renglón y marcado *oro* en las palabras de impacto.
@@ -5300,7 +5333,7 @@ Cuando el usuario aprueba la voz y avanza a la producción, el pipeline ejecuta 
 - Compilación de escena 3D y render Remotion acelerado por GPU (Chromium ANGLE).
 - Masterización sonora broadcast EBU R128 (-16.0 LUFS / -1.5 dBTP) e inyección de fotograma de apertura (portada.mjs).
 - Auditoría técnica automatizada (scripts/comprobar.mjs) e inspección visual con hoja de contactos de 8 fotogramas (scripts/hoja.mjs).
-En este turno inicial, ejecuta exhaustivamente con tus herramientas los pasos 1 al 10 de la Fase 1 garantizando que todos los archivos queden persistidos e inspeccionados.
+En este turno inicial, ejecuta exhaustivamente con tus herramientas los pasos 1 al 9 de la Fase 1 garantizando que todos los archivos queden persistidos e inspeccionados.
 
 AL FINALIZAR LA EJECUCIÓN DE TODAS TUS HERRAMIENTAS:
 ${DIRECCION_IA}
@@ -5426,7 +5459,7 @@ async function generarGuionConGeminiApiDirecta({ prompt, images = [], apiKey, se
     delta: '\n⚡ Antigravity cuota agotada. Generando guion directamente con Google Gemini API...\n'
   });
 
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`;
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent?key=${encodeURIComponent(apiKey)}`;
 
   const parts = [{ text: prompt }];
   for (const imgPath of images) {
@@ -5549,13 +5582,17 @@ function entraRamaLibre({ esLibre, hasVideo, chatOnly, intent }) {
  * Analiza la intención del usuario en el Chat Director respetando la secuencia
  * estricta de etapas de TRAMA Studio: 1. idea -> 2. guion -> 3. voz -> 4. video -> 5. entrega.
  */
+const estiloSinVoz = (style) => capacidadesNativas(style).voz.requerida === 'no';
+
 function clasificarIntencionDirector(topic = '', state = {}) {
   const t = String(topic || '').trim();
   const hasIdea = Boolean(state.hasIdea);
   const hasGuion = Boolean(state.hasGuion);
-  const hasVoz = Boolean(state.hasVoz);
-  const hasVideo = Boolean(state.hasVideo);
   const style = state.style || '';
+  // A style without narration goes from the script straight to the video.
+  const sinVoz = estiloSinVoz(style);
+  const hasVoz = Boolean(state.hasVoz) || (sinVoz && hasGuion);
+  const hasVideo = Boolean(state.hasVideo);
   const checkpointFlow = Boolean(state.checkpointFlow);
   const modoDirecto = Boolean(state.modoDirecto) || esModoDirecto(t);
   const videoPreparado = Boolean(state.videoPreparado || hasVideo);
@@ -5585,16 +5622,25 @@ function clasificarIntencionDirector(topic = '', state = {}) {
   const pideCopyOPregunta = /\b(?:descripci[oó]n|descripciones|tiktok|reels?|shorts?|youtube|instagram|linkedin|twitter|x\.com|redes sociales|post|carrusel|copys?|caption|hashtags?|etiquetas|tags|t[ií]tulos? para|miniatura|thumbnail|resumen|explica|expl[ií]came|qu[eé] opinas|qu[eé] te parece|c[oó]mo subo|c[oó]mo publico|dame ideas de|me podr[ií]as dar|puedes darme|ay[uú]dame con)\b/i.test(t)
     || /^[¿?]|(?:\?\s*$)/i.test(t);
 
+  // A film in sequence has no Voice stage: its words live in the sequence, so asking for them edits it (and the film, once made).
+  if (style === 'cine-secuencia' && hasGuion && !pideCopyOPregunta
+    && /(?:^|[^a-záéíóúñ])(?:voz|voces|palabras?|frases?|di[aá]logos?|narraci[oó]n|narrador[a]?|locuci[oó]n|subt[ií]tulos?|muda|mudo|habl\w*|diga[ns]?)(?![a-záéíóúñ])/i.test(t)
+    && /(?:^|[^a-záéíóúñ])(?:pon\w*|a[ñn][aá]d\w*|agr[eé]g\w*|met[ea]\w*|incluy\w*|qu[ií]t\w*|s[aá]ca\w*|elim[ií]n\w*|c[aá]mbi\w*|corr[ií]g\w*|modif[ií]c\w*|aj[uú]st\w*|reescrib\w*|escrib\w*|haz\w*|quiero|necesit\w*|deber[ií]a\w*|tiene\s+que|que\s+(?:tenga|lleve|diga|hable)\w*|falta\w*)(?![a-záéíóúñ])/i.test(t)) {
+    return hasVideo
+      ? { intent: 'editar_video', allowed: true, etapaActual, visualNote: t, directorAction: { type: 'prepare_video', regenerate: true, visualNote: t } }
+      : { intent: 'editar_guion', allowed: true, etapaActual, requiresStepBack: etapaActual !== 'guion' };
+  }
+
   // 2. Intenciones explícitas sobre VOZ (Etapa 3)
-  const pideSubirVoz = pideGrabarVozPropia(t);
-  const pideGenerarOCambiarVoz = !pideSubirVoz && (
+  const pideSubirVoz = !sinVoz && pideGrabarVozPropia(t);
+  const pideGenerarOCambiarVoz = !sinVoz && !pideSubirVoz && (
     pideSintetizarVoz(t)
     || /\b(?:cambia\w*|modifica\w*|ajusta\w*|repite\w*|repetir|regenera\w*|haz|hacer|pon|poner|usa\w*|prueba\w*|probar)\b[\s\S]{0,40}\b(?:la\s+voz|otra\s+voz|el\s+tono\s+de\s+(?:la\s+)?voz|la\s+velocidad\s+de\s+(?:la\s+)?voz|el\s+audio\s+de\s+(?:la\s+)?voz|locutor|narrador)\b/i.test(t)
     || /\b(?:voz\s+m[aá]s\s+(?:r[aá]pida|lenta|grave|aguda|seria|alegre|natural)|cambiar\s+a\s+la\s+voz|no\s+me\s+gusta\s+la\s+voz)\b/i.test(t)
   );
 
   // 3. Intenciones explícitas sobre VIDEO / MONTAJE / RENDER (Etapa 4)
-  const esMontajeExplicito = /aprobar voz|pasar al montaje|montaje de video|montaje de escenas|continuar a video|armar el video|construir el video/i.test(t);
+  const esMontajeExplicito = (sinVoz && hasGuion && !hasVideo && esAprobacionFase(t, 'guion')) || /aprobar voz|pasar al montaje|montaje de video|montaje de escenas|continuar a video|armar el video|construir el video/i.test(t);
   const esQuejaSinCambios = /\b(?:no\s+(?:veo|se\s+ven|aparecen|aplic[oó]|cambi[oó]|hizo|hiciste)\b[\s\S]{0,30}\b(?:cambios?|ajustes?|nada|diferencia)|(?:aparece|sale|es|sigue\s+siendo)\s+el\s+mismo\s+video|el\s+mismo\s+video\s+sin\s+(?:los\s+)?cambios?)\b/i.test(t);
   // Once the video exists, any imperative change that is not about the script or the voice is a change to the video
   // («añadelo en cada escena», «rehaz el video con Bity», «Reajustar y exportar el video con las guías»): it is applied, not discussed.
@@ -5924,7 +5970,7 @@ function buildFollowUpChatPrompt({ topic, style, format, projectContext = {}, st
   const locucionCompleta = escenas.map((e, i) => `Escena ${e.numero || i + 1}: ${e.locucion || e.text || ''}${e.direccionVisual ? ` [Visual: ${e.direccionVisual}]` : ''}`).join('\n');
 
   const hasGuion = state.hasGuion ?? Boolean(escenas.length || projectContext.hasGuion);
-  const hasVoz = Boolean(state.hasVoz ?? projectContext.hasVoz ?? projectContext.vozGenerada);
+  const hasVoz = Boolean(state.hasVoz ?? projectContext.hasVoz ?? projectContext.vozGenerada) || (hasGuion && estiloSinVoz(style));
   const hasVideo = Boolean(state.hasVideo ?? projectContext.hasVideo ?? projectContext.videoGenerado);
   const etapaActual = state.etapaActual || projectContext.etapaActual || (hasVideo ? 'entrega' : hasVoz ? 'voz' : 'guion');
   const historialTexto = Array.isArray(historial) && historial.length
@@ -5942,7 +5988,7 @@ function buildFollowUpChatPrompt({ topic, style, format, projectContext = {}, st
     ? `  3. Si el usuario pide corregir, cambiar o volver a grabar el **video** de este **tutorial-web** y YA hay voz (\`hasVoz: true\`): el motor de grabación **NO aplica \`visualNote\`**; graba exactamente los \`pasos\` guardados en \`guiones/tutorial.json\`. Por eso, **PRIMERO debes editar y guardar \`guiones/tutorial.json\` en disco** (y si ajustaste selectores o pasos dudosos, compruébalo con \`navegador-trama\`), y **SOLO DESPUÉS** añade al final \`<accion_director>{"type":"prepare_video","regenerate":true}</accion_director>\`. Nunca lances \`prepare_video\` sin haber guardado el cambio en \`guiones/tutorial.json\` (salvo que el usuario pida regrabar exactamente lo mismo sin cambios).`
     : `  3. Si el usuario pide cambiar o volver a montar el **video** y YA hay voz (\`hasVoz: true\`), responde brevemente y añade al final \`<accion_director>{"type":"prepare_video","regenerate":true,"visualNote":"<el cambio completo en una o dos frases, juntando lo que pidió en la conversación reciente>"}</accion_director>\`.${style === 'cartoon-3d' ? ' Los subtítulos de este estilo los pone el motor: si los pide (o pide cambiar su color, tamaño o posición, o quitarlos), dilo tal cual en `visualNote`, sin mezclar cambios que no pidió.' : ''}`;
 
-  const instruccionesSecuencia = strictReadOnly ? '' : `
+  const instruccionesSecuencia = strictReadOnly ? '' : `${style === 'cine-secuencia' ? '\n- Este estilo no tiene etapa de Voz: las frases van en `voces` de `cine/secuencia.json`. NUNCA uses `synthesize_voice`; si pide voz, diálogo o palabras, propón que lo pida como cambio del guion.' : ''}
 - Si el usuario está pidiendo realizar una acción del flujo de producción, respeta estrictamente la secuencia de etapas:
   1. Si el proyecto está en **Etapa 2 (Guion)** (\`hasVoz: false\`) y el usuario pide cambiar, montar o renderizar el **video**, NO ejecutes ninguna acción; explícale en español que primero debe generar o subir la **Voz (Etapa 3)** antes de pasar al **Video (Etapa 4)**.
   2. Si el usuario pide cambiar o sintetizar la **voz** y ya hay guion (\`hasGuion: true\`), responde brevemente y añade al final \`<accion_director>{"type":"synthesize_voice","forceRegen":true}</accion_director>\`.
@@ -6484,7 +6530,7 @@ async function generarVideoConAcp(req,res,stream) {
       } catch (acpErr) {
         const apiKey = obtenerGeminiApiKey();
         if (apiKey && !isCodexModel(body.model) && !isClaudeCodeModel(body.model)) {
-          const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`;
+          const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent?key=${encodeURIComponent(apiKey)}`;
           const r = await fetch(url, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -7400,7 +7446,7 @@ async function generarVideoConAcp(req,res,stream) {
       } catch (acpErr) {
         const apiKey = obtenerGeminiApiKey();
         if (apiKey && !isCodexModel(body.model) && !isClaudeCodeModel(body.model)) {
-          const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`;
+          const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent?key=${encodeURIComponent(apiKey)}`;
           const r = await fetch(url, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -7420,7 +7466,7 @@ async function generarVideoConAcp(req,res,stream) {
       }
       const { limpio: sinAccion, directorAction: rawAction } = parseAccionDirector(output?.chatText || '');
       let validatedAction = rawAction;
-      if (['prepare_video', 'enhance_voice'].includes(validatedAction?.type) && !directorState.hasVoz) {
+      if (['prepare_video', 'enhance_voice'].includes(validatedAction?.type) && !directorState.hasVoz && !(estiloSinVoz(directorState.style) && directorState.hasGuion)) {
         validatedAction = null;
       }
       if (routeDecision.mejorarVoz) {
@@ -7461,12 +7507,17 @@ async function generarVideoConAcp(req,res,stream) {
     }
     const scripts = resolveExternalPath('scripts');
     if (existsSync(scripts) && !existsSync(join(cwd, 'scripts'))) await fs.symlink(scripts, join(cwd, 'scripts'), tipoEnlaceCarpeta());
-    if (existsSync(join(workspace, 'marca.json'))) await fs.copyFile(join(workspace, 'marca.json'), join(cwd, 'marca.json'));
+    if (existsSync(join(workspace, 'marca.json'))) {
+      let texto = await fs.readFile(join(workspace, 'marca.json'), 'utf8');
+      try { texto = JSON.stringify(marcaDeCuenta(JSON.parse(texto), APP_SUPPORT), null, 2); } catch {}
+      await fs.writeFile(join(cwd, 'marca.json'), texto);
+    }
     let realNews = Array.isArray(body.realNews) && body.realNews.length > 0 ? body.realNews : [];
     const esTutorialWeb = body.style === 'tutorial-web';
     const esFlujo = body.style === 'motion-flujo';
     const esCartoon = body.style === 'cartoon-3d';
-    if (!esTutorialWeb && !esFlujo && !esCartoon && realNews.length === 0 && body.topic && typeof body.topic === 'string') {
+    const esCine = body.style === 'cine-secuencia';
+    if (!esTutorialWeb && !esFlujo && !esCartoon && !esCine && realNews.length === 0 && body.topic && typeof body.topic === 'string') {
       try {
         realNews = await searchRealNews(body.topic, 'es');
         const projectData = getProjectState(body.projectId);
@@ -7517,12 +7568,21 @@ async function generarVideoConAcp(req,res,stream) {
     // Flujo: la IA busca recursos en internet, escribe la partitura y la audita (puede ensayar un render): más tiempo.
     if (esFlujo) body.promptTimeoutMs = Math.max(Number(body.promptTimeoutMs) || 0, 45 * 60 * 1000);
     // Cartoon 3D: la IA escribe el corto en TypeScript (story.ts y lo que cambie del mundo), lo audita y lo mira en fotos.
+    // Realista: guides, key images (1-2 min each) and the check of the plan.
+    if (esCine) {
+      body.mcpExtra = [...(body.mcpExtra || []), ...mcpCine({ proyecto: cwd, formato: body.format, serverUrl: `http://127.0.0.1:${PORT}` })];
+      body.promptTimeoutMs = Math.max(Number(body.promptTimeoutMs) || 0, 60 * 60 * 1000);
+    }
     if (esCartoon) body.promptTimeoutMs = Math.max(Number(body.promptTimeoutMs) || 0, 60 * 60 * 1000);
     const guionPrevioVarios = varios && directorState.hasGuion ? projectCtx.guionData || leerGuionDeDisco(cwd)?.guion || null : null;
     const prompt = varios ? buildGuionFusionPrompt({
       topic: body.topic || 'Analiza los adjuntos', format: body.format || 'vertical', cwd,
       durationSeconds: Math.min(600, Math.max(10, Number(body.durationSeconds) || 60)), selectedVoice: body.selectedVoice || 'Fola',
       estilos: varios.estilos, reparto: body.repartoEstilos || [], marca: marcaWorkspace, steeredNotes: body.steeredNotes || [], esEdicion: Boolean(guionPrevioVarios), guionPrevio: guionPrevioVarios
+    }) : esCine ? buildCinePrompt({
+      instrucciones: TRAMA_INSTRUCCIONES, direccionIA: DIRECCION_IA, skillPath: resolveTramaSkillForStyle('cine-secuencia').skillPath, cwd,
+      topic: body.topic || 'Analiza los adjuntos', format: body.format || 'horizontal', durationSeconds: Math.min(45, Math.max(5, Number(body.durationSeconds) || 15)),
+      steeredNotes: body.steeredNotes || [], temasPrevios: seccionTemasPrevios(previousTopics, body.topic)
     }) : esCartoon ? buildCartoonPrompt({
       instrucciones: TRAMA_INSTRUCCIONES,
       direccionIA: DIRECCION_IA,
@@ -7571,6 +7631,7 @@ async function generarVideoConAcp(req,res,stream) {
     });
     const seccionEdicionGuion = (directorState.hasGuion && routeDecision.intent === 'editar_guion')
       ? buildContextualScriptEditSection({ topic: body.topic, projectContext: projectCtx, cwd })
+        + (esCine ? '5. La película está en `cine/secuencia.json`: edítala ahí. No repintes las imágenes clave ni toques los tramos que el cambio no pide; si solo pide voz o palabras, cambia `voces` y nada más.\n' : '')
       : '';
     // Memoria universal .md compartida entre TODOS los videos de TRAMA Studio (clásicos, flujo, 3D, tutorial web, etc.)
     let seccionMemoriaUniversal = '';
@@ -7587,7 +7648,7 @@ async function generarVideoConAcp(req,res,stream) {
     const seccionIdeaAprobada = routeDecision.intent === 'crear_guion' ? buildIdeaContextSection(cwd) : '';
     // El estilo del creador va al FRENTE (manda sobre las reglas genéricas) y se recuerda al final.
     const recordatorioEstilo = frenteEstilo ? '\n\nRecuerda: el ESTILO DEL CREADOR del inicio manda sobre las reglas genéricas.' : '';
-    const promptConContexto = (varios ? `${TRAMA_INSTRUCCIONES}\n\n` : frenteEstilo) + await eficienciaDe(esCartoon || esFlujo ? 'codigo' : 'director') + prompt + seccionCreadorProd + seccionMemoriaUniversal + seccionIdeaAprobada + seccionEdicionGuion + recordatorioEstilo;
+    const promptConContexto = (varios ? `${TRAMA_INSTRUCCIONES}\n\n` : frenteEstilo) + await eficienciaDe(esCartoon || esFlujo || esCine ? 'codigo' : 'director') + prompt + seccionCreadorProd + seccionMemoriaUniversal + seccionIdeaAprobada + seccionEdicionGuion + recordatorioEstilo;
     const started=Date.now();
 
     let output = null;
@@ -7695,12 +7756,12 @@ async function generarVideoConAcp(req,res,stream) {
     depurarPersonaje(data, body.topic, workspace, cwd);
     // Auditoría automática de coherencia narrativa (vacíos, jerga sin aterrizar, dispersión temática)
     try {
-      const auditoriaNarrativa = auditarGuion({
+      const auditoriaNarrativa = esCine ? { ok: true } : auditarGuion({
         escenas: data?.guion?.escenas || [],
         texto: data?.guion?.textoCompletoMd || '',
         duracionSegundos: Number(data?.guion?.duracionEstimada || body.durationSeconds || 45)
       });
-      if (data?.guion && typeof data.guion === 'object') {
+      if (!esCine && data?.guion && typeof data.guion === 'object') {
         data.guion.auditoriaNarrativa = auditoriaNarrativa;
       }
       if (!auditoriaNarrativa.ok) {
@@ -7716,6 +7777,8 @@ async function generarVideoConAcp(req,res,stream) {
         try { const t = JSON.parse(await fs.readFile(tutorialJson, 'utf8')); if (sanearCredenciales(t, credenciales)) await fs.writeFile(tutorialJson, JSON.stringify(t, null, 2)); } catch {}
       }
     }
+    // The sequence is what will be heard: the script shows those words, not what the AI remembered to copy.
+    if (esCine) { try { data.guion = vocesEnGuion(data.guion, JSON.parse(await fs.readFile(join(cwd, 'cine', 'secuencia.json'), 'utf8'))); } catch {} }
     await saveGeneratedArtifacts(cwd,data);
     if (varios) data.repartoEstilos = repartirGuion(data.guion.escenas).reparto;
     // Estilo propio: lo que el cliente pidió cambiar del estilo en este chat queda guardado para los próximos videos.
@@ -7780,6 +7843,18 @@ async function generarVideoConAcp(req,res,stream) {
       sincronizarBovedaMarkdown({ workspaceRoot: workspace, appSupportDir: APP_SUPPORT });
     } catch {}
     let {limpio,opciones}=parseTramaOpciones(data.respuestaChat||data.chatText||output.chatText);
+    if (esCine) {
+      // The price is worked out here, not by the AI: the button that approves it names the exact figure.
+      const e = await estadoDeCine(cwd, body.format === 'vertical' ? 'vertical' : 'horizontal');
+      const propias = (data.opciones || opciones || []).filter((o) => !/continuar a video|aprobar|cr[eé]ditos/i.test(String(o)));
+      if (e.errores.length) {
+        limpio += `\n\n⚠️ La secuencia todavía no se puede generar:\n${e.errores.slice(0, 6).map((x) => `- ${x}`).join('\n')}`;
+        data.opciones = ['Completa lo que falta en la secuencia', ...propias].slice(0, 4);
+      } else {
+        limpio += `\n\n**Precio:** ${e.pendientes.length} clips, ${e.creditos} créditos de Google Flow. No se gasta nada hasta que lo apruebes.`;
+        data.opciones = [e.creditos ? `Continuar a video y gastar ${e.creditos} créditos` : 'Continuar a video', ...propias].slice(0, 4);
+      }
+    }
     if (data.avisoDuracion) limpio = `${data.avisoDuracion}\n\n${limpio}`;
     limpio += aprenderDeVideo(body, {
       titulo: projectData.titulo,
@@ -7941,7 +8016,9 @@ registrarLaboratorio(app, {
 });
 
 // Google Flow (Opciones → Google Flow): cuentas, modelos, saldo y clips.
-registrarOmni(app, { appSupport: APP_SUPPORT, retomar: process.env.TRAMA_NO_LISTEN !== '1' });
+omni = registrarOmni(app, { appSupport: APP_SUPPORT, retomar: process.env.TRAMA_NO_LISTEN !== '1' });
+registrarCine(app, { obtenerApiKey: () => obtenerGeminiApiKey() });
+registrarMiniatura(app, { obtenerApiKey: () => obtenerGeminiApiKey(), raiz: () => workspaceConfig.rootPath });
 
 // APIs de recursos de la dirección de motion graphics (Configuración → APIs de recursos). Las claves no salen enteras.
 app.get('/api/apis-recursos', (req, res) => res.json({ success: true, apis: resumenApis() }));
@@ -8149,4 +8226,4 @@ if (server) {
   server.keepAliveTimeout = 65_000;
 }
 
-export { buildTramaPrompt, resolveTramaSkillForStyle, clasificarIntencionDirector, entraRamaLibre, esConsultaPostProyecto, buildFollowUpChatPrompt, buildContextualScriptEditSection, app, server, workspaceConfig };
+export { getRecentWorkspaceTopics, carpetaAnalisisNicho, buildTramaPrompt, resolveTramaSkillForStyle, clasificarIntencionDirector, entraRamaLibre, esConsultaPostProyecto, buildFollowUpChatPrompt, buildContextualScriptEditSection, app, server, workspaceConfig };

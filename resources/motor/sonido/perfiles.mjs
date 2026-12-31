@@ -93,6 +93,24 @@ export const PERFILES = {
     eventos: { transicion: 'whoosh', barrido: 'swish', golpe: 'golpe', clave: 'ding' }
   },
 
+  'cine-secuencia': {
+    nombre: 'Realista',
+    montaje: 'motor',
+    musica: {
+      politica: 'opcional',
+      criterio: 'La música sale, en este orden, de lo que pida el usuario, de su video de referencia (escúchalo con escuchar_musica) y del ánimo de la historia; nunca es una fija. Busca primero una pista que suene así («musica»: "biblioteca" en cine/secuencia.json y musica.usar=true aquí); si el usuario mandó su propio audio, usa ese. Si no aparece ninguna, el motor la compone ("original") con el «animo» que corresponda.',
+      busqueda: 'instrumental sin voces, con el género, los instrumentos y el tempo de lo pedido o de la referencia. Si la escena tiene un impacto, «inicio» deja ahí la entrada fuerte',
+      bajoVoz: -12, hueco: -2, huecoMin: 0.5, ataque: 0.05, liberacion: 0.4, retencion: 0.1, entrada: 0.4, salida: 0.9
+    },
+    efectos: {
+      whoosh: { describe: 'aire de algo grande que pasa cerca de la cámara (evento «aire»)', busqueda: 'air flyby pass-by deep', alinear: 'pico', maxDur: 1.8, vol: 0.42, kit: KIT('cine-director', 'air-flyby.wav'), tomas: TOMAS('cine-director', ['air-flyby.wav'], ['air-deep.wav', 0.62]) },
+      swish: { describe: 'latigazo de un gesto o un giro rápido (evento «latigazo»)', busqueda: 'swish whip fast', alinear: 'pico', maxDur: 1.0, vol: 0.4, kit: KIT('cine-director', 'bamboo-thin.wav'), tomas: TOMAS('cine-director', ['bamboo-thin.wav'], ['bamboo-heavy.wav', 0.92]) },
+      golpe: { describe: 'textura del golpe, encima del subgrave que ya pone el motor (eventos «impacto» y «golpe»)', busqueda: 'cinematic impact short', alinear: 'ataque', maxDur: 1.5, vol: 0.38, kit: KIT('cine-director', 'cinema-punch.wav') },
+      riser: { describe: 'subida que desemboca en el momento marcado (evento «subida»)', busqueda: 'cinematic riser swell', alinear: 'pico', maxDur: 3.5, vol: 0.32, kit: KIT('video-flujo', 'subida.wav'), kitOffset: null }
+    },
+    eventos: { aire: 'whoosh', latigazo: 'swish', golpe: 'golpe', impacto: 'golpe', subida: 'riser' }
+  },
+
   'video-propio': {
     nombre: 'Video Propio (Grabación Real)',
     montaje: 'skill',
@@ -106,7 +124,7 @@ export const PERFILES = {
       whoosh: { describe: 'transición suave entre cámara y B-roll o pantalla', busqueda: 'whoosh transition soft clean', alinear: 'pico', maxDur: 1.8, vol: 0.42, kit: KIT('video-flujo', 'whoosh.wav'), kitOffset: 0.5 },
       pop: { describe: 'aparición de imagen, recorte, sticker o tarjeta en pantalla', busqueda: 'pop ui bubble clean', alinear: 'ataque', maxDur: 0.6, vol: 0.34, kit: KIT('video-flujo', 'pop.wav'), kitOffset: 0 },
       golpe: { describe: 'énfasis de zoom-in o remate visual del gancho', busqueda: 'punch impact subtle clean', alinear: 'ataque', maxDur: 1.2, vol: 0.6, kit: KIT('video-flujo', 'golpe.wav'), kitOffset: 0.01 },
-      riser: { describe: 'subida ligera previa a la revelación o demostración en pantalla', busqueda: 'riser swell subtle short', alinear: 'pico', maxDur: 3.0, vol: 0.4, kit: KIT('video-documental', 'ev1kit/riser_1.wav'), kitOffset: null },
+      riser: { describe: 'subida ligera previa a la revelación o demostración en pantalla', busqueda: 'riser swell subtle short', alinear: 'pico', maxDur: 3.0, vol: 0.4, kit: KIT('video-flujo', 'subida.wav'), kitOffset: null },
       clic: { describe: 'clic de cursor al mostrar web o app grabada en pantalla', busqueda: 'mouse click ui soft', alinear: 'ataque', maxDur: 0.3, vol: 0.32, kit: KIT('video-tutorial-web', 'clic.wav'), kitOffset: -0.008 }
     },
     eventos: { transicion: 'whoosh', overlay: 'pop', enfasis: 'golpe', subida: 'riser', clic: 'clic' }

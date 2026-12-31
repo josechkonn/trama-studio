@@ -524,6 +524,41 @@ export const App: React.FC = () => {
     setProjects(projectsRef.current);
   };
 
+  // Every finished video, of any style, gets its YouTube thumbnail: a new export is the only signal needed.
+  const [miniaturasEnCurso, setMiniaturasEnCurso] = useState<Record<string, boolean>>({});
+  const exportacionesVistas = React.useRef(new Map<string, string | undefined>());
+  const crearMiniatura = async (id: string, cambios = '') => {
+    const p = projectsRef.current.find(x => x.id === id);
+    if (!p?.renderPath) return;
+    const video = p.renderPath;
+    setMiniaturasEnCurso(prev => ({ ...prev, [id]: true }));
+    const decir = (text: string) => updateProjectById(id, prev => ({ ...prev, messages: [...prev.messages, { id: `miniatura_${Date.now()}`, sender: 'agent', timestamp: new Date().toLocaleTimeString(), text }] }));
+    try {
+      const guion = (p.guionData?.escenas || []).map(e => [e.locucion, e.direccionVisual].filter(Boolean).join(' — ')).join('\n');
+      const res = await fetch('http://localhost:4949/api/miniatura', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ videoPath: video, titulo: p.titulo, guion, cambios, researchPath: p.researchPath })
+      });
+      const r = await res.json();
+      if (!r.success) throw new Error(r.error);
+      // Another export may have finished meanwhile: its own thumbnail is on the way.
+      if (projectsRef.current.find(x => x.id === id)?.renderPath !== video) return;
+      updateProjectById(id, prev => ({ ...prev, miniatura: { video, horizontal: r.archivos.horizontal, vertical: r.archivos.vertical, titular: r.titular, aviso: r.avisos?.[0], creada: Date.now() } }));
+      decir(`🖼️ **Miniatura de YouTube lista:** «${r.titular}». Está en Entrega; ahí puedes pedir otra.${r.avisos?.length ? `\n\n⚠️ ${r.avisos[0]}` : ''}`);
+    } catch (e) {
+      decir(`⚠️ La miniatura de YouTube no salió: ${e instanceof Error ? e.message : String(e)}. El video está bien; puedes crearla en Entrega.`);
+    } finally {
+      setMiniaturasEnCurso(prev => ({ ...prev, [id]: false }));
+    }
+  };
+  useEffect(() => {
+    for (const p of projects) {
+      const vistas = exportacionesVistas.current, nueva = vistas.has(p.id) && p.renderPath && vistas.get(p.id) !== p.renderPath;
+      vistas.set(p.id, p.renderPath);
+      if (nueva && p.miniatura?.video !== p.renderPath) void crearMiniatura(p.id);
+    }
+  }, [projects]);
+
   const updateActiveProject = (updater: (prev: VideoProject) => VideoProject) => {
     updateProjectById(activeProjectId, updater);
   };
@@ -1043,7 +1078,8 @@ export const App: React.FC = () => {
 
     const effectiveAudioPathForCheck = activeProject.archivoVozPropio ||
       (activeProject.audioLocucionUrl?.includes('path=') ? decodeURIComponent(new URL(activeProject.audioLocucionUrl, 'http://localhost').searchParams.get('path') || '') : undefined);
-    const hasExistingVoz = Boolean(activeProject.vozGenerada || effectiveAudioPathForCheck);
+    const sinVoz = capDe(activeProject).voz.requerida === 'no';
+    const hasExistingVoz = sinVoz || Boolean(activeProject.vozGenerada || effectiveAudioPathForCheck);
     const hasExistingVideo = Boolean(activeProject.videoGenerado || activeProject.renderPath);
     const isVideoPrepared = Boolean(activeProject.videoProjectPath || activeProject.videoFase === 'preparado' || activeProject.videoFase === 'renderizado' || hasExistingVideo);
 
@@ -1062,7 +1098,9 @@ export const App: React.FC = () => {
         imagenesAdjuntas: [],
         messages: [...(prev.messages || []), userMsg]
       }));
-      await handleStartPipeline(activeProject.vozSeleccionada);
+      // Only the button that names the figure approves spending it.
+      const aprobados = Number(/^continuar a video y gastar (\d+) cr[eé]ditos$/i.exec(cleanText.trim())?.[1] || 0);
+      await handleStartPipeline(activeProject.vozSeleccionada, aprobados ? { creditosAprobados: aprobados } : undefined);
       return;
     }
 
@@ -1951,7 +1989,7 @@ export const App: React.FC = () => {
     }
   };
 
-  const handleStartPipeline = async (_voiceName?: string, opts?: { resume?: boolean; auto?: boolean; regenerate?: boolean; visualNote?: string; mejorarVoz?: string | boolean; soloVoz?: boolean; projectId?: string }) => {
+  const handleStartPipeline = async (_voiceName?: string, opts?: { resume?: boolean; auto?: boolean; regenerate?: boolean; visualNote?: string; mejorarVoz?: string | boolean; soloVoz?: boolean; projectId?: string; creditosAprobados?: number }) => {
     const currentProjects = projectsRef.current;
     const requestedId = opts?.projectId || activeProjectId;
     const project = currentProjects.find(p => p.id === requestedId) || activeProject;
@@ -1961,7 +1999,8 @@ export const App: React.FC = () => {
     const effectiveAudioPath = project.archivoVozPropio || 
       (project.audioLocucionUrl?.includes('path=') ? decodeURIComponent(new URL(project.audioLocucionUrl, 'http://localhost').searchParams.get('path') || '') : undefined);
 
-    if (!effectiveAudioPath) {
+    const sinVoz = capDe(project).voz.requerida === 'no';
+    if (!effectiveAudioPath && !sinVoz) {
       const vozObligatoria = capDe(project).voz.requerida === 'obligatoria';
       update(p => ({...p, etapaActual: 'voz', seccionActiva: 'voz', messages: [...p.messages, {
         id: `video_voice_${Date.now()}`, sender: 'agent', timestamp: new Date().toLocaleTimeString(),
@@ -1982,18 +2021,17 @@ export const App: React.FC = () => {
     const toolAlignId = `t_align_${Date.now()}`;
     const initialTools: ToolCall[] = [{
       id: toolAlignId,
-      name: 'Alineación de voz',
+      name: sinVoz ? 'Preparación' : 'Alineación de voz',
       target: 'Guion aprobado → recursos → autoría de escenarios',
       status: 'running',
       input: {projectId:project.id,voice:effectiveAudioPath}
     }];
     accumulatedVideoTools = [...initialTools];
     setLiveToolsFor(targetProjectId, accumulatedVideoTools);
-    setLiveThinkingFor(targetProjectId, project.estilo === 'tutorial-web' ? 'Recortando silencios de la voz y anclando cada acción del cursor a su palabra...' : project.estilo === 'motion-flujo' ? 'Recortando silencios y anclando cada movimiento de la partitura a su palabra...' : project.estilo === 'cartoon-3d' ? 'Midiendo la voz palabra por palabra y auditando la historia con la voz real...' : 'Construyendo y auditando escenas 3D; el render comenzará después...');
+    setLiveThinkingFor(targetProjectId, project.estilo === 'cine-secuencia' ? 'Revisando tomas, uniones y créditos...' : project.estilo === 'tutorial-web' ? 'Recortando silencios de la voz y anclando cada acción del cursor a su palabra...' : project.estilo === 'motion-flujo' ? 'Recortando silencios y anclando cada movimiento de la partitura a su palabra...' : project.estilo === 'cartoon-3d' ? 'Midiendo la voz palabra por palabra y auditando la historia con la voz real...' : 'Construyendo y auditando escenas 3D; el render comenzará después...');
     update(p => ({
       ...p,
-      archivoVozPropio: effectiveAudioPath,
-      vozGenerada: true,
+      ...(sinVoz ? {} : { archivoVozPropio: effectiveAudioPath, vozGenerada: true }),
       etapaActual:'video',
       seccionActiva:'video'
     }));
@@ -2018,6 +2056,11 @@ export const App: React.FC = () => {
           reauthorVisuals: Boolean(opts?.regenerate) && !opts?.soloVoz,
           mejorarVoz: opts?.mejorarVoz || undefined,
           soloVoz: opts?.soloVoz || undefined,
+          creditosAprobados: opts?.creditosAprobados,
+          vozCine: project.estilo === 'cine-secuencia' ? {
+            voiceProvider: project.vozModo, selectedVoice: project.vozSeleccionada, elevenLabsVoiceId: project.elevenLabsVoiceId, elevenLabsModel: project.elevenLabsModel,
+            voiceStudioVoiceId: project.voiceStudioVoiceId, estiloInstruccion: project.vozEstilo, speed: project.vozVelocidad
+          } : undefined,
           vozEstudio: project.vozEstudio,
           steeredNotes: opts?.visualNote ? [opts.visualNote] : undefined,
           historial: opts?.visualNote ? project.messages.filter(m => m.sender === 'user').slice(-6).map(m => String(m.text || '').slice(0, 500)) : undefined,
@@ -2103,9 +2146,18 @@ export const App: React.FC = () => {
         }
       }
       if (!result) throw new Error('La conexión terminó antes de completar la preparación visual.');
+      if (result.necesitaAprobacion) {
+        const { creditos, clips } = result.necesitaAprobacion;
+        update(p => ({ ...p, videoFase: undefined, messages: [...p.messages, {
+          id: `video_creditos_${Date.now()}`, sender: 'agent', timestamp: new Date().toLocaleTimeString(), tools: [...accumulatedVideoTools],
+          opciones: [`Continuar a video y gastar ${creditos} créditos`, 'Cambiar la secuencia'],
+          text: `Hay ${clips} ${clips === 1 ? 'clip' : 'clips'} por generar en Google Flow: **${creditos} créditos**. No he gastado nada; dime si sigo.`
+        }] }));
+        return false;
+      }
       
       accumulatedVideoTools = [...accumulatedVideoTools.filter(tool=>tool.id!==toolAlignId),
-        ...(project.estilo === 'tutorial-web' || project.estilo === 'motion-flujo' || project.estilo === 'cartoon-3d' ? [] : [{
+        ...(project.estilo === 'tutorial-web' || project.estilo === 'motion-flujo' || project.estilo === 'cartoon-3d' || sinVoz ? [] : [{
           id: toolStickersId,
           name: 'Bash',
           target: 'python3 -B scripts/sticker.py <poses> --lado 840',
@@ -2117,11 +2169,11 @@ export const App: React.FC = () => {
         } as ToolCall]),
         {
           id: toolAlignId,
-          name: 'Alineación de voz',
-          target: 'Locución aprobada y cortes de escena',
+          name: sinVoz ? 'Preparación' : 'Alineación de voz',
+          target: sinVoz ? 'Tomas, uniones y créditos' : 'Locución aprobada y cortes de escena',
           status: 'completed',
           input: { timing: result.manifest.timing },
-          output: result.manifest.timing === 'phonetic-alignment' ? 'Cortes fonéticos alineados palabra por palabra con la voz aprobada.' : `Duraciones estimadas: ${result.manifest.production?.alignmentWarning || 'sin alineación medida'}`
+          output: sinVoz ? 'Secuencia revisada.' : result.manifest.timing === 'phonetic-alignment' ? 'Cortes fonéticos alineados palabra por palabra con la voz aprobada.' : `Duraciones estimadas: ${result.manifest.production?.alignmentWarning || 'sin alineación medida'}`
         }
       ];
       setLiveToolsFor(targetProjectId, [...accumulatedVideoTools]);
@@ -2145,6 +2197,8 @@ export const App: React.FC = () => {
             tools: [...accumulatedVideoTools],
             text: estilosDe(project).length > 1
               ? 'Las tomas de cada estilo están escritas. Las renderizo y las uno sobre la voz.'
+              : sinVoz
+              ? 'La secuencia está lista. Genero los clips que falten, uno a continuación del otro, y los monto con color y sonido.'
               : project.estilo === 'cartoon-3d'
               ? `🎞️ **Historia cuadrada con la voz.** Renderizando el corto con three.js (tinta, lente, bloom, grade) y luego el sonido: efectos sintetizados y la banda bajo la voz…`
               : project.estilo === 'motion-flujo'
@@ -2160,7 +2214,7 @@ export const App: React.FC = () => {
 
       // 2. Ejecutar inmediatamente el renderizado real
       const renderizar = () => {
-        setLiveThinkingFor(targetProjectId, project.estilo === 'tutorial-web' ? 'Grabando la web en Chrome...' : project.estilo === 'motion-flujo' ? 'Renderizando el motion graphics y midiendo su movimiento cuadro a cuadro...' : project.estilo === 'cartoon-3d' ? 'Renderizando el corto cartoon 3D y comprobándolo cuadro a cuadro...' : 'Renderizando video 3D (GPU ANGLE + CPU multi-core)...');
+        setLiveThinkingFor(targetProjectId, project.estilo === 'cine-secuencia' ? 'Generando los clips que falten y montando la escena...' : project.estilo === 'tutorial-web' ? 'Grabando la web en Chrome...' : project.estilo === 'motion-flujo' ? 'Renderizando el motion graphics y midiendo su movimiento cuadro a cuadro...' : project.estilo === 'cartoon-3d' ? 'Renderizando el corto cartoon 3D y comprobándolo cuadro a cuadro...' : 'Renderizando video 3D (GPU ANGLE + CPU multi-core)...');
         return fetch(`http://localhost:4949/api/video/projects/${encodeURIComponent(project.id)}/render`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -2186,7 +2240,7 @@ export const App: React.FC = () => {
         }
       }
       if (!renderRes) {
-        await preparar();
+        if (await preparar() === false) { workOk = true; return; }
         renderRes = await renderizar();
       }
       composicionLista = true;
@@ -2300,7 +2354,13 @@ export const App: React.FC = () => {
                 'Descargar video MP4'
               ],
               turnEnd: { ok: true, durationMs: Date.now() - work.startedAt },
-              text: project.estilo === 'cartoon-3d'
+              text: project.estilo === 'cine-secuencia'
+                ? `🎬 **Escena lista**\n` +
+                  `- **Duración:** ${Number(renderCompletedData.duration).toFixed(1)} s, ${renderCompletedData.width}×${renderCompletedData.height}\n` +
+                  `- **Sonoridad:** ${renderCompletedData.loudness?.lufs} LUFS\n` +
+                  (renderCompletedData.avisos?.length ? `- ⚠️ ${renderCompletedData.avisos.slice(0, 3).join(' · ')}\n` : '') +
+                  `\nPídeme otro color, otra música, más o menos efectos o cámara más quieta: eso no gasta créditos.`
+                : project.estilo === 'cartoon-3d'
                 ? `🎞️ **¡Corto cartoon listo!**\n` +
                   `- **Resolución:** ${renderCompletedData.width}×${renderCompletedData.height} (${Number(renderCompletedData.fps || 30).toFixed(0)} FPS)\n` +
                   `- **Duración:** ${Number(renderCompletedData.duration).toFixed(1)} s\n` +
@@ -2369,8 +2429,8 @@ export const App: React.FC = () => {
     const proyecto = projectsRef.current.find(p => p.id === opts?.projectId) || activeProject;
     const capProyecto = capDe(proyecto);
     const soloAudioPropio = capProyecto.voz.modos.length === 1 && capProyecto.voz.modos[0] === 'custom-upload';
-    // Si estamos en idea o guion, aprobar guion y pasar a la etapa de VOZ
-    if (proyecto.etapaActual === 'idea' || proyecto.etapaActual === 'guion') {
+    // Si estamos en idea o guion, aprobar guion y pasar a la etapa de VOZ (un estilo sin locución va directo al video)
+    if (capProyecto.voz.requerida !== 'no' && (proyecto.etapaActual === 'idea' || proyecto.etapaActual === 'guion')) {
       if (proyecto.vozModo === 'custom-upload' || soloAudioPropio) {
         updateProjectById(proyecto.id, prev => ({
           ...prev,
@@ -2497,6 +2557,8 @@ export const App: React.FC = () => {
                   updateProjectById(activeProject.id, () => val);
                 }
               }}
+              onCrearMiniatura={(cambios) => crearMiniatura(activeProject.id, cambios)}
+              creandoMiniatura={Boolean(miniaturasEnCurso[activeProject.id])}
               onSendMessage={handleSendMessage}
               onSteerMessage={handleSteerMessage}
               onStopGeneration={handleStopGeneration}

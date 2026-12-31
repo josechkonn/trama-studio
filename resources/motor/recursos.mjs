@@ -454,8 +454,7 @@ export async function resolveCharacterAssets(publicDir, characterQuery = null, c
 
     const stickerCandidates = [
       process.resourcesPath ? join(process.resourcesPath, 'app.asar.unpacked', 'scripts', 'sticker.py') : null,
-      fileURLToPath(new URL('../../scripts/sticker.py', import.meta.url)),
-      join(skills, 'video-explicativo', 'plantilla', 'scripts', 'sticker.py')
+      fileURLToPath(new URL('../../scripts/sticker.py', import.meta.url))
     ].filter(Boolean);
     const sticker = stickerCandidates.find(s => existsSync(s) && !s.includes('.asar/')) || stickerCandidates[0];
     const available = {...inspection.poses};
@@ -606,7 +605,7 @@ export async function resolveCharacterAssets(publicDir, characterQuery = null, c
  * Enriquece un conjunto de escenas con recursos descargados automáticamente:
  * personaje con poses por escena, logos de marcas, B-roll de Wikimedia, configuración 3D y transiciones.
  */
-export async function enrichScenesWithAssets(scenes, {publicDir, style = 'el-diff', format = 'horizontal', character = null, characterQuery = null, characterHint = null} = {}) {
+export async function enrichScenesWithAssets(scenes, {publicDir, style = 'libre', format = 'horizontal', character = null, characterQuery = null, characterHint = null} = {}) {
   if (!Array.isArray(scenes) || !publicDir) return scenes;
 
   const transitions = ['fade', 'slide', 'zoom', 'parallax'];
@@ -659,8 +658,8 @@ export async function enrichScenesWithAssets(scenes, {publicDir, style = 'el-dif
       }
     }
 
-    // 5. Si la escena tiene layout 'medio' o pide visual documental y no tiene media cargado, buscar B-roll
-    if ((scene.layout === 'medio' || style === 'documental-ev1') && !scene.media) {
+    // 5. Si la escena tiene layout 'medio' y no tiene media cargado, buscar B-roll
+    if (scene.layout === 'medio' && !scene.media) {
       const searchTerm = brands[0] || keywords[0] || scene.title;
       if (searchTerm) {
         const mediaRel = await fetchContextualMedia(searchTerm, publicDir);

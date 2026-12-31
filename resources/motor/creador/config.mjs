@@ -343,6 +343,12 @@ export function eliminarCuentaCreador(appSupport) {
   escribirJsonSeguro(config, comun, { privado: true })
 }
 
+/** The brand file is one for the whole studio (voice, way of speaking, character), but the niche is the one of the account in use. */
+export function marcaDeCuenta(marca, appSupport) {
+  const { nombre } = leerConfigCreador(appSupport).nicho
+  return marca && nombre ? { ...marca, nicho: nombre, tema: nombre } : marca
+}
+
 /** Accounts for the selectors of the interface. */
 export function listarCuentasCreador(appSupport) {
   const { cuentas, activa } = leerRegistroCuentas(appSupport)

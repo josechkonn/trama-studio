@@ -49,7 +49,7 @@ Este documento es la fuente de verdad del diseño. Auditoría hecha el 2026-12-2
 | Estilo propio | `estilos-propios/<id>/estilo.json` | Solo el aspecto visual del motor Flujo | No |
 | Estilo del Laboratorio | `estilos-usuario/<id>/` | Paquete completo | No: uno por proyecto |
 
-Los motores `el-diff`, `reel-collage` y `documental-ev1` existen, pero no aparecen en el selector del Director.
+Los motores antiguos `el-diff`, `reel-collage` y `documental-ev1` se eliminaron.
 
 ### 3.2 El paquete del Laboratorio
 

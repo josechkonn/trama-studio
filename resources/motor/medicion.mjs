@@ -32,11 +32,14 @@ export function findTranscriptionPython() {
   return found.sort((a, b) => b.mtime - a.mtime).map(item => item.bin);
 }
 
-/** La carpeta de modelos que ya tiene Parakeet descargado. */
-export function findModelsDir() {
+// The ones modelos_voz.py downloads.
+export const ARCHIVOS_PARAKEET = ['encoder-model.int8.onnx', 'decoder_joint-model.int8.onnx', 'vocab.txt', 'config.json'];
+
+/** La carpeta de modelos con Parakeet completo: una descarga interrumpida no cuenta, y así se termina. */
+export function findModelsDir(base = appData()) {
   for (const name of ['TRAMA Studio', 'youtube']) {
-    const dir = join(appData(), name, 'modelos');
-    if (existsSync(dir) && readdirSync(dir).some(entry => entry.startsWith('parakeet'))) return dir;
+    const dir = join(base, name, 'modelos');
+    if (existsSync(dir) && readdirSync(dir).some(entry => entry.startsWith('parakeet') && ARCHIVOS_PARAKEET.every(f => existsSync(join(dir, entry, f))))) return dir;
   }
   return null;
 }

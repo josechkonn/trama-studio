@@ -483,7 +483,8 @@ function Layout({scene, frame, frames, p, index, isLight}: {scene: Scene; frame:
   const emphasis = scene.emphasis?.length ? scene.emphasis : [];
   const pad = vertical ? '100px 50px 380px' : '70px 240px 140px 90px';
   const titleSize = vertical ? 74 : 84;
-  const upper = p.style === 'el-diff' || p.style === 'documental-ev1';
+  // 'el-diff' is how free-style projects were stored before that style was removed.
+  const upper = p.style === 'libre' || p.style === 'el-diff';
   const titleStyle: React.CSSProperties = {fontSize: titleSize, fontWeight: 900, lineHeight: 1.05, textTransform: upper ? 'uppercase' : 'none', letterSpacing: -1, textShadow: scene.media ? '0 3px 25px #000' : undefined};
   const layout = scene.layout || 'titular';
   const box = (children: React.ReactNode, justify: React.CSSProperties['justifyContent'] = 'center') =>

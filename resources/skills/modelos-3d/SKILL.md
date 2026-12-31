@@ -1,104 +1,46 @@
 ---
 name: modelos-3d
-description: La biblioteca de modelos 3D de los videos (three.js en Remotion), para no hacer dos veces el mismo. Antes de modelar cualquier objeto 3D, búscalo aquí y tráelo al proyecto; si no está o no alcanza, hazlo o mejóralo con el formato de la biblioteca y guárdalo para los siguientes videos. Se ve en TRAMA, en «Modelos 3D».
+description: Biblioteca de modelos 3D de TRAMA. Úsala antes de modelar un objeto de React Three Fiber, para aprovechar uno que ya exista, y al escribir uno nuevo, para que sirva en otros videos.
 ---
 
-# La biblioteca de modelos 3D
+# Biblioteca de modelos 3D
 
-El usuario va a hacer muchos videos con 3D y no quiere que se desperdicie ninguno: **antes de hacer un modelo se busca
-aquí, y lo que se hace se guarda aquí.** Cada modelo es un componente de React Three Fiber con su miniatura
-(`modelos/<id>/vista.webp`, y `vista.webm` con la cámara que se mece) y su ficha (`modelo.json`: qué es, para qué sirve, sus etiquetas y de qué video salió). TRAMA
-los enseña en «Modelos 3D», en la barra de la izquierda.
+Guarda los objetos de los videos anteriores del usuario y los que trae TRAMA. Se ve en la sección «Modelos 3D».
 
-Todo se hace con `scripts/modelos.py` (sin dependencias). Salvo `buscar`, se corre en la carpeta del proyecto del video:
+## Antes de modelar
 
-```
-python -B -X utf8 <esta skill>/scripts/modelos.py buscar caja regalo premio
-python -B -X utf8 <esta skill>/scripts/modelos.py usar regalo boveda
-python -B -X utf8 <esta skill>/scripts/modelos.py guardar caja-fuerte --nombre "…" --resumen "…" --categoria "…" …
-```
+1. Busca por lo que es, por sus sinónimos y por lo que representa:
 
-## 1. Buscar
+   ```
+   node <skill>/scripts/modelos.mjs buscar servidor centro datos nube
+   ```
 
-Al diseñar el mundo del video, por cada objeto que vayas a necesitar, `buscar` con varias palabras: la cosa, sus
-sinónimos y lo que representa («caja regalo premio airdrop»). Sin palabras, lista todo. De cada uno dice qué exporta,
-qué es y dónde está su vista: **mírala** (Read) antes de decidir. Si sirve, se usa; si casi sirve, se mejora (3); solo
-si nada se le parece, se hace uno nuevo (4).
+2. Abre la imagen de los que se parezcan. El nombre no basta para saber si sirve.
+3. Tráelo desde la carpeta del proyecto. La orden copia también lo que necesita y muestra su `import`:
 
-## 2. Usar
+   ```
+   node <skill>/scripts/modelos.mjs usar servidor
+   ```
 
-`usar <id>…` copia al proyecto el modelo a `src/modelos/<id>.tsx`, con los modelos que usa, `comun.tsx`, sus archivos a
-`public/modelos/<id>/` y sus íconos a `public/iconos/`. Imprime el `import` (`from "../modelos/<id>"`). Lee su
-comentario de cabecera y sus props: los colores con significado, las imágenes y los tiempos se le pasan desde el video.
-Si el proyecto ya tiene una copia distinta, no la pisa (con `--pisa`, sí).
+4. Lee sus props y adáptalo en `src/modelos/`. Es una copia: los videos anteriores no cambian.
 
-## 3. Mejorar uno que casi sirve
+Si ninguno se parece, crea uno.
 
-Si uno se parece (falta un color, otra forma de abrirse, una pieza más), mejora ese en vez de hacer otro: lo nuevo es
-una prop con un valor por omisión que deja todo como estaba. Cámbialo en `src/modelos/<id>.tsx` del proyecto y
-`guardar <id>` (sin `--nombre` ni lo demás: se queda su ficha; dale `--hace`, `--descripcion` o `--etiquetas` si ahora sirve para
-más). Los videos ya hechos no se rompen: cada uno tiene su propia copia.
+## Escribir uno nuevo
 
-## 4. Uno nuevo
+Un archivo por objeto, `src/modelos/<id>.tsx`, con el id en minúsculas y con guiones.
 
-Se escribe directo en `src/modelos/<id>.tsx` del proyecto, con estas reglas, para que sirva en otro video:
+- **Empieza con un comentario** que diga qué es, qué puede hacer y cuánto mide. La búsqueda lo lee.
+- **Exporta el componente** y también `Muestra`, un componente sin props que lo enseña en su mejor pose. De ahí sale su imagen.
+- **Recibe por props** los colores, los textos, las imágenes y los momentos en que se mueve, con valores por defecto que se vean bien. No importa nada propio de un video.
+- **Puede importar** `react`, `three`, `@react-three/fiber`, `remotion`, otros modelos y `./comun`, que trae `V3`, `azar` (un azar que se repite igual en cada render) y `conGris` (para apagar lo que deja de ser el foco).
+- **Mide entre 1 y 2 unidades** y se apoya en y = 0, centrado.
+- **Se mueve según el fotograma**, con `useCurrentFrame`. Sin relojes, sin `Math.random` y sin `delayRender`.
+- **No lleva suelo ni fondo:** los pone el motor. Sus piezas usan `castShadow`. Una pieza plana que sea parte del objeto lleva `userData={{ parteDelObjeto: true }}`.
+- **Guarda sus archivos** en `public/modelos/<id>/` y los abre con `staticFile`.
 
-- **El id**, en español, en minúsculas y con guiones (`caja-fuerte`). Exporta su componente con un nombre claro
-  (`CajaFuerte`).
-- **El comentario de cabecera** dice qué es, para qué sirve, cuánto mide y dónde está su origen («mide 1 de lado y se
-  para en el piso, en el origen»). Mide de 1 a 2 metros, para que las escalas se parezcan de un video a otro.
-- **Solo importa** `react`, `three` (y `three/examples/jsm/…`), `@react-three/fiber`, `remotion`, `./comun` y otros
-  modelos (`./icono-3d`). Nada del video (`../tema`, `../mundo/guion`): lo que es de cada video le llega por props, con
-  valores por omisión que se vean bien.
-- **No se mueve solo.** Sus animaciones son funciones del cuadro (`useCurrentFrame`) y empiezan en el cuadro que le
-  pasen (`abre`, `aparece`); sin él, quieto. Lo que pueda quedar de fondo usa `conGris` (pasa a gris y se apaga).
-- **No frena el render**: nada de `delayRender` propio. Las letras ya las carga el video (`tema.ts`, con su espera); un
-  texto en un lienzo mira `document.fonts.check` y se vuelve a dibujar cuando llega la letra. En nuevo-10 uno esperaba
-  una letra que nunca llegó y tumbó el borrador.
-- **De buena calidad** (mínimo 12 mallas, 3 materiales, una superficie con información; ver `modelado-threejs-detallado`): biseles (`RoundedBoxGeometry`, `bevel`), materiales con brillo (`clearcoat`), que dé sombra
-  (`castShadow`). Si un objeto real tiene detalle que lo hace reconocible, que lo lleve.
-- **Sin piso, nunca.** Ningún modelo trae suelo, losa, tarima, pedestal ancho, `planeGeometry` horizontal ni
-  `gridHelper`. El motor (`world.tsx`) pone la sombra de contacto transparente y la luz principal; el modelo solo
-  pone `castShadow` en sus piezas. Una pieza plana que sea parte del objeto (placa de un chip, bandeja) lleva
-  `userData={{parteDelObjeto: true}}` y no es más ancha que el resto. Detalle, materiales y evaluación: skill
-  `modelado-threejs-detallado`.
-- **Sus archivos** (texturas, un `.glb`, un SVG) en `public/modelos/<id>/`, leídos con
-  `staticFile("modelos/<id>/…")` y `useLoader` (`TextureLoader`, `GLTFLoader`, `SVGLoader`). Las texturas, con Codex
-  (como las caras de la moneda); un `.glb` hecho fuera vale si su licencia deja usarlo. Un ícono de Phosphor no se
-  modela: es `Icono3D` (`modelos.py iconos <nombre>` lo deja en public/iconos).
-- **Su `Muestra`**: `export const Muestra: React.FC` con el modelo solo, en el estado que mejor lo explica (abierto, a
-  medio llenar, con dos variantes al lado). Es su miniatura; si se anima, `--cuadro` dice qué cuadro sale.
+El detalle, los materiales y la revisión están en la skill `modelado-threejs-detallado`.
 
-`comun.tsx` no se cambia desde un video: lo que necesite un solo modelo va en su archivo. Si algo de verdad es común,
-se cambia aquí y se vuelven a sacar las vistas de los modelos (`vista <id>…`) para ver que nada se rompió.
+## Guardar
 
-## 5. Guardar
-
-En cuanto el modelo funciona en el video (no al final: otro video puede estar esperándolo):
-
-```
-python -B -X utf8 <esta skill>/scripts/modelos.py guardar <id> --nombre "Caja fuerte" --resumen "Caja fuerte que se abre" \
-  --categoria "Objetos" --descripcion "Qué es y para qué sirve, en una o dos frases." \
-  --hace "se abre; el candado se abre" --etiquetas "caja fuerte, bóveda, ahorro, bloqueado" [--cuadro 20]
-```
-
-Su ficha es lo que el usuario lee en TRAMA para decidir si le sirve, así que cada campo dice algo distinto:
-
-- `--resumen`: para qué sirve, en pocas palabras (45 letras como mucho). Va debajo del nombre en el cartel.
-- `--categoria`: su tipo, uno de `categorias.json` (Protagonistas, Objetos, Logos e íconos, Medidores, Flujos,
-  Escenarios, Señales). Si de verdad no cabe en ninguno, suma uno ahí con su «para».
-- `--descripcion`: qué es y cómo se ve, en una o dos frases.
-- `--hace`: lo que puede hacer en un video, separado por «;» y con verbos cortos («se abre», «se rompe en cubos»): es lo
-  primero que se lee para saber si sirve.
-- `--etiquetas`: las palabras con que alguien lo buscaría, en español y sin miedo a repetir: la cosa, sus sinónimos y
-  lo que representó en el video.
-
-Revisa que solo importe lo permitido, lo copia aquí con sus archivos, escribe su `modelo.json` (además: lo que
-exporta, qué modelos usa, sus íconos, de qué video salió) y saca su vista con la tarjeta de video (necesita el
-`node_modules` del proyecto). **Mira la vista**: si no se entiende qué es, cambia la `Muestra` o el `--cuadro` y
-vuelve a guardar. Al mejorar uno, solo se pasa lo que cambió; `--hace` y `--etiquetas` se pasan enteros, con lo nuevo.
-
-La biblioteca es de cada quien y empieza vacía: la moneda y el ícono 3D que trae la plantilla del explicativo están
-en `plantilla/`, que `usar` encuentra y `buscar` no enseña (si mejoras uno y lo guardas, pasa a la biblioteca). Lo
-guardado queda en la biblioteca de esta computadora (`modelos/` de esta skill), que se ve en «Modelos 3D» de TRAMA: al
-entregar el video, dile al usuario qué modelos sumaste o mejoraste.
+No hay que hacer nada. Cuando el video queda montado, TRAMA guarda en la biblioteca lo que haya en `src/modelos/` y saca su imagen.

@@ -166,7 +166,7 @@ export function crearFusion({ dirFor, motorDir, runtime, transcribe, resolver, e
     let tecnica = ''
     try {
       const cuadros = manifest.linea.cuadros + (vertical ? 1 : 0)
-      tecnica = (await exec(process.execPath, [resolve(motorDir, '..', 'skills', 'video-base', 'scripts', 'comprobar.mjs'), r.video, '--duracion', String(cuadros / manifest.fps), '--fps', String(manifest.fps), '--tamano', `${manifest.width}x${manifest.height}`, '--lufs', lufs, '--pico', '-1'], nodo)).stdout.trim()
+      tecnica = (await exec(process.execPath, [resolve(motorDir, 'comprobar.mjs'), r.video, '--duracion', String(cuadros / manifest.fps), '--fps', String(manifest.fps), '--tamano', `${manifest.width}x${manifest.height}`, '--lufs', lufs, '--pico', '-1'], nodo)).stdout.trim()
     } catch (e) { throw new Error(`El video no pasó la auditoría técnica:\n${e.stdout || e.message}`) }
     await fs.rename(r.video, video)
     const hoja = join(salida, 'hoja.png')

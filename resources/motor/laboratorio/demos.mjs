@@ -43,14 +43,14 @@ export function referenciasDePersonaje(workspaceRoot, nombre) {
  * Genera una imagen con los modelos de imagen de Gemini (Nano Banana). Con referencias, las usa para mantener
  * la identidad (cambios de diseño de un personaje). Lanza si ningún modelo responde: una demo gris no sirve.
  */
-export async function generarImagenDemo({ apiKey, prompt, referencias = [], aspecto = '9:16', salida, signal, fetchImpl = globalThis.fetch }) {
+export async function generarImagenDemo({ apiKey, prompt, referencias = [], aspecto = '9:16', salida, signal, literal = false, fetchImpl = globalThis.fetch }) {
   if (!apiKey) throw new Error('No hay API key de Gemini para generar imágenes (Opciones → Voz → Google AI Studio).');
   if (!String(prompt || '').trim()) throw new Error('La demo de imagen no trae descripción.');
-  const texto = referencias.length
+  const texto = referencias.length && !literal
     ? `Usa el personaje de las imágenes de referencia como base y aplica SOLO este cambio, manteniendo todo lo demás reconocible: ${prompt}`
     : prompt;
   const parts = [{ text: texto }];
-  for (const ref of referencias.slice(0, 3)) {
+  for (const ref of referencias.slice(0, literal ? 6 : 3)) {
     const data = await fs.readFile(ref);
     parts.push({ inlineData: { mimeType: MIME[extname(ref).toLowerCase()] || 'image/png', data: data.toString('base64') } });
   }

@@ -1,203 +1,147 @@
 /**
- * El MCP `voz`: las herramientas con que un agente (Claude, Codex u OpenCode) pide la voz de un video a TRAMA, que la
- * genera en Google AI Studio con la cuenta del usuario (`index.ts`). Solo habla con la API del servidor (`TRAMA_URL`):
- * la sesión de Google no pasa por aquí. Es JavaScript sin paquetes, para que el Node de TRAMA lo corra igual en el repo
- * y en la app compilada (`scripts/compilar.mjs` lo copia tal cual). Habla MCP por stdio, un JSON por renglón.
- *
- * Cada herramienta espera como mucho 40 s a que acabe la voz: Codex corta una herramienta a los 60. Si no acabó, dice
- * el id para seguir esperando con `estado_voz`.
+ * MCP `voz-trama`: narrations made by TRAMA with the voices of the user (VoiceStudio on this computer, ElevenLabs or
+ * Google AI Studio). It only talks to the local server, so no key or session goes through here.
  */
-import { createInterface } from 'node:readline'
-import { existsSync, readFileSync, copyFileSync, mkdirSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { servirMcp } from './mcp-stdio.mjs'
 import { fueraDelAsar } from './plataforma.mjs'
 
-const URL_TRAMA = process.env.TRAMA_URL ?? 'http://127.0.0.1:4949'
-const ESPERA = 40
+const LOCAL = 'http://127.0.0.1:4949'
+// Codex gives up on a tool after 60 s: a longer voice is asked for again with estado_voz.
+const ESPERA_S = 40
+const AQUI = fileURLToPath(import.meta.url)
 
-const HERRAMIENTAS = [
-  {
-    name: 'voces',
-    description:
-      'Lista las voces disponibles en VoiceStudio local (gratis, clonadas en Apple Silicon), ElevenLabs (incluyendo voces personalizadas y tokens restantes) y Google AI Studio (gratis).',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        buscar: { type: 'string', description: 'Filtro opcional por nombre, descripción o grupo («Bity», «deep», «Podcast»)' },
-        proveedor: { type: 'string', enum: ['todos', 'voicestudio', 'ai-studio', 'elevenlabs'], description: 'Filtrar por proveedor (por defecto todos)' }
-      }
-    }
-  },
-  {
-    name: 'generar_voz',
-    description:
-      'Genera la narración usando VoiceStudio local (voicestudio), ElevenLabs (elevenlabs) o Google AI Studio (ai-studio) y deja el WAV masterizado (-16 LUFS) en `salida`. Para la voz clonada local de VoiceStudio pasa `proveedor: "voicestudio"`, `voz` y opcionalmente `voiceId`.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        proveedor: { type: 'string', enum: ['voicestudio', 'ai-studio', 'elevenlabs'], description: 'Proveedor de voz (voicestudio, elevenlabs o ai-studio; por defecto ai-studio)' },
-        voz: { type: 'string', description: 'Nombre de la voz en VoiceStudio (ej. Bity), ElevenLabs o AI Studio (Achird, Kore, Fola…)' },
-        voiceId: { type: 'string', description: 'ID exacto de voz en VoiceStudio o ElevenLabs (opcional si se pasa el nombre en `voz`)' },
-        modelo: { type: 'string', description: 'Modelo de ElevenLabs (por defecto eleven_v4 con emociones [tags]; también eleven_v4_turbo, eleven_v3, eleven_multilingual_v2)' },
-        autoEmociones: { type: 'boolean', description: 'Inyectar automáticamente Audio Tags de emoción [excited], [curious], [softly]… para Eleven v4/v3 (por defecto true)' },
-        texto: { type: 'string', description: 'Lo que se narra' },
-        archivo: { type: 'string', description: 'O la ruta absoluta de un .md o .txt con lo que se narra' },
-        salida: { type: 'string', description: 'La ruta absoluta del .wav que deja' }
-      },
-      required: ['voz', 'salida']
-    }
-  },
-  {
-    name: 'estado_voz',
-    description: 'Espera hasta 40 s a una voz que pediste con generar_voz (AI Studio) y dice si ya está (y dónde) o por qué falló.',
-    inputSchema: { type: 'object', properties: { id: { type: 'string', description: 'El id que dio generar_voz' } }, required: ['id'] }
-  }
-]
-
-async function pedir(ruta, datos) {
-  const r = await fetch(`${URL_TRAMA}${ruta}`, datos ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(datos) } : {})
-  const json = await r.json().catch(() => ({}))
-  if (!r.ok) throw new Error(json.error ?? `TRAMA respondió ${r.status}`)
-  return json
+async function api(ruta, cuerpo) {
+  const respuesta = await fetch((process.env.TRAMA_URL || LOCAL) + ruta, cuerpo && { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(cuerpo) })
+  const datos = await respuesta.json().catch(() => null)
+  if (!respuesta.ok) throw new Error(datos?.error || `TRAMA contestó con el código ${respuesta.status}.`)
+  return datos || {}
 }
 
-function contar(t) {
-  if (t.estado === 'lista') return `Lista: ${t.archivo} (${t.segundos} s de voz, ${t.voz}, ${t.palabras} palabras).`
-  if (t.estado === 'error') throw new Error(`La voz no salió: ${t.error}`)
-  return `Sigue ${t.estado === 'en-fila' ? 'esperando su turno' : 'generándose'} (${t.palabras} palabras, voz ${t.voz}). Llama a estado_voz con id "${t.id}" para esperarla; mientras, sigue con lo que no necesita la voz.`
-}
+/** One line per voice: name, id to ask for it and what it is like. */
+const lista = (voces, buscar) => voces
+  .map((v) => ({ nombre: v.nombre || v.name, id: v.voiceId || v.id, sobre: [v.descripcion, v.grupo, v.idioma].filter(Boolean).join(', ') }))
+  .filter((v) => !buscar || `${v.nombre} ${v.sobre}`.toLowerCase().includes(buscar.toLowerCase()))
+  .map((v) => `- ${v.nombre}${v.id ? ` [voiceId=${v.id}]` : ''}${v.sobre ? `: ${v.sobre}` : ''}`)
 
-const LLAMADAS = {
-  async voces({ buscar, proveedor = 'todos' } = {}) {
-    const b = buscar?.toLowerCase()
-    const bloques = []
-    if (proveedor === 'todos' || proveedor === 'voicestudio') {
-      const vs = await pedir('/api/voicestudio/estado').catch(() => null)
-      if (vs?.instalado) {
-        const vocesVs = (vs.voces || []).filter((v) => !b || `${v.nombre || v.name || ''} ${v.descripcion || ''} ${v.idioma || ''}`.toLowerCase().includes(b))
-        const listaVs = vocesVs.map((v) => `${v.nombre || v.name} [id=${v.voiceId || v.id}]`).join('; ')
-        const fallbackDefecto = !listaVs && vs.vozPorDefectoNombre
-          ? `Voz por defecto guardada: ${vs.vozPorDefectoNombre}${vs.vozPorDefectoId ? ` [id=${vs.vozPorDefectoId}]` : ''} (VoiceStudio arrancará automáticamente al llamar a generar_voz)`
-          : '(VoiceStudio está dormido; se iniciará automáticamente al llamar a generar_voz con el nombre o voiceId asignado)'
-        bloques.push([
-          `VoiceStudio local (${vs.ejecutando ? 'activo' : 'instalado · se inicia automático al sintetizar'}). ${vocesVs.length} voces:`,
-          listaVs || fallbackDefecto
-        ].join('\n'))
-      } else if (proveedor === 'voicestudio') {
-        bloques.push('VoiceStudio local: no instalado en esta máquina.')
-      }
+const PROVEEDORES = {
+  voicestudio: {
+    titulo: 'VoiceStudio (en este equipo, sin costo)',
+    async estado() {
+      const e = await api('/api/voicestudio/estado')
+      if (!e.instalado) return { falta: 'no está instalado' }
+      const defecto = e.vozPorDefectoNombre ? [{ nombre: e.vozPorDefectoNombre, voiceId: e.vozPorDefectoId, descripcion: 'voz por defecto' }] : []
+      return { voces: e.voces?.length ? e.voces : defecto, nota: e.ejecutando ? '' : 'está cerrado y se abre solo al generar' }
     }
-    if (proveedor === 'todos' || proveedor === 'ai-studio') {
-      const e = await pedir('/api/voz')
-      if (!e.cuenta && !e.tieneApiKey) {
-        bloques.push('Google AI Studio: sin cuenta conectada (conéctala en Opciones → Voz).')
-      } else {
-        const voces = (e.voces || []).filter((v) => !b || `${v.nombre} ${v.descripcion} ${v.grupo}`.toLowerCase().includes(b))
-        const grupos = Map.groupBy(voces, (v) => v.grupo)
-        bloques.push([`Google AI Studio (${e.cuenta || 'API Key'}). ${voces.length} voces${b ? ` con «${buscar}»` : ''}:`, ...[...grupos].map(([g, vs]) => `${g}: ${vs.map((v) => `${v.nombre} (${v.descripcion})`).join('; ')}`)].join('\n'))
-      }
-    }
-    if (proveedor === 'todos' || proveedor === 'elevenlabs') {
-      const el = await pedir('/api/elevenlabs/estado').catch(() => null)
-      if (el?.conectado) {
-        const sub = el.suscripcion
-        const vocesEl = (el.voces || []).filter((v) => !b || `${v.nombre} ${v.descripcion} ${v.grupo} ${v.idioma}`.toLowerCase().includes(b))
-        const gruposEl = Map.groupBy(vocesEl, (v) => v.grupo)
-        bloques.push([
-          `ElevenLabs (Plan ${sub?.tier || 'activo'} · ${sub ? `${sub.disponibles}/${sub.limite} tokens disponibles` : 'conectado'}). ${vocesEl.length} voces:`,
-          ...[...gruposEl].map(([g, vs]) => `${g}: ${vs.map((v) => `${v.nombre} [id=${v.voiceId}] (${v.descripcion})`).join('; ')}`)
-        ].join('\n'))
-      } else if (proveedor === 'elevenlabs') {
-        bloques.push('ElevenLabs: sin conectar (configúralo en Opciones → Voz → ElevenLabs).')
-      }
-    }
-    return bloques.join('\n\n')
   },
-  async generar_voz({ proveedor = 'ai-studio', voz, voiceId, modelo, autoEmociones = true, texto, archivo, salida }) {
-    const prov = String(proveedor || 'ai-studio').toLowerCase()
-    if (prov === 'voicestudio') {
-      const textoFinal = texto || (archivo ? readFileSync(archivo, 'utf8') : '')
-      if (!String(textoFinal || '').trim()) throw new Error('Falta texto o archivo para sintetizar con VoiceStudio.')
-      const r = await pedir('/api/voice/synthesize', {
-        provider: 'voicestudio',
-        voice: voz,
-        voiceId,
-        text: textoFinal,
-        projectId: 'mcp'
-      })
-      if (salida && r.audioPath && r.audioPath !== salida) {
-        mkdirSync(dirname(salida), { recursive: true })
-        copyFileSync(r.audioPath, salida)
-      }
-      return `Lista (VoiceStudio local): ${salida || r.audioPath} (${r.duration} s de voz, ${r.voice}, voiceId=${r.voiceId || voiceId || ''}).`
+  elevenlabs: {
+    titulo: 'ElevenLabs',
+    async estado() {
+      const { conectado, suscripcion: s, voces } = await api('/api/elevenlabs/estado')
+      if (!conectado) return { falta: 'no está conectado (Opciones → Voz → ElevenLabs)' }
+      return { voces, nota: s ? `quedan ${s.disponibles} de ${s.limite} tokens` : '' }
     }
-    if (prov === 'elevenlabs' || voiceId) {
-      const textoFinal = texto || (archivo ? readFileSync(archivo, 'utf8') : '')
-      const r = await pedir('/api/voice/synthesize', {
-        provider: 'elevenlabs',
-        voice: voz,
-        voiceId,
-        modelId: modelo || 'eleven_v4',
-        autoEmociones,
-        text: textoFinal,
-        projectId: 'mcp'
-      })
-      if (salida && r.audioPath && r.audioPath !== salida) {
-        mkdirSync(dirname(salida), { recursive: true })
-        copyFileSync(r.audioPath, salida)
-      }
-      return `Lista (${r.provider === 'voicestudio' ? 'VoiceStudio respaldo' : 'ElevenLabs'}): ${salida || r.audioPath} (${r.duration} s de voz, ${r.voice}, tokens usados: ${r.caracteresUsados ?? 0}, restantes: ${r.cuotaRestante ?? '—'}).`
-    }
-    const t = await pedir('/api/voz/generar', { voz, texto, archivo, salida })
-    return contar(t.estado === 'lista' || t.estado === 'error' ? t : await pedir(`/api/voz/trabajos/${t.id}?esperar=${ESPERA}`))
   },
-  async estado_voz({ id }) {
-    return contar(await pedir(`/api/voz/trabajos/${encodeURIComponent(id)}?esperar=${ESPERA}`))
+  'ai-studio': {
+    titulo: 'Google AI Studio (sin costo)',
+    async estado() {
+      const { cuenta, tieneApiKey, voces } = await api('/api/voz')
+      // Its voices are asked for by name: they have no other id.
+      return cuenta || tieneApiKey ? { voces: (voces || []).map(({ nombre, descripcion, grupo }) => ({ nombre, descripcion, grupo })) } : { falta: 'no hay cuenta conectada (Opciones → Voz)' }
+    }
   }
 }
 
-/** Construye la entrada mcpExtra `voz-trama` para Claude Code, Codex y Antigravity ACP. */
-export function mcpVoz({ serverUrl = 'http://127.0.0.1:4949' } = {}) {
-  const script = fueraDelAsar(fileURLToPath(new URL('./voz-mcp.mjs', import.meta.url)))
-  if (!existsSync(script)) return []
-  return [{
-    name: 'voz-trama',
-    command: process.execPath,
-    args: [script],
-    env: {
-      ELECTRON_RUN_AS_NODE: '1',
-      TRAMA_URL: String(serverUrl || 'http://127.0.0.1:4949')
-    }
-  }]
+async function voces({ proveedor = 'todos', buscar }) {
+  const pedidos = Object.entries(PROVEEDORES).filter(([id]) => proveedor === 'todos' || proveedor === id)
+  const partes = await Promise.all(pedidos.map(async ([id, p]) => {
+    const { voces = [], nota, falta } = await p.estado().catch((e) => ({ falta: e.message }))
+    if (falta) return `${p.titulo}: ${falta}.`
+    const lineas = lista(voces, buscar)
+    return [`${p.titulo}, proveedor "${id}"${nota ? ` (${nota})` : ''}:`, ...(lineas.length ? lineas : ['- ninguna voz coincide'])].join('\n')
+  }))
+  return partes.join('\n\n')
 }
 
-const responder = (id, cosa) => process.stdout.write(`${JSON.stringify({ jsonrpc: '2.0', id, ...cosa })}\n`)
+function contarTrabajo(t) {
+  if (t.estado === 'error') throw new Error(`No se pudo generar la voz: ${t.error}`)
+  if (t.estado === 'lista') return `Voz lista en ${t.archivo}: ${t.segundos} s, voz ${t.voz}.`
+  return `La voz todavía se está generando. Sigue con lo que no dependa de ella y llama a estado_voz con id "${t.id}".`
+}
 
-const esMain = process.argv[1] && resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url))
-if (esMain) {
-  createInterface({ input: process.stdin }).on('line', async (renglon) => {
-    let m
-    try {
-      m = JSON.parse(renglon)
-    } catch {
-      return
-    }
-    if (m.id === undefined) return // las notificaciones no se contestan
-    if (m.method === 'initialize')
-      return responder(m.id, { result: { protocolVersion: m.params?.protocolVersion ?? '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'voz-trama', version: '1.1.0' } } })
-    if (m.method === 'ping') return responder(m.id, { result: {} })
-    if (m.method === 'tools/list') return responder(m.id, { result: { tools: HERRAMIENTAS } })
-    if (m.method === 'tools/call') {
-      const llamada = LLAMADAS[m.params?.name]
-      if (!llamada) return responder(m.id, { error: { code: -32602, message: `No hay herramienta ${m.params?.name}` } })
-      try {
-        responder(m.id, { result: { content: [{ type: 'text', text: await llamada(m.params.arguments ?? {}) }] } })
-      } catch (e) {
-        responder(m.id, { result: { content: [{ type: 'text', text: e instanceof Error ? e.message : String(e) }], isError: true } })
+const esperar = async (id) => contarTrabajo(await api(`/api/voz/trabajos/${encodeURIComponent(id)}?esperar=${ESPERA_S}`))
+
+async function generar({ proveedor, voz, voiceId, modelo, autoEmociones = true, texto, archivo, salida }) {
+  const quien = String(proveedor || (voiceId ? 'elevenlabs' : 'ai-studio')).toLowerCase()
+  if (!PROVEEDORES[quien]) throw new Error(`No conozco el proveedor "${proveedor}". Usa ${Object.keys(PROVEEDORES).join(', ')}.`)
+  if (quien === 'ai-studio' && !voiceId) {
+    const trabajo = await api('/api/voz/generar', { voz, texto, archivo, salida })
+    return ['lista', 'error'].includes(trabajo.estado) ? contarTrabajo(trabajo) : esperar(trabajo.id)
+  }
+  const narrado = texto || (archivo && readFileSync(archivo, 'utf8')) || ''
+  if (!narrado.trim()) throw new Error('No hay nada que narrar: pasa `texto` o `archivo`.')
+  const deEleven = quien !== 'voicestudio'
+  const r = await api('/api/voice/synthesize', {
+    provider: deEleven ? 'elevenlabs' : quien, voice: voz, voiceId, text: narrado, projectId: 'mcp',
+    ...(deEleven && { modelId: modelo || 'eleven_v4', autoEmociones })
+  })
+  if (salida && r.audioPath && resolve(salida) !== resolve(r.audioPath)) {
+    mkdirSync(dirname(salida), { recursive: true })
+    copyFileSync(r.audioPath, salida)
+  }
+  const detalles = [`${r.duration} s`, `voz ${r.voice}`, r.voiceId && `voiceId ${r.voiceId}`]
+  if (r.provider === 'elevenlabs') detalles.push(`${r.caracteresUsados ?? 0} tokens usados`, `quedan ${r.cuotaRestante ?? 'sin dato'}`)
+  else if (deEleven) detalles.push('hecha con VoiceStudio porque ElevenLabs no estaba disponible')
+  return `Voz lista en ${salida || r.audioPath}: ${detalles.filter(Boolean).join(', ')}.`
+}
+
+const cadena = (description, extra) => ({ type: 'string', description, ...extra })
+const HERRAMIENTAS = {
+  voces: {
+    hacer: voces,
+    description: 'Voces que el usuario puede usar ahora mismo, con su proveedor, su voiceId y los tokens que le quedan.',
+    propiedades: { proveedor: cadena('Solo las de este proveedor', { enum: ['todos', ...Object.keys(PROVEEDORES)] }), buscar: cadena('Parte del nombre o de la descripción') }
+  },
+  generar_voz: {
+    hacer: generar,
+    description: 'Narra un texto con una voz del usuario y deja un WAV masterizado a -16 LUFS en `salida`.',
+    propiedades: {
+      voz: cadena('Nombre de la voz'),
+      salida: cadena('Ruta absoluta del WAV que se crea'),
+      texto: cadena('Lo que se narra, sin títulos ni acotaciones'),
+      archivo: cadena('En lugar de texto: ruta absoluta de un .md o .txt'),
+      proveedor: cadena('De quién es la voz; ai-studio si no se dice', { enum: Object.keys(PROVEEDORES) }),
+      voiceId: cadena('Id de la voz en VoiceStudio o ElevenLabs'),
+      modelo: cadena('Solo ElevenLabs: eleven_v4 (por defecto), eleven_v4_turbo, eleven_v3 o eleven_multilingual_v2'),
+      autoEmociones: { type: 'boolean', description: 'Solo ElevenLabs v3 y v4: añade etiquetas de emoción al texto (activado)' }
+    },
+    required: ['voz', 'salida']
+  },
+  estado_voz: {
+    hacer: ({ id }) => esperar(id),
+    description: `Espera hasta ${ESPERA_S} s a una voz de AI Studio que seguía generándose y dice dónde quedó o por qué falló.`,
+    propiedades: { id: cadena('El id que dio generar_voz') },
+    required: ['id']
+  }
+}
+
+/** Entry for `mcpExtra`, the same for Claude Code, Codex and Antigravity. */
+export function mcpVoz({ serverUrl = LOCAL } = {}) {
+  const script = fueraDelAsar(AQUI)
+  return existsSync(script) ? [{ name: 'voz-trama', command: process.execPath, args: [script], env: { ELECTRON_RUN_AS_NODE: '1', TRAMA_URL: serverUrl || LOCAL } }] : []
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === resolve(AQUI)) {
+  servirMcp({
+    nombre: 'voz-trama',
+    manejador: {
+      tools: Object.entries(HERRAMIENTAS).map(([name, h]) => ({ name, description: h.description, inputSchema: { type: 'object', properties: h.propiedades, required: h.required || [] } })),
+      call(nombre, argumentos) {
+        if (!HERRAMIENTAS[nombre]) throw new Error(`No existe la herramienta ${nombre}.`)
+        return HERRAMIENTAS[nombre].hacer(argumentos)
       }
-      return
     }
-    responder(m.id, { error: { code: -32601, message: `No sé hacer ${m.method}` } })
   })
 }

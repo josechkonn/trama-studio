@@ -248,9 +248,10 @@ export function buildClaudeQueryOptions({ cwd, modelId, binary, effort, controll
     sandbox: sinSandbox ? { enabled: false } : { enabled: true, autoAllowBashIfSandboxed: true, allowUnsandboxedCommands: false },
     // MCP extra del estilo (p. ej. navegador-trama): sus herramientas quedan permitidas sin preguntar.
     ...(mcpExtra.length ? {
-      mcpServers: Object.fromEntries(mcpExtra.map(m => [m.name, { type: 'stdio', command: m.command, args: m.args || [], env: m.env || {} }])),
-      allowedTools: mcpExtra.map(m => `mcp__${m.name}`)
+      mcpServers: Object.fromEntries(mcpExtra.map(m => [m.name, { type: 'stdio', command: m.command, args: m.args || [], env: m.env || {} }]))
     } : {}),
+    // Live web, as Codex already has: acceptEdits does not cover it, so canUseTool would refuse every search.
+    allowedTools: ['WebSearch', 'WebFetch', ...mcpExtra.map(m => `mcp__${m.name}`)],
     canUseTool: sinSandbox
       ? async (_tool, input) => ({ behavior: 'allow', updatedInput: input })
       : async () => ({ behavior: 'deny', message: 'Esta solicitud requiere interacción no disponible en TRAMA.' })

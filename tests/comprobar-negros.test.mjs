@@ -7,7 +7,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 
 const exec = promisify(execFile);
-const RUTAS = ['scripts/comprobar.mjs', 'resources/skills/video-base/scripts/comprobar.mjs'];
+const RUTAS = ['scripts/comprobar.mjs', 'resources/motor/comprobar.mjs'];
 
 /** Audit line about black frames for a clip that is almost black, with the given white box on it. */
 async function filaNegros(ruta, caja) {

@@ -9,7 +9,7 @@ mira, cambia de pose, habla con la boca de la voz y viaja entre escenas (morph).
 
 | Trae | Qué se hace |
 |---|---|
-| **Una imagen** (PNG, foto, dibujo) | Fondo fuera si lo tiene: `python3 -B resources/skills/video-explicativo/plantilla/scripts/sticker.py <entrada> recursos/personaje/base.png` (recorte con borde de sticker) o, si no quiere borde, el recorte limpio. Es `src` |
+| **Una imagen** (PNG, foto, dibujo) | Fondo fuera si lo tiene: `python3 -B scripts/sticker.py <entrada> recursos/personaje/base.png` (recorte con borde de sticker) o, si no quiere borde, el recorte limpio. Es `src` |
 | **Varias poses** | Cada una recortada igual (mismo tamaño de lienzo y misma base, para que no salte al cambiar): `poses: {"normal": …, "señala": …, "festeja": …}` |
 | **Una descripción** o una sola imagen y hacen falta poses | Se generan con el generador de imágenes de la sesión (Codex `image_gen` o Nano Banana de TRAMA), siempre con la imagen base como referencia para que sea el mismo personaje, misma silueta, fondo liso para recortar. Pide solo las poses que pide el guion |
 | **Un SVG o un dibujo por capas** | Mejor que nada: se puede **riggear** (ver 3). Si es un SVG simple, puedes partirlo tú en cabeza, cuerpo, brazos |
