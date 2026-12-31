@@ -7,6 +7,16 @@ import { paginaDeArchivo, portadaDeVideo, videoEnsamblado } from './vista-archiv
 import { sanearSintaxisProyecto } from './saneador-sintaxis.mjs';
 import { compilarVistaPrevia } from './vista-previa.mjs';
 
+const PAGINA_ESPERA = `<!doctype html><html lang="es"><meta charset="utf-8"><style>html,body{margin:0;height:100%;background:#0B0B0D;color:#F4F1EC;font:500 15px system-ui,sans-serif}body{display:grid;place-items:center;text-align:center}</style><body><p>Preparando las escenas…</p></body></html>`;
+
+/** The production starts with a placeholder of the 3D scenes that throws; until the AI replaces it there is nothing to show. */
+function escenasPendientes(folder, motorDir) {
+  try {
+    if (JSON.parse(readFileSync(join(folder, 'manifest.json'), 'utf8')).production?.status !== 'preparing') return false;
+    return readFileSync(join(folder, 'src', 'Escenarios.tsx'), 'utf8') === readFileSync(join(motorDir, 'escenarios-base.tsx'), 'utf8');
+  } catch { return false; }
+}
+
 // The preview compiles the selected project's actual Composition and dependencies.
 export function registrarMotor(app, motorDir, workspaceRoot) {
   const sessions = new Map();
@@ -41,6 +51,22 @@ export function registrarMotor(app, motorDir, workspaceRoot) {
         return res.json({ url: abrirSesion({ folder, projectId: req.body.projectId, html: paginaDeArchivo(ensamblado), changed: false, watchers: [] }), folder, archivo: true });
       }
       if (!entry) return res.status(422).json({ error: 'La carpeta no contiene una entrada Remotion src/index.ts(x) o src/index.js(x).' });
+      const vigilarCarpetas = session => {
+        for (const directory of ['src','public']) {
+          if (!existsSync(join(folder,directory))) continue;
+          try {
+            const watcher = watch(join(folder,directory),{recursive:true},()=>{
+              sanearSintaxisProyecto(folder);
+              session.changed=true;
+            });
+            watcher.on('error',()=>{session.changed=true;}); watcher.unref(); session.watchers.push(watcher);
+          } catch { /* Manual reload remains available on hosts without file watching. */ }
+        }
+        return session;
+      };
+      if (escenasPendientes(folder, motorDir)) {
+        return res.json({ url: abrirSesion(vigilarCarpetas({ folder, projectId: req.body.projectId, html: PAGINA_ESPERA, changed: false, watchers: [] })), folder });
+      }
       const esbuildPath = join(folder, 'node_modules/esbuild/lib/main.js');
       for (const dependency of ['esbuild', 'remotion', '@remotion/player', 'react', 'react-dom']) {
         if (!existsSync(join(folder, 'node_modules', dependency))) return res.status(422).json({ error: `Falta ${dependency} en el proyecto de video. Instala sus dependencias antes de abrirlo.` });
@@ -64,17 +90,7 @@ export const getInputProps = () => ({});`;
           b.onLoad({filter:/.*/,namespace:'focal'}, () => ({contents:bridge,resolveDir:folder,loader:'js'}));
         }}],
       }, folder);
-      const session = { folder, projectId:req.body.projectId, js:result.outputFiles[0].text, changed:false, watchers:[] };
-      for (const directory of ['src','public']) {
-        if (!existsSync(join(folder,directory))) continue;
-        try {
-          const watcher = watch(join(folder,directory),{recursive:true},()=>{
-            sanearSintaxisProyecto(folder);
-            session.changed=true;
-          });
-          watcher.on('error',()=>{session.changed=true;}); watcher.unref(); session.watchers.push(watcher);
-        } catch { /* Manual reload remains available on hosts without file watching. */ }
-      }
+      const session = vigilarCarpetas({ folder, projectId:req.body.projectId, js:result.outputFiles[0].text, changed:false, watchers:[] });
       res.json({ url: abrirSesion(session), folder });
     } catch (error) { res.status(422).json({error:error.message}); }
   });
