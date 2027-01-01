@@ -83,6 +83,18 @@ test('a guide can put the hands of the viewer in the picture, within reach', { s
   await assert.rejects(dibujarGuia({ carpeta: dir, clave: 'k', formato: 'vertical' }), /gesto/)
 })
 
+test('a guide is never saved empty when the graphics card drops it: it is drawn again without the card', { skip: !buscarNavegador() || !buscarRuntime() }, async (t) => {
+  const dir = carpeta(t), png = join(dir, 'cine', 'guias', 'k.png')
+  const pierde = (cuando) => writeFileSync(join(dir, 'cine', 'guias', 'k.js'), `export default ({ suelo, manos, encuadrar }) => {
+    const gl = document.querySelector('canvas').getContext('webgl2'), tarjeta = gl.getParameter(gl.getExtension('WEBGL_debug_renderer_info').UNMASKED_RENDERER_WEBGL)
+    if (${cuando}) gl.getExtension('WEBGL_lose_context').loseContext()
+    suelo(); manos({ derecha: { en: [0.7, 0.7], gesto: 'alcanza' } }); encuadrar({ desde: [0, 1.6, 0], hacia: [0, 1.2, -3], lente: 24 }) }`)
+  const dibujar = () => dibujarGuia({ carpeta: dir, clave: 'k', formato: 'vertical' })
+  pierde('true'); await assert.rejects(dibujar(), /tarjeta gráfica/); assert.ok(!existsSync(png), 'no empty guide is left')
+  // At this size an empty picture takes 23 KB; the hand alone takes it well over 30.
+  pierde("!/SwiftShader/.test(tarjeta)"); assert.ok(readFileSync(await dibujar()).length > 30_000)
+})
+
 test('a known character without the real look of its place is warned about; each kind has its limit', () => {
   const o = (tipo, i = 0) => ({ quien: `x${i}`, imagen: `x${i}.png`, ...(tipo ? { tipo } : {}) })
   const ver = (originales) => revisarSecuencia({ ...plan(), originales })

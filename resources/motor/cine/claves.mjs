@@ -37,17 +37,30 @@ export async function dibujarGuia({ carpeta, clave, formato = 'horizontal' }) {
   })
   await new Promise((ok) => srv.listen(0, '127.0.0.1', ok))
   const { chromium } = createRequire(import.meta.url)('playwright-core'), [width, height] = tamano(formato)
-  let b
+  const origen = `http://127.0.0.1:${srv.address().port}`, sinTarjeta = ['--use-angle=swiftshader', '--enable-unsafe-swiftshader']
+  const dibujar = async (args) => {
+    const b = await chromium.launch({ executablePath: navegador, args })
+    try {
+      const pg = await b.newPage({ viewport: { width, height } })
+      // The scene is code written by a model: it draws, and has no business with the network.
+      await pg.route('**/*', (r) => (r.request().url().startsWith(`${origen}/`) ? r.continue() : r.abort()))
+      await pg.goto(origen); await pg.waitForFunction('window.listo || window.fallo', null, { timeout: 30_000 })
+      // When the graphics card drops the page, the canvas is read as an empty picture and nothing else complains.
+      const { imagen, perdida, fallo } = await pg.evaluate(async () => {
+        const lienzo = document.querySelector('canvas'), datos = lienzo.toDataURL('image/png')
+        await new Promise((ok) => setTimeout(ok, 100))
+        return { imagen: datos, perdida: (lienzo.getContext('webgl2') || lienzo.getContext('webgl')).isContextLost(), fallo: window.fallo }
+      })
+      if (perdida) return null
+      if (fallo) throw new Error(`La guía ${clave} no se pudo dibujar: ${fallo}`)
+      return Buffer.from(imagen.split(',')[1], 'base64')
+    } finally { await b.close().catch(() => {}) }
+  }
   try {
-    b = await chromium.launch({ executablePath: navegador, args: process.platform === 'darwin' ? ['--use-angle=metal'] : ['--enable-unsafe-swiftshader'] })
-    const origen = `http://127.0.0.1:${srv.address().port}`, pg = await b.newPage({ viewport: { width, height } })
-    // The scene is code written by a model: it draws, and has no business with the network.
-    await pg.route('**/*', (r) => (r.request().url().startsWith(`${origen}/`) ? r.continue() : r.abort()))
-    await pg.goto(origen); await pg.waitForFunction('window.listo || window.fallo', null, { timeout: 30_000 })
-    const fallo = await pg.evaluate('window.fallo')
-    if (fallo) throw new Error(`La guía ${clave} no se pudo dibujar: ${fallo}`)
-    await fs.writeFile(salida, Buffer.from((await pg.evaluate("document.querySelector('canvas').toDataURL('image/png')")).split(',')[1], 'base64'))
-  } finally { await b?.close().catch(() => {}); srv.close() }
+    const imagen = await dibujar(process.platform === 'darwin' ? ['--use-angle=metal'] : ['--enable-unsafe-swiftshader']) || await dibujar(sinTarjeta)
+    if (!imagen) throw new Error(`La guía ${clave} no se pudo dibujar: la tarjeta gráfica dejó de responder. Vuelve a intentarlo.`)
+    await fs.writeFile(salida, imagen)
+  } finally { srv.close() }
   return salida
 }
 
