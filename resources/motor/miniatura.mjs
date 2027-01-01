@@ -10,7 +10,7 @@
 //     horizontal, nada en el 5 % de los bordes ni en la esquina de abajo a la derecha (la duración).
 import { readFileSync, existsSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import { fueraDelAsar } from './plataforma.mjs'
+import { buscarNavegador, fueraDelAsar } from './plataforma.mjs'
 import { chromium } from 'playwright-core'
 
 const AMARILLO = '#FFE600'
@@ -158,6 +158,13 @@ function maquetar({ vertical, forzarTarjeta, lleno }) {
   return { tarjeta, px: parseFloat(t.style.fontSize) }
 }
 
+/** A hidden browser to paint with: the system's, or the one that renders the videos when the computer has none. */
+export async function abrirNavegadorOculto() {
+  const executablePath = buscarNavegador()
+  try { return await chromium.launch({ headless: true, ...(executablePath ? { executablePath } : { channel: 'chrome' }) }) }
+  catch (e) { throw new Error(`No se pudo abrir el navegador para dibujar. Instala Google Chrome o vuelve a intentarlo. (${String(e.message).split('\n')[0]})`) }
+}
+
 /**
  * Pinta la miniatura a PNG.
  * @param {object} o  lo de htmlMiniatura, más:
@@ -170,7 +177,7 @@ export async function pintarMiniatura({ salida, tarjeta = false, lleno = false, 
   const [ancho, alto] = vertical ? [1080, 1920] : [1280, 720]
   let navegador
   try {
-    navegador = await chromium.launch({ headless: true, channel: 'chrome' }).catch(() => chromium.launch({ headless: true }))
+    navegador = await abrirNavegadorOculto()
     const page = await navegador.newPage({ viewport: { width: ancho, height: alto } })
     await page.setContent(htmlMiniatura(o), { waitUntil: 'load' })
     await page.evaluate(async () => { await document.fonts?.ready; const i = document.getElementById('img'); if (!i.complete) await new Promise((r) => { i.onload = i.onerror = r }) })

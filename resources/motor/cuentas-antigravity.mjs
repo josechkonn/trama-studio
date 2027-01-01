@@ -42,6 +42,7 @@ export class GestorCuentasAntigravity {
     this._asegurarAcp = opciones.asegurarAcp || asegurarAgyAcp;
     this._sesionCli = opciones.sesionCli || sesionCliAntigravity;
     this.sesionCli = false;
+    this.sinRespuestaHasta = 0;
     this._listarModelos = opciones.listarModelos || listarModelosAntigravity;
     this._resolverCredencialesCustom = opciones.resolverCredenciales || null;
     this._obtenerUserInfoCustom = opciones.obtenerUserInfo || null;
@@ -206,14 +207,16 @@ export class GestorCuentasAntigravity {
 
   /**
    * Whether Antigravity can answer: an account in TRAMA or a session open in `agy`. When `agy` does not answer it
-   * counts as connected, because only the turn itself can tell.
+   * counts as connected, because only the turn itself can tell, and for five minutes it is not asked again: each
+   * question can take over 30 s. `denuevo` asks anyway.
    */
-  async conectada() {
+  async conectada({ denuevo = false } = {}) {
     if (this.cargarCuentasData().cuentas.length || (await this.sincronizarCuentasLocales()).cuentas.length) return true;
-    if (this.sesionCli) return true;
+    if (this.sesionCli || (!denuevo && Date.now() < this.sinRespuestaHasta)) return true;
     this.comprobandoCli ||= Promise.resolve(this._sesionCli()).finally(() => { this.comprobandoCli = null; });
     const sesion = await this.comprobandoCli;
     this.sesionCli = sesion === true;
+    this.sinRespuestaHasta = sesion === null ? Date.now() + 5 * 60_000 : 0;
     return sesion !== false;
   }
 

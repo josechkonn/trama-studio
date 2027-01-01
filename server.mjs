@@ -1439,7 +1439,7 @@ app.post('/api/antigravity/comprobar-cuota', async (req, res) => {
 
 app.post('/api/antigravity/vincular-ide', async (req, res) => {
   try {
-    await gestorCuentas.conectada();
+    await gestorCuentas.conectada({ denuevo: true });
     const listado = await gestorCuentas.listarCuentas({ refrescar: true });
     res.json({ success: true, ...listado });
   } catch (err) {

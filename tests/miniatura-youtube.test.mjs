@@ -63,3 +63,14 @@ test('the punctuation around the highlighted word stays in its block', async () 
   const de = (titulo, destacado) => /<b class="d">(.*?)<\/b>/.exec(htmlMiniatura({ titulo, destacado, imagen: 'x' }))[1]
   assert.equal(de('¿Aún me esperaban?', 'esperaban'), 'esperaban?'); assert.equal(de('¿Siguen aquí?', '¿siguen'), '¿Siguen'); assert.equal(de('Volví por ti', 'ti'), 'ti')
 })
+
+test('the thumbnail opens with the browser TRAMA already has, also on a computer without Chrome', async (t) => {
+  const { chromium } = await import('playwright-core')
+  const { pintarMiniatura } = await import('../resources/motor/miniatura.mjs')
+  const antes = process.env.TRAMA_CHROME, pedidos = []
+  process.env.TRAMA_CHROME = process.execPath
+  t.after(() => { if (antes === undefined) delete process.env.TRAMA_CHROME; else process.env.TRAMA_CHROME = antes })
+  t.mock.method(chromium, 'launch', async (o) => { pedidos.push(o); throw new Error("Executable doesn't exist") })
+  await assert.rejects(pintarMiniatura({ salida: 'x.png', titulo: 'HOLA' }), /Google Chrome/)
+  assert.equal(pedidos[0].executablePath, process.execPath)
+})

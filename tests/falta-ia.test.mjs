@@ -64,6 +64,20 @@ test('Detect session accepts a session open in agy, and without accounts nor agy
   assert.equal((await sin.listarCuentas()).sesionCli, false);
 });
 
+test('when agy does not answer, the next messages do not wait for it again; detecting the session does ask', async (t) => {
+  let veces = 0;
+  const gestor = new GestorCuentasAntigravity(path.join(carpeta(t), 'app'), {
+    resolverCredenciales: () => ({ clientId: null, clientSecret: null }),
+    sesionCli: async () => { veces++; return veces < 2 ? null : true; }
+  });
+  assert.equal(await gestor.conectada(), true, 'only the turn itself can tell');
+  assert.equal(await gestor.conectada(), true);
+  assert.equal(veces, 1);
+  assert.equal(await gestor.conectada({ denuevo: true }), true);
+  assert.equal(veces, 2);
+  assert.equal((await gestor.listarCuentas()).sesionCli, true);
+});
+
 test('signing in uses the official connector, never the agy program: that one keeps its session in the Keychain (issue 40)', async (t) => {
   const dir = carpeta(t), pedidos = [];
   let instalado = false;

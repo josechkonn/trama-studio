@@ -2392,7 +2392,6 @@ export const App: React.FC = () => {
                 `- **Resolución:** ${renderCompletedData.width}×${renderCompletedData.height} (${Number(renderCompletedData.fps || 30).toFixed(0)} FPS)\n` +
                 `- **Duración:** ${Number(renderCompletedData.duration).toFixed(1)} segundos\n` +
                 `- **Sonoridad EBU R128:** ${renderCompletedData.loudness ? `${renderCompletedData.loudness.lufs} LUFS (Pico ${renderCompletedData.loudness.truePeak} dBTP)` : '-14.0 LUFS'}\n` +
-                `- **Aceleración:** ANGLE Metal GPU + CPU multi-core\n` +
                 `- **Auditoría Visual:** Hoja de contactos generada con 8 fotogramas secuenciales.\n\n` +
                 `He abierto la etapa **Entrega** para reproducirlo y descargarlo.`
             }
