@@ -1,3 +1,4 @@
+import { capacidadesNativas } from '../resources/motor/interfaz/capacidades.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { barraEtapas, etapasNativasSegunCapacidades } from '../src/etapasEstilo.ts'
@@ -76,4 +77,11 @@ test('con datos de proceso una etapa no está completada si algún documento sig
 test('sin datos de proceso la barra sigue marcando por índice de fase', () => {
   assert.deepEqual(barraEtapas(etapasProc, 'video', undefined, undefined).map((e) => e.completada), [true, true, false])
   assert.deepEqual(barraEtapas(etapasProc, 'video', undefined, null).map((e) => e.completada), [true, true, false])
+})
+
+test('a style without narration has no Voice stage', () => {
+  const cap = capacidadesNativas('cine-secuencia')
+  assert.deepEqual(etapasNativasSegunCapacidades(cap).map((e) => e.nombre), ['Idea', 'Guion', 'Video', 'Entrega'])
+  assert.ok(!barraEtapas(undefined, 'guion', cap).some((e) => e.label === 'Voz'))
+  assert.equal(etapasNativasSegunCapacidades(capacidadesNativas('cartoon-3d')), undefined)
 })

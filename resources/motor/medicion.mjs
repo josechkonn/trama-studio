@@ -32,11 +32,14 @@ export function findTranscriptionPython() {
   return found.sort((a, b) => b.mtime - a.mtime).map(item => item.bin);
 }
 
-/** La carpeta de modelos que ya tiene Parakeet descargado. */
-export function findModelsDir() {
+// The ones modelos_voz.py downloads.
+export const ARCHIVOS_PARAKEET = ['encoder-model.int8.onnx', 'decoder_joint-model.int8.onnx', 'vocab.txt', 'config.json'];
+
+/** La carpeta de modelos con Parakeet completo: una descarga interrumpida no cuenta, y así se termina. */
+export function findModelsDir(base = appData()) {
   for (const name of ['TRAMA Studio', 'youtube']) {
-    const dir = join(appData(), name, 'modelos');
-    if (existsSync(dir) && readdirSync(dir).some(entry => entry.startsWith('parakeet'))) return dir;
+    const dir = join(base, name, 'modelos');
+    if (existsSync(dir) && readdirSync(dir).some(entry => entry.startsWith('parakeet') && ARCHIVOS_PARAKEET.every(f => existsSync(join(dir, entry, f))))) return dir;
   }
   return null;
 }
@@ -87,6 +90,55 @@ export function runProcess(bin, args, input, {cwd, env, timeout = 15 * 60 * 1000
 }
 
 /**
+ * Runs transcribir.py with the first Python that can. `peticion(models)` builds its input. When what fails is the
+ * installation (a package or a model missing or half downloaded), it is completed once and the voice is tried again.
+ */
+export async function correrTranscripcion(peticion, {
+  procesosDir, motor = null, onProgress, signal, timeout,
+  buscarPythons = findTranscriptionPython, buscarModelos = findModelsDir, correr = runProcess,
+  asegurar = async (opciones) => {
+    const piezas = await import('./python-piezas.mjs');
+    return motor === 'whisper' ? piezas.asegurarWhisper(opciones) : piezas.asegurarTranscripcion(opciones);
+  }
+} = {}) {
+  let pythons = buscarPythons();
+  let modelos = buscarModelos();
+  const env = motor === 'whisper' ? {...process.env, TRAMA_MOTOR: 'whisper'} : null;
+  const instalar = async () => {
+    const listo = await asegurar({procesosDir, modelos: modelos || undefined});
+    pythons = [listo.python];
+    modelos = listo.modelos;
+  };
+  const intentar = async () => {
+    let ultimo;
+    for (const bin of pythons) {
+      try {
+        const salida = await correr(bin, ['-E', '-s', '-B', '-X', 'utf8', 'transcribir.py'], JSON.stringify(peticion(modelos)), {cwd: procesosDir, env, onProgress, signal, ...(timeout ? {timeout} : {})});
+        return JSON.parse(salida);
+      } catch (error) {
+        if (signal?.aborted) throw error;
+        // A failure with the voice says more than a Python that never could transcribe.
+        if (!ultimo || esFaltaTranscripcion(ultimo)) ultimo = error;
+      }
+    }
+    throw ultimo;
+  };
+  // First use on this PC (or a style that asks for Whisper): install once what is missing.
+  const recienInstalado = motor === 'whisper' || !pythons.length || !modelos;
+  if (recienInstalado) await instalar();
+  try {
+    return await intentar();
+  } catch (error) {
+    if (recienInstalado || !esFaltaTranscripcion(error)) throw error;
+    try { await instalar(); } catch (fallo) {
+      throw new Error(`La transcripción de voz está incompleta y no se pudo reparar. Revisa tu conexión y pulsa «Reparar» en Opciones → Almacenamiento. (${fallo.message})`);
+    }
+    return intentar();
+  }
+}
+const esFaltaTranscripcion = (error) => /FaltaTranscripcionError/.test(String(error?.message));
+
+/**
  * Crea el transcriptor: `(audioPath) => [{text,start,end}]` en segundos desde el principio del archivo.
  * `procesosDir` es resources/python/procesos (transcribir.py y sus módulos).
  * `motor: 'whisper'` (un estilo con voz.transcripcion = whisper) transcribe siempre con Whisper large-v3-turbo y su
@@ -94,41 +146,16 @@ export function runProcess(bin, args, input, {cwd, env, timeout = 15 * 60 * 1000
  */
 export function crearTranscriptor({procesosDir}) {
   const transcribe = async (audioPath, {onProgress, signal, terminos = [], cifrasEnLetra = false, motor = null} = {}) => {
-    let pythons = findTranscriptionPython();
-    let models = findModelsDir();
-    let env = null;
-    if (motor === 'whisper') {
-      const {asegurarWhisper} = await import('./python-piezas.mjs');
-      const listo = await asegurarWhisper({procesosDir, modelos: models || undefined});
-      pythons = [listo.python];
-      models = listo.modelos;
-      env = {...process.env, TRAMA_MOTOR: 'whisper'};
-    } else if (!pythons.length || !models) {
-      // First use on this PC: install Python + onnx_asr and the Parakeet model (once).
-      const {asegurarTranscripcion} = await import('./python-piezas.mjs');
-      const listo = await asegurarTranscripcion({procesosDir});
-      pythons = [listo.python];
-      models = listo.modelos;
-    }
     const temp = join(os.tmpdir(), `trama-voz-${randomUUID()}.wav`);
     try {
       await exec(ffmpegBin(), ['-v', 'error', '-y', '-i', audioPath, '-ar', '16000', '-ac', '1', '-c:a', 'pcm_s16le', temp]);
-      const aligner = existsSync(join(models, 'voxpopuli-es')) ? 'voxpopuli-es' : undefined;
-      const request = JSON.stringify({files: [temp], options: {modelos: models, ...(aligner ? {alineador: aligner} : {}), cifras_en_letra: Boolean(cifrasEnLetra), terminos: Array.isArray(terminos) ? terminos : []}});
-      let lastError;
-      for (const bin of pythons) {
-        try {
-          const out = await runProcess(bin, ['-E', '-s', '-B', '-X', 'utf8', 'transcribir.py'], request, {cwd: procesosDir, env, onProgress, signal, ...(motor === 'whisper' ? {timeout: 40 * 60 * 1000} : {})});
-          const data = JSON.parse(out);
-          const words = (data.words || []).filter(w => w && typeof w.text === 'string' && Number.isFinite(w.start) && Number.isFinite(w.end));
-          if (!words.length) throw new Error('La transcripción no devolvió palabras.');
-          return words.map(w => ({text: w.text, start: round(w.start), end: round(Math.max(w.end, w.start))}));
-        } catch (error) {
-          lastError = error;
-          if (signal?.aborted) throw error;
-        }
-      }
-      throw lastError;
+      const data = await correrTranscripcion((modelos) => ({files: [temp], options: {
+        modelos, ...(existsSync(join(modelos, 'voxpopuli-es')) ? {alineador: 'voxpopuli-es'} : {}),
+        cifras_en_letra: Boolean(cifrasEnLetra), terminos: Array.isArray(terminos) ? terminos : []
+      }}), {procesosDir, motor, onProgress, signal, ...(motor === 'whisper' ? {timeout: 40 * 60 * 1000} : {})});
+      const words = (data.words || []).filter(w => w && typeof w.text === 'string' && Number.isFinite(w.start) && Number.isFinite(w.end));
+      if (!words.length) throw new Error('La transcripción no devolvió palabras.');
+      return words.map(w => ({text: w.text, start: round(w.start), end: round(Math.max(w.end, w.start))}));
     } finally {
       await fs.rm(temp, {force: true});
     }

@@ -29,7 +29,7 @@ const manifiestoValido = (extra = {}) => ({
   id: 'documental-oscuro',
   nombre: 'Documental Oscuro',
   descripcion: 'Ritmo rápido con tipografía condensada y alto contraste.',
-  motorBase: 'documental',
+  motorBase: 'explicativo',
   etapas: [
     { nombre: 'Guion', listo: 'guion.md', fase: 'guion' },
     { nombre: 'Video', listo: 'out/final.mp4', fase: 'video' }
@@ -80,6 +80,7 @@ test('validarManifiestoEstilo valida campos requeridos y rechaza IDs o motorBase
   assert.equal(ok.problemas.length, 0);
   assert.ok(MOTORES_BASE.includes('flujo'));
   assert.ok(MOTORES_BASE.includes('cartoon-3d'));
+  assert.ok(MOTORES_BASE.includes('cine-secuencia'));
 
   const badId = validarManifiestoEstilo(manifiestoValido({ id: '../hack' }));
   assert.equal(badId.valido, false);

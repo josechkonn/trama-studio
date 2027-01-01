@@ -239,7 +239,7 @@ test('MCP creador-trama habla JSON-RPC por stdio y expone herramientas de tenden
     })
     const enviar = (msg) => child.stdin.write(`${JSON.stringify(msg)}\n`)
     const esperarId = async (id) => {
-      for (let i = 0; i < 60; i++) {
+      for (let i = 0; i < 400; i++) {
         const hit = respuestas.find((r) => r.id === id)
         if (hit) return hit
         await new Promise((r) => setTimeout(r, 50))

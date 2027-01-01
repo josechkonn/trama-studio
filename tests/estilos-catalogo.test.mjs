@@ -48,7 +48,7 @@ test('mcps.json never carries a key and pins the version', () => {
 
 test('the factory styles are described with the same contract', () => conWs(async (ws) => {
   const c = await listarCatalogo(ws)
-  assert.deepEqual(c.map((e) => e.ref), ['cartoon-3d', 'explicativo-3d', 'motion-flujo', 'tutorial-web', 'video-propio'])
+  assert.deepEqual(c.map((e) => e.ref), ['cartoon-3d', 'cine-secuencia', 'explicativo-3d', 'motion-flujo', 'tutorial-web', 'video-propio'])
   for (const e of c) {
     const v = validarManifiestoEstilo(JSON.parse(await fs.readFile(join(e.carpeta, 'manifest.json'), 'utf8')))
     assert.ok(v.valido, `${e.id}: ${v.problemas.join()}`)

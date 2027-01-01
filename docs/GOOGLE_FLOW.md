@@ -66,12 +66,14 @@ FFmpeg is checked before a clip is asked for: without it the clip would be paid 
 - «Descargar» opens a menu with a GIF, the original and an enlarged copy. TRAMA saves the original.
 - One connection at a time: a second one, even just to look, takes the downloads of the clip in progress. «Abrir Flow» and the rights notice bring the window forward through Chrome's local address, without connecting.
 - A card that stops without a known reason counts as `incierto`, not as a refusal: it may have been charged.
+- Some accounts open a project with Flow's agent on, whose box has no video settings. TRAMA closes its panel and turns its switch off first; neither spends anything.
 - Every selector is in the `UI` object of `flow.mjs`, checked against the real page on 2026-12-22 with a real clip (Omni, 360p, 3 s, 3 credits). Reading the models changes the options of the prompt box but never sends anything. If Google changes the page, clips fail with `interfaz` before spending, and that object is what to fix.
 
 ## Where clips go
 
 - `generar_escena_omni` with `plano`: `material/G<shot>.mp4` and its row in `material/indice.md`. With `nombre`: `recursos/omni/<name>.mp4`, for the engines that compose scenes.
 - `retocar_toma_omni`: `material/<take>_omni.mp4` with the real voice of the take. The original stays, and the montage uses the retouched one.
+- A retouch can also carry up to 3 `referencias` (images of the project). They are attached after the take, in order, and the prompt says what each one is for.
 - Earlier versions of a clip are kept in `omni/` (or `versiones/`) beside it: they were paid for.
 - A filmed take is never replaced: asking for a clip with its name is refused before spending. The same goes for a `material/` folder that is a link to another place.
 
@@ -82,3 +84,11 @@ FFmpeg is checked before a clip is asked for: without it the clip would be paid 
 Libre has no style package: it gets the tools only while the "Google Flow" switch under its chat is on (`libreUsaOmni`). The switch is off by default and is saved per project (`googleFlow`). The agent must use the `omni` tools: its console sandbox cannot reach the local server.
 
 A style can add the `omni` selector (`no`, `imposibles`, `imposibles-y-retoque`), as `cine-director` does.
+
+## Realista
+
+El estilo `cine-secuencia` (`resources/motor/cine/`) encadena los clips: cada uno empieza en el último cuadro real del anterior y solo una toma nueva empieza con su propia imagen clave.
+
+- El plan vive en `cine/secuencia.json`; las guías 3D, en `cine/guias/`; las imágenes clave, en `cine/claves/`; los clips, en `recursos/omni/`.
+- TRAMA calcula el precio y pide permiso con la cifra. El montaje nunca gasta más de lo aprobado (`cine/presupuesto.json`) y solo rehace los clips que cambiaron y los que continúan de ellos.
+- Color, grano, halos, cámara, música y efectos se cambian sin gastar créditos.

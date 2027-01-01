@@ -74,3 +74,8 @@ test('a pixel audit that never ends is stopped and says so', async () => conCarp
   writeFileSync(script, 'import time\ntime.sleep(60)\n');
   await assert.rejects(autor.auditarPixeles({ pythonBin: plataforma.resolverPython(), script, imagenes: ['a.png'], timeout: 500 }), /tardó más de/);
 }));
+
+test('server.mjs gives external programs the script outside app.asar', () => {
+  const server = readFileSync(new URL('../server.mjs', import.meta.url), 'utf8');
+  assert.deepEqual(server.match(/join\(__dirname, 'scripts'[^)]*\)/g) || [], [], 'Python cannot read inside app.asar: use resolveExternalPath');
+});

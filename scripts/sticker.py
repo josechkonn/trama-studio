@@ -1,118 +1,117 @@
+"""Turns a picture into a sticker: the figure cut out, with a white border like the one scissors leave.
+
+    python3 sticker.py <imagen> <salida.png> [--lado 900] [--borde 0.035] [--caja]
+
+The background is removed unless the picture already has transparency. --caja keeps the picture whole on a piece of
+paper, for logos made of letters and for screenshots. --lado is the largest side and --borde the width of the border as
+a share of it. The shadow is not included: the video draws it.
 """
-Vuelve una imagen un recorte de collage: borde blanco grueso y cortado a mano (un poco irregular, como con tijera).
-
-    python -B scripts/sticker.py <entrada> <salida.png> [--caja] [--borde 0.035] [--lado 900]
-
-- Sin `--caja`: el borde sigue la silueta. Si la imagen no trae transparencia, la recorta primero con rembg
-  (`alfa()` de video-base/recorte.py, con el Python del sistema, que es el que tiene rembg).
-- Con `--caja`: la imagen va sobre un pedazo de papel rectangular de bordes chuecos. Para logos de solo letras
-  (Nasdaq, Balancer) y capturas, que con borde de silueta pierden los huecos entre letras.
-- `--borde`: grosor del borde en fracción del lado mayor. `--lado`: tamaño máximo de la salida.
-
-La sombra no va aquí: la pone el video (CSS), así cambia con el tema.
-"""
-from __future__ import annotations
-
-import os
-import sys
+import argparse
+import math
+import zlib
 from pathlib import Path
 
 import numpy as np
-from PIL import Image, ImageFilter
+from PIL import Image, ImageFilter, ImageOps
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-sys.path.insert(0, str(Path(os.environ.get("TRAMA_SKILLS") or Path.home() / ".claude" / "skills") / "video-base" / "scripts"))
-from recorte import alfa  # noqa: E402
-
-BLANCO = (255, 255, 255)
+LADO_ENTRADA = 2600
+DIRECCIONES = 40
 
 
-def ajustar_borde(rgba: Image.Image, borde: float) -> float:
-    """Atenúa el borde nuevo cuando la silueta ya tiene un halo blanco."""
-    rgb = np.asarray(rgba.convert('RGB'), dtype=np.uint8)
-    alfa = np.asarray(rgba.getchannel('A'), dtype=np.uint8)
-    mascara = Image.fromarray(np.where(alfa > 100, 255, 0).astype(np.uint8))
-    radio = max(2, int(max(rgba.size) * 0.025))
-    erosionada = mascara
-    for _ in range(max(1, radio // 3)):
-        erosionada = erosionada.filter(ImageFilter.MinFilter(7))
-    franja = (np.asarray(mascara) > 0) & (np.asarray(erosionada) == 0)
-    pixeles = rgb[franja]
-    if len(pixeles) < 20:
-        return borde
-    blancos = (pixeles.min(axis=1) >= 218) & ((pixeles.max(axis=1) - pixeles.min(axis=1)) <= 38)
-    factor = 1.0 - 0.8 * np.clip((float(blancos.mean()) - 0.12) / 0.48, 0.0, 1.0)
-    return borde * float(factor)
+def abrir(ruta):
+    imagen = ImageOps.exif_transpose(Image.open(ruta))
+    imagen.thumbnail((LADO_ENTRADA, LADO_ENTRADA), Image.LANCZOS)
+    return imagen
 
 
-def ruido(tam: tuple[int, int], escala: float, semilla: int) -> np.ndarray:
-    """Ruido suave entre -1 y 1: lo que hace que el corte no sea perfecto."""
-    rng = np.random.default_rng(semilla)
-    chico = (max(2, int(tam[0] / escala)), max(2, int(tam[1] / escala)))
-    base = Image.fromarray((rng.random((chico[1], chico[0])) * 255).astype(np.uint8))
-    return np.asarray(base.resize(tam, Image.BICUBIC)).astype(np.float32) / 127.5 - 1
+def recortar(imagen):
+    """The figure without background, trimmed to what is visible."""
+    figura = imagen.convert("RGBA")
+    if figura.getchannel("A").getextrema()[0] > 9:
+        from rembg import new_session, remove
+
+        figura = remove(figura.convert("RGB"), session=new_session("isnet-general-use"), post_process_mask=True)
+    # The faint veil that the cut leaves around would widen the border.
+    alfa = np.array(figura.getchannel("A"))
+    alfa[alfa < 24] = 0
+    if not alfa.any():
+        raise SystemExit("No se encontró ninguna figura en la imagen.")
+    figura.putalpha(Image.fromarray(alfa))
+    return figura.crop(figura.getbbox())
 
 
-def contorno(rgba: Image.Image, borde: float, semilla: int) -> Image.Image:
-    r = max(8, int(max(rgba.size) * borde))
-    pad = r * 2
-    lienzo = Image.new("RGBA", (rgba.width + 2 * pad, rgba.height + 2 * pad), (0, 0, 0, 0))
-    lienzo.alpha_composite(rgba, (pad, pad))
-    a = lienzo.getchannel("A").point(lambda v: 255 if v > 100 else 0)
-    # Dilatar a trozos (un MaxFilter enorme es lento) y suavizar: el umbral con ruido da el corte de tijera.
-    grande = a
-    for _ in range(max(1, r // 6)):
-        grande = grande.filter(ImageFilter.MaxFilter(13))
-    suave = np.asarray(grande.filter(ImageFilter.GaussianBlur(r * 0.45))).astype(np.float32)
-    umbral = 128 + ruido(lienzo.size, r * 3.2, semilla) * 45
-    papel = np.where(suave > umbral, 255, 0).astype(np.uint8)
-    papel = Image.fromarray(papel).filter(ImageFilter.GaussianBlur(0.8))
-    fondo = Image.new("RGBA", lienzo.size, BLANCO + (0,))
-    fondo.putalpha(papel)
-    fondo.alpha_composite(lienzo)
-    return fondo.crop(fondo.getchannel("A").getbbox())
+def desplazar(mascara, dx, dy):
+    """The mask moved, without wrapping around the edges."""
+    alto, ancho = mascara.shape
+    movida = np.zeros_like(mascara)
+    movida[max(0, dy):alto + min(0, dy), max(0, dx):ancho + min(0, dx)] = mascara[max(0, -dy):alto - max(0, dy), max(0, -dx):ancho - max(0, dx)]
+    return movida
 
 
-def caja(rgba: Image.Image, borde: float, semilla: int) -> Image.Image:
-    m = max(14, int(max(rgba.size) * borde * 1.4))
-    w, h = rgba.width + 2 * m, rgba.height + 2 * m
-    holgura = m
-    lienzo = Image.new("RGBA", (w + 2 * holgura, h + 2 * holgura), (0, 0, 0, 0))
-    # Un rectángulo con las esquinas movidas unos px y los lados ondulados: papel cortado a mano.
-    rng = np.random.default_rng(semilla)
-    yy, xx = np.mgrid[0 : lienzo.height, 0 : lienzo.width].astype(np.float32)
-    onda = ruido(lienzo.size, m * 1.8, semilla + 1) * m * 0.22
-    x0, y0 = holgura + rng.uniform(-3, 3), holgura + rng.uniform(-3, 3)
-    x1, y1 = holgura + w + rng.uniform(-3, 3), holgura + h + rng.uniform(-3, 3)
-    dentro = (xx > x0 + onda) & (xx < x1 - onda) & (yy > y0 + onda) & (yy < y1 - onda)
-    papel = Image.fromarray((dentro * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(0.8))
-    fondo = Image.new("RGBA", lienzo.size, BLANCO + (0,))
-    fondo.putalpha(papel)
-    fondo.alpha_composite(rgba, (holgura + m, holgura + m))
-    return fondo.crop(fondo.getchannel("A").getbbox())
+def engordar(mascara, radio, azar=None):
+    """Grows a mask by `radio` pixels. With `azar`, a bit more in some directions than in others, like cut by hand."""
+    crecida = mascara.copy()
+    giros = azar.uniform(0, 2 * math.pi, 2) if azar else None
+    for paso in range(DIRECCIONES):
+        angulo = 2 * math.pi * paso / DIRECCIONES
+        largo = radio * (1 + 0.12 * math.sin(2 * angulo + giros[0]) + 0.08 * math.sin(5 * angulo + giros[1]) if azar else 1)
+        # Every few pixels, so that thin parts such as whiskers do not leave gaps.
+        for tramo in np.arange(largo, 0, -max(2, radio / 5)):
+            crecida |= desplazar(mascara, round(tramo * math.cos(angulo)), round(tramo * math.sin(angulo)))
+    return crecida
 
 
-def main() -> None:
-    if "--help" in sys.argv or "-h" in sys.argv:
-        print(__doc__)
-        sys.exit(0)
-    args = [a for a in sys.argv[1:] if not a.startswith("--")]
-    if len(args) < 2:
-        sys.exit(__doc__)
-    opciones = sys.argv[1:]
-    borde = float(opciones[opciones.index("--borde") + 1]) if "--borde" in opciones else 0.035
-    lado = int(opciones[opciones.index("--lado") + 1]) if "--lado" in opciones else 900
-    args = [a for a in args if a not in (str(borde), str(lado))]
-    entrada, salida = Path(args[0]), Path(args[1])
-    im = Image.open(entrada)
-    rgba = im.convert("RGBA") if "--caja" in opciones else alfa(entrada)
-    rgba.thumbnail((lado, lado), Image.LANCZOS)
-    borde = ajustar_borde(rgba, borde)
-    semilla = sum(map(ord, entrada.stem))
-    hecho = caja(rgba, borde, semilla) if "--caja" in opciones else contorno(rgba, borde, semilla)
-    salida.parent.mkdir(parents=True, exist_ok=True)
-    hecho.save(salida, optimize=True)
-    print(salida, hecho.size)
+def borde_que_falta(figura):
+    """Share of the border still to be added: a picture that already is a sticker has a white rim of its own."""
+    visible = np.array(figura.getchannel("A")) > 100
+    canto = visible & engordar(~np.pad(visible, 1), max(2, max(figura.size) * 0.025))[1:-1, 1:-1]
+    if canto.sum() < 20:
+        return 1.0
+    color = np.array(figura.convert("RGB"))[canto].astype(int)
+    blanco = (color.min(axis=1) > 217) & (np.ptp(color, axis=1) < 39)
+    return float(np.interp(blanco.mean(), [0.12, 0.6], [1, 0.2]))
+
+
+def montar(figura, papel):
+    """The figure over white paper with the given shape, trimmed."""
+    suave = Image.fromarray(papel.astype(np.uint8) * 255).filter(ImageFilter.GaussianBlur(papel.shape[1] / 300)).point(lambda v: min(255, max(0, (v - 96) * 4)))
+    hoja = Image.merge("RGBA", [Image.new("L", suave.size, 255)] * 3 + [suave])
+    hoja.alpha_composite(figura)
+    return hoja.crop(hoja.getbbox())
+
+
+def pegatina(figura, borde, azar):
+    ancho = max(8, round(max(figura.size) * borde))
+    lienzo = ImageOps.expand(figura, 2 * ancho)
+    return montar(lienzo, engordar(np.array(lienzo.getchannel("A")) > 100, ancho, azar))
+
+
+def papel_rectangular(figura, borde, azar):
+    margen = max(14, round(max(figura.size) * borde * 1.4))
+    lienzo = ImageOps.expand(figura, 2 * margen)
+    y, x = np.mgrid[:lienzo.height, :lienzo.width]
+    # Each side of the paper goes a bit crooked and with a soft wave.
+    onda = lambda eje: margen * (azar.uniform(0.85, 1.05) + 0.12 * np.sin(eje / margen * azar.uniform(0.25, 0.5) + azar.uniform(0, 6)))
+    dentro = (x > onda(y)) & (x < lienzo.width - onda(y)) & (y > onda(x)) & (y < lienzo.height - onda(x))
+    return montar(lienzo, dentro)
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("entrada", type=Path)
+    p.add_argument("salida", type=Path)
+    p.add_argument("--lado", type=int, default=900)
+    p.add_argument("--borde", type=float, default=0.035)
+    p.add_argument("--caja", action="store_true")
+    o = p.parse_args()
+    figura = abrir(o.entrada).convert("RGBA") if o.caja else recortar(abrir(o.entrada))
+    figura.thumbnail((o.lado, o.lado), Image.LANCZOS)
+    # The same picture always gets the same cut.
+    azar = np.random.default_rng(zlib.crc32(o.entrada.stem.encode()))
+    hecha = papel_rectangular(figura, o.borde, azar) if o.caja else pegatina(figura, o.borde * borde_que_falta(figura), azar)
+    o.salida.parent.mkdir(parents=True, exist_ok=True)
+    hecha.save(o.salida, optimize=True)
+    print(f"{o.salida} ({hecha.width}×{hecha.height})")
 
 
 if __name__ == "__main__":

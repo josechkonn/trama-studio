@@ -2,11 +2,15 @@ import React, { useState } from 'react';
 import { CheckCircle2, Film, Folder, Download, ArrowRight, MessageSquare, AlertCircle } from 'lucide-react';
 import { VideoProject, StudioPanelId } from '../../types';
 import { YouTubePublisherCard } from '../YouTubePanel';
+import { PublicarCard } from '../PublicarCard';
+import { ConsumoIA } from '../ConsumoIA';
 import { FEATURE_FLAGS } from '../../featureFlags';
 
 interface PanelEntregaProps {
   darkMode: boolean;
   project: VideoProject;
+  onCrearMiniatura: (cambios?: string) => void;
+  creandoMiniatura: boolean;
   onNavigateToPanel: (panel: StudioPanelId) => void;
   onNavigateToGallery: () => void;
   onNewProject: () => void;
@@ -19,10 +23,12 @@ const mediaUrl = (value?: string) => value?.startsWith('/') ? `http://localhost:
 const durationText = (value?: number) => Number.isFinite(value) ? `${Math.floor(value! / 60)}:${String(Math.floor(value! % 60)).padStart(2, '0')}` : 'Sin medir';
 
 export const PanelEntrega: React.FC<PanelEntregaProps> = ({
-  darkMode, project, onNavigateToPanel, onNavigateToChat
+  darkMode, project, onCrearMiniatura, creandoMiniatura, onNavigateToPanel, onNavigateToChat
 }) => {
   const [error, setError] = useState('');
   const [mediaError, setMediaError] = useState(false);
+  const [cambiosMiniatura, setCambiosMiniatura] = useState('');
+  const miniatura = project.miniatura?.video === project.renderPath ? project.miniatura : undefined;
   const tramaNative = (window as any).tramaNative;
   const metadata = project.videoMetadata;
   const videoUrl = mediaUrl(project.videoUrl) || (project.renderPath ? fileUrl(project.renderPath) : undefined);
@@ -108,7 +114,33 @@ export const PanelEntrega: React.FC<PanelEntregaProps> = ({
               {project.portadaPath && <a href={downloadUrl(fileUrl(project.portadaPath))} download="portada.png" className={`h-[34px] px-3 rounded-control text-[13px] flex items-center gap-2 transition-colors ${ghostBtn}`}><Download className="w-3.5 h-3.5" />Descargar portada</a>}
               {tramaNative?.openPath && project.videoProjectPath && <button onClick={() => openPath(project.videoProjectPath!)} className={`h-[34px] px-3 rounded-control text-[13px] flex items-center gap-2 transition-colors ${ghostBtn}`}><Folder className="w-3.5 h-3.5" />Archivos del proyecto</button>}
             </div>
+            <section aria-label="Miniatura de YouTube" className={`space-y-3 pt-3 border-t ${darkMode ? 'border-dark-border-subtle' : 'border-light-border-subtle'}`}>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h4 className={`text-xs font-semibold ${darkMode ? 'text-[#F4F1EC]' : 'text-[#141417]'}`}>Miniatura de YouTube</h4>
+                {miniatura && [['16:9', miniatura.horizontal], ['9:16', miniatura.vertical]].map(([nombre, ruta]) => ruta && (
+                  <a key={nombre} href={downloadUrl(fileUrl(ruta))} download={ruta.split(/[\\/]/).pop()} className={`text-[11px] hover:underline flex items-center gap-1 font-semibold ${darkMode ? 'text-trama-400' : 'text-trama-600'}`}>
+                    <Download className="w-3.5 h-3.5" /> Descargar {nombre}
+                  </a>
+                ))}
+              </div>
+              {miniatura && (
+                <div className={`flex items-start gap-3 ${creandoMiniatura ? 'opacity-50' : ''}`}>
+                  <img src={`${fileUrl(miniatura.horizontal)}&v=${miniatura.creada}`} alt={`Miniatura: ${miniatura.titular}`} className="min-w-0 flex-1 rounded-panel border border-dark-border bg-trama-well object-contain" />
+                  {miniatura.vertical && <img src={`${fileUrl(miniatura.vertical)}&v=${miniatura.creada}`} alt={`Portada vertical: ${miniatura.titular}`} className="w-[24%] rounded-panel border border-dark-border bg-trama-well object-contain" />}
+                </div>
+              )}
+              {miniatura?.aviso && <p className="text-xs text-trama-400">{miniatura.aviso}</p>}
+              <form className="flex flex-wrap items-center gap-2" onSubmit={(e) => { e.preventDefault(); onCrearMiniatura(cambiosMiniatura.trim()); setCambiosMiniatura(''); }}>
+                <input value={cambiosMiniatura} onChange={(e) => setCambiosMiniatura(e.target.value)} maxLength={500} disabled={creandoMiniatura} aria-label="Qué cambiar en la miniatura" placeholder="Opcional: qué quieres ver o qué debe decir"
+                  className={`h-[34px] min-w-0 flex-1 px-3 rounded-control text-[13px] border bg-transparent ${darkMode ? 'border-dark-border text-[#F4F1EC] placeholder:text-[#63636E]' : 'border-light-border text-[#141417] placeholder:text-[#8A8A94]'}`} />
+                <button type="submit" disabled={creandoMiniatura} className={`h-[34px] px-3.5 rounded-control text-[13px] font-medium transition-colors disabled:opacity-50 ${secondaryBtn}`}>
+                  {creandoMiniatura ? 'Pintando la miniatura…' : miniatura ? 'Hacer otra' : 'Crear miniatura'}
+                </button>
+              </form>
+            </section>
             {FEATURE_FLAGS.youtube && <YouTubePublisherCard project={project} darkMode={darkMode} />}
+            <PublicarCard project={project} darkMode={darkMode} />
+            <ConsumoIA projectId={project.id} darkMode={darkMode} />
             <dl className="grid grid-cols-2 md:grid-cols-4 gap-x-6 gap-y-3">
               {[
                 ['Resolución', metadata?.width && metadata?.height ? `${metadata.width} × ${metadata.height}` : 'Sin medir'],

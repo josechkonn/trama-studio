@@ -10,7 +10,7 @@
 //     horizontal, nada en el 5 % de los bordes ni en la esquina de abajo a la derecha (la duración).
 import { readFileSync, existsSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import { fueraDelAsar } from './plataforma.mjs'
+import { buscarNavegador, fueraDelAsar } from './plataforma.mjs'
 import { chromium } from 'playwright-core'
 
 const AMARILLO = '#FFE600'
@@ -66,7 +66,7 @@ export function htmlMiniatura({ titulo, destacado, imagen, vertical, acento, eti
   const marca = destacado === '' ? '' : String(destacado || elegirDestacado(texto)).trim()
   let html = escapar(texto)
   if (marca) {
-    const re = new RegExp(`(${escapar(marca).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})`, 'i')
+    const re = new RegExp(`([¿¡]*${escapar(marca).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}[?!…]*)`, 'i')
     if (re.test(html)) html = html.replace(re, '<b class="d">$1</b>')
   }
   const barra = dominio
@@ -88,7 +88,7 @@ body.tarjeta .tinte { background: radial-gradient(${vertical ? '900px 700px at 5
   radial-gradient(ellipse at 50% 50%, transparent 45%, rgba(0,0,0,.55)); }
 body.lleno .tinte { background: ${vertical
     ? 'linear-gradient(180deg, rgba(0,0,0,.25) 10%, rgba(0,0,0,.72) 26%, rgba(0,0,0,.55) 44%, rgba(0,0,0,0) 62%), radial-gradient(ellipse at 50% 55%, transparent 50%, rgba(0,0,0,.6))'
-    : 'linear-gradient(90deg, rgba(0,0,0,.82) 0%, rgba(0,0,0,.6) 38%, rgba(0,0,0,0) 62%), radial-gradient(ellipse at 60% 50%, transparent 50%, rgba(0,0,0,.55))'}; }
+    : 'linear-gradient(90deg, rgba(0,0,0,.6) 0%, rgba(0,0,0,.38) 36%, rgba(0,0,0,0) 58%), radial-gradient(ellipse at 60% 50%, transparent 60%, rgba(0,0,0,.4))'}; }
 .carta { position: absolute; display: none; border-radius: 22px; overflow: hidden; background: #fff; border: 7px solid #fff;
   box-shadow: 0 0 0 4px ${color}, 0 0 70px ${color}aa, 0 36px 80px rgba(0,0,0,.7); }
 body.tarjeta .carta { display: block; }
@@ -117,12 +117,12 @@ ${flecha}
 }
 
 /** Coloca las piezas según la forma del cuadro y busca la letra más grande que cabe. Corre dentro de la página. */
-function maquetar({ vertical, forzarTarjeta }) {
+function maquetar({ vertical, forzarTarjeta, lleno }) {
   const W = innerWidth, H = innerHeight
   const img = document.getElementById('img'), t = document.getElementById('t')
   const caja = t.parentElement, carta = document.querySelector('.carta'), flecha = document.querySelector('.flecha')
   const apaisada = img.naturalWidth >= img.naturalHeight
-  const tarjeta = forzarTarjeta || !vertical || apaisada
+  const tarjeta = !lleno && (forzarTarjeta || !vertical || apaisada)
   document.body.className = tarjeta ? 'tarjeta' : 'lleno'
   const pon = (el, r) => Object.assign(el.style, Object.fromEntries(Object.entries(r).map(([k, v]) => [k, typeof v === 'number' ? v + 'px' : v])))
   let zona
@@ -158,22 +158,30 @@ function maquetar({ vertical, forzarTarjeta }) {
   return { tarjeta, px: parseFloat(t.style.fontSize) }
 }
 
+/** A hidden browser to paint with: the system's, or the one that renders the videos when the computer has none. */
+export async function abrirNavegadorOculto() {
+  const executablePath = buscarNavegador()
+  try { return await chromium.launch({ headless: true, ...(executablePath ? { executablePath } : { channel: 'chrome' }) }) }
+  catch (e) { throw new Error(`No se pudo abrir el navegador para dibujar. Instala Google Chrome o vuelve a intentarlo. (${String(e.message).split('\n')[0]})`) }
+}
+
 /**
  * Pinta la miniatura a PNG.
  * @param {object} o  lo de htmlMiniatura, más:
  * @param {string} o.salida  la ruta del PNG
+ * @param {boolean} [o.lleno]  la imagen ocupa todo (una pintura hecha para la miniatura, con sitio para el título)
  * @param {boolean} [o.tarjeta]  cuadro siempre de tarjeta (también en vertical con cuadro vertical)
  */
-export async function pintarMiniatura({ salida, tarjeta = false, ...o }) {
+export async function pintarMiniatura({ salida, tarjeta = false, lleno = false, ...o }) {
   const vertical = !!o.vertical
   const [ancho, alto] = vertical ? [1080, 1920] : [1280, 720]
   let navegador
   try {
-    navegador = await chromium.launch({ headless: true, channel: 'chrome' }).catch(() => chromium.launch({ headless: true }))
+    navegador = await abrirNavegadorOculto()
     const page = await navegador.newPage({ viewport: { width: ancho, height: alto } })
     await page.setContent(htmlMiniatura(o), { waitUntil: 'load' })
     await page.evaluate(async () => { await document.fonts?.ready; const i = document.getElementById('img'); if (!i.complete) await new Promise((r) => { i.onload = i.onerror = r }) })
-    const info = await page.evaluate(maquetar, { vertical, forzarTarjeta: tarjeta })
+    const info = await page.evaluate(maquetar, { vertical, forzarTarjeta: tarjeta, lleno })
     await page.screenshot({ path: salida, type: 'png' })
     return info
   } finally { await navegador?.close().catch(() => {}) }

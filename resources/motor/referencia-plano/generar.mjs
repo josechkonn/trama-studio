@@ -1,5 +1,6 @@
 // Writes the shot references of a project: referencias/P01.svg|png (full sheet), P01_encuadre.png (clean frame) and,
 // when asked and an image key exists, P01_ia.png (an illustration that follows the drawn composition), plus indice.json.
+import { LUZ_REAL } from '../luz.mjs';
 import { existsSync, readFileSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import { join } from 'node:path';
@@ -84,7 +85,7 @@ export function promptIlustracion(plano, { formato = 'vertical', contexto = '', 
     `Cinematic film still, ${aspecto} (${formato === 'vertical' ? '9:16' : '16:9'}), ${e.ingles}.`,
     `Shot on a ${plano.lenteMm}mm lens (35mm equivalent, ${Math.round(campo.horizontal)}° horizontal field of view) from ${String(plano.distanciaM).replace(/\.0+$/, '')} m away, ${ANGULO_EN[plano.angulo]}${plano.angulo === 'holandes' ? ` ${plano.inclinacionGrados}°` : ''}, camera height ${plano.alturaCamaraM} m.`,
     sujetos.length ? `In frame: ${sujetos.join('; ')}.` : '',
-    `Lighting: ${luz}.`,
+    `Lighting: ${luz}. ${LUZ_REAL}`,
     plano.zonaTexto !== 'ninguna' ? `Keep the ${plano.zonaTexto === 'izquierda' ? 'left' : plano.zonaTexto === 'derecha' ? 'right' : plano.zonaTexto === 'arriba' ? 'top' : 'bottom'} third clear of people and objects (space for on-screen text).` : '',
     plano.movimiento !== 'fijo' ? `Framed as the first frame of a shot where ${MOV_EN[plano.movimiento]}.` : '',
     plano.accion ? `Action: ${plano.accion}` : '',

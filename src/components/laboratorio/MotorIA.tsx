@@ -2,6 +2,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Check, ChevronDown, Cpu } from 'lucide-react';
 import { useCodex, useAntigravity, effortLabel, type CodexModel } from '../../hooks/useCodex';
 import { useClaudeCode } from '../../hooks/useClaudeCode';
+import { useOtrasIA, nombreCortoModelo } from '../../hooks/useOtrasIA';
+import { pedirConectarIA } from '../ConectarIA';
 
 /** Nivel de razonamiento: el que soporta el modelo elegido en la cuenta (low, medium, high, xhigh, max…). */
 export type Intensidad = string;
@@ -11,10 +13,12 @@ export function useModelosCuenta() {
   const { status: codex } = useCodex();
   const { status: claude } = useClaudeCode();
   const { status: agy } = useAntigravity();
+  const { modelos: otras } = useOtrasIA();
   const grupos: { titulo: string; modelos: CodexModel[] }[] = [
     { titulo: 'Claude', modelos: claude?.models || [] },
     { titulo: 'ChatGPT · Codex', modelos: codex?.models || [] },
-    { titulo: 'Antigravity', modelos: agy?.models || [] }
+    { titulo: 'Antigravity', modelos: agy?.models || [] },
+    { titulo: 'Más IA', modelos: otras }
   ].filter((g) => g.modelos.length);
   return { grupos, todos: grupos.flatMap((g) => g.modelos) };
 }
@@ -50,7 +54,7 @@ export const MotorIA: React.FC<Props> = ({ modelo, intensidad, onCambiarModelo, 
 
   const actual = todos.find((m) => m.id === modelo);
   const niveles = actual?.efforts || [];
-  const nombre = actual?.name || modelo.replace(/^(claude-code|codex):/, '') || 'Elegir modelo';
+  const nombre = actual?.name || nombreCortoModelo(modelo) || 'Elegir modelo';
 
   const elegirModelo = (m: CodexModel) => {
     onCambiarModelo(m.id);
@@ -84,7 +88,10 @@ export const MotorIA: React.FC<Props> = ({ modelo, intensidad, onCambiarModelo, 
         <div className="absolute left-0 top-full mt-2 z-50 w-[320px] rounded-2xl border border-slate-600/80 bg-slate-900 shadow-[0_24px_60px_-12px_rgba(0,0,0,0.9)] ring-1 ring-white/5 overflow-hidden">
           <div className="max-h-[min(50vh,340px)] overflow-y-auto p-1.5 [scrollbar-width:thin]" role="listbox" aria-label="Modelos de tu cuenta">
             {grupos.length === 0 ? (
-              <p className="px-3 py-4 text-[12px] text-slate-400">No hay modelos disponibles. Conecta una cuenta en Opciones.</p>
+              <div className="px-3 py-4 space-y-2 text-[12px] text-slate-400">
+                <p>Todavía no hay ninguna IA conectada.</p>
+                <button type="button" onClick={() => { setAbierto(false); pedirConectarIA(); }} className="h-8 px-3 rounded-lg bg-trama-600 hover:bg-trama-700 text-white font-medium transition-colors">Conectar una IA</button>
+              </div>
             ) : grupos.map((g) => {
               const contieneActivo = g.modelos.some((m) => m.id === modelo);
               const desplegado = plegados[g.titulo] ?? contieneActivo;

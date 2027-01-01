@@ -1,6 +1,6 @@
 # Directiva Maestra de Producción de TRAMA Studio (Los 11 Pasos del Pipeline en 2 Fases)
 
-Este documento formaliza el estándar de producción de video de TRAMA Studio (heredado y perfeccionado del estándar de TRAMA, `GUION.md` y `MUNDO.md`), organizando los **11 pasos esenciales** en su momento exacto de ejecución dentro del ciclo de vida del proyecto para garantizar la máxima calidad técnica, periodística y visual con ejecución real de herramientas.
+Este documento formaliza el estándar de producción de video de TRAMA Studio, organizando los **11 pasos esenciales** en su momento exacto de ejecución dentro del ciclo de vida del proyecto para garantizar la máxima calidad técnica, periodística y visual con ejecución real de herramientas.
 
 ---
 
@@ -46,7 +46,7 @@ flowchart TD
 ### Fase 1: Guion, Investigación y Verificación Fonética (IA Directiva con Herramientas)
 
 * **1. Lectura de Guías y Skill:**
-  * **Herramienta:** `read_file` sobre `${skillPath}` o `GUION.md` / `MUNDO.md`.
+  * **Herramienta:** `read_file` sobre `${skillPath}` o `GUION.md`.
   * **Propósito:** Refrescar las reglas maestras de retención de 0-3 segundos, ritmo de locución de 224 ppm y mundo físico tangible 3D sin torus knots genéricos.
 
 * **3. Investigación Periodística y Cifras Duras:**

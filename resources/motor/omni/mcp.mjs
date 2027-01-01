@@ -5,6 +5,7 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { servirMcp } from '../mcp-stdio.mjs';
 import { fueraDelAsar } from '../plataforma.mjs';
+import { CAPAS, CONTRASTES, revisarLuz, textoDeLuz } from '../luz.mjs';
 import { decirCoste } from './costos.mjs';
 
 const ESPERA = 40;
@@ -24,6 +25,10 @@ const HERRAMIENTAS = [
         plano: cifra('Número del plano en el guion: deja material/G<plano>.mp4 y lo anota en material/indice.md'),
         nombre: texto('O un nombre corto (letras, números y guiones): deja recursos/omni/<nombre>.mp4'),
         prompt: texto(PROMPT),
+        iluminacion: {
+          type: 'object', description: 'Obligatoria si el plano se ve real o en 3D (no en dibujo plano): la luz por capas, una frase en inglés cada una, o «no: el motivo». TRAMA la añade al prompt',
+          properties: { contraste: { type: 'string', enum: Object.keys(CONTRASTES) }, ...Object.fromEntries(CAPAS.map(([k, , que]) => [k, texto(que)])) }, required: ['contraste', ...CAPAS.map(([k]) => k)]
+        },
         segundos: cifra('Duración del plano más 1 s, de 3 a 15'),
         modelo: MODELO,
         resolucion: { type: 'string', enum: ['360p', '720p', '1080p', '4k'], description: 'Por defecto la que eligió el usuario. 360p sirve para probar una idea barata y solo lo hace Omni; 1080p y 4k solo salen con clave de API' },
@@ -45,6 +50,7 @@ const HERRAMIENTAS = [
         desde: cifra('Segundo de la toma donde empieza el tramo que se va a usar'),
         hasta: cifra('Segundo donde termina'),
         prompt: texto('En inglés: qué cambia y qué se queda igual («Remove the cable on the wall. Keep the person, framing, light and motion unchanged.»)'),
+        referencias: { type: 'array', items: { type: 'string' }, description: 'Hasta 3 imágenes del proyecto que dan solo el aspecto (personaje, luz, materia). El movimiento y la cámara son los del video: sirve para vestir una guía 3D' },
         plano: cifra('Plano del guion que cubre, si la toma aún no está en material/indice.md'),
         sonido: { type: 'string', enum: ['original', 'nuevo'], description: 'original (por defecto) conserva la voz de la toma' }
       },
@@ -68,7 +74,13 @@ export function crearManejadorOmni({ url, proyecto, formato = 'vertical' }) {
     if (t.hoja) partes.push({ type: 'image', data: readFileSync(join(proyecto, t.hoja)).toString('base64'), mimeType: 'image/jpeg' });
     return partes;
   };
-  const crear = (tarea) => async (args = {}) => contar(await pedir('/api/omni/trabajos', { formato, ...args, tarea, proyecto, espera: ESPERA }));
+  const conLuz = ({ iluminacion, ...args }) => {
+    if (!iluminacion) return args;
+    const { errores } = revisarLuz({ iluminacion });
+    if (errores.length) throw new Error(errores.join('\n'));
+    return { ...args, prompt: `${args.prompt || ''} ${textoDeLuz(iluminacion)}` };
+  };
+  const crear = (tarea) => async (args = {}) => contar(await pedir('/api/omni/trabajos', { formato, ...conLuz(args), tarea, proyecto, espera: ESPERA }));
   const llamadas = {
     async saldo_omni() {
       const e = await pedir(`/api/omni?proyecto=${encodeURIComponent(proyecto)}`);

@@ -1,103 +1,94 @@
-"""
-Las cifras escritas con dígitos, dichas con letra en español: «2025» → «dos mil veinticinco», «214.000» → «doscientos
-catorce mil», «1,5» → «uno coma cinco», «15%» → «quince por ciento», «$15» → «quince dólares».
+"""Numbers written with digits, said in words in Spanish: "214.000" -> "doscientos catorce mil", "15%" -> "quince por ciento".
 
-Parakeet escribe las cifras con dígitos y el alineador no las sabe situar (corre a sus vecinas): `parakeet.py` las pasa
-a letra cuando le piden `cifras_en_letra`, como hace Whisper. Un punto o una coma seguidos de tres dígitos separan miles
-(«214.000», «1,500»); con otra cantidad, son decimales («99.2», «1,5»).
-"""
+    python3 cifras.py guion.md subtitulos.txt      rewrites the files that have digits
+    python3 cifras.py < texto                      prints the text converted
 
+A dot or comma before exactly three digits separates thousands; otherwise it marks decimals.
+"""
 import re
+import sys
+from pathlib import Path
 
-UNIDADES = (
-    "cero uno dos tres cuatro cinco seis siete ocho nueve diez once doce trece catorce quince dieciséis diecisiete "
-    "dieciocho diecinueve veinte veintiuno veintidós veintitrés veinticuatro veinticinco veintiséis veintisiete "
-    "veintiocho veintinueve"
-).split()
-DECENAS = {3: "treinta", 4: "cuarenta", 5: "cincuenta", 6: "sesenta", 7: "setenta", 8: "ochenta", 9: "noventa"}
-CENTENAS = {1: "ciento", 2: "doscientos", 3: "trescientos", 4: "cuatrocientos", 5: "quinientos", 6: "seiscientos",
-            7: "setecientos", 8: "ochocientos", 9: "novecientos"}
-MONEDAS = {"$": ("dólar", "dólares"), "€": ("euro", "euros"), "£": ("libra", "libras")}
+SUELTOS = [
+    "cero", "uno", "dos", "tres", "cuatro", "cinco", "seis", "siete", "ocho", "nueve",
+    "diez", "once", "doce", "trece", "catorce", "quince", "dieciséis", "diecisiete", "dieciocho", "diecinueve",
+    "veinte", "veintiuno", "veintidós", "veintitrés", "veinticuatro", "veinticinco", "veintiséis", "veintisiete", "veintiocho", "veintinueve",
+]
+REDONDOS = {
+    30: "treinta", 40: "cuarenta", 50: "cincuenta", 60: "sesenta", 70: "setenta", 80: "ochenta", 90: "noventa",
+    100: "ciento", 200: "doscientos", 300: "trescientos", 400: "cuatrocientos", 500: "quinientos",
+    600: "seiscientos", 700: "setecientos", 800: "ochocientos", 900: "novecientos",
+}
+DINERO = {"$": ("dólar", "dólares"), "€": ("euro", "euros"), "£": ("libra", "libras")}
+ESCALAS = [(10**6, "un millón", "millones"), (1000, "mil", "mil")]
+NUMERO = re.compile(r"([$€£]?)(\d{1,3}(?:[.,]\d{3})+(?!\d)|\d+)(?:([.,])(\d+))?(%?)")
 
-CIFRA = re.compile(
-    r"(?P<moneda>[$€£])?(?P<entero>\d{1,3}(?:[.,]\d{3})+(?!\d)|\d+)(?:(?P<sep>[.,])(?P<frac>\d+))?(?P<pct>%)?"
-)
 
-
-def _menor_de_mil(n: int) -> str:
-    if n < 30:
-        return UNIDADES[n]
-    if n < 100:
-        d, u = divmod(n, 10)
-        return DECENAS[d] + (f" y {UNIDADES[u]}" if u else "")
+def decir(n, ante_nombre=False):
+    """A whole number in words. Before a noun, a final "uno" is shortened: "veintiún mil", "un dólar"."""
+    if n >= 10**12:
+        return deletrear(str(n))
+    partes = []
+    for valor, singular, plural in ESCALAS:
+        veces, n_resto = divmod(n, valor)
+        if veces:
+            partes.append(singular if veces == 1 else f"{decir(veces, True)} {plural}")
+            n = n_resto
     if n == 100:
-        return "cien"
-    c, r = divmod(n, 100)
-    return CENTENAS[c] + (f" {_menor_de_mil(r)}" if r else "")
+        partes.append("cien")
+    elif n or not partes:
+        if n > 100:
+            partes.append(REDONDOS[n // 100 * 100])
+            n %= 100
+        if n >= 30:
+            partes.append(REDONDOS[n // 10 * 10])
+            n %= 10
+            if n:
+                partes.append("y")
+        if n or not partes:
+            partes.append(SUELTOS[n])
+    dicho = " ".join(partes)
+    if ante_nombre and dicho.endswith("uno"):
+        dicho = dicho[:-3] + ("ún" if dicho.endswith("veintiuno") else "un")
+    return dicho
 
 
-def _apocope(t: str) -> str:
-    """Delante de «mil» o «millones», «uno» pierde la o: «veintiún mil», «treinta y un millones»."""
-    if t.endswith("veintiuno"):
-        return t[:-len("veintiuno")] + "veintiún"
-    return t[:-3] + "un" if t.endswith("uno") else t
+def deletrear(digitos):
+    return " ".join(SUELTOS[int(d)] for d in digitos)
 
 
-def entero(n: int) -> str:
-    if n < 1000:
-        return _menor_de_mil(n)
-    if n < 10**6:
-        m, r = divmod(n, 1000)
-        cabeza = "mil" if m == 1 else f"{_apocope(_menor_de_mil(m))} mil"
-        return cabeza + (f" {_menor_de_mil(r)}" if r else "")
-    if n < 10**12:
-        m, r = divmod(n, 10**6)
-        cabeza = "un millón" if m == 1 else f"{_apocope(entero(m))} millones"
-        return cabeza + (f" {entero(r)}" if r else "")
-    return " ".join(UNIDADES[int(d)] for d in str(n))
+def _reemplazo(hallado):
+    signo, entero, separador, decimales, porciento = hallado.groups()
+    entero = re.sub(r"\D", "", entero)
+    if entero != "0" and entero.startswith("0"):
+        dicho = deletrear(entero)
+    else:
+        dicho = decir(int(entero), ante_nombre=bool(signo) and not decimales)
+    if decimales:
+        juntos = len(decimales) <= 2 and not decimales.startswith("0")
+        dicho += f" {'punto' if separador == '.' else 'coma'} {decir(int(decimales)) if juntos else deletrear(decimales)}"
+    if porciento:
+        dicho += " por ciento"
+    if signo:
+        dicho += f" {DINERO[signo][int(entero) != 1 or bool(decimales)]}"
+    return dicho
 
 
-def _cifra(m: re.Match) -> str:
-    digitos = re.sub(r"[.,]", "", m["entero"])
-    # Un cero delante («007») se dice dígito a dígito.
-    dichas = [entero(int(digitos))] if not (len(digitos) > 1 and digitos[0] == "0") else [UNIDADES[int(d)] for d in digitos]
-    if m["frac"]:
-        frac = m["frac"]
-        dichas.append("punto" if m["sep"] == "." else "coma")
-        dichas += [UNIDADES[int(d)] for d in frac] if frac[0] == "0" or len(frac) > 2 else [entero(int(frac))]
-    if m["pct"]:
-        dichas.append("por ciento")
-    if m["moneda"]:
-        una, varias = MONEDAS[m["moneda"]]
-        if not m["frac"]:
-            dichas[0] = _apocope(dichas[0])  # «un dólar», «veintiún dólares»
-        dichas.append(una if digitos.lstrip("0") == "1" and not m["frac"] else varias)
-    return " ".join(dichas)
+def en_letra(texto):
+    """The text with every number in words and everything else untouched."""
+    return re.sub(r"(?<!\w)%", "por ciento", NUMERO.sub(_reemplazo, texto))
 
 
-def en_letra(texto: str) -> str:
-    """El texto con cada cifra dicha con letra; lo demás, igual. Un «%» suelto es «por ciento»."""
-    texto = CIFRA.sub(_cifra, texto)
-    return re.sub(r"(?<!\w)%", "por ciento", texto)
+def principal(rutas):
+    if not rutas:
+        sys.stdout.write(en_letra(sys.stdin.read()))
+    for archivo in filter(Path.is_file, map(Path, rutas)):
+        antes = archivo.read_text(encoding="utf-8")
+        despues = en_letra(antes)
+        if despues != antes:
+            archivo.write_text(despues, encoding="utf-8")
+        print(f"{archivo.name}: {'cifras pasadas a letra' if despues != antes else 'no tenía cifras'}")
 
 
 if __name__ == "__main__":
-    import sys
-    from pathlib import Path
-
-    if len(sys.argv) > 1:
-        for arg in sys.argv[1:]:
-            p = Path(arg)
-            if p.is_file():
-                contenido = p.read_text(encoding="utf-8")
-                nuevo = en_letra(contenido)
-                if nuevo != contenido:
-                    p.write_text(nuevo, encoding="utf-8")
-                    print(f"OK: Cifras normalizadas fonéticamente en {p.name}")
-                else:
-                    print(f"OK: Sin cifras pendientes en {p.name}")
-        sys.exit(0)
-
-    raw = sys.stdin.read()
-    sys.stdout.write(en_letra(raw))
-
+    principal(sys.argv[1:])

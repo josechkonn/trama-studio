@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import { appDataDir } from './plataforma.mjs';
 import path from 'node:path';
 import os from 'node:os';
-import { RpcLineas, asegurarAgyAcp, esperaArranqueAcp, lanzarAgyAcp, listarModelosAntigravity } from './acp-engine.mjs';
+import { RpcLineas, asegurarAgyAcp, esperaArranqueAcp, lanzarAgyAcp, listarModelosAntigravity, sesionCliAntigravity } from './acp-engine.mjs';
 
 const SCOPES_DEFAULT = [
   'https://www.googleapis.com/auth/cloud-platform',
@@ -40,6 +40,9 @@ export class GestorCuentasAntigravity {
     this.promesaCatalogo = null;
     this._lanzarAcp = opciones.lanzarAcp || lanzarAgyAcp;
     this._asegurarAcp = opciones.asegurarAcp || asegurarAgyAcp;
+    this._sesionCli = opciones.sesionCli || sesionCliAntigravity;
+    this.sesionCli = false;
+    this.sinRespuestaHasta = 0;
     this._listarModelos = opciones.listarModelos || listarModelosAntigravity;
     this._resolverCredencialesCustom = opciones.resolverCredenciales || null;
     this._obtenerUserInfoCustom = opciones.obtenerUserInfo || null;
@@ -202,6 +205,21 @@ export class GestorCuentasAntigravity {
     }
   }
 
+  /**
+   * Whether Antigravity can answer: an account in TRAMA or a session open in `agy`. When `agy` does not answer it
+   * counts as connected, because only the turn itself can tell, and for five minutes it is not asked again: each
+   * question can take over 30 s. `denuevo` asks anyway.
+   */
+  async conectada({ denuevo = false } = {}) {
+    if (this.cargarCuentasData().cuentas.length || (await this.sincronizarCuentasLocales()).cuentas.length) return true;
+    if (this.sesionCli || (!denuevo && Date.now() < this.sinRespuestaHasta)) return true;
+    this.comprobandoCli ||= Promise.resolve(this._sesionCli()).finally(() => { this.comprobandoCli = null; });
+    const sesion = await this.comprobandoCli;
+    this.sesionCli = sesion === true;
+    this.sinRespuestaHasta = sesion === null ? Date.now() + 5 * 60_000 : 0;
+    return sesion !== false;
+  }
+
   async sincronizarCuentasLocales() {
     const data = this.cargarCuentasData();
     let modificado = false;
@@ -315,6 +333,7 @@ export class GestorCuentasAntigravity {
       }
     }
     return {
+      sesionCli: this.sesionCli && !data.cuentas.length,
       activa: data.activa,
       models: cat.models || [],
       tier: cat.tier || null,
@@ -534,6 +553,7 @@ export class GestorCuentasAntigravity {
     let launch;
     try {
       launch = this._lanzarAcp(tempDir, undefined, this.appSupportDir);
+      if (launch.cli) throw new Error('agy');
     } catch {
       this.estadoInstalacionAcp = {
         fase: 'preparando',

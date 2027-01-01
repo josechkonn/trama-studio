@@ -1,298 +1,169 @@
+"""Transcribes a voice. It reads a JSON from its input and answers with another one.
+
+    {"files": ["voz.wav"], "options": {"modelos": "<folder>", ...}}
+
+The voice arrives as 16 kHz, mono, 16 bit WAV. Options:
+
+- alineador: name of the model that adjusts the time of each word ("voxpopuli-es").
+- terminos: proper names that will be said.
+- cifras_en_letra: numbers in words, as they are heard.
+- frases: somebody else's audio, in any language. Answers {"idioma", "segmentos": [{"start", "end", "text"}]}.
+
+Without `frases` it answers {"words": [{"text", "start", "end"}]}. Progress goes to stderr as "@progreso 0.42".
+Parakeet transcribes unless there is an NVIDIA card or TRAMA_MOTOR says "whisper". An engine is only used with its
+package and its model complete; without any, it ends with FaltaTranscripcionError and the caller installs it.
 """
-Transcribe una voz en español y da el tiempo de cada palabra con un alineador. Con una NVIDIA, con WhisperX
-large-v3-turbo; sin ella, con Parakeet (`parakeet.py`, que dice cuál elige y por qué), unas cinco veces más rápido en el
-procesador, y el mismo alineador encima si hay torch (si no, los tiempos de Parakeet).
-
-Recibe un WAV de 16 kHz, mono y 16 bits (`wav16k()` de quien lo lanza lo saca de la voz con FFmpeg). Opciones:
-`modelos` (la carpeta de los modelos, `%APPDATA%/youtube/modelos`, con los modelos ya puestos: aquí no se baja nada),
-`alineador` (ver `modelos_transcripcion.py`), `terminos` (palabras que la voz dice y Whisper podría escribir mal,
-como nombres propios: van como pistas) y `cifras_en_letra` (apagada si no llega: Whisper escribe "noventa y nueve
-punto dos" y no "99.2", que el alineador no sabe situar y que corre hasta 2 s a sus vecinas).
-
-Whisper empieza con un texto inicial lleno de muletillas (`INITIAL_PROMPT`). No hace que las escriba, pero lo vuelve
-más literal: deja las autocorrecciones y las repeticiones que sin él se come, y así se compara con el Guion lo que de
-verdad se dijo.
-
-Contesta con `{"words": [{"text", "start", "end"}, ...]}`, con los tiempos en segundos desde el principio del
-archivo. Con varios archivos (los trozos de una voz que Whisper transcribió mal entera), carga los modelos una sola vez
-y añade `"trozos"`: las palabras de cada archivo, en orden; `words` sigue siendo las del primero. Toda palabra lleva inicio y fin: la que el alineador no sabe situar (p. ej. una cifra) ocupa el hueco
-entre sus vecinas.
-"""
-
-import gc
+import json
 import os
-import time
+import re
+import sys
 import wave
+from contextlib import redirect_stdout
+from importlib import metadata, util
 from pathlib import Path
 
 import numpy as np
 
-import medidas
-import modelos_transcripcion as models
-import parakeet
-from interfaz import progress, run
+import palabras as p
+from modelos_voz import MODELOS
 
-SAMPLE_RATE = 16000
-LANGUAGE = "es"
-# La transcripción se lleva casi todo el tiempo; alinear, el resto.
-TRANSCRIBING = 0.8
-INITIAL_PROMPT = "Eh, bueno, este... o sea, mmm, pues eso, eh."
-
-
-def read_voice(file: str) -> np.ndarray:
-    with wave.open(file, "rb") as voice:
-        if (voice.getframerate(), voice.getnchannels(), voice.getsampwidth()) != (SAMPLE_RATE, 1, 2):
-            raise ValueError("La voz tiene que llegar en WAV de 16 kHz, mono y 16 bits.")
-        samples = np.frombuffer(voice.readframes(voice.getnframes()), dtype=np.int16)
-    return samples.astype(np.float32) / 32768.0
+HZ = 16000
+# Parakeet needs memory with the square of the length: the voice is cut at the quietest point of this range, in seconds.
+CORTE = (20, 30)
+PALABRA_MAX = 1.0
+# Hearing hesitations first, Whisper also writes the ones in the voice instead of cleaning them.
+MULETILLAS = "Eh... bueno, este, mmm, o sea, eh, pues..."
 
 
-def threads(device: str) -> int:
-    """
-    En el procesador, un hilo por núcleo físico (la mitad de los lógicos): en uno de 6 núcleos, 30 s de voz pasan de 15 s
-    con los 4 de WhisperX a 11. Con NVIDIA no cuenta.
-    """
-    return max(4, (os.cpu_count() or 8) // 2) if device == "cpu" else 4
+def avanzar(parte):
+    print(f"@progreso {min(1, max(0, parte)):.4f}", file=sys.stderr, flush=True)
 
 
-def free(device: str) -> None:
-    """Suelta la memoria del modelo anterior antes de cargar el siguiente: en una GPU de 6 GB no caben los dos."""
-    gc.collect()
-    if device == "cuda":
-        import torch
-
-        torch.cuda.empty_cache()
+def leer(archivo):
+    with wave.open(archivo) as w:
+        if w.getparams()[:3] != (1, 2, HZ):
+            raise ValueError("La voz tiene que ser un WAV mono de 16 bits y 16 kHz.")
+        return np.frombuffer(w.readframes(w.getnframes()), "<i2").astype(np.float32) / 2**15
 
 
-def timed_words(segments: list[dict]) -> list[dict]:
-    """Las palabras de todos los segmentos, cada una con inicio y fin."""
-    words = []
-
-    def add(word: dict, start: float, end: float) -> None:
-        words.append({"text": word["word"].strip(), "start": round(float(start), 3), "end": round(float(max(start, end)), 3)})
-
-    for segment in segments:
-        found = [w for w in segment.get("words", []) if w.get("word", "").strip()]
-        previous_end = segment["start"]
-        i = 0
-        while i < len(found):
-            if found[i].get("start") is not None:
-                end = found[i].get("end", found[i]["start"])
-                add(found[i], found[i]["start"], end)
-                previous_end = end
-                i += 1
-                continue
-            # Las que van seguidas sin tiempo se reparten el hueco entre la anterior y la siguiente que lo tiene.
-            after = i
-            while after < len(found) and found[after].get("start") is None:
-                after += 1
-            gap_end = found[after]["start"] if after < len(found) else segment["end"]
-            step = max(0.0, gap_end - previous_end) / (after - i)
-            for k, word in enumerate(found[i:after]):
-                add(word, previous_end + k * step, previous_end + (k + 1) * step)
-            previous_end = gap_end
-            i = after
-    return words
+def tiene_nvidia():
+    """Whether the installed torch is the NVIDIA one. Read from its files, because importing it takes seconds."""
+    try:
+        version = metadata.distribution("torch").locate_file("torch/version.py")
+        return bool(re.search(r"^cuda\b[^=]*=\s*['\"]", Path(version).read_text(encoding="utf-8"), re.M))
+    except (metadata.PackageNotFoundError, OSError):
+        return False
 
 
-# Whisper, su detector de voz y los alineadores ya cargados, cuando los procesos los corre la voz viva
-# (`video-base/scripts/voz_viva.py`), que atiende todas las voces con un solo Python. Importar torch y WhisperX y cargarlos
-# tardaba de 36 s a 10 min según lo ocupada que estuviera la máquina (los 4 GB de torch/lib vuelven a leerse cada vez);
-# transcribir y alinear 6 min de voz ya cargado, 20 s. Un proceso suelto lo deja en None: carga, usa y suelta.
-kept: dict | None = None
+class FaltaTranscripcionError(Exception):
+    """No transcriber is complete in this Python. medicion.mjs looks for this name to repair the installation."""
 
 
-def whisper_model(folder: Path, device: str, **options):
-    """`whisperx.load_model` con Whisper y su detector de voz guardados en `kept`, si los hay."""
-    import whisperx
-
-    model, vad = (kept or {}).get(("whisper", device), (None, None))
-    pipeline = whisperx.load_model(
-        str(models.WHISPER.folder(folder)),
-        device,
-        compute_type="float16" if device == "cuda" else "int8",
-        threads=threads(device),
-        model=model,
-        vad_model=vad,
-        local_files_only=True,
-        **options,
-    )
-    if kept is not None:
-        kept[("whisper", device)] = (pipeline.model, pipeline.vad_model)
-    return pipeline
-
-
-def load_whisper(folder: Path, device: str, terms: list[str], numerals_in_words: bool = False):
-    return whisper_model(
-        folder,
-        device,
-        language=LANGUAGE,
-        asr_options={
-            "hotwords": ", ".join(terms) if terms else None,
-            "initial_prompt": INITIAL_PROMPT,
-            # Sin dígitos ni "%", "$" o "£": Whisper los dice con letra ("por ciento"), que el alineador sí sitúa.
-            "suppress_numerals": numerals_in_words,
-        },
-    )
-
-
-def load_foreign_whisper(folder: Path, device: str, terms: list[str] | None = None):
-    """
-    Whisper para la voz de otros (`transcribir-ajeno.py`, `transcribir-lote.py`): sin idioma fijo, que reconoce en los
-    primeros 30 s de cada archivo, y sin texto inicial. `terms` son pistas de cómo se escriben los nombres del nicho
-    (sin ellas, Whisper oía «Cloud» donde decían «Claude»); sin `terms`, como siempre.
-    """
-    return whisper_model(folder, device, asr_options={"hotwords": ", ".join(terms)} if terms else None)
-
-
-def said(transcript: dict) -> dict:
-    """Lo dicho, sin alinear: `{"idioma", "segmentos": [{"start", "end", "text"}, ...]}`, sin los segmentos vacíos."""
-    segments = [
-        {"start": round(float(segment["start"]), 3), "end": round(float(segment["end"]), 3), "text": segment["text"].strip()}
-        for segment in transcript["segments"]
-        if segment["text"].strip()
-    ]
-    return {"idioma": transcript.get("language"), "segmentos": segments}
-
-
-def load_aligner(folder: Path, name: str, device: str):
-    import whisperx
-
-    if kept is not None and ("aligner", name, device) in kept:
-        return kept[("aligner", name, device)]
-    aligner = models.aligner(name)
-    if isinstance(aligner, models.TorchaudioModel):
-        loaded = whisperx.load_align_model(LANGUAGE, device, model_name=aligner.bundle, model_dir=str(aligner.folder(folder)))
+def elegir_motor(modelos):
+    completo = lambda paquete, modelo: bool(util.find_spec(paquete)) and MODELOS[modelo].listo(modelos)
+    whisper = completo("whisperx", "whisper")
+    if pedido := os.environ.get("TRAMA_MOTOR"):
+        orden = [pedido]
     else:
-        loaded = whisperx.load_align_model(LANGUAGE, device, model_name=str(aligner.folder(folder)), model_cache_only=True)
-    if kept is not None:
-        kept[("aligner", name, device)] = loaded
-    return loaded
+        orden = ["whisper", "parakeet"] if whisper and tiene_nvidia() else ["parakeet", "whisper"]
+    for motor in orden:
+        if whisper if motor == "whisper" else completo("onnx_asr", "parakeet"):
+            return motor
+    raise FaltaTranscripcionError(f"Falta instalar {orden[0].capitalize()} o su descarga quedó a medias.")
 
 
-def terms_of(options: dict) -> list[str]:
-    return [str(term).strip() for term in options.get("terminos") or [] if str(term).strip()]
+def cortar(voz):
+    """Beginning and end, in samples, of the pieces of a long voice."""
+    minimo, maximo = (s * HZ for s in CORTE)
+    bloque, inicio = HZ // 5, 0
+    while len(voz) - inicio > maximo:
+        zona = voz[inicio + minimo:inicio + maximo]
+        # Energy of every 200 ms, every 50 ms.
+        suma = np.concatenate(([0], np.cumsum(zona.astype(np.float64) ** 2)))
+        energia = suma[bloque::HZ // 20] - suma[:-bloque:HZ // 20]
+        corte = inicio + minimo + int(energia.argmin()) * (HZ // 20) + bloque // 2
+        yield inicio, corte
+        inicio = corte
+    yield inicio, len(voz)
 
 
-def device_and_terms(options: dict) -> tuple[str, list[str]]:
+def con_parakeet(voz, modelos, avance):
+    import onnx_asr
+
+    carpeta = MODELOS["parakeet"].carpeta(modelos)
+    modelo = onnx_asr.load_model("nemo-parakeet-tdt-0.6b-v3", str(carpeta), quantization="int8", providers=["CPUExecutionProvider"]).with_timestamps()
+    tramos = []
+    for a, b in cortar(voz):
+        tramo = p.Tramo(a / HZ, b / HZ)
+        oido = modelo.recognize(voz[a:b], sample_rate=HZ) if b - a > HZ / 10 else None
+        # It answers in pieces of words; the ones that begin a word carry a space.
+        for pieza, segundo in zip((oido and oido.tokens) or [], (oido and oido.timestamps) or []):
+            if pieza[0] == " " or not tramo.palabras:
+                tramo.palabras.append(p.Palabra("", tramo.inicio + segundo))
+            tramo.palabras[-1].texto += pieza.strip()
+        tramo.palabras = [x for x in tramo.palabras if x.texto]
+        # Only the beginnings are known: a word lasts until the next one, unless there is a pause.
+        siguientes = [x.inicio for x in tramo.palabras[1:]] + [tramo.fin]
+        for palabra, siguiente in zip(tramo.palabras, siguientes):
+            palabra.fin = min(siguiente, palabra.inicio + PALABRA_MAX)
+        tramos.append(tramo)
+        avance(b / len(voz))
+    return tramos, None
+
+
+def con_whisper(voz, modelos, avance, nombres, en_letra, libre):
     import torch
+    import whisperx
 
-    return ("cuda" if torch.cuda.is_available() else "cpu"), terms_of(options)
+    tarjeta = torch.cuda.is_available()
+    opciones = {"hotwords": ", ".join(nombres) or None}
+    if not libre:
+        opciones |= {"initial_prompt": MULETILLAS, "suppress_numerals": en_letra}
+    modelo = whisperx.load_model(
+        str(MODELOS["whisper"].carpeta(modelos)), "cuda" if tarjeta else "cpu", compute_type="float16" if tarjeta else "int8",
+        threads=max(4, (os.cpu_count() or 8) // 2), language=None if libre else "es", asr_options=opciones, local_files_only=True,
+    )
+    oido = modelo.transcribe(voz, progress_callback=lambda ciento: avance(ciento / 100))
+    return [p.Tramo(s["start"], s["end"], p.repartir(s["text"].split(), s["start"], s["end"])) for s in oido["segments"]], oido["language"]
 
 
-def transcribe(files: list[str], options: dict) -> dict:
-    folder = Path(options["modelos"])
-    engine = parakeet.engine(folder)
-    voices = [read_voice(f) for f in files]
-    started = time.perf_counter()
-    if engine.startswith("parakeet"):
-        words, load = with_parakeet(voices, options, engine)
+def transcribir(archivo, opciones):
+    modelos, voz = Path(opciones["modelos"]), leer(archivo)
+    nombres = [n for n in (str(t).strip() for t in opciones.get("terminos") or []) if n]
+    en_letra, libre = bool(opciones.get("cifras_en_letra")), bool(opciones.get("frases"))
+    ajuste = None if libre else MODELOS.get(opciones.get("alineador") or "")
+    if ajuste and not (util.find_spec("torchaudio") and ajuste.listo(modelos)):
+        ajuste = None
+    primera = 0.7 if ajuste else 1.0
+
+    oir = lambda parte: avanzar(parte * primera)
+    if elegir_motor(modelos) == "whisper":
+        tramos, idioma = con_whisper(voz, modelos, oir, nombres, en_letra, libre)
     else:
-        words, load = with_whisper(voices, options)
-    # Con Whisper ya cargado (la voz viva) no hubo carga: la que se apunta es la de un proceso suelto.
-    medidas.note_voice(folder, engine, time.perf_counter() - started - load, sum(len(v) for v in voices) / SAMPLE_RATE,
-                       None if kept is not None else load)
-    progress(1)
-    return {"words": words[0], "trozos": words} if len(voices) > 1 else {"words": words[0]}
+        tramos, idioma = con_parakeet(voz, modelos, oir)
+        for tramo in tramos:
+            tramo.palabras = p.corregir_nombres(tramo.palabras, nombres)
+            if en_letra:
+                tramo.palabras = p.cifras_en_letra(tramo.palabras)
+    if libre:
+        segmentos = p.frases(tramos)
+        return {"idioma": idioma or p.idioma(" ".join(s["text"] for s in segmentos)), "segmentos": segmentos}
 
+    if ajuste:
+        from alineador import Alineador
 
-def with_parakeet(voices: list[np.ndarray], options: dict, engine: str) -> tuple[list[list[dict]], float]:
-    """
-    Las palabras de cada voz con Parakeet, afinadas con el alineador si hay torch (`engine` es `parakeet`): el de
-    `alineador.py`, que no importa WhisperX, o WhisperX con uno de Hugging Face. Cada trozo de Parakeet se alinea aparte:
-    si el alineador no sitúa todas sus palabras, se quedan las de Parakeet.
-    """
-    folder = Path(options["modelos"])
-    n = len(voices)
-    align = engine == "parakeet" and bool(options.get("alineador"))
-    # Lo que se lleva Parakeet del total cuando se alinea (17 s contra 12 s en una voz de 147 s).
-    share = 0.6 if align else 1.0
-    terms = terms_of(options)
-    started = time.perf_counter()
-    model = parakeet.load(folder)
-    load = time.perf_counter() - started
-    done = [
-        parakeet.chunks(model, voice, lambda f, k=k: progress(share * (k + f) / n), bool(options.get("cifras_en_letra")), terms)
-        for k, voice in enumerate(voices)
-    ]
-    del model
-    if not align:
-        return [rounded([w for c in chunks for w in c["words"]]) for chunks in done], load
-
-    # Parakeet fuera antes de cargar el alineador: juntos, una voz de 11 min llegaba a 2,5 GB.
-    free("cpu")
-    started = time.perf_counter()
-    align_chunk = chunk_aligner(folder, options["alineador"])
-    load += time.perf_counter() - started
-    words = []
-    for k, (voice, chunks) in enumerate(zip(voices, done)):
-        found = []
-        for i, chunk in enumerate(chunks):
-            found += align_chunk(voice, chunk) if chunk["words"] else []
-            progress(share + (1 - share) * (k + (i + 1) / len(chunks)) / n)
-        words.append(rounded(found))
-    del align_chunk
-    free("cpu")
-    return words, load
-
-
-def chunk_aligner(folder: Path, name: str):
-    """Lo que alinea un trozo de Parakeet en el procesador: `(voz, trozo) -> palabras`."""
-    if isinstance(models.aligner(name), models.TorchaudioModel):
-        from alineador import Aligner
-
-        return Aligner(folder, name).chunk
-
-    import whisperx
-
-    align_model, metadata = load_aligner(folder, name, "cpu")
-
-    def align(voice: np.ndarray, chunk: dict) -> list[dict]:
-        segment = {"text": " ".join(w["text"] for w in chunk["words"]), "start": chunk["start"], "end": chunk["end"]}
-        aligned = timed_words(whisperx.align([segment], align_model, metadata, voice, "cpu")["segments"])
-        return aligned if len(aligned) == len(chunk["words"]) else chunk["words"]
-
-    return align
-
-
-def rounded(words: list[dict]) -> list[dict]:
-    return [{"text": w["text"], "start": round(float(w["start"]), 3), "end": round(float(max(w["start"], w["end"])), 3)} for w in words]
-
-
-def with_whisper(voices: list[np.ndarray], options: dict) -> tuple[list[list[dict]], float]:
-    import whisperx
-
-    folder = Path(options["modelos"])
-    device, terms = device_and_terms(options)
-    n = len(voices)
-
-    started = time.perf_counter()
-    whisper = load_whisper(folder, device, terms, bool(options.get("cifras_en_letra")))
-    load = time.perf_counter() - started
-    transcripts = []
-    for k, voice in enumerate(voices):
-        transcripts.append(whisper.transcribe(
-            voice, language=LANGUAGE, progress_callback=lambda percent, k=k: progress(TRANSCRIBING * (k + percent / 100) / n)
-        ))
-    del whisper
-    free(device)
-
-    align_model, metadata = load_aligner(folder, options["alineador"], device)
-    words = []
-    for k, (voice, transcript) in enumerate(zip(voices, transcripts)):
-        aligned = whisperx.align(
-            transcript["segments"],
-            align_model,
-            metadata,
-            voice,
-            device,
-            progress_callback=lambda percent, k=k: progress(TRANSCRIBING + (1 - TRANSCRIBING) * (k + percent / 100) / n),
-        )
-        words.append(timed_words(aligned["segments"]))
-    del align_model
-    free(device)
-    return words, load
+        alineador = Alineador(next(ajuste.carpeta(modelos) / nombre for nombre in ajuste.archivos))
+        for i, tramo in enumerate(tramos, 1):
+            if alineador.situar(voz, tramo):
+                p.completar(tramo)
+            avanzar(primera + (1 - primera) * i / len(tramos))
+    avanzar(1)
+    return {"words": [{"text": x.texto, "start": round(x.inicio, 3), "end": round(max(x.inicio, x.fin), 3)} for t in tramos for x in t.palabras]}
 
 
 if __name__ == "__main__":
-    run(transcribe)
+    # The answer is the only thing that goes to stdout: what the libraries print goes to stderr.
+    pedido = json.load(sys.stdin)
+    with redirect_stdout(sys.stderr):
+        respuesta = transcribir(pedido["files"][0], pedido.get("options") or {})
+    json.dump(respuesta, sys.stdout, ensure_ascii=False)

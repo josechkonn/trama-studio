@@ -87,11 +87,10 @@ test('the last known states survive a restart: served at once, then re-checked i
   await espera(5)
   assert.deepEqual(guardado, { a: { listo: true } })
 
-  let llamadas = 0
-  const segunda = crearCacheEstados({ a: async () => { llamadas++; await espera(40); return { listo: false } } }, { persistir, ttlMs: 60000 })
-  const t0 = Date.now()
-  assert.deepEqual(await segunda.leer('a'), { listo: true }, 'answers from disk without waiting')
-  assert.ok(Date.now() - t0 < 10)
+  let llamadas = 0, terminadas = 0
+  const segunda = crearCacheEstados({ a: async () => { llamadas++; await espera(40); terminadas++; return { listo: false } } }, { persistir, ttlMs: 60000 })
+  assert.deepEqual(await segunda.leer('a'), { listo: true }, 'answers from disk')
+  assert.equal(terminadas, 0, 'without waiting for the new check')
   assert.deepEqual(segunda.pendientes(), [])
   await espera(60)
   assert.equal(llamadas, 1, 'a value loaded from disk is always re-checked once')

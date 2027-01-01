@@ -539,7 +539,7 @@ export function buscarCliAntigravity({ dirs, platform = process.platform } = {})
 /**
  * Lanza el servidor ACP de Antigravity garantizando autenticación OAuth personal
  */
-export function lanzarAgyAcp(baseAppSupport = appDataDir(), binary = process.env.TRAMA_ACP_BIN, fallbackAppSupport = appDataDir(), platform = process.platform) {
+export function lanzarAgyAcp(baseAppSupport = appDataDir(), binary = process.env.TRAMA_ACP_BIN, fallbackAppSupport = appDataDir(), platform = process.platform, { buscarCli = buscarCliAntigravity } = {}) {
   const binName = nombreBinarioAcp();
   const harnessName = nombreHarnessAcp();
   const exeCandidates = [...new Set([
@@ -553,11 +553,20 @@ export function lanzarAgyAcp(baseAppSupport = appDataDir(), binary = process.env
 
   let exe = (binary && existsSync(binary) ? binary : null) || exeCandidates.find(p => existsSync(p));
   let args = [];
-  if (!exe) {
-    const cli = buscarCliAntigravity();
-    if (cli) {
-      exe = cli;
+  // `agy` keeps its session in the system keychain and never in acp_token.json: it serves who signed in there and has
+  // no account in TRAMA. A login folder (base different from the app's) always needs the official connector.
+  const sinCuenta = baseAppSupport === fallbackAppSupport && ![
+    join(baseAppSupport, 'data', 'antigravity', 'antigravity-acp', 'acp_token.json'),
+    join(homedir(), '.gemini', 'jetski-standalone-oauth-token')
+  ].some((ruta) => existsSync(ruta));
+  let cli = false;
+  const oficial = join(baseAppSupport, 'piezas', 'agentes', 'antigravity', ANTIGRAVITY_ACP_VERSION, binName);
+  if (!exe || (sinCuenta && exe === oficial && exe !== process.env.TRAMA_ACP_BIN)) {
+    const agy = buscarCli();
+    if (agy) {
+      exe = agy;
       args = ['acp'];
+      cli = true;
     }
   }
   if (!exe) {
@@ -629,7 +638,33 @@ export function lanzarAgyAcp(baseAppSupport = appDataDir(), binary = process.env
     args = ['--uid='];
   }
 
-  return { command: exe, args, env };
+  return { command: exe, args, env, cli };
+}
+
+/**
+ * Whether `agy` has a session open: true, false, or null when it did not answer. It never asks to authenticate, so no
+ * browser opens.
+ */
+export async function sesionCliAntigravity({ lanzar = () => {
+  const agy = buscarCliAntigravity();
+  return agy ? { ...lanzarAgyAcp(undefined, agy), args: ['acp'] } : null;
+} } = {}) {
+  const launch = lanzar();
+  if (!launch) return false;
+  const rpc = new RpcLineas('Antigravity', launch.command, launch.args, { env: launch.env, cwd: tmpdir() });
+  try {
+    await rpc.request('initialize', {
+      protocolVersion: 1,
+      clientCapabilities: { fs: { readTextFile: true, writeTextFile: false }, terminal: false },
+      clientInfo: { name: 'zed', version: '0.0.0' }
+    }, esperaArranqueAcp());
+    const s = await rpc.request('session/new', { cwd: tmpdir(), mcpServers: [] }, 30000);
+    return Boolean(s?.sessionId);
+  } catch (error) {
+    return /auth/i.test(error.message) ? false : null;
+  } finally {
+    try { rpc.close(false); } catch {}
+  }
 }
 
 /**

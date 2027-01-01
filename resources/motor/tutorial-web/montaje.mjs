@@ -17,12 +17,11 @@ import { join, resolve, isAbsolute, basename } from 'node:path'
 import { createHash } from 'node:crypto'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
-import { chromium } from 'playwright-core'
 import { Navegador, LIENZOS, ACCIONES, cuadrosAVideo, limpiarCuadros, correr } from './navegador.mjs'
 import { leerCredenciales, leerCredencialesPorSitio, sanearCredenciales, restaurarOcultos, mencionaClave, tieneMarcador } from './credenciales.mjs'
 import { tokenize, normalizeWord, matchTokens, alignScenes, masterVideo, ffmpegBin } from '../medicion.mjs'
 import { mezclarSonido, resumirInforme } from '../sonido/motor.mjs'
-import { pintarMiniatura, tituloCorto } from '../miniatura.mjs'
+import { abrirNavegadorOculto, pintarMiniatura, tituloCorto } from '../miniatura.mjs'
 import { estiloUsuarioParaManifest } from '../estilo-usuario-runtime.mjs'
 
 const exec = promisify(execFile)
@@ -290,7 +289,7 @@ export function planRetiempo(registro, durObjetivo, durGrabada) {
 async function pintarHtml(html, salida, { ancho, alto, transparente = false, escala = 1 }) {
   let navegador
   try {
-    navegador = await chromium.launch({ headless: true, channel: 'chrome' }).catch(() => chromium.launch({ headless: true }))
+    navegador = await abrirNavegadorOculto()
     const page = await navegador.newPage({ viewport: { width: ancho, height: alto }, deviceScaleFactor: escala })
     await page.setContent(html, { waitUntil: 'load' })
     await page.evaluate(() => document.fonts?.ready)
@@ -337,7 +336,7 @@ export function paginaInexistente(escena, estado, fallos) {
 
 export function crearTutorialWeb({ dirFor, transcribe, motorDir }) {
   const ocupados = new Set()
-  const comprobarScript = resolve(motorDir, '..', 'skills', 'video-base', 'scripts', 'comprobar.mjs')
+  const comprobarScript = resolve(motorDir, 'comprobar.mjs')
   const portadaScript = join(motorDir, 'portada.mjs')
   const hojaScript = join(motorDir, 'hoja.mjs')
 

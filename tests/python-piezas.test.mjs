@@ -19,6 +19,7 @@ import {
   gruposParaModulos,
   estadoPython,
   asegurarTranscripcion,
+  bajarModelos,
   asegurarWhisper,
   estadoTranscripcion
 } from '../resources/motor/python-piezas.mjs'
@@ -93,10 +94,10 @@ test('asegurarTranscripcion reuses a Python with onnx_asr and only checks the Pa
   assert.deepEqual(r, { python: '/trama/python3', modelos: '/data/modelos' })
   assert.equal(llamadas.length, 1)
   assert.equal(llamadas[0].bin, '/trama/python3')
-  assert.equal(llamadas[0].opciones.env.TRAMA_MODELOS_BAJAR, 'PARAKEET', 'only the Parakeet model is checked')
-  assert.match(llamadas[0].args.at(-1), /\.installed\(d\)/)
-  assert.match(llamadas[0].args.at(-1), /\.download\(d\)/)
-  assert.equal(llamadas[0].opciones.cwd, '/app/procesos', 'imports modelos_transcripcion from the processes folder')
+  assert.equal(llamadas[0].opciones.env.TRAMA_MODELOS_BAJAR, 'parakeet', 'only the Parakeet model is checked')
+  assert.match(llamadas[0].args.at(-1), /modelo\.listo\(carpeta\)/)
+  assert.match(llamadas[0].args.at(-1), /modelo\.bajar\(carpeta\)/)
+  assert.equal(llamadas[0].opciones.cwd, '/app/procesos', 'imports modelos_voz from the processes folder')
   assert.equal(llamadas[0].opciones.env.TRAMA_MODELOS, '/data/modelos')
 })
 
@@ -239,6 +240,33 @@ test('asegurarWhisper installs torch + whisperx in TRAMA Python and fetches Whis
   assert.deepEqual(pedidos, [['transcripcion', 'alineador']])
   assert.deepEqual(r, { python: '/trama/python3', modelos: '/data/modelos' })
   assert.equal(llamadas[0].bin, '/trama/python3')
-  assert.equal(llamadas[0].opciones.env.TRAMA_MODELOS_BAJAR, 'WHISPER,aligner:voxpopuli-es')
-  assert.match(llamadas[0].args.at(-1), /\.download\(d\)/)
+  assert.equal(llamadas[0].opciones.env.TRAMA_MODELOS_BAJAR, 'whisper,voxpopuli-es')
+  assert.match(llamadas[0].args.at(-1), /modelo\.bajar\(carpeta\)/)
 })
+
+test('bajarModelos stops a download with no new bytes and goes on over plain HTTP, which may be slow', async () => {
+  const vistos = [];
+  const colgado = (bin, args, { env, signal, onLinea }) => new Promise((ok, mal) => {
+    vistos.push([env.HF_HUB_DISABLE_XET, env.TRAMA_BORRAR_PARCIALES]);
+    onLinea('PROGRESO 5 10 5');
+    if (vistos.length === 2) return setTimeout(() => ok({ stdout: 'http' }), 120);
+    const repite = setInterval(() => onLinea('PROGRESO 5 10 5'), 5);
+    signal.addEventListener('abort', () => { clearInterval(repite); mal(new Error('aborted')); });
+  });
+  const o = { python: 'py', procesosDir: '.', carpeta: 'm', nombres: ['parakeet'], sinAvance: 40 };
+  assert.equal((await bajarModelos({ ...o, ejecutar: colgado })).stdout, 'http');
+  assert.deepEqual(vistos, [[undefined, undefined], ['1', '1']]);
+
+  let veces = 0;
+  await assert.rejects(bajarModelos({ ...o, ejecutar: async () => { veces++; throw new Error('sin espacio'); } }), /sin espacio/);
+  assert.equal(veces, 1, 'any other failure is reported, not retried');
+});
+
+test('bajarModelos keeps waiting while bytes arrive, even with a damaged file already counted', async () => {
+  let n = 10;
+  const lento = (bin, args, { signal, onLinea }) => new Promise((ok, mal) => {
+    signal.addEventListener('abort', () => mal(new Error('aborted')));
+    const r = setInterval(() => { onLinea(`PROGRESO 10 10 ${++n}`); if (n === 20) { clearInterval(r); ok({ stdout: 'ok' }); } }, 20);
+  });
+  assert.equal((await bajarModelos({ python: 'py', procesosDir: '.', carpeta: 'm', nombres: ['parakeet'], sinAvance: 100, ejecutar: lento })).stdout, 'ok');
+});

@@ -5,6 +5,7 @@ import { analizarCuentaPropia, extraerTokensTema } from './algoritmo.mjs'
 import { aplicarAjuste, bloqueAprendizaje, guardarAprendizaje, leerAprendizaje, medirResultados, nichoAjustable, videosMedibles } from './aprendizaje.mjs'
 import { guardarConfigCreador, leerConfigCreador, leerCuentaPropia } from './config.mjs'
 import { conCuentaCreador, cuentaCreadorActual } from './cuentas.mjs'
+import { esSinIA } from '../falta-ia.mjs'
 
 const MIN_VIDEOS_PARA_AJUSTAR = 5
 const HORAS_ENTRE_LECTURAS = 6
@@ -169,14 +170,17 @@ export function crearAnalisisCuentas({ appSupport, motor, pedirIA, alTerminar = 
       await paso('nicho', async (p) => {
         let respuesta = null
         try { respuesta = await pedirIA(promptNicho({ appSupport, correccion }), { modelo, etiqueta: 'nicho' }) } catch (error) {
-          e.aviso = `La IA no respondió (${String(error?.message || error).split('\n')[0].slice(0, 160).replace(/\.$/, '')}).`
+          e.sinIA = esSinIA(error)
+          if (!e.sinIA) e.aviso = `La IA no respondió (${String(error?.message || error).split('\n')[0].slice(0, 160).replace(/\.$/, '')}).`
         }
         const cambios = limpiarPropuesta(respuesta || {})
         // Only the first analysis of an account may set where it speaks from; later it is the user's choice.
         if (!primera) { delete cambios.pais; delete cambios.idioma }
         e.conIA = Boolean(cambios.nombre || cambios.keywords)
-        if (!e.conIA && correccion) throw new Error('No se pudo aplicar tu corrección. Inténtalo otra vez.')
-        if (!e.conIA) e.aviso = `${e.aviso} El nicho se dedujo solo de tus textos y hashtags: conecta una IA y vuelve a analizar para completarlo.`.trim()
+        if (!e.conIA && correccion) throw new Error(e.sinIA ? 'Conecta una IA para aplicar tu corrección.' : 'No se pudo aplicar tu corrección. Inténtalo otra vez.')
+        if (!e.conIA) e.aviso = e.sinIA
+          ? 'No hay ninguna IA conectada: el nicho se dedujo solo de tus textos y hashtags. Conecta una y vuelve a analizar.'
+          : `${e.aviso} El nicho se dedujo solo de tus textos y hashtags. Vuelve a analizar para completarlo.`.trim()
         referentes = e.conIA ? lista(respuesta.referentes, 10) : []
         e.resumen = e.conIA ? frase(respuesta.resumen, 400) || '' : ''
         aplicarAjuste({ cambios: e.conIA ? cambios : nichoSinIA(appSupport), motivo: correccion ? 'Tu corrección' : 'Análisis de la cuenta', resumen: e.resumen }, appSupport)

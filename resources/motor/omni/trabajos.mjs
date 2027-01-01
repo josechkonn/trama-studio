@@ -120,6 +120,8 @@ export class ColaOmni {
     // A model asked for this clip must exist; the one in the settings may have been retired by Google.
     const modelo = p.modelo ? resolverModelo(p.modelo, modelos) : modelos.find((m) => m.nombre === ajustes.modelo)?.nombre || null;
     const comun = { proyecto, prompt, plano, formato, modelo };
+    if ((p.referencias || []).length > 3) throw new Error('Como mucho 3 imágenes de referencia.');
+    const img = (a) => (a ? delProyecto(proyecto, a, 'image') : null);
     if (p.tarea === 'retocar') {
       const video = delProyecto(proyecto, p.video || '', 'video');
       const total = duracionDe(video);
@@ -132,7 +134,7 @@ export class ColaOmni {
       if (plano === null && suyos.length > 1) throw new Error(`Esa toma cubre los planos ${suyos.join(', ')}: di en «plano» para cuál es el retoque.`);
       const base = nombre || `${basename(video, extname(video))}_omni${suyos.length > 1 ? `_p${dos(plano)}` : ''}`;
       // A retouch keeps the size Omni gives an edit: the length and the frame are those of the take.
-      return { ...comun, tarea: 'retocar', video, desde, segundos: dura, resolucion: '720p', salida: this.destino(proyecto, `material/${base}.mp4`), sonido: p.sonido === 'nuevo' ? 'nuevo' : 'original' };
+      return { ...comun, tarea: 'retocar', video, referencias: (p.referencias || []).map(img), desde, segundos: dura, resolucion: '720p', salida: this.destino(proyecto, `material/${base}.mp4`), sonido: p.sonido === 'nuevo' ? 'nuevo' : 'original' };
     }
     if (plano === null && !nombre) throw new Error('Di el «plano» del guion o un «nombre» para el clip.');
     const segundos = Math.max(Number(p.segundos) || 0, Number(p.segundos) > 0 ? SEGUNDOS.min : 0);
@@ -141,9 +143,7 @@ export class ColaOmni {
     if (!RESOLUCIONES.includes(resolucion)) throw new Error(`La resolución es una de: ${RESOLUCIONES.join(', ')}.`);
     if (p.ultimoCuadro && !p.primerCuadro) throw new Error('«ultimoCuadro» necesita también «primerCuadro».');
     if (p.primerCuadro && p.referencias?.length) throw new Error('Usa «primerCuadro» o «referencias», no los dos.');
-    if ((p.referencias || []).length > 3) throw new Error('Como mucho 3 imágenes de referencia.');
     if (p.ultimoCuadro && segundos > 10) throw new Error('Con primer y último cuadro el clip dura como mucho 10 s.');
-    const img = (a) => (a ? delProyecto(proyecto, a, 'image') : null);
     return { ...comun, tarea: 'generar', segundos: Math.ceil(segundos - 0.001), resolucion, primerCuadro: img(p.primerCuadro), ultimoCuadro: img(p.ultimoCuadro), referencias: (p.referencias || []).map(img), salida: this.destino(proyecto, plano === null ? `recursos/omni/${nombre}.mp4` : `material/${nombre || `G${dos(plano)}`}.mp4`) };
   }
 

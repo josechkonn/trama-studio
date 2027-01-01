@@ -67,7 +67,7 @@ test('promptArquitectoEstilos incluye borrador actual, motores base y pide JSON 
         id: 'doc-tech',
         nombre: 'Doc Tech',
         descripcion: 'Documental rápido',
-        motorBase: 'documental',
+        motorBase: 'explicativo',
         etapas: [{ nombre: 'Guion', listo: 'guion.md', fase: 'guion' }]
       },
       skillMd: '# Doc Tech'
@@ -75,7 +75,7 @@ test('promptArquitectoEstilos incluye borrador actual, motores base y pide JSON 
     historial: 'Usuario: hola',
     intensidad: 'high'
   });
-  assert.match(prompt, /documental/);
+  assert.match(prompt, /explicativo/);
   assert.match(prompt, /cartoon-3d/);
   assert.match(prompt, /propuestaEstilo/);
   assert.match(prompt, /sugerir_council/);
@@ -85,11 +85,11 @@ test('promptArquitectoEstilos incluye borrador actual, motores base y pide JSON 
 test('enmarcarPreguntaEstilo prepara el contexto del borrador para correrCouncil', () => {
   const enmarcada = enmarcarPreguntaEstilo({
     pregunta: '¿Conviene usar voz de IA o voz grabada para este estilo?',
-    borrador: { manifest: { nombre: 'Doc Tech', motorBase: 'documental', descripcion: 'Rápido' } },
+    borrador: { manifest: { nombre: 'Doc Tech', motorBase: 'explicativo', descripcion: 'Rápido' } },
     historial: 'Usuario: Quiero escalar a 5 videos por semana.'
   });
   assert.match(enmarcada, /Doc Tech/);
-  assert.match(enmarcada, /documental/);
+  assert.match(enmarcada, /explicativo/);
   assert.match(enmarcada, /5 videos por semana/);
 });
 

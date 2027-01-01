@@ -100,7 +100,7 @@ const KIT = {
   pop: ['video-flujo', 'pop.wav', 0.34],
   golpe: ['video-flujo', 'golpe.wav', 0.6],
   clic: ['video-tutorial-web', 'clic.wav', 0.32],
-  riser: ['video-documental', 'ev1kit/riser_1.wav', 0.4]
+  riser: ['video-flujo', 'subida.wav', 0.4]
 }
 
 // ───────────────────────── Lógica pura (probada en tests) ─────────────────────────

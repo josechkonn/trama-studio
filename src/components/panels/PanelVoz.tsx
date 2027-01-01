@@ -1042,7 +1042,9 @@ export const PanelVoz: React.FC<PanelVozProps> = ({
                         ? 'Tu grabación'
                         : project.vozOrigen === 'elevenlabs'
                           ? `ElevenLabs · ${currentVoice}`
-                          : `Google AI Studio · ${currentVoice}`}
+                          : project.vozOrigen === 'voicestudio'
+                            ? `VoiceStudio · ${currentVoice}`
+                            : `Google AI Studio · ${currentVoice}`}
                     </span>
                     
                   </div>

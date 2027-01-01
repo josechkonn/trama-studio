@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {after, before, test} from 'node:test';
 import {copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync} from 'node:fs';
 import os from 'node:os';
-import {join} from 'node:path';
+import {basename, join} from 'node:path';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {GestorCuentasOmni} from '../resources/motor/omni/cuentas.mjs';
@@ -74,6 +74,20 @@ test('a retouched take goes to a new file with its real voice, and the montage p
   assert.equal(material.length, 2);
   const {asignados} = asignarMaterial([{numero: 7, fuente: 'rodaje-persona'}], material, () => true);
   assert.equal(asignados[0].archivo, 'T04_a_omni.mp4');
+});
+
+test('a retouch takes the images of the look to the source, and checks them before spending', async () => {
+  let recibido;
+  const {proyecto, cola} = montar({flow: (c, p, o) => { recibido = p; copyFileSync(muda, o.destino); return {creditos: p.topeCreditos, saldo: null}; }});
+  mkdirSync(join(proyecto, 'recursos'));
+  writeFileSync(join(proyecto, 'recursos', 'look.png'), 'PNG');
+  const retoque = {proyecto, tarea: 'retocar', video: 'material/T04_a.mp4', desde: 0, hasta: 4, prompt: 'Follow the guide'};
+  assert.throws(() => cola.pedir({...retoque, referencias: Array(4).fill('recursos/look.png')}), /Como mucho 3/);
+  assert.throws(() => cola.pedir({...retoque, referencias: ['material/T04_a.mp4']}), /no es una imagen/);
+  const t = await fin(cola, cola.pedir({...retoque, referencias: ['recursos/look.png']}));
+  assert.equal(t.estado, 'lista', t.error);
+  assert.deepEqual(recibido.referencias.map((r) => basename(r)), ['look.png']);
+  assert.match(basename(recibido.video), /^T04_a/);
 });
 
 test('retouching a piece of a take that covers several shots asks which one it is for', async () => {

@@ -7,6 +7,8 @@ import { query } from '@anthropic-ai/claude-agent-sdk';
 import { crearCacheEstados } from './cache-estados.mjs';
 import { crearActualizadorClaude } from './claude-actualizador.mjs';
 import { appDataDir, prepararAtajosAgente, fueraDelAsar } from './plataforma.mjs';
+import { leerModeloExterno, proveedoresIA } from './proveedores-ia.mjs';
+import { errorSinIA } from './falta-ia.mjs';
 
 const execFileAsync = promisify(execFile);
 const require = createRequire(import.meta.url);
@@ -44,7 +46,7 @@ export function findClaudeBinary() {
 }
 const requireBinary = () => {
   const binary = findClaudeBinary();
-  if (!binary) throw new Error('No se encontró Claude Code. Reinstala las dependencias o configura TRAMA_CLAUDE_BIN.');
+  if (!binary) throw errorSinIA('claude', 'No se encontró Claude Code. Reinstala las dependencias o configura TRAMA_CLAUDE_BIN.');
   return binary;
 };
 
@@ -232,12 +234,13 @@ function inputQueue() {
 const TOOL_OPERATIONS = { Bash: 'exec', Edit: 'edit', Write: 'edit', MultiEdit: 'edit', NotebookEdit: 'edit' };
 
 /** SDK isolation options: never inherit global user settings, hooks, or MCP servers into TRAMA runs. */
-export function buildClaudeQueryOptions({ cwd, modelId, binary, effort, controller, instructions = '', mcpExtra = [], maxTurns = null, plataforma = process.platform }) {
+export function buildClaudeQueryOptions({ cwd, modelId, binary, effort, controller, instructions = '', mcpExtra = [], maxTurns = null, plataforma = process.platform, env = null }) {
   const sinSandbox = plataforma === 'win32';
   return {
     cwd, model: modelId, pathToClaudeCodeExecutable: binary,
     settingSources: [],
     strictMcpConfig: true,
+    ...(env ? { env } : {}),
     ...(['low', 'medium', 'high', 'xhigh', 'max'].includes(effort) ? { effort } : {}),
     ...(Number.isInteger(maxTurns) && maxTurns > 0 ? { maxTurns } : {}),
     abortController: controller, includePartialMessages: true,
@@ -248,9 +251,10 @@ export function buildClaudeQueryOptions({ cwd, modelId, binary, effort, controll
     sandbox: sinSandbox ? { enabled: false } : { enabled: true, autoAllowBashIfSandboxed: true, allowUnsandboxedCommands: false },
     // MCP extra del estilo (p. ej. navegador-trama): sus herramientas quedan permitidas sin preguntar.
     ...(mcpExtra.length ? {
-      mcpServers: Object.fromEntries(mcpExtra.map(m => [m.name, { type: 'stdio', command: m.command, args: m.args || [], env: m.env || {} }])),
-      allowedTools: mcpExtra.map(m => `mcp__${m.name}`)
+      mcpServers: Object.fromEntries(mcpExtra.map(m => [m.name, { type: 'stdio', command: m.command, args: m.args || [], env: m.env || {} }]))
     } : {}),
+    // Live web, as Codex already has: acceptEdits does not cover it, so canUseTool would refuse every search.
+    allowedTools: ['WebSearch', 'WebFetch', ...mcpExtra.map(m => `mcp__${m.name}`)],
     canUseTool: sinSandbox
       ? async (_tool, input) => ({ behavior: 'allow', updatedInput: input })
       : async () => ({ behavior: 'deny', message: 'Esta solicitud requiere interacción no disponible en TRAMA.' })
@@ -260,26 +264,26 @@ export function buildClaudeQueryOptions({ cwd, modelId, binary, effort, controll
 export async function runClaudeCodeSession({ cwd, model, effort, userPrompt, images = [], instructions = '', onEvent = () => {}, signal, onReady, validateResponse, onRateLimit = () => {}, mcpExtra = [], promptTimeoutMs = 0, maxTurns = null }) {
   if (signal?.aborted) throw new Error('Turno cancelado');
   const binary = requireBinary();
-  const auth = await readAuthStatus(binary);
-  if (!auth.loggedIn) throw new Error('Conecta tu cuenta de Claude en Ajustes → Claude Code.');
+  // Another provider brings its own key: the user's Claude account is neither needed nor touched.
+  const externo = leerModeloExterno(model);
+  const env = externo ? proveedoresIA.entorno(model) : null;
+  if (!externo && !(await readAuthStatus(binary)).loggedIn) throw errorSinIA('claude', 'Conecta tu cuenta de Claude en Opciones → Claude Code.');
   const input = inputQueue();
   const controller = new AbortController();
   const abort = () => controller.abort();
   signal?.addEventListener('abort', abort, { once: true });
   const timer = setTimeout(abort, Math.max(20 * 60 * 1000, promptTimeoutMs || 0));
-  const modelId = String(model || '').slice('claude-code:'.length);
+  const modelId = externo ? externo.modelo : String(model || '').slice('claude-code:'.length);
   // Refreshed per turn: TRAMA's own Python may have been installed since startup.
   try { prepararAtajosAgente(); } catch {}
   const session = query({
     prompt: input,
-    options: buildClaudeQueryOptions({ cwd, modelId, binary, effort, controller, instructions, mcpExtra, maxTurns })
+    options: buildClaudeQueryOptions({ cwd, modelId, binary, effort, controller, instructions, mcpExtra, maxTurns, env })
   });
-  let sessionId, thinking = '', toolSteps = 0, tokens, result, lastContext = null;
+  let sessionId, thinking = '', toolSteps = 0, tokens, costoUsd = null, result, lastContext = null;
   const texts = [];
   try {
-    const models = (await session.supportedModels()).map(toClaudeModel);
-    const selected = models.find(entry => entry.id === model);
-    if (!selected) throw new Error('Este modelo no está disponible para tu cuenta de Claude. Actualiza los modelos en Ajustes.');
+    if (!externo && !(await session.supportedModels()).some(entry => toClaudeModel(entry).id === model)) throw new Error('Este modelo no está disponible para tu cuenta de Claude. Actualiza los modelos en Ajustes.');
     input.push(userMessage(userPrompt, images));
     for await (const message of session) {
       if (!sessionId && message.session_id) {
@@ -318,6 +322,9 @@ export async function runClaudeCodeSession({ cwd, model, effort, userPrompt, ima
           const input = usage.reduce((sum, entry) => sum + entry.inputTokens + entry.cacheReadInputTokens + entry.cacheCreationInputTokens, 0);
           const out = usage.reduce((sum, entry) => sum + entry.outputTokens, 0);
           tokens = { in: input, out, total: input + out };
+          // The SDK always counts with the prices of Claude.
+          const cache = usage.reduce((sum, entry) => sum + entry.cacheReadInputTokens, 0);
+          costoUsd = externo ? proveedoresIA.costo(model, { entrada: input - cache, cache, salida: out }) : message.total_cost_usd ?? null;
           const window = Math.max(...usage.map(entry => entry.contextWindow || 0));
           if (window > 0 && lastContext) onEvent({ type: 'trama_event', event: { t: 'context', used: lastContext, max: window } });
         }
@@ -329,7 +336,7 @@ export async function runClaudeCodeSession({ cwd, model, effort, userPrompt, ima
     if (result.is_error) throw new Error(result.errors?.join(' ') || result.result || `Claude Code interrumpió el turno (${result.subtype}).`);
     const chatText = result.result || texts.join('\n\n');
     if (validateResponse && !validateResponse(chatText)) throw new Error('Claude no devolvió el formato requerido. Reintenta la generación.');
-    return { sessionId, chatText, thinking, tokens, toolSteps, stopReason: result.stop_reason || 'end_turn' };
+    return { sessionId, chatText, thinking, tokens, costoUsd, toolSteps, stopReason: result.stop_reason || 'end_turn' };
   } finally {
     clearTimeout(timer);
     signal?.removeEventListener('abort', abort);

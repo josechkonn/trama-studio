@@ -198,42 +198,40 @@ export async function estadoPython({
   return { python, propio: python === pythonStandalone(), grupos: Object.fromEntries(entradas) };
 }
 
-// Runs in the processes folder so `modelos_transcripcion` (pinned repo + revision + file sizes) is importable.
-// Downloads in a thread and prints `PROGRESO <bytes on disk> <expected total>` every second.
-// Downloads the models named in TRAMA_MODELOS_BAJAR («PARAKEET», «WHISPER», «aligner:voxpopuli-es»), one after another.
-const SCRIPT_MODELOS = [
-  'import os, threading',
-  'from pathlib import Path',
-  'import modelos_transcripcion as m',
-  "d = Path(os.environ['TRAMA_MODELOS'])",
-  "pedidos = [n for n in os.environ.get('TRAMA_MODELOS_BAJAR', 'PARAKEET').split(',') if n]",
-  'def bajar(p, errores):',
-  '    try:',
-  '        p.download(d)',
-  '    except BaseException as e:',
-  '        errores.append(e)',
-  'for nombre in pedidos:',
-  "    p = m.aligner(nombre.split(':', 1)[1]) if nombre.startswith('aligner:') else getattr(m, nombre)",
-  '    if p.installed(d):',
-  '        continue',
-  '    d.mkdir(parents=True, exist_ok=True)',
-  '    errores = []',
-  '    hilo = threading.Thread(target=bajar, args=(p, errores), daemon=True)',
-  '    hilo.start()',
-  '    total = p.size()',
-  '    while hilo.is_alive():',
-  "        print(f'PROGRESO {min(m.downloaded_bytes(d, p), total)} {total}', flush=True)",
-  '        hilo.join(1)',
-  '    if errores:',
-  '        raise errores[0]',
-  "    print(f'PROGRESO {total} {total}', flush=True)",
-  "print('listo', flush=True)"
-].join('\n');
+// Runs in the processes folder, where `modelos_voz` (versions, addresses and sizes) can be imported.
+// Downloads the models named in TRAMA_MODELOS_BAJAR one after another, printing `PROGRESO <bytes> <total>` every second.
+const SCRIPT_MODELOS = `
+import os, threading
+from modelos_voz import MODELOS
+
+carpeta, fallos = os.environ["TRAMA_MODELOS"], []
+
+def bajar(modelo):
+    try:
+        modelo.bajar(carpeta)
+    except BaseException as error:
+        fallos.append(error)
+
+for nombre in os.environ["TRAMA_MODELOS_BAJAR"].split(","):
+    modelo = MODELOS[nombre]
+    if modelo.listo(carpeta):
+        continue
+    if os.environ.get("TRAMA_BORRAR_PARCIALES"):
+        modelo.borrar_parciales(carpeta)
+    hilo = threading.Thread(target=bajar, args=(modelo,), daemon=True)
+    hilo.start()
+    while hilo.is_alive():
+        print("PROGRESO", modelo.bajados(carpeta), modelo.tamano(), modelo.en_disco(carpeta), flush=True)
+        hilo.join(1)
+    if fallos:
+        raise fallos[0]
+    print("PROGRESO", modelo.tamano(), modelo.tamano(), flush=True)
+`;
 
 /** Runs a process, handing each stdout line to `onLinea`; rejects with the stderr tail on failure. */
-function ejecutarConLineas(bin, args, { cwd, env, onLinea = () => {}, timeout = 60 * 60 * 1000 } = {}) {
+function ejecutarConLineas(bin, args, { cwd, env, onLinea = () => {}, timeout = 60 * 60 * 1000, signal } = {}) {
   return new Promise((ok, mal) => {
-    const hijo = spawn(bin, args, { cwd, env, stdio: ['ignore', 'pipe', 'pipe'] });
+    const hijo = spawn(bin, args, { cwd, env, signal, stdio: ['ignore', 'pipe', 'pipe'] });
     const limite = setTimeout(() => hijo.kill(), timeout);
     let resto = '', stdout = '', stderr = '';
     hijo.stdout.on('data', (trozo) => {
@@ -251,6 +249,38 @@ function ejecutarConLineas(bin, args, { cwd, env, onLinea = () => {}, timeout = 
       codigo === 0 ? ok({ stdout }) : mal(new Error(stderr.trim().split('\n').pop() || `código ${codigo}`));
     });
   });
+}
+
+/**
+ * Downloads the voice models. When the connection drops, Hugging Face's fast downloader (xet) can wait forever: with no
+ * new bytes for `sinAvance` ms it is stopped and the download goes on over plain HTTP. That one is not watched: it has
+ * its own timeouts and writes every 10 MB, so a slow connection would look stopped. The partial files are dropped in
+ * between, because the fast downloader does not write them in order.
+ */
+export async function bajarModelos({ python, procesosDir, carpeta, nombres, onProgreso = () => {}, ejecutar = ejecutarConLineas, sinAvance = 120_000 }) {
+  const corte = new AbortController();
+  let enDisco = -1, reloj;
+  const vigilar = () => { clearTimeout(reloj); reloj = setTimeout(() => corte.abort(), sinAvance); };
+  const bajar = (extra, signal) => ejecutar(python, ['-E', '-s', '-c', SCRIPT_MODELOS], {
+    cwd: procesosDir,
+    signal,
+    timeout: 6 * 60 * 60 * 1000,
+    env: { ...process.env, TRAMA_MODELOS: carpeta, TRAMA_MODELOS_BAJAR: nombres.join(','), HF_HUB_DISABLE_TELEMETRY: '1', ...extra },
+    onLinea: (linea) => {
+      const m = linea.match(/^PROGRESO (\d+) (\d+)(?: (\d+))?$/);
+      if (!m) return;
+      const ahora = Number(m[3] ?? m[1]);
+      if (signal && ahora !== enDisco) { enDisco = ahora; vigilar(); }
+      onProgreso({ fase: 'modelos', bajados: Number(m[1]), total: Number(m[2]) });
+    }
+  });
+  vigilar();
+  try {
+    return await bajar({}, corte.signal);
+  } catch (e) {
+    if (!corte.signal.aborted) throw e;
+    return await bajar({ HF_HUB_DISABLE_XET: '1', TRAMA_BORRAR_PARCIALES: '1' });
+  } finally { clearTimeout(reloj); }
 }
 
 /**
@@ -277,14 +307,7 @@ export async function asegurarTranscripcion({
 
   const carpeta = modelos || medicion.findModelsDir() || join(appDataDir(), 'modelos');
   onProgreso({ fase: 'modelos', modelo: 'parakeet' });
-  await ejecutar(python, ['-E', '-s', '-c', SCRIPT_MODELOS], {
-    cwd: procesosDir,
-    env: { ...process.env, TRAMA_MODELOS: carpeta, TRAMA_MODELOS_BAJAR: 'PARAKEET', HF_HUB_DISABLE_TELEMETRY: '1' },
-    onLinea: (linea) => {
-      const m = linea.match(/^PROGRESO (\d+) (\d+)$/);
-      if (m) onProgreso({ fase: 'modelos', bajados: Number(m[1]), total: Number(m[2]) });
-    }
-  });
+  await bajarModelos({ python, procesosDir, carpeta, nombres: ['parakeet'], onProgreso, ejecutar });
   return { python, modelos: carpeta };
 }
 
@@ -303,14 +326,7 @@ export async function asegurarWhisper({
   const medicion = await import('./medicion.mjs');
   const carpeta = modelos || medicion.findModelsDir() || join(appDataDir(), 'modelos');
   onProgreso({ fase: 'modelos', modelo: 'whisper' });
-  await ejecutar(python, ['-E', '-s', '-c', SCRIPT_MODELOS], {
-    cwd: procesosDir,
-    env: { ...process.env, TRAMA_MODELOS: carpeta, TRAMA_MODELOS_BAJAR: 'WHISPER,aligner:voxpopuli-es', HF_HUB_DISABLE_TELEMETRY: '1' },
-    onLinea: (linea) => {
-      const m = linea.match(/^PROGRESO (\d+) (\d+)$/);
-      if (m) onProgreso({ fase: 'modelos', bajados: Number(m[1]), total: Number(m[2]) });
-    }
-  });
+  await bajarModelos({ python, procesosDir, carpeta, nombres: ['whisper', 'voxpopuli-es'], onProgreso, ejecutar });
   return { python, modelos: carpeta };
 }
 

@@ -570,7 +570,7 @@ export function CompositionMonitor(props: Props) {
               <Film className="w-5 h-5" />
             </div>
             <div>
-              <h3 className="text-sm font-semibold text-[#F4F1EC]">Crear Montaje de Video</h3>
+              <h3 className="text-sm font-semibold text-[#141417] dark:text-[#F4F1EC]">Crear Montaje de Video</h3>
               <p className="text-xs text-[#A1A1AA] mt-1">
                 Genera la composición cinematográfica y la línea de tiempo a partir del guion estructurado y la voz del proyecto.
               </p>

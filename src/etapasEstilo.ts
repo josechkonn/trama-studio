@@ -10,6 +10,8 @@ export interface ProgresoProceso {
   documentos: { etapa: string; estado: string }[];
 }
 
+type CapEtapas = Pick<Capacidades, 'etapas'> & { voz?: Pick<Capacidades['voz'], 'requerida'> };
+
 const FASES: StageFase[] = ['idea', 'guion', 'voz', 'video', 'entrega'];
 const NATIVAS: EtapaEstiloProyecto[] = [
   { nombre: 'Idea', fase: 'idea' }, { nombre: 'Guion', fase: 'guion' }, { nombre: 'Voz', fase: 'voz' },
@@ -20,12 +22,12 @@ const NATIVAS: EtapaEstiloProyecto[] = [
 const aFase = (fase: string): StageFase => (fase === 'sonido' ? 'voz' : (FASES as string[]).includes(fase) ? fase as StageFase : 'video');
 
 /** The native stages a style leaves enabled: Idea and Guion drop out when its capabilities turn them off. */
-const nativasSegun = (cap?: Pick<Capacidades, 'etapas'>): EtapaEstiloProyecto[] =>
-  cap ? NATIVAS.filter((e) => !(e.fase === 'idea' && !cap.etapas.idea) && !(e.fase === 'guion' && !cap.etapas.guion)) : NATIVAS;
+const nativasSegun = (cap?: CapEtapas): EtapaEstiloProyecto[] =>
+  cap ? NATIVAS.filter((e) => !(e.fase === 'voz' && cap.voz?.requerida === 'no') && !(e.fase === 'idea' && !cap.etapas.idea) && !(e.fase === 'guion' && !cap.etapas.guion)) : NATIVAS;
 
 /** Native stage list for a style with Idea/Guion turned off; `undefined` when nothing is dropped (the bar then shows the 5 native phases). */
-export function etapasNativasSegunCapacidades(cap: Pick<Capacidades, 'etapas'>): EtapaEstiloProyecto[] | undefined {
-  return cap.etapas.idea && cap.etapas.guion ? undefined : nativasSegun(cap);
+export function etapasNativasSegunCapacidades(cap: CapEtapas): EtapaEstiloProyecto[] | undefined {
+  return cap.etapas.idea && cap.etapas.guion && cap.voz?.requerida !== 'no' ? undefined : nativasSegun(cap);
 }
 
 /** Done state of a stage from process data; `undefined` when the process does not know the stage. */
@@ -41,7 +43,7 @@ export function etapaHecha(proceso: ProgresoProceso, nombre: string): boolean | 
  * else the native phases, minus Idea/Guion when `cap` turns them off. With `proceso` data a stage is done when its
  * process stage is `hecho` or all its documents are `listo`; stages the process does not know keep the phase-index logic.
  */
-export function barraEtapas(etapasEstilo: EtapaEstiloProyecto[] | undefined, etapaActual: StageFase, cap?: Pick<Capacidades, 'etapas'>, proceso?: ProgresoProceso | null): EtapaBarra[] {
+export function barraEtapas(etapasEstilo: EtapaEstiloProyecto[] | undefined, etapaActual: StageFase, cap?: CapEtapas, proceso?: ProgresoProceso | null): EtapaBarra[] {
   const lista = etapasEstilo?.length ? etapasEstilo : nativasSegun(cap);
   const actual = FASES.indexOf(etapaActual);
   let marcada = false;

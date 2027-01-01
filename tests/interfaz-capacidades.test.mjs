@@ -26,16 +26,15 @@ test('estiloDeMotor maps every motorBase and returns null for unknown ones', () 
   assert.equal(estiloDeMotor('personalizado'), 'libre');
   assert.equal(estiloDeMotor('video-propio'), 'video-propio');
   assert.equal(estiloDeMotor('explicativo'), 'explicativo-3d');
-  assert.equal(estiloDeMotor('documental'), 'documental-ev1');
   assert.equal(estiloDeMotor('no-existe'), null);
+  assert.equal(estiloDeMotor('el-diff'), null);
+  assert.equal(estiloDeMotor('reel-collage'), null);
+  assert.equal(estiloDeMotor('documental'), null);
 });
 
 test('capacidadesNativas reproduces the current per-style branches', () => {
   const esperado = {
     'explicativo-3d': { pps: 3.7, tripo: true, personaje: true, modo: 'guionado', origen: 'sintetica' },
-    'el-diff': { pps: 3.7, tripo: true, personaje: true, modo: 'guionado', origen: 'sintetica' },
-    'reel-collage': { pps: 3.7, tripo: true, personaje: true, modo: 'guionado', origen: 'sintetica' },
-    'documental-ev1': { pps: 3.7, tripo: true, personaje: true, modo: 'guionado', origen: 'sintetica' },
     'tutorial-web': { pps: 2.35, tripo: false, personaje: false, modo: 'guionado', origen: 'sintetica' },
     'motion-flujo': { pps: 2.75, tripo: false, personaje: false, modo: 'guionado', origen: 'sintetica' },
     'cartoon-3d': { pps: 3.0, tripo: false, personaje: false, modo: 'guionado', origen: 'sintetica' },
@@ -73,8 +72,8 @@ test('ajustarDuracion matches the studio rule when a native style is chosen', ()
   const casos = [
     ['motion-flujo', 200, 45], ['motion-flujo', 120, 120],
     ['tutorial-web', 60, 480], ['tutorial-web', 300, 300], ['tutorial-web', 600, 600],
-    ['cartoon-3d', 300, 60], ['video-propio', 240, 60], ['libre', 181, 60], ['libre', 180, 180],
-    ['explicativo-3d', 900, 900], ['el-diff', 30, 30]
+    ['cartoon-3d', 300, 60], ['cine-secuencia', 60, 15], ['video-propio', 240, 60], ['libre', 181, 60], ['libre', 180, 180],
+    ['explicativo-3d', 900, 900], ['explicativo-3d', 30, 30]
   ];
   for (const [id, actual, esperado] of casos) {
     assert.equal(ajustarDuracion(actual, capacidadesNativas(id)), esperado, `${id} ${actual}`);
@@ -202,7 +201,7 @@ test('grabacionesWeb: base y nativos en no, valores aceptados y motor no soporta
   assert.equal(resolverCapacidades({ motorBase: 'flujo', interfaz: { entradas: { grabacionesWeb: 'ia-decide' } } }).entradas.grabacionesWeb, 'ia-decide');
   const mal = validarInterfaz({ entradas: { grabacionesWeb: 'a-veces' } }, { motorBase: 'flujo' });
   assert.equal(mal.valido, false);
-  for (const motorBase of ['cartoon-3d', 'documental', 'tutorial-web', undefined]) {
+  for (const motorBase of ['cartoon-3d', 'tutorial-web', undefined]) {
     const r = validarInterfaz({ entradas: { grabacionesWeb: 'siempre' } }, { motorBase });
     assert.equal(r.valido, false, String(motorBase));
     assert.ok(r.problemas.some((p) => p.includes('grabacionesWeb" no está disponible con el motor')), r.problemas.join(' | '));

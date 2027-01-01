@@ -1,5 +1,7 @@
 import { useCodex, useAntigravity, effortLabel, type CodexModel } from '../hooks/useCodex';
+import { motorDeError, pedirConectarIA } from './ConectarIA';
 import { useClaudeCode } from '../hooks/useClaudeCode';
+import { useOtrasIA, nombreCortoModelo } from '../hooks/useOtrasIA';
 import { animateCanvas } from '../canvasAnimation';
 import React, { useState, useRef, useEffect, useLayoutEffect } from 'react';
 import { EstiloPropioCreator } from './EstiloPropioCreator';
@@ -450,6 +452,8 @@ interface StudioDirectorProps {
   darkMode: boolean;
   project: VideoProject;
   setProject: React.Dispatch<React.SetStateAction<VideoProject>>;
+  onCrearMiniatura: (cambios?: string) => void;
+  creandoMiniatura: boolean;
   onSendMessage: (text: string, options?: { model?: string; capacity?: string; attachments?: string[] }) => void;
   onSteerMessage?: (text: string) => void;
   onStopGeneration?: () => void;
@@ -493,6 +497,8 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
   darkMode,
   project,
   setProject,
+  onCrearMiniatura,
+  creandoMiniatura,
   onSendMessage,
   onSteerMessage,
   onStopGeneration,
@@ -624,14 +630,6 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
   const activeSection: StageFase = project.seccionActiva || project.etapaActual || 'idea';
   const handleSelectSection = (s: StageFase) => {
     setProject(prev => ({ ...prev, seccionActiva: s }));
-  };
-
-  const sectionTitles: Record<StageFase, string> = {
-    idea: 'Etapa 1 · Idea',
-    guion: 'Etapa 2 · Guion',
-    voz: 'Etapa 3 · Voces',
-    video: 'Etapa 4 · Video',
-    entrega: 'Etapa 5 · Entrega'
   };
 
   // Ancho y Estado Colapsable del Chat Director
@@ -910,6 +908,15 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
   const [creadorEstilo, setCreadorEstilo] = useState<{ estilo: EstiloPropio | null } | null>(null);
   const [estilosUsuario, setEstilosUsuario] = useState<Array<{ id: string; nombre: string; descripcion: string; motorBase: string; containsCode?: boolean; activo?: boolean; etapas?: { nombre: string; fase: string; secciones?: { nombre: string; tipo?: string }[] }[]; capacidades?: Capacidades }>>([]);
   const cap = useCapacidades(project, estilosUsuario);
+
+  const sinVoz = cap.voz.requerida === 'no';
+  const sectionTitles: Record<StageFase, string> = {
+    idea: 'Etapa 1 · Idea',
+    guion: 'Etapa 2 · Guion',
+    voz: 'Etapa 3 · Voces',
+    video: `Etapa ${sinVoz ? 3 : 4} · Video`,
+    entrega: `Etapa ${sinVoz ? 4 : 5} · Entrega`
+  };
   useEffect(() => {
     fetch('http://localhost:4949/api/estilos-propios').then((r) => r.json()).then((d) => { if (d.success) setEstilosPropios(d.estilos || []); }).catch(() => {});
     fetch('http://localhost:4949/api/estilos-usuario').then((r) => r.json()).then((d) => { if (d.success) setEstilosUsuario(d.estilos || []); }).catch(() => {});
@@ -1394,17 +1401,18 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
   const { status: codexStatus } = useCodex();
   const { status: claudeStatus } = useClaudeCode();
   const { status: agyStatus } = useAntigravity();
+  const { modelos: otrasIA } = useOtrasIA();
   const agyDynamicModels = agyStatus?.models || [];
-  const accountModels: CodexModel[] = [...(codexStatus?.models || []), ...(claudeStatus?.models || []), ...agyDynamicModels];
+  const accountModels: CodexModel[] = [...(codexStatus?.models || []), ...(claudeStatus?.models || []), ...otrasIA, ...agyDynamicModels];
   const toDetailedModel = (model: CodexModel) => ({
     id: model.id, name: model.name, shortName: model.name,
     capacities: model.efforts.length ? model.efforts.map(option => ({ id: option.id, label: effortLabel(option.id), desc: option.description })) : [{ id: model.defaultEffort || '', label: 'Predeterminado', desc: '' }]
   });
-  const codexModels = [...(codexStatus?.models || []), ...(claudeStatus?.models || [])].map(toDetailedModel);
+  const codexModels = [...(codexStatus?.models || []), ...(claudeStatus?.models || []), ...otrasIA].map(toDetailedModel);
   useEffect(() => {
     const model = accountModels.find(entry => entry.id === selectedModel);
     if (model && !model.efforts.some(option => option.id === aiCapacity)) setAiCapacity(model.defaultEffort || (model.efforts.some(option => option.id === 'high') ? 'high' : model.efforts[0]?.id) || '');
-  }, [codexStatus, claudeStatus, agyStatus, selectedModel, aiCapacity]);
+  }, [codexStatus, claudeStatus, agyStatus, otrasIA, selectedModel, aiCapacity]);
 
   const fallbackAgyModels = [
     { 
@@ -1486,15 +1494,17 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
     }
     return new Set([...mejor.values()].map((x) => x.id));
   };
-  const deClaude = aiModelsDetailed.filter((m) => m.id.startsWith('claude-code:'));
+  const deClaude = aiModelsDetailed.filter((m) => m.id.startsWith('claude-code:') && !m.id.startsWith('claude-code:@'));
+  const deOtras = aiModelsDetailed.filter((m) => m.id.startsWith('claude-code:@'));
   const deCodex = aiModelsDetailed.filter((m) => m.id.startsWith('codex:'));
   const deAntigravity = aiModelsDetailed.filter((m) => !m.id.startsWith('claude-code:') && !m.id.startsWith('codex:'));
   const gruposModelos = [
     { id: 'claude', titulo: 'Claude', sub: 'tu suscripción', modelos: deClaude, principales: principalesDe(deClaude) },
     { id: 'codex', titulo: 'ChatGPT · Codex', sub: 'tu plan', modelos: deCodex, principales: principalesDe(deCodex) },
-    { id: 'antigravity', titulo: 'Antigravity', sub: agyStatus?.tier?.name || 'Gemini y otros', modelos: deAntigravity, principales: new Set(deAntigravity.map((m) => m.id)) }
+    { id: 'antigravity', titulo: 'Antigravity', sub: agyStatus?.tier?.name || 'Gemini y otros', modelos: deAntigravity, principales: new Set(deAntigravity.map((m) => m.id)) },
+    ...(deOtras.length ? [{ id: 'otras', titulo: 'Más IA', sub: 'tus claves y modelos locales', modelos: deOtras, principales: new Set(deOtras.map((m) => m.id)) }] : [])
   ];
-  const currentModelObj = aiModelsDetailed.find(m => m.id === selectedModel) || { shortName: selectedModel.replace(/^(codex|claude-code):/, ''), capacities: [] };
+  const currentModelObj = aiModelsDetailed.find(m => m.id === selectedModel) || { shortName: nombreCortoModelo(selectedModel), capacities: [] };
 
 
   const hasMessages = Boolean(project.messages && project.messages.length > 0);
@@ -1877,6 +1887,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
         />
 
         {/* Voz (con voz grabada, usa tu voz real en edición + toggle opcional de ejemplo de voz guía por escena en Idea/Croquis) */}
+        {(cap.voz.requerida !== 'no' || project.estilo === 'cine-secuencia') && (
         <ControlVoz
           origen={cap.voz.origen}
           modos={cap.voz.modos}
@@ -1893,6 +1904,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
             onOpenVozSettings
           }}
         />
+        )}
         </>
         )}
         {/* Duración */}
@@ -2032,7 +2044,7 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
               )}
               {activeSection === 'video' && (
                 <div className="flex-1 flex flex-col h-full overflow-hidden">
-                  {project.estilo === 'libre' ? (
+                  {project.estilo === 'libre' || cap.voz.requerida === 'no' ? (
                     <div className="flex-1 flex flex-col items-center justify-center gap-4 p-6 overflow-auto">
                       {project.videoUrl ? (
                         <>
@@ -2066,6 +2078,8 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                 <PanelEntrega 
                   darkMode={darkMode} 
                   project={project} 
+                  onCrearMiniatura={onCrearMiniatura}
+                  creandoMiniatura={creandoMiniatura}
                   onNavigateToPanel={(s) => handleSelectSection(s as StageFase)} 
                   onNavigateToGallery={() => {}} 
                   onNewProject={() => {}} 
@@ -2505,6 +2519,10 @@ export const StudioDirector: React.FC<StudioDirectorProps> = ({
                             {msg.turnEnd?.error || 'Se produjo un fallo o corte en la generación.'}
                           </span>
                         </div>
+                        {/Opciones → (Antigravity|Claude|Codex|Más IA)/.test(msg.turnEnd?.error || '') && (
+                          <button type="button" onClick={() => pedirConectarIA(motorDeError(msg.turnEnd?.error))}
+                            className="flex-shrink-0 px-3 py-1.5 rounded-lg text-xs font-semibold bg-white/10 hover:bg-white/15 text-red-50 transition-colors">Conectar</button>
+                        )}
                         <button
                           type="button"
                           disabled={isGenerating}

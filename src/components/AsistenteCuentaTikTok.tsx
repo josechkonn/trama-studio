@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { AlertTriangle, AtSign, Check, Circle, Globe, Loader2, Sparkles, X } from 'lucide-react';
 import { CreadorAnalisisEstado, CreadorEstadoPublico } from '../types';
+import { pedirConectarIA } from './ConectarIA';
 
 const API = 'http://localhost:4949';
 
@@ -105,6 +106,12 @@ export const AsistenteCuentaTikTok: React.FC<Props> = ({ t, btnPrimary, btnGhost
     setVuelta((n) => n + 1);
   });
 
+  const analizarDeNuevo = () => enviar(async () => {
+    await pedirCreador('/analizar', { cuentaId, method: 'POST', body: { model: modeloElegido() } });
+    setEstado(null);
+    setVuelta((n) => n + 1);
+  });
+
   const areaCls = `w-full rounded-lg border px-2.5 py-2 text-[13px] outline-none transition-colors resize-none ${t.input}`;
   const nicho = estado?.nicho;
   const dato = (titulo: string, valor?: string) => valor ? (
@@ -176,7 +183,15 @@ export const AsistenteCuentaTikTok: React.FC<Props> = ({ t, btnPrimary, btnGhost
       {cuentaId && terminado && nicho && analisis && (
         <>
           {analisis.resumen && <p className="text-[13px]">{analisis.resumen}</p>}
-          {analisis.aviso && <p className="text-xs text-amber-500">{analisis.aviso}</p>}
+          {analisis.aviso && (
+            <div role="alert" className="space-y-2">
+              <p className="text-xs text-amber-500">{analisis.aviso}</p>
+              <div className="flex flex-wrap gap-2">
+                {analisis.sinIA && <button type="button" onClick={() => pedirConectarIA()} className={btnPrimary}><Sparkles className="w-3.5 h-3.5" />Conectar una IA</button>}
+                {!analisis.conIA && <button type="button" onClick={analizarDeNuevo} disabled={enviando} className={btnGhost}>Volver a analizar</button>}
+              </div>
+            </div>
+          )}
           <dl className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {dato('Nicho', nicho.nombre)}
             {dato('Audiencia', nicho.audiencia)}

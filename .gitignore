@@ -57,8 +57,6 @@ odd/
 skills/
 # Shipped Cine audio is not local AI skill state.
 !/resources/skills/
-/resources/skills/*
-!/resources/skills/cine-director/
 build/win-redist/*.exe
 
 

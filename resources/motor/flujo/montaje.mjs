@@ -493,7 +493,7 @@ export async function renderizarFlujo({ dir, manifest, runtime, motorDir, send =
     let tecnica = ''
     try {
       const frames = composition.durationInFrames + (vertical ? 1 : 0)
-      const r = await exec(process.execPath, [resolve(motorDir, '..', 'skills', 'video-base', 'scripts', 'comprobar.mjs'), videoPath, '--duracion', String(frames / composition.fps), '--fps', String(composition.fps), '--tamano', `${composition.width}x${composition.height}`, '--lufs', manifest.audio ? '-16' : String(sonoridad.lufs), '--pico', '-1.5', '--negro-ok'], { env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } })
+      const r = await exec(process.execPath, [resolve(motorDir, 'comprobar.mjs'), videoPath, '--duracion', String(frames / composition.fps), '--fps', String(composition.fps), '--tamano', `${composition.width}x${composition.height}`, '--lufs', manifest.audio ? '-16' : String(sonoridad.lufs), '--pico', '-1.5', '--negro-ok'], { env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } })
       tecnica = r.stdout.trim()
     } catch (e) { throw new Error(`El video no pasó la auditoría técnica:\n${e.stdout || e.message}`) }
     const movimiento = analizar(medir(leerCuadros(soloVideo)), partitura)

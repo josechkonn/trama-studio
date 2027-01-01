@@ -106,7 +106,7 @@ El proyecto de cada video va en la carpeta de la línea `Carpeta: <nombre>` del 
    Listo cuando no hay ✘, los ⚠ de look están arreglados o decididos, y las fotos pasan las trampas de lectura.
 10. **Render final** (lo hace TRAMA al producir; sin la app: `node <motor>/probar.mjs . salida --formato … --voz voz.wav`).
     Remotion h264 crf 16, mux con `-map 0:v:0 -map 1:a:0` (Remotion escribe una pista de audio muda), portada, hoja de
-    16 cuadros, `comprobar.mjs` de video-base (−15 LUFS, −1 dBTP) y **QA cuadro a cuadro** (`comprobar-video.py`:
+    16 cuadros, `scripts/comprobar.mjs` (−15 LUFS, −1 dBTP) y **QA cuadro a cuadro** (`comprobar-video.py`:
     cuadros negros, blancos fuera del flash, congelados ≥ 12 cuadros, saltos sin planear, sonoridad y hojas de 2 s
     en `qa/`). Arregla lo que encuentre y vuelve a producir.
 11. **Entregar.** El video, la portada y la hoja de sonido; en la respuesta, la historia en dos líneas y los ⚠ que quedaron.

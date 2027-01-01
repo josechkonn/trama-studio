@@ -55,7 +55,8 @@ Investiga el tema, escribe el guion, pone la voz, anima las escenas y te entrega
 - **Empieza con un chat.** Cuenta tu idea y listo. No hace falta elegir un estilo ni llenar un formulario.
 - **Combina estilos en un mismo video.** Una escena puede ser cartoon y la siguiente, tipografía en movimiento.
 - **Guarda lo que te gusta como estilo.** Un resultado del chat se convierte en un estilo que puedes reutilizar, exportar e importar.
-- **Usa la IA que ya tienes.** Funciona con tu sesión de Antigravity, Claude Code o Codex.
+- **Usa la IA que ya tienes.** Funciona con tu sesión de Antigravity, Claude Code o Codex. También con OpenRouter, DeepSeek, Kimi, GLM, Ollama o LM Studio.
+- **Publica sin repetir pasos.** Programa en YouTube, y deja TikTok listo en tu navegador para que solo revises y publiques. [Cómo funciona](docs/publicar-y-mas-ia.md).
 - **Cuida la voz.** Usa voces locales de VoiceStudio, Gemini TTS, ElevenLabs o tu propia grabación, que TRAMA limpia y nivela.
 - **Revisa antes de entregar.** Comprueba movimiento, encuadre y fondos, y deja una hoja de contactos para que lo verifiques.
 
@@ -84,6 +85,7 @@ También puedes decirlo en el chat. Escribe `@` para nombrar un estilo: «la ape
 | **3D Explicativo** | Explicar un tema en un mundo 3D que la cámara recorre sin cortes. |
 | **Flujo** | Cifras, listas, conceptos y frases en *motion graphics*, donde cada escena se transforma en la siguiente. |
 | **Cartoon 3D** | Historias con personajes 2D dentro de escenarios 3D pintados. |
+| **Realista** | Escenas de película, mudas o con voz según la historia: clips de Google Flow que se continúan, con color, efectos y música sincronizada. |
 | **Tutorial Web** | Grabar un tutorial guiado de tu web o app, con cursor y voz sincronizados. |
 | **Video Propio** | Grabarte a cámara con una guía plano a plano y recibir el montaje. |
 

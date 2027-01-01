@@ -242,6 +242,7 @@ export const YouTubePublisherCard: React.FC<{ project: VideoProject; darkMode: b
   const [etiquetas, setEtiquetas] = useState(esVertical ? 'IA, programacion, herramientas gratis, shorts' : 'IA, programacion, tecnologia');
   const [modo, setModo] = useState<'programar' | 'private' | 'unlisted' | 'public'>('programar');
   const [fechaLocal, setFechaLocal] = useState('');
+  const miniaturaPath = (project.miniatura?.video === project.renderPath && project.miniatura?.horizontal) || project.portadaPath;
   const [subirMiniatura, setSubirMiniatura] = useState(!esVertical);
   const [subiendo, setSubiendo] = useState(false);
   const [error, setError] = useState('');
@@ -304,8 +305,8 @@ export const YouTubePublisherCard: React.FC<{ project: VideoProject; darkMode: b
           etiquetas,
           privacidad,
           publishAt,
-          miniaturaPath: project.portadaPath || null,
-          subirMiniatura: Boolean(subirMiniatura && project.portadaPath)
+          miniaturaPath: miniaturaPath || null,
+          subirMiniatura: Boolean(subirMiniatura && miniaturaPath)
         })
       });
       setResultado(r.resultado);
@@ -448,7 +449,7 @@ export const YouTubePublisherCard: React.FC<{ project: VideoProject; darkMode: b
                 </div>
               ) : null}
 
-              {project.portadaPath ? (
+              {miniaturaPath ? (
                 <label className="flex items-center gap-2 text-[11px] text-slate-300 cursor-pointer">
                   <input
                     type="checkbox"
@@ -456,7 +457,7 @@ export const YouTubePublisherCard: React.FC<{ project: VideoProject; darkMode: b
                     onChange={(e) => setSubirMiniatura(e.target.checked)}
                     className="rounded border-slate-600"
                   />
-                  Subir <span className="font-mono">portada.png</span> como miniatura personalizada
+                  Subir <span className="font-mono">{miniaturaPath.split(/[\\/]/).pop()}</span> como miniatura personalizada
                   {esVertical ? <span className="text-slate-500">(en Shorts YouTube suele usar el 1.er fotograma)</span> : null}
                 </label>
               ) : null}

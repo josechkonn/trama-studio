@@ -13,7 +13,7 @@ const manifest = {
   id: 'documental-oscuro',
   nombre: 'Documental Oscuro',
   descripcion: 'Ritmo rápido con tipografía condensada y alto contraste.',
-  motorBase: 'documental',
+  motorBase: 'explicativo',
   etapas: [
     { nombre: 'Guion', listo: 'guion.md', fase: 'guion' },
     { nombre: 'Video', listo: 'out/final.mp4', fase: 'video' }

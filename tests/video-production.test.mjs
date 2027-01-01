@@ -37,7 +37,7 @@ function connect(root = workspace, extra = {}) {
   };
 }
 const prepare = (id, overrides = {}) => api('post', '/api/video/projects/prepare', {
-  projectId: id, title: 'Proyecto de prueba', format: 'horizontal', style: 'el-diff', audioPath,
+  projectId: id, title: 'Proyecto de prueba', format: 'horizontal', style: 'libre', audioPath,
   guionEscenas: [{nombre: 'Primera escena', locucion: 'Esta voz corresponde a la primera escena.'}],
   ...overrides,
 });
@@ -125,7 +125,7 @@ test('prepare stream forwards authoring tools before preparation finishes', asyn
     json(value){this.value=value;this.writableEnded=true;return this;}
   });
   const pending = routes.get('post /api/video/projects/prepare-stream')({body:{
-    projectId:'streamed-project',title:'Prueba de eventos',style:'el-diff',audioPath,
+    projectId:'streamed-project',title:'Prueba de eventos',style:'libre',audioPath,
     guionEscenas:[{nombre:'Escena',locucion:'Esta es la voz.'}]
   }},res);
   await authoringStarted;
@@ -134,6 +134,11 @@ test('prepare stream forwards authoring tools before preparation finishes', asyn
   release();
   await pending;
   assert.ok(res.lines.some(line=>line.includes('"type":"done"')));
+});
+
+test('a free-style project is stored as libre, not under a removed style', async () => {
+  const prepared = await prepare('libre-project');
+  assert.equal(prepared.value.manifest.style, 'libre');
 });
 
 test('optimistic revision rejects stale writes without replacing the saved manifest', async () => {
@@ -256,17 +261,17 @@ test('alignScenes calculates accurate scene cuts based on word boundary timestam
 
 test('heuristicPlan generates appropriate layouts for stats, quotes and lists', () => {
   const statScene = {title: 'Impacto', text: 'El crecimiento alcanzó un 85% en el último año.', visual: ''};
-  const statPlan = heuristicPlan(statScene, 1, 3, 'el-diff');
+  const statPlan = heuristicPlan(statScene, 1, 3, 'libre');
   assert.equal(statPlan.layout, 'cifra');
   assert.equal(statPlan.stat.value, '85%');
 
   const quoteScene = {title: 'Declaración', text: 'Como dijo el director: «El futuro del video es programático».', visual: ''};
-  const quotePlan = heuristicPlan(quoteScene, 2, 3, 'el-diff');
+  const quotePlan = heuristicPlan(quoteScene, 2, 3, 'libre');
   assert.equal(quotePlan.layout, 'cita');
   assert.equal(quotePlan.quote, 'El futuro del video es programático');
 
   const listScene = {title: 'Pilares', text: 'Contamos con tres áreas clave: Guion, Locución y Montaje.', visual: ''};
-  const listPlan = heuristicPlan(listScene, 1, 3, 'el-diff');
+  const listPlan = heuristicPlan(listScene, 1, 3, 'libre');
   assert.equal(listPlan.layout, 'lista');
   assert.deepEqual(listPlan.items, ['Guion', 'Locución', 'Montaje']);
 });
@@ -425,7 +430,7 @@ test('un proyecto sin estilo del creador no escribe estiloUsuario y los manifest
 test('prepare toma el estilo del estado del proyecto cuando la petición no lo trae', async () => {
   const estado = {'estado-project': {id: 'del-estado', campos: {tono: 'serio'}}};
   const conEstado = connect(workspace, {estiloDeProyecto: id => estado[id] || null});
-  const body = {projectId: 'estado-project', title: 'Estado', format: 'horizontal', style: 'el-diff', audioPath, guionEscenas: [{nombre: 'Escena', locucion: 'Esta voz corresponde a la escena.'}]};
+  const body = {projectId: 'estado-project', title: 'Estado', format: 'horizontal', style: 'libre', audioPath, guionEscenas: [{nombre: 'Escena', locucion: 'Esta voz corresponde a la escena.'}]};
   const res = await conEstado('post', '/api/video/projects/prepare', body);
   assert.deepEqual(res.value.manifest.estiloUsuario, {id: 'del-estado', campos: {tono: 'serio'}});
   const propio = await conEstado('post', '/api/video/projects/prepare', {...body, regenerate: true, estiloUsuarioId: 'pedido', camposEstilo: {a: 1}});
@@ -466,7 +471,7 @@ test('authorVisuals carries the ponytail and autoria-eficiente efficiency rules'
 
 // ── Planificación de escenas (T13): el planificador corre antes de la autoría visual y solo con estilo del creador ──
 const cuerpoConModelo3d = (id, extra = {}) => ({
-  projectId: id, title: 'Plan', format: 'horizontal', style: 'el-diff', audioPath,
+  projectId: id, title: 'Plan', format: 'horizontal', style: 'libre', audioPath,
   guionEscenas: [{nombre: 'Escena', locucion: 'Esta voz corresponde a la escena.', model3d: {type: 'mesh', path: 'x.glb'}}],
   ...extra
 });
@@ -491,7 +496,7 @@ test('Remotion: un estilo nativo o sin escenas 3D nunca llama al planificador', 
   let llamadas = 0;
   const conPlanes = connect(workspace, {planificar: async () => { llamadas++; return null; }, generateVisuals: async () => {}});
   assert.equal((await conPlanes('post', '/api/video/projects/prepare', cuerpoConModelo3d('plan-nativo'))).statusCode, 200);
-  const sinModelo = {projectId: 'plan-sin-3d', title: 'Plan', format: 'horizontal', style: 'el-diff', audioPath, estiloUsuarioId: 'cine-noir', guionEscenas: [{nombre: 'Escena', locucion: 'Esta voz corresponde a la escena.'}]};
+  const sinModelo = {projectId: 'plan-sin-3d', title: 'Plan', format: 'horizontal', style: 'libre', audioPath, estiloUsuarioId: 'cine-noir', guionEscenas: [{nombre: 'Escena', locucion: 'Esta voz corresponde a la escena.'}]};
   assert.equal((await conPlanes('post', '/api/video/projects/prepare', sinModelo)).statusCode, 200);
   assert.equal(llamadas, 0);
 });

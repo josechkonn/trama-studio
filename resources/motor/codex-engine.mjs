@@ -4,6 +4,7 @@ import { carpetasAplicacionesMac } from './plataforma.mjs';
 import { homedir } from 'node:os';
 import { posix, win32 } from 'node:path';
 import { createInterface } from 'node:readline';
+import { errorSinIA } from './falta-ia.mjs';
 
 export const isCodexModel = model => typeof model === 'string' && model.startsWith('codex:');
 export function findCodexBinary({ platform = process.platform, arch = process.arch, env = process.env, existe = existsSync } = {}) {
@@ -31,7 +32,7 @@ export function findCodexBinary({ platform = process.platform, arch = process.ar
 // Only the official CLI owns credentials; no tokens cross the HTTP/UI boundary.
 export class CodexRpc {
   constructor(binary = findCodexBinary()) {
-    if (!binary) throw new Error('Instala Codex CLI o configura TRAMA_CODEX_BIN para conectar ChatGPT.');
+    if (!binary) throw errorSinIA('codex', 'Instala Codex CLI o configura TRAMA_CODEX_BIN para conectar ChatGPT.');
     this.pending = new Map();
     this.listeners = new Set();
     this.sequence = 0;
@@ -212,7 +213,7 @@ export async function runCodexSession({ cwd, model, effort, userPrompt, images =
   try {
     await rpc.ready;
     const { account } = await rpc.request('account/read', { refreshToken: false });
-    if (account?.type !== 'chatgpt') throw new Error('Conecta tu cuenta de ChatGPT en Ajustes → Codex / ChatGPT.');
+    if (account?.type !== 'chatgpt') throw errorSinIA('codex', 'Conecta tu cuenta de ChatGPT en Opciones → Codex / ChatGPT.');
     const models = await listCodexModels(rpc);
     const selected = models.find(entry => entry.id === model);
     if (!selected) throw new Error('Este modelo no está disponible en el catálogo de tu cuenta. Actualiza los modelos en Ajustes.');
