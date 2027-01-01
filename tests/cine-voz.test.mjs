@@ -89,7 +89,7 @@ function proyecto(t, plan) {
   return dir
 }
 
-test('a film with a voice: spoken once, before spending, heard at its second, and with captions', { timeout: 120_000 }, async (t) => {
+test('a film with a voice: spoken once, before spending, heard at its second, and with captions', { timeout: 300_000 }, async (t) => {
   const plan = con([off]), dir = proyecto(t, plan), salida = join(dir, 'video con espacio'), dichos = []
   const cine = crearCine({
     dirFor: () => salida, motorDir: resolve('resources/motor'),

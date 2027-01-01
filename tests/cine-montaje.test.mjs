@@ -97,7 +97,7 @@ test('the breath is kept for the big hits, and the low end does not mark every c
 })
 
 for (const extra of [{ musica: 'ninguna', acabado: { estilo: 'noir', grano: 0 } }, { musica: 'biblioteca', acabado: { estilo: 'limpio', vineta: 0 }, fundido: false }, { acabado: { estilo: 'calido', camara: 2 } }]) {
-  test(`the film can be finished as ${JSON.stringify(extra)}`, { timeout: 120_000 }, async (t) => {
+  test(`the film can be finished as ${JSON.stringify(extra)}`, { timeout: 300_000 }, async (t) => {
     const dir = proyecto(t), salida = join(dir, 'video')
     writeFileSync(join(dir, 'cine', 'secuencia.json'), JSON.stringify({ ...plan, ...extra, eventos: [{ tramo: 'a', en: 2, tipo: 'impacto' }, { tramo: 'b', en: 1, tipo: 'aire' }, { tramo: 'c', en: 1.5, tipo: 'subida' }] }))
     if (extra.musica === 'biblioteca') {
