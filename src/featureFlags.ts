@@ -1,11 +1,14 @@
 export interface FeatureFlags {
   tripoAi: boolean;
   youtube: boolean;
+  instagram: boolean;
 }
 
 const DEFAULTS: FeatureFlags = {
   tripoAi: false,
   youtube: true,
+  // Off until it is checked with a real account: Instagram repeats its robot check at sign-in.
+  instagram: false,
 };
 
 function readFlagOverride(envKey: string, storageKey: string): boolean | null {
@@ -23,4 +26,5 @@ function readFlagOverride(envKey: string, storageKey: string): boolean | null {
 export const FEATURE_FLAGS: FeatureFlags = {
   tripoAi: readFlagOverride('VITE_FF_TRIPO_AI', 'trama_ff_tripo_ai') ?? DEFAULTS.tripoAi,
   youtube: readFlagOverride('VITE_FF_YOUTUBE', 'trama_ff_youtube') ?? DEFAULTS.youtube,
+  instagram: readFlagOverride('VITE_FF_INSTAGRAM', 'trama_ff_instagram') ?? DEFAULTS.instagram,
 };

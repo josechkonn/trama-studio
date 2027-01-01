@@ -1,7 +1,10 @@
 import { useEffect, useState } from 'react';
+import { FEATURE_FLAGS } from '../featureFlags';
 
 export type Red = 'tiktok' | 'instagram';
 export const NOMBRES_RED: Record<Red, string> = { tiktok: 'TikTok', instagram: 'Instagram' };
+/** The networks the app offers now. */
+export const REDES = (Object.keys(NOMBRES_RED) as Red[]).filter((r) => r !== 'instagram' || FEATURE_FLAGS.instagram);
 export interface Publicacion {
   id: string; proyecto: string; titulo: string; video: string; texto: string; red: Red; cuando: string;
   publicada: string | null; estado: 'pendiente' | 'toca' | 'publicada';
@@ -18,7 +21,7 @@ export async function pedirPublicar<T = object>(ruta = '', metodo = 'GET', cuerp
   });
   const datos = await r.json().catch(() => null);
   if (!r.ok || !datos?.success) throw new Error(datos?.error || 'TRAMA no pudo completar la acción. Vuelve a intentarlo.');
-  ultimas = datos.publicaciones;
+  ultimas = datos.publicaciones.filter((p: Publicacion) => REDES.includes(p.red));
   window.dispatchEvent(new Event(CAMBIO));
   return datos;
 }

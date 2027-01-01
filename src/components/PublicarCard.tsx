@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
 import type { VideoProject } from '../types';
-import { NOMBRES_RED, fechaCorta, pedirPublicar, usePublicaciones, type Red, type ResultadoPreparar } from '../hooks/usePublicar';
+import { NOMBRES_RED, REDES, fechaCorta, pedirPublicar, usePublicaciones, type Red, type ResultadoPreparar } from '../hooks/usePublicar';
 
-const REDES = Object.keys(NOMBRES_RED) as Red[];
+const TITULO = `Publicar en ${REDES.map((r) => NOMBRES_RED[r]).join(' e ')}`;
 const MAXIMO = 2200;
 /** Tomorrow at 18:00, in the format of the date field. */
 const manana = () => {
@@ -11,7 +11,7 @@ const manana = () => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}T18:00`;
 };
 
-/** TikTok and Instagram: TRAMA leaves everything ready in the user's browser, and the user publishes. */
+/** TRAMA leaves everything ready in the user's browser, and the user publishes. */
 export const PublicarCard: React.FC<{ project: VideoProject; darkMode: boolean }> = ({ project, darkMode }) => {
   const publicaciones = usePublicaciones().filter((p) => p.proyecto === project.id);
   const [red, setRed] = useState<Red>('tiktok');
@@ -55,15 +55,15 @@ export const PublicarCard: React.FC<{ project: VideoProject; darkMode: boolean }
   const boton = 'h-[34px] px-3.5 rounded-control text-[13px] font-medium transition-colors disabled:opacity-50';
 
   return (
-    <section aria-label="Publicar en TikTok e Instagram" className={`space-y-3 pt-3 border-t ${darkMode ? 'border-dark-border-subtle' : 'border-light-border-subtle'}`}>
+    <section aria-label={TITULO} className={`space-y-3 pt-3 border-t ${darkMode ? 'border-dark-border-subtle' : 'border-light-border-subtle'}`}>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h4 className={`text-xs font-semibold ${titulo}`}>Publicar en TikTok e Instagram</h4>
-        <div className="flex gap-1">
+        <h4 className={`text-xs font-semibold ${titulo}`}>{TITULO}</h4>
+        {REDES.length > 1 && <div className="flex gap-1">
           {REDES.map((r) => (
             <button key={r} type="button" aria-pressed={red === r} onClick={() => { setRed(r); setAviso(null); }}
               className={`h-7 px-2.5 rounded-control text-[12px] font-medium transition-colors ${red === r ? segundo : suave}`}>{NOMBRES_RED[r]}</button>
           ))}
-        </div>
+        </div>}
       </div>
       <p className={`text-xs leading-relaxed ${suave}`}>TRAMA abre {NOMBRES_RED[red]} con tu sesión, carga el video y escribe el texto. Tú lo revisas y lo publicas.</p>
       <textarea value={textos[red]} onChange={(e) => setTextos((t) => ({ ...t, [red]: e.target.value }))} maxLength={MAXIMO} rows={4}
